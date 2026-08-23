@@ -1,0 +1,19 @@
+{
+  "_aciklama": [
+    "Dikey dilim senaryosu. Amaci oyunu gostermek degil, dort katmanin ucdan uca",
+    "calistigini kanitlamaktir (docs/02, §7).",
+    "",
+    "Tasarlanan asgari cozum: 2 sevkiyat + 2 elektrolizor + 1 depo + 1 tahliye + 5 panel.",
+    "Merkez gerilim: elektroliz 8:1 O2/H2 verir, motor 6:1 ister -> O2 birikir,",
+    "tampon dolar, geri basincla tum zincir durur. Oyuncunun bunu kesfetmesi gerekir."
+  ],
+  "id": "vs_bootstrap",
+  "display_name": "Faz 1 — Yorunge Bootstrap",
+  "seed": 20260823,
+  "max_concurrent_builds": 2,
+  "victory": {
+    "resource": "propellant",
+    "rate_per_hour": 80000,
+    "sustain_ticks": 60
+  }
+}

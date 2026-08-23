@@ -1,0 +1,9 @@
+{
+  "_aciklama": "Kaynak tanimlari. scale = kac ic birim 1 gosterim birimine esittir (Fixed.KG = 1000).",
+  "resources": [
+    { "id": "water",      "display_name": "Su",        "unit": "kg", "scale": 1000 },
+    { "id": "h2",         "display_name": "Hidrojen",  "unit": "kg", "scale": 1000 },
+    { "id": "o2",         "display_name": "Oksijen",   "unit": "kg", "scale": 1000 },
+    { "id": "propellant", "display_name": "Itki Yakiti", "unit": "kg", "scale": 1000 }
+  ]
+}

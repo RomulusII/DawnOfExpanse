@@ -1,0 +1,77 @@
+{
+  "_aciklama": [
+    "Surec tanimlari. Tum miktarlar TAMSAYIDIR (kutle: mili-kg, enerji: Wh).",
+    "Oranlar gercege sadiktir; sikistirilan tek sey mutlak zamandir (konsept dokumu, prensip).",
+    "1 tick = 1 oyun-dakikasi."
+  ],
+  "processes": [
+    {
+      "id": "water_launch",
+      "display_name": "Dunya Su Sevkiyati",
+      "category": "source",
+      "_gerekce": "Faz 1 bootstrap: her sey Dunya'dan firlatilir. Pahali ve SINIRLI.",
+      "inputs": {},
+      "outputs": { "water": 27000 },
+      "energy_per_cycle": 0,
+      "cycle_ticks": 30,
+      "build_ticks": 10,
+      "default_buffer": 20000,
+      "buffer_cap": { "water": 54000 },
+      "max_instances": 4
+    },
+    {
+      "id": "solar_array",
+      "display_name": "Gunes Paneli Dizisi",
+      "category": "power",
+      "_gerekce": "150 kW yorunge dizisi. 2500 Wh/dakika = 150 kW.",
+      "inputs": {},
+      "outputs": {},
+      "energy_out_per_tick": 2500,
+      "cycle_ticks": 1,
+      "build_ticks": 5,
+      "default_buffer": 0,
+      "max_instances": -1
+    },
+    {
+      "id": "electrolyzer",
+      "display_name": "Su Elektrolizoru",
+      "category": "process",
+      "_gerekce": "9 kg su -> 1 kg H2 + 8 kg O2 (stokiyometri). ~50 kWh/kg H2 gercek deger.",
+      "inputs": { "water": 9000 },
+      "outputs": { "h2": 1000, "o2": 8000 },
+      "energy_per_cycle": 50000,
+      "cycle_ticks": 10,
+      "build_ticks": 20,
+      "default_buffer": 20000,
+      "buffer_cap": { "water": 27000 },
+      "max_instances": -1
+    },
+    {
+      "id": "propellant_depot",
+      "display_name": "Yakit Deposu",
+      "category": "process",
+      "_gerekce": "LOX/LH2 motorlari 6:1 karisim orani ister; elektroliz 8:1 verir. Fazla O2 KALIR.",
+      "inputs": { "h2": 1000, "o2": 6000 },
+      "outputs": { "propellant": 7000 },
+      "energy_per_cycle": 2500,
+      "cycle_ticks": 5,
+      "build_ticks": 25,
+      "default_buffer": 20000,
+      "buffer_cap": { "propellant": 2000000 },
+      "max_instances": -1
+    },
+    {
+      "id": "o2_vent",
+      "display_name": "Oksijen Tahliyesi",
+      "category": "sink",
+      "_gerekce": "Fazla O2 icin gecici cozum. Ileride: satis / yasam destegi / karbotermal girdisi.",
+      "inputs": { "o2": 4000 },
+      "outputs": {},
+      "energy_per_cycle": 0,
+      "cycle_ticks": 5,
+      "build_ticks": 5,
+      "default_buffer": 20000,
+      "max_instances": -1
+    }
+  ]
+}

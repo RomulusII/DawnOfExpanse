@@ -1,0 +1,17 @@
+# Godot
+.godot/
+.import/
+export.cfg
+export_presets.cfg
+*.translation
+
+# Derlenmis / disa aktarilmis
+build/
+dist/
+*.tmp
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

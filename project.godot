@@ -1,0 +1,26 @@
+; Dawn of Expanse — Godot proje yapilandirmasi
+; Determinizm gerekcesiyle motor surumu pinlenir; bkz. docs/02-teknoloji-ve-mimari.md
+
+config_version=5
+
+[application]
+
+config/name="Dawn of Expanse"
+config/description="Deterministik tedarik zinciri optimizasyon bulmacasi."
+run/main_scene="res://game/main.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+
+[display]
+
+; Tasarim hedefi mobil dikey ekran (K3). Masaustu sadece gelistirme ortamidir.
+window/size/viewport_width=1080
+window/size/viewport_height=1920
+window/size/window_width_override=600
+window/size/window_height_override=1000
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
