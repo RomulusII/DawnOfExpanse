@@ -7,7 +7,7 @@
   "processes": [
     {
       "id": "water_launch",
-      "display_name": "Dunya Su Sevkiyati",
+      "display_name": "Dünya Su Sevkiyatı",
       "category": "source",
       "_gerekce": "Faz 1 bootstrap: her sey Dunya'dan firlatilir. Pahali ve SINIRLI.",
       "inputs": {},
@@ -21,7 +21,7 @@
     },
     {
       "id": "solar_array",
-      "display_name": "Gunes Paneli Dizisi",
+      "display_name": "Güneş Paneli Dizisi",
       "category": "power",
       "_gerekce": "150 kW yorunge dizisi. 2500 Wh/dakika = 150 kW.",
       "inputs": {},
@@ -34,7 +34,7 @@
     },
     {
       "id": "electrolyzer",
-      "display_name": "Su Elektrolizoru",
+      "display_name": "Su Elektrolizörü",
       "category": "process",
       "_gerekce": "9 kg su -> 1 kg H2 + 8 kg O2 (stokiyometri). ~50 kWh/kg H2 gercek deger.",
       "inputs": { "water": 9000 },
@@ -48,7 +48,7 @@
     },
     {
       "id": "propellant_depot",
-      "display_name": "Yakit Deposu",
+      "display_name": "Yakıt Deposu",
       "category": "process",
       "_gerekce": "LOX/LH2 motorlari 6:1 karisim orani ister; elektroliz 8:1 verir. Fazla O2 KALIR.",
       "inputs": { "h2": 1000, "o2": 6000 },

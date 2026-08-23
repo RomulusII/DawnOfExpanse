@@ -6,8 +6,16 @@ extends Control
 ## GraphEdit degistirilse bile core/ ve data/ etkilenmez.
 
 const TICK_RATES := [0, 2, 8]           ## duraklat / 1x / 4x  (tick / saniye)
-const SPEED_LABELS := ["||", "1x", "4x"]
+const SPEED_LABELS := ["II", "1x", "4x"]
 const REPLAY_PATH := "user://son_kosu.json"
+
+## Mantiksal cozunurluk mobil hedefe gore 1080x1920 (project.godot). Godot bunu
+## masaustu penceresine sigdirmak icin kuculttugunden, yazi boyutlari da mantiksal
+## olcege gore verilmelidir — motorun 16px varsayilani burada okunmaz kalir.
+const FONT_BASE := 34
+const FONT_TITLE := 48
+const FONT_GOAL := 38
+const TOUCH_HEIGHT := 88                ## dokunmatik icin asgari dugme yuksekligi
 
 var content: ContentDb
 var sim: Sim
@@ -21,6 +29,7 @@ var _views: Dictionary = {}             ## sim dugum id -> GraphNode
 var _ports: Dictionary = {}             ## sim dugum id -> { "in": [kaynak], "out": [kaynak] }
 var _status: Label
 var _goal: Label
+var _hint: Label
 var _speed_button: Button
 var _build_bar: HFlowContainer
 
@@ -43,67 +52,124 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	theme = _make_theme()
+
 	var root := VBoxContainer.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_theme_constant_override("separation", 0)
 	add_child(root)
 
 	# --- ust bilgi seridi
 	var header := PanelContainer.new()
-	var header_box := VBoxContainer.new()
-	header.add_child(header_box)
 	root.add_child(header)
+	var header_pad := MarginContainer.new()
+	_pad(header_pad, 20, 14)
+	header.add_child(header_pad)
+	var header_box := VBoxContainer.new()
+	header_box.add_theme_constant_override("separation", 8)
+	header_pad.add_child(header_box)
 
 	var title := Label.new()
 	title.text = content.scenario.display_name
+	title.add_theme_font_size_override("font_size", FONT_TITLE)
 	header_box.add_child(title)
 
-	_status = Label.new()
-	header_box.add_child(_status)
 	_goal = Label.new()
+	_goal.add_theme_font_size_override("font_size", FONT_GOAL)
 	header_box.add_child(_goal)
+
+	_status = Label.new()
+	_status.add_theme_color_override("font_color", Color(0.65, 0.7, 0.78))
+	header_box.add_child(_status)
 
 	# --- graf alani
 	_graph = GraphEdit.new()
 	_graph.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_graph.show_grid = true
 	_graph.right_disconnects = true
+	_graph.minimap_enabled = false          ## kucuk ekranda yer kaplamasin
+	# GraphEdit'in kendi arac cubugu tema olceginden etkilenmez ve mobil hedefte
+	# dokunulamayacak kadar kucuk kalir. Yakinlastirma zaten tekerlek/kiskac ile.
+	_graph.show_menu = false
 	_graph.connection_request.connect(_on_connection_request)
 	_graph.disconnection_request.connect(_on_disconnection_request)
 	root.add_child(_graph)
 
+	# Bos tuval hicbir sey anlatmaz: ilk adimi ekranin kendisi soylemeli.
+	_hint = Label.new()
+	_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_hint.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.68))
+	_hint.text = "Boş tuval — aşağıdaki düğmelerle tesis kur.\n\n" \
+		+ "Önce 2x Dünya Su Sevkiyatı ve 5x Güneş Paneli.\n" \
+		+ "Sonra tesislerin çıkış portundan giriş portuna\n" \
+		+ "sürükleyerek akışı bağla."
+	_graph.add_child(_hint)
+
 	# --- alt kontrol seridi
-	var footer := VBoxContainer.new()
+	var footer := PanelContainer.new()
 	root.add_child(footer)
+	var footer_pad := MarginContainer.new()
+	_pad(footer_pad, 20, 14)
+	footer.add_child(footer_pad)
+	var footer_box := VBoxContainer.new()
+	footer_box.add_theme_constant_override("separation", 10)
+	footer_pad.add_child(footer_box)
 
 	_build_bar = HFlowContainer.new()
-	footer.add_child(_build_bar)
+	_build_bar.add_theme_constant_override("h_separation", 10)
+	_build_bar.add_theme_constant_override("v_separation", 10)
+	footer_box.add_child(_build_bar)
 	for pid in content.process_order:
 		var p := content.get_process(pid)
 		var b := Button.new()
 		b.text = p.display_name
 		b.tooltip_text = _process_tooltip(p)
+		b.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
 		b.pressed.connect(_on_build_pressed.bind(pid))
 		b.set_meta("process_id", pid)
 		_build_bar.add_child(b)
 
 	var controls := HBoxContainer.new()
-	footer.add_child(controls)
+	controls.add_theme_constant_override("separation", 10)
+	footer_box.add_child(controls)
 
 	_speed_button = Button.new()
-	_speed_button.custom_minimum_size = Vector2(64, 0)
+	_speed_button.custom_minimum_size = Vector2(140, TOUCH_HEIGHT)
+	_speed_button.tooltip_text = "Duraklat / 1x / 4x"
 	_speed_button.pressed.connect(_on_speed_pressed)
 	controls.add_child(_speed_button)
 
 	var reset := Button.new()
-	reset.text = "Yeniden basla"
+	reset.text = "Yeniden başla"
+	reset.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+	reset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reset.pressed.connect(_on_reset_pressed)
 	controls.add_child(reset)
 
 	var save := Button.new()
-	save.text = "Kaydi disa aktar"
+	save.text = "Kaydı dışa aktar"
+	save.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+	save.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	save.tooltip_text = "Kosuyu replay olarak yazar: " + REPLAY_PATH
 	save.pressed.connect(_on_save_pressed)
 	controls.add_child(save)
+
+
+## Mantiksal cozunurluge gore olceklenmis taban tema.
+func _make_theme() -> Theme:
+	var t := Theme.new()
+	t.default_font_size = FONT_BASE
+	return t
+
+
+func _pad(m: MarginContainer, h: int, v: int) -> void:
+	m.add_theme_constant_override("margin_left", h)
+	m.add_theme_constant_override("margin_right", h)
+	m.add_theme_constant_override("margin_top", v)
+	m.add_theme_constant_override("margin_bottom", v)
 
 
 func _process(_delta: float) -> void:
@@ -196,7 +262,12 @@ func _add_node_view(n: Sim.SimNode) -> void:
 	var gn := GraphNode.new()
 	gn.name = "n%d" % n.id
 	gn.title = p.display_name
-	gn.position_offset = Vector2(160 * (_views.size() % 4), 200 * (_views.size() / 4))
+	# Yeni dugumler ust uste binmesin diye kaba bir izgaraya serpistirilir.
+	# Dikey ekranda iki sutun sigar; kenar boslugu birakilmazsa ilk sutun
+	# tuvalin disinda kalir. Oyuncu istedigi yere surukleyebilir — yerlesimin
+	# simulasyona hicbir etkisi yoktur.
+	var slot_index := _views.size()
+	gn.position_offset = Vector2(40 + 380 * (slot_index % 2), 40 + 340 * (slot_index / 2))
 
 	var in_res: Array[String] = []
 	var out_res: Array[String] = []
@@ -223,6 +294,7 @@ func _add_node_view(n: Sim.SimNode) -> void:
 
 	var info := Label.new()
 	info.name = "info"
+	info.add_theme_font_size_override("font_size", FONT_BASE - 6)
 	gn.add_child(info)
 
 	_graph.add_child(gn)
@@ -232,17 +304,18 @@ func _add_node_view(n: Sim.SimNode) -> void:
 
 func _refresh() -> void:
 	var v := content.scenario.victory
-	_status.text = "tick %d    enerji %d/%d Wh    hiz %s" % [
+	_status.text = "tick %d   ·   enerji %d/%d Wh   ·   hız %s" % [
 		sim.tick, sim.energy_used, sim.energy_generated, SPEED_LABELS[_speed]]
 
 	if sim.won:
 		_goal.text = "TAMAMLANDI — skor: %d tick" % sim.win_tick
 	else:
-		_goal.text = "%s: %s / %s per saat    surdurme %d/%d" % [
-			_res_name(v.resource),
+		_goal.text = "Hedef: %s / %s saatte   ·   sürdürme %d/%d" % [
 			_fmt(sim.current_rate_per_hour(), v.resource),
 			_fmt(v.rate_per_hour, v.resource),
 			sim.sustain_progress(), v.sustain_ticks]
+
+	_hint.visible = sim.nodes.is_empty()
 
 	_speed_button.text = SPEED_LABELS[_speed]
 
@@ -270,19 +343,19 @@ func _refresh() -> void:
 func _node_info(n: Sim.SimNode) -> String:
 	var p := content.get_process(n.process_id)
 	if n.state == Sim.NodeState.BUILDING:
-		return "insa ediliyor %d/%d" % [n.build_progress, p.build_ticks]
+		return "inşa ediliyor %d/%d" % [n.build_progress, p.build_ticks]
 
 	var lines: Array[String] = []
 	match n.state:
 		Sim.NodeState.RUNNING:
 			if p.is_generator():
-				lines.append("uretiyor  +%d Wh/tick" % p.energy_out_per_tick)
+				lines.append("üretiyor  +%d Wh/tick" % p.energy_out_per_tick)
 			else:
-				lines.append("calisiyor %d/%d" % [n.cycle_progress, p.cycle_ticks])
+				lines.append("çalışıyor %d/%d" % [n.cycle_progress, p.cycle_ticks])
 		Sim.NodeState.STALLED:
 			lines.append("DURDU")
 		_:
-			lines.append("bosta")
+			lines.append("boşta")
 
 	for rid in p.inputs.keys():
 		lines.append("  < %s %s" % [_res_name(rid), _fmt(int(n.buf_in.get(rid, 0)), String(rid))])
@@ -293,13 +366,13 @@ func _node_info(n: Sim.SimNode) -> String:
 
 func _process_tooltip(p: ContentDb.ProcessDef) -> String:
 	var lines: Array[String] = []
-	lines.append("%d tick insa, %d tick cevrim" % [p.build_ticks, p.cycle_ticks])
+	lines.append("%d tick inşa, %d tick çevrim" % [p.build_ticks, p.cycle_ticks])
 	for rid in p.inputs.keys():
 		lines.append("girdi  %s %s" % [_res_name(rid), _fmt(int(p.inputs[rid]), String(rid))])
 	for rid in p.outputs.keys():
-		lines.append("cikti  %s %s" % [_res_name(rid), _fmt(int(p.outputs[rid]), String(rid))])
+		lines.append("çıktı  %s %s" % [_res_name(rid), _fmt(int(p.outputs[rid]), String(rid))])
 	if p.energy_per_cycle > 0:
-		lines.append("enerji %d Wh/cevrim" % p.energy_per_cycle)
+		lines.append("enerji %d Wh/çevrim" % p.energy_per_cycle)
 	if p.energy_out_per_tick > 0:
 		lines.append("enerji +%d Wh/tick" % p.energy_out_per_tick)
 	return "\n".join(lines)
