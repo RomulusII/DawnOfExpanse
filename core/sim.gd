@@ -15,6 +15,21 @@ extends RefCounted
 
 enum ModuleState { BUILDING, IDLE, RUNNING, STALLED }
 
+## Bir modulun NEDEN durdugu. Sadece "DURDU" demek yetmez: istasyonun toplam
+## isi/guc gostergesi saglikli gorunurken bir surec yine de durabilir, cunku
+## duran surec kendi yukunu da uretmez. Sebep kaydedilmezse oyuncu bakip
+## "bozuk galiba" der — nitekim dedi.
+enum StallReason {
+	NONE,
+	INPUT,          ## girdi kaynagi yok
+	OUTPUT_FULL,    ## cikti icin depo kapasitesi yok (geri basinc)
+	POWER,          ## enerji butcesi yetmedi
+	HEAT,           ## atik isi atilamiyor (radyator yuzeyi yetmiyor)
+	BLACKOUT,       ## taban yukler bile karsilanamiyor
+	OVERHEAT,       ## taban isi bile atilamiyor
+	NO_FUEL,        ## itici yakacak yakit bulamadi
+}
+
 class StationModule extends RefCounted:
 	var id: int
 	var def_id: String
@@ -26,6 +41,7 @@ class StationModule extends RefCounted:
 	var parent_id: int = 0
 	var child_count: int = 0
 	var state: int = ModuleState.BUILDING
+	var stall_reason: int = StallReason.NONE
 	var build_progress: int = 0
 	var cycle_progress: int = 0
 	var running: bool = false
@@ -338,28 +354,30 @@ func _step_systems() -> int:
 			m.running = false
 			continue
 		if brownout or overheat:
-			m.state = ModuleState.STALLED
+			_stall(m, StallReason.BLACKOUT if brownout else StallReason.OVERHEAT)
 			continue
 
 		var p := d.process
 		if not m.running:
-			if _can_start(p):
+			var blocker := _start_blocker(p)
+			if blocker == StallReason.NONE:
 				_consume_inputs(p)
 				m.running = true
 				m.cycle_progress = 0
 			else:
-				m.state = ModuleState.STALLED
+				_stall(m, blocker)
 				continue
 
 		var need := p.energy_per_tick()
 		if need > budget:
 			power_limited = true
-			m.state = ModuleState.STALLED
+			_stall(m, StallReason.POWER)
 			continue
 		if p.heat_per_tick > heat_budget:
 			heat_limited = true
-			m.state = ModuleState.STALLED
+			_stall(m, StallReason.HEAT)
 			continue
+		m.stall_reason = StallReason.NONE
 		budget -= need
 		power_used += need
 		heat_budget -= p.heat_per_tick
@@ -391,16 +409,22 @@ func _passive_active(d: ContentDb.ModuleDef) -> bool:
 	return d.heat_reject > 0 or d.battery_capacity > 0 or d.build_slots > 0
 
 
-func _can_start(p: ContentDb.ProcessDef) -> bool:
+func _stall(m: StationModule, reason: int) -> void:
+	m.state = ModuleState.STALLED
+	m.stall_reason = reason
+
+
+## Cevrimin baslamasini ENGELLEYEN sebep; engel yoksa StallReason.NONE.
+func _start_blocker(p: ContentDb.ProcessDef) -> int:
 	for rid in p.inputs.keys():
 		if int(store.get(rid, 0)) < int(p.inputs[rid]):
-			return false
+			return StallReason.INPUT
 	# Ortak stokta yer yoksa cevrim baslamaz -> geri basinc (backpressure).
 	# Oksijen fazlasi gerilimi buradan dogar.
 	for rid in p.outputs.keys():
 		if int(store.get(rid, 0)) + int(p.outputs[rid]) > capacity_of(rid):
-			return false
-	return true
+			return StallReason.OUTPUT_FULL
+	return StallReason.NONE
 
 
 func _consume_inputs(p: ContentDb.ProcessDef) -> void:
@@ -431,11 +455,12 @@ func _step_altitude() -> void:
 			continue
 		var fuel := content.scenario.victory.resource
 		if int(store.get(fuel, 0)) < d.thrust_propellant:
-			m.state = ModuleState.STALLED
+			_stall(m, StallReason.NO_FUEL)
 			continue
 		store[fuel] = int(store.get(fuel, 0)) - d.thrust_propellant
 		altitude += d.thrust_altitude
 		m.state = ModuleState.RUNNING
+		m.stall_reason = StallReason.NONE
 
 
 func _step_victory(produced: int) -> void:

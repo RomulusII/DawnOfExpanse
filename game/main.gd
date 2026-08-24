@@ -373,11 +373,24 @@ func _refresh() -> void:
 		sim.power_used, sim.power_generated, battery_pct,
 		sim.heat_generated, sim.heat_capacity]
 
+	# Toplam gostergeler saglikli gorunurken de uretim durabilir: duran surec
+	# kendi isisini/yukunu uretmedigi icin bütçe bol gorunur. Durma sebeplerini
+	# ayrica ozetlemek sart.
 	var flags: Array[String] = []
 	if sim.brownout:
 		flags.append("KARARTMA")
 	if sim.overheat:
 		flags.append("AŞIRI ISINMA")
+	if sim.power_limited:
+		flags.append("ENERJİ YETERSİZ")
+	if sim.heat_limited:
+		flags.append("RADYATÖR YETERSİZ")
+	var stalled := 0
+	for m in sim.modules:
+		if m.state == Sim.ModuleState.STALLED:
+			stalled += 1
+	if stalled > 0:
+		flags.append("%d modül durdu" % stalled)
 	var orbit := "güneşte" if sim.sunlit else "GÖLGEDE"
 	_status.text = "tick %d   ·   %s (%d)   ·   irtifa %d km   ·   %s%s" % [
 		sim.tick, orbit, sim.ticks_to_orbit_change(),
@@ -401,7 +414,7 @@ func _module_status(m: Sim.StationModule) -> String:
 	# olmasi haber degil; hucrede yer kaplamasin.
 	var lines: Array[String] = []
 	if m.state == Sim.ModuleState.STALLED:
-		lines.append("DURDU")
+		lines.append("DURDU · " + _stall_text(m.stall_reason))
 	elif d.has_process():
 		if m.state == Sim.ModuleState.RUNNING:
 			lines.append("çalışıyor %d/%d" % [m.cycle_progress, d.process.cycle_ticks])
@@ -423,6 +436,20 @@ func _module_status(m: Sim.StationModule) -> String:
 		lines.resize(MAX_CELL_LINES)
 		lines[MAX_CELL_LINES - 1] = lines[MAX_CELL_LINES - 1] + " …"
 	return "\n".join(lines)
+
+
+## Durma sebebinin kisa karsiligi. Oyuncunun ekranda okuyup ne yapacagini
+## anlayabilmesi gerekir; "DURDU" tek basina hata gibi gorunuyor.
+func _stall_text(reason: int) -> String:
+	match reason:
+		Sim.StallReason.INPUT: return "girdi yok"
+		Sim.StallReason.OUTPUT_FULL: return "depo dolu"
+		Sim.StallReason.POWER: return "enerji yetmiyor"
+		Sim.StallReason.HEAT: return "ısı atılamıyor"
+		Sim.StallReason.BLACKOUT: return "karartma"
+		Sim.StallReason.OVERHEAT: return "aşırı ısınma"
+		Sim.StallReason.NO_FUEL: return "yakıt yok"
+		_: return "bilinmiyor"
 
 
 func _module_tooltip(d: ContentDb.ModuleDef) -> String:
