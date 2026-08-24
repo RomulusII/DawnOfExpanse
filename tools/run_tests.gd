@@ -24,9 +24,11 @@ func _initialize() -> void:
 	var failed_suites := 0
 
 	for path in SUITES:
+		# Derlenemeyen bir paket load() sonrasi null DONMEZ: kullanilamaz bir
+		# GDScript doner. Bunu yakalamazsak paket sessizce atlanir.
 		var script: GDScript = load(path)
-		if script == null:
-			print("  HATA  %s yuklenemedi" % path)
+		if script == null or not script.can_instantiate():
+			print("  HATA   %-24s derlenemedi (yukarida parse hatasi var)" % path.get_file().get_basename())
 			total_failures += 1
 			failed_suites += 1
 			continue

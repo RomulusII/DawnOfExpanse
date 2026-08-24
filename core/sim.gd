@@ -1,61 +1,86 @@
 class_name Sim
 extends RefCounted
-## [1] Deterministik tick simulasyonu.
+## [1] Deterministik tick simulasyonu — yorunge istasyonu modeli.
 ##
 ## Bu sinif motora hicbir bicimde bagimli degildir: sahne, render, girdi, dosya IO
 ## ve kayan nokta kullanmaz. Girdi = (seed, eylem listesi); cikti = (durum, skor).
 ## Ayni girdi her platformda bit-birebir ayni ciktiyi vermek zorundadir.
+##
+## MODEL: Istasyon bir izgara uzerinde modullerden olusur. Moduller portlarindan
+## birbirine tutunur. Fiziksel olarak bagli olan her sey ORTAK HATTI paylasir —
+## tek bir guc barasi, tek bir isi butcesi, tek bir madde stogu. Gercek
+## istasyonlar boyle calisir ve bu, elle kablolamayi tumden ortadan kaldirir.
+## Oksijen fazlasi gerilimi kaybolmaz: ortak stokta O2 birikir, tank kapasitesi
+## dolar, elektrolizor geri basincla durur.
 
-enum NodeState { BUILDING, IDLE, RUNNING, STALLED }
+enum ModuleState { BUILDING, IDLE, RUNNING, STALLED }
 
-## Kenarlarin varsayilan tick basina tasima kapasitesi. Dilimde tasima darbogaz
-## degildir; delta-v gecikmesi ileride edge.delay uzerinden gelecek.
-const DEFAULT_EDGE_RATE := 100 * Fixed.KG
-
-class SimNode extends RefCounted:
+class StationModule extends RefCounted:
 	var id: int
-	var process_id: String
-	var state: int = NodeState.BUILDING
+	var def_id: String
+	var x: int
+	var y: int
+	## Baglanti agaci: her modulun tam bir ebeveyni vardir (kok haric).
+	## Bitisiklik tek basina baglanti sayilmaz — boylece port butcesi kazara
+	## olusan halkalarla bozulmaz ve yapi her zaman bagli bir agac kalir.
+	var parent_id: int = 0
+	var child_count: int = 0
+	var state: int = ModuleState.BUILDING
 	var build_progress: int = 0
 	var cycle_progress: int = 0
 	var running: bool = false
 	var enabled: bool = true
-	var buf_in: Dictionary = {}     ## kaynak_id -> miktar
-	var buf_out: Dictionary = {}
 
 	func is_built() -> bool:
-		return state != NodeState.BUILDING
+		return state != ModuleState.BUILDING
 
-class SimEdge extends RefCounted:
-	var id: int
-	var from_node: int
-	var to_node: int
-	var resource: String
-	var rate: int = DEFAULT_EDGE_RATE
-	var delay: int = 0              ## delta-v gecikmesi (tick); dilimde 0
-	var moved_last: int = 0         ## sunum katmani icin: gecen tick tasinan miktar
+	func connection_count() -> int:
+		return child_count + (1 if parent_id != 0 else 0)
 
 var content: ContentDb
 var rng: DetRng
 
 var tick: int = 0
-var nodes: Array = []               ## SimNode, id sirasinda
-var edges: Array = []               ## SimEdge, id sirasinda
-var _next_node_id: int = 1
-var _next_edge_id: int = 1
+var modules: Array = []              ## StationModule, id sirasinda
+var _grid: Dictionary = {}           ## "x:y" -> modul id
+var _next_id: int = 1
+var _instance_count: Dictionary = {} ## def_id -> kurulu + insa halindeki sayi
 
-## Enerji tick basina uretilir ve tuketilir; dilimde depolama yoktur.
-var energy_generated: int = 0
-var energy_used: int = 0
+## Ortak stok: istasyon genelinde tek envanter.
+var store: Dictionary = {}           ## kaynak_id -> miktar
+var store_capacity: Dictionary = {}  ## kaynak_id -> kapasite (kurulu depolardan)
+
+## Guc hatti
+var power_generated: int = 0
+var power_used: int = 0
+var battery_charge: int = 0
+var battery_capacity: int = 0
+var brownout: bool = false
+
+## Isi hatti
+var heat_generated: int = 0
+var heat_capacity: int = 0
+var overheat: bool = false
+
+## Bu tick en az bir surec ENERJI / ISI yetmedigi icin durdu mu?
+##
+## Genel karartma ve asiri isinma bayraklari yetmez: taban yukler karsilaniyor
+## ama surecler icin artan kalmiyorsa istasyon "saglikli" gorunurken uretim
+## durur. Bu iki bayrak darbogazin gercek sebebini ayirt eder.
+var power_limited: bool = false
+var heat_limited: bool = false
+
+## Yorunge
+var altitude: int = 0
+var drag_per_tick: int = 0
+var sunlit: bool = true
 
 ## Zafer takibi
 var won: bool = false
 var win_tick: int = -1
-var _prod_window: Array[int] = []    ## son TICKS_PER_HOUR tick uretimi (zafer kaynagi)
+var _prod_window: Array[int] = []
 var _prod_window_sum: int = 0
 var _sustain: int = 0
-
-var _instance_count: Dictionary = {} ## process_id -> kurulu + insa halindeki sayi
 
 
 func _init(content_db: ContentDb) -> void:
@@ -63,99 +88,135 @@ func _init(content_db: ContentDb) -> void:
 	rng = DetRng.new(content.scenario.seed_value)
 	_prod_window.resize(Fixed.TICKS_PER_HOUR)
 	_prod_window.fill(0)
+	altitude = content.scenario.start_altitude
+	for rid in content.scenario.start_store.keys():
+		store[rid] = int(content.scenario.start_store[rid])
+	_place_root()
+	_recalc_station()
+
+
+## Oyun bos bir izgarada baslamaz: kontrol modulu merkezde hazir durur ve
+## genisleme onun portlarindan baslar.
+func _place_root() -> void:
+	var root_id := content.root_module_id()
+	if root_id == "":
+		return
+	var m := StationModule.new()
+	m.id = _next_id
+	_next_id += 1
+	m.def_id = root_id
+	m.x = 0
+	m.y = 0
+	m.state = ModuleState.IDLE
+	modules.append(m)
+	_grid[_key(0, 0)] = m.id
+	_instance_count[root_id] = 1
 
 
 # ---------------------------------------------------------------- eylemler ---
 
 ## Bir oyuncu eylemini uygular. Basarisizsa false doner ve durum degismez.
-## Eylem sozlukleri replay dosyasina oldugu gibi yazilir (meta/replay.gd).
 func apply_action(action: Dictionary) -> bool:
 	var ok := false
 	match String(action.get("type", "")):
-		"build":
-			ok = _do_build(String(action.get("process", "")))
-		"connect":
-			ok = _do_connect(int(action.get("from", 0)), int(action.get("to", 0)), String(action.get("resource", "")))
-		"disconnect":
-			ok = _do_disconnect(int(action.get("edge", 0)))
+		"attach":
+			ok = _do_attach(int(action.get("parent", 0)), String(action.get("dir", "")),
+				String(action.get("module", "")))
 		"remove":
-			ok = _do_remove(int(action.get("node", 0)))
+			ok = _do_remove(int(action.get("module", 0)))
 		"toggle":
-			ok = _do_toggle(int(action.get("node", 0)), bool(action.get("enabled", true)))
+			ok = _do_toggle(int(action.get("module", 0)), bool(action.get("enabled", true)))
 	if ok:
 		# Zafer sifir oyuncu mudahalesi gerektirir: her eylem sayaci sifirlar.
 		_sustain = 0
+		_recalc_station()
 	return ok
 
 
-func _do_build(process_id: String) -> bool:
-	var p := content.get_process(process_id)
-	if p == null:
+## Bir modulu, ebeveynin verilen yonundeki portuna tutturur.
+## Uc kosul birden saglanmalidir: ebeveynde o yonde bos port, yeni modulde
+## karsi yonde port, ve hedef hucrenin bos olmasi.
+func _do_attach(parent_id: int, dir: String, def_id: String) -> bool:
+	var parent := get_module(parent_id)
+	if parent == null or not Fixed.DIRS.has(dir):
 		return false
-	if p.max_instances >= 0 and int(_instance_count.get(process_id, 0)) >= p.max_instances:
+	var d := content.get_module(def_id)
+	if d == null or d.is_root:
 		return false
-	var n := SimNode.new()
-	n.id = _next_node_id
-	_next_node_id += 1
-	n.process_id = process_id
-	n.state = NodeState.BUILDING if p.build_ticks > 0 else NodeState.IDLE
-	nodes.append(n)
-	_instance_count[process_id] = int(_instance_count.get(process_id, 0)) + 1
+	if d.max_instances >= 0 and int(_instance_count.get(def_id, 0)) >= d.max_instances:
+		return false
+	if not can_attach(parent_id, dir, def_id):
+		return false
+
+	var m := StationModule.new()
+	m.id = _next_id
+	_next_id += 1
+	m.def_id = def_id
+	m.x = parent.x + Fixed.dir_delta_x(dir)
+	m.y = parent.y + Fixed.dir_delta_y(dir)
+	m.parent_id = parent.id
+	m.state = ModuleState.BUILDING if d.build_ticks > 0 else ModuleState.IDLE
+	parent.child_count += 1
+	modules.append(m)
+	_grid[_key(m.x, m.y)] = m.id
+	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
 	return true
 
 
-func _do_connect(from_id: int, to_id: int, resource: String) -> bool:
-	var a := get_node_by_id(from_id)
-	var b := get_node_by_id(to_id)
-	if a == null or b == null or a.id == b.id:
+func can_attach(parent_id: int, dir: String, def_id: String) -> bool:
+	var parent := get_module(parent_id)
+	var d := content.get_module(def_id)
+	if parent == null or d == null or not Fixed.DIRS.has(dir):
 		return false
-	var pa := content.get_process(a.process_id)
-	var pb := content.get_process(b.process_id)
-	if pa == null or pb == null:
+	if free_port_count(parent) <= 0:
 		return false
-	if not pa.outputs.has(resource) or not pb.inputs.has(resource):
+	var tx := parent.x + Fixed.dir_delta_x(dir)
+	var ty := parent.y + Fixed.dir_delta_y(dir)
+	return not _grid.has(_key(tx, ty))
+
+
+func free_port_count(m: StationModule) -> int:
+	return content.get_module(m.def_id).port_count - m.connection_count()
+
+
+## Bir modulun genisleyebilecegi yonler: bos portu varsa, bos komsu hucreler.
+func free_ports(module_id: int) -> Array[String]:
+	var out: Array[String] = []
+	var m := get_module(module_id)
+	if m == null or free_port_count(m) <= 0:
+		return out
+	for dir in Fixed.DIRS:
+		if not _grid.has(_key(m.x + Fixed.dir_delta_x(dir), m.y + Fixed.dir_delta_y(dir))):
+			out.append(dir)
+	return out
+
+
+## Kok modul sokulemez. Uzerine baska modul takilmis bir modul de sokulemez:
+## istasyon parcalanamaz, once uc modulleri kaldirilmalidir.
+func _do_remove(module_id: int) -> bool:
+	var m := get_module(module_id)
+	if m == null:
 		return false
-	for e in edges:
-		if e.from_node == from_id and e.to_node == to_id and e.resource == resource:
-			return false
-	var edge := SimEdge.new()
-	edge.id = _next_edge_id
-	_next_edge_id += 1
-	edge.from_node = from_id
-	edge.to_node = to_id
-	edge.resource = resource
-	edges.append(edge)
+	if content.get_module(m.def_id).is_root or m.child_count > 0:
+		return false
+
+	for i in modules.size():
+		if modules[i].id == module_id:
+			modules.remove_at(i)
+			break
+	_grid.erase(_key(m.x, m.y))
+	var parent := get_module(m.parent_id)
+	if parent != null:
+		parent.child_count -= 1
+	_instance_count[m.def_id] = int(_instance_count.get(m.def_id, 1)) - 1
 	return true
 
 
-func _do_disconnect(edge_id: int) -> bool:
-	for i in edges.size():
-		if edges[i].id == edge_id:
-			edges.remove_at(i)
-			return true
-	return false
-
-
-func _do_remove(node_id: int) -> bool:
-	for i in nodes.size():
-		if nodes[i].id == node_id:
-			var pid: String = nodes[i].process_id
-			nodes.remove_at(i)
-			_instance_count[pid] = int(_instance_count.get(pid, 1)) - 1
-			var kept: Array = []
-			for e in edges:
-				if e.from_node != node_id and e.to_node != node_id:
-					kept.append(e)
-			edges = kept
-			return true
-	return false
-
-
-func _do_toggle(node_id: int, enabled: bool) -> bool:
-	var n := get_node_by_id(node_id)
-	if n == null:
+func _do_toggle(module_id: int, enabled: bool) -> bool:
+	var m := get_module(module_id)
+	if m == null:
 		return false
-	n.enabled = enabled
+	m.enabled = enabled
 	return true
 
 
@@ -167,9 +228,11 @@ func step() -> void:
 	if won:
 		return
 	tick += 1
+	sunlit = Fixed.is_sunlit(tick)
+	_recalc_station()
 	_step_builds()
-	_step_transport()
-	var produced := _step_production()
+	var produced := _step_systems()
+	_step_altitude()
 	_step_victory(produced)
 
 
@@ -180,112 +243,199 @@ func run_ticks(count: int) -> void:
 		step()
 
 
+## Kurulu modullerden turetilen toplamlar. Her tick yeniden hesaplanir ki
+## sokme/ekleme sonrasi durum tutarsiz kalmasin.
+func _recalc_station() -> void:
+	store_capacity.clear()
+	battery_capacity = 0
+	heat_capacity = 0
+	for m in modules:
+		if not m.is_built() or not m.enabled:
+			continue
+		var d := content.get_module(m.def_id)
+		for rid in d.storage.keys():
+			store_capacity[rid] = int(store_capacity.get(rid, 0)) + int(d.storage[rid])
+		battery_capacity += d.battery_capacity
+		heat_capacity += d.heat_reject
+	battery_charge = mini(battery_charge, battery_capacity)
+	# Kapasite dusunce tasan stok kaybolur (tank sokuldu, icindeki gitti).
+	for rid in store.keys():
+		store[rid] = mini(int(store[rid]), capacity_of(rid))
+
+
+func capacity_of(resource_id: String) -> int:
+	return int(store_capacity.get(resource_id, 0))
+
+
 func _step_builds() -> void:
-	# Tersane kapasitesi: ayni anda yalnizca N insaat ilerler. Dugum id sirasi
-	# deterministik onceligi belirler.
-	var slots := content.scenario.max_concurrent_builds
-	for n in nodes:
+	# Tersane kapasitesi: ayni anda yalnizca N insaat ilerler.
+	var slots := content.scenario.base_build_slots
+	for m in modules:
+		if m.is_built() and m.enabled:
+			slots += content.get_module(m.def_id).build_slots
+	for m in modules:
 		if slots <= 0:
 			break
-		if n.state != NodeState.BUILDING:
+		if m.state != ModuleState.BUILDING:
 			continue
-		var p := content.get_process(n.process_id)
-		n.build_progress += 1
+		m.build_progress += 1
 		slots -= 1
-		if n.build_progress >= p.build_ticks:
-			n.state = NodeState.IDLE
+		if m.build_progress >= content.get_module(m.def_id).build_ticks:
+			m.state = ModuleState.IDLE
 
 
-func _step_transport() -> void:
-	for e in edges:
-		e.moved_last = 0
-		var src := get_node_by_id(e.from_node)
-		var dst := get_node_by_id(e.to_node)
-		if src == null or dst == null or not src.is_built() or not dst.is_built():
+## Guc, isi ve uretim tek fazda cozulur cunku birbirlerine bagimlidirlar.
+## Zafer kaynagindan bu tick uretilen miktari dondurur.
+func _step_systems() -> int:
+	# 1) Taban yukler ve kapasiteler
+	power_generated = 0
+	heat_generated = 0
+	var base_use := 0
+	var battery_rate := 0
+	for m in modules:
+		if not m.is_built() or not m.enabled:
 			continue
-		var available := int(src.buf_out.get(e.resource, 0))
-		if available <= 0:
-			continue
-		var dst_p := content.get_process(dst.process_id)
-		var space := dst_p.cap_for(e.resource) - int(dst.buf_in.get(e.resource, 0))
-		var amount := mini(mini(available, e.rate), maxi(space, 0))
-		if amount <= 0:
-			continue
-		src.buf_out[e.resource] = available - amount
-		dst.buf_in[e.resource] = int(dst.buf_in.get(e.resource, 0)) + amount
-		e.moved_last = amount
+		var d := content.get_module(m.def_id)
+		if sunlit:
+			power_generated += d.power_solar
+		base_use += d.power_use
+		heat_generated += d.heat_out
+		battery_rate += d.battery_rate
 
+	# 2) Guc butcesi: uretim + bataryadan bu tick cekilebilecek
+	var budget := power_generated + mini(battery_charge, battery_rate)
+	power_used = 0
+	brownout = false
+	if budget >= base_use:
+		budget -= base_use
+		power_used += base_use
+	else:
+		# Taban yuk bile karsilanamiyorsa istasyon karartmaya duser.
+		power_used += budget
+		budget = 0
+		brownout = true
 
-## Uretim fazi. Zafer kaynagindan bu tick uretilen miktari dondurur.
-func _step_production() -> int:
-	# 1) Enerji uretimi. Dilimde depolama yok: havuz her tick sifirdan dolar.
-	energy_generated = 0
-	for n in nodes:
-		if not n.is_built() or not n.enabled:
-			continue
-		var p := content.get_process(n.process_id)
-		if p.is_generator():
-			energy_generated += p.energy_out_per_tick
-	var pool := energy_generated
-	energy_used = 0
+	# 3) Isi butcesi: taban isi once atilir
+	var heat_budget := heat_capacity - heat_generated
+	overheat = heat_budget < 0
+	if overheat:
+		heat_budget = 0
 
-	# 2) Tuketiciler, dugum id sirasinda -> deterministik enerji tahsisi.
+	# 4) Surecler, modul id sirasinda -> deterministik tahsis
 	var victory_res := content.scenario.victory.resource
 	var produced := 0
-	for n in nodes:
-		if not n.is_built():
+	power_limited = false
+	heat_limited = false
+	for m in modules:
+		if not m.is_built():
 			continue
-		var p := content.get_process(n.process_id)
-		if p.is_generator():
-			n.state = NodeState.RUNNING if n.enabled else NodeState.IDLE
+		var d := content.get_module(m.def_id)
+		if not d.has_process():
+			m.state = ModuleState.RUNNING if (m.enabled and _passive_active(d)) else ModuleState.IDLE
 			continue
-		if not n.enabled:
-			n.state = NodeState.IDLE
-			n.running = false
+		if not m.enabled:
+			m.state = ModuleState.IDLE
+			m.running = false
+			continue
+		if brownout or overheat:
+			m.state = ModuleState.STALLED
 			continue
 
-		if not n.running:
-			if _can_start(n, p):
-				_consume_inputs(n, p)
-				n.running = true
-				n.cycle_progress = 0
+		var p := d.process
+		if not m.running:
+			if _can_start(p):
+				_consume_inputs(p)
+				m.running = true
+				m.cycle_progress = 0
 			else:
-				n.state = NodeState.STALLED
+				m.state = ModuleState.STALLED
 				continue
 
-		var need := Fixed.div_ceil(p.energy_per_cycle, p.cycle_ticks)
-		if need > pool:
-			n.state = NodeState.STALLED
+		var need := p.energy_per_tick()
+		if need > budget:
+			power_limited = true
+			m.state = ModuleState.STALLED
 			continue
-		pool -= need
-		energy_used += need
-		n.cycle_progress += 1
-		n.state = NodeState.RUNNING
-		if n.cycle_progress >= p.cycle_ticks:
+		if p.heat_per_tick > heat_budget:
+			heat_limited = true
+			m.state = ModuleState.STALLED
+			continue
+		budget -= need
+		power_used += need
+		heat_budget -= p.heat_per_tick
+		heat_generated += p.heat_per_tick
+		m.cycle_progress += 1
+		m.state = ModuleState.RUNNING
+		if m.cycle_progress >= p.cycle_ticks:
 			for rid in p.outputs.keys():
 				var amount := int(p.outputs[rid])
-				n.buf_out[rid] = int(n.buf_out.get(rid, 0)) + amount
+				store[rid] = int(store.get(rid, 0)) + amount
 				if rid == victory_res:
 					produced += amount
-			n.running = false
-			n.cycle_progress = 0
+			m.running = false
+			m.cycle_progress = 0
+
+	# 5) Batarya dengelemesi
+	var net := power_generated - power_used
+	if net >= 0:
+		battery_charge = mini(battery_capacity, battery_charge + mini(net, battery_rate))
+	else:
+		battery_charge = maxi(0, battery_charge + net)
 	return produced
 
 
-func _can_start(n: SimNode, p: ContentDb.ProcessDef) -> bool:
+## Sureci olmayan modullerden hangileri "calisiyor" sayilir (gosterim icin).
+func _passive_active(d: ContentDb.ModuleDef) -> bool:
+	if d.is_generator():
+		return sunlit
+	return d.heat_reject > 0 or d.battery_capacity > 0 or d.build_slots > 0
+
+
+func _can_start(p: ContentDb.ProcessDef) -> bool:
 	for rid in p.inputs.keys():
-		if int(n.buf_in.get(rid, 0)) < int(p.inputs[rid]):
+		if int(store.get(rid, 0)) < int(p.inputs[rid]):
 			return false
-	# Cikti tamponunda yer yoksa cevrim baslamaz -> geri basinc (backpressure).
+	# Ortak stokta yer yoksa cevrim baslamaz -> geri basinc (backpressure).
+	# Oksijen fazlasi gerilimi buradan dogar.
 	for rid in p.outputs.keys():
-		if int(n.buf_out.get(rid, 0)) + int(p.outputs[rid]) > p.cap_for(rid):
+		if int(store.get(rid, 0)) + int(p.outputs[rid]) > capacity_of(rid):
 			return false
 	return true
 
 
-func _consume_inputs(n: SimNode, p: ContentDb.ProcessDef) -> void:
+func _consume_inputs(p: ContentDb.ProcessDef) -> void:
 	for rid in p.inputs.keys():
-		n.buf_in[rid] = int(n.buf_in.get(rid, 0)) - int(p.inputs[rid])
+		store[rid] = int(store.get(rid, 0)) - int(p.inputs[rid])
+
+
+## Atmosferik surukleme LEO'ya ozgudur: istasyon irtifa kaybeder ve buyudukce
+## (panel/radyator alani arttikca) daha hizli kaybeder. Iticiler bunu yakit
+## yakarak telafi eder — urettigin sey ayni zamanda tukettigin sey olur.
+func _step_altitude() -> void:
+	var s := content.scenario
+	var area := s.base_drag
+	for m in modules:
+		if m.is_built():
+			area += content.get_module(m.def_id).drag_area
+	drag_per_tick = s.drag_factor * area
+	altitude = maxi(0, altitude - drag_per_tick)
+
+	for m in modules:
+		if not m.is_built() or not m.enabled:
+			continue
+		var d := content.get_module(m.def_id)
+		if d.thrust_altitude <= 0:
+			continue
+		if altitude >= s.thrust_setpoint:
+			m.state = ModuleState.IDLE
+			continue
+		var fuel := content.scenario.victory.resource
+		if int(store.get(fuel, 0)) < d.thrust_propellant:
+			m.state = ModuleState.STALLED
+			continue
+		store[fuel] = int(store.get(fuel, 0)) - d.thrust_propellant
+		altitude += d.thrust_altitude
+		m.state = ModuleState.RUNNING
 
 
 func _step_victory(produced: int) -> void:
@@ -299,7 +449,8 @@ func _step_victory(produced: int) -> void:
 	if tick < Fixed.TICKS_PER_HOUR:
 		_sustain = 0
 		return
-	if _prod_window_sum >= v.rate_per_hour:
+	# Yorungeden dusen bir istasyon basarili sayilmaz.
+	if _prod_window_sum >= v.rate_per_hour and altitude >= v.min_altitude:
 		_sustain += 1
 		if _sustain >= v.sustain_ticks:
 			won = true
@@ -310,15 +461,24 @@ func _step_victory(produced: int) -> void:
 
 # ------------------------------------------------------------- sorgulamalar ---
 
-func get_node_by_id(node_id: int) -> SimNode:
-	for n in nodes:
-		if n.id == node_id:
-			return n
+func get_module(module_id: int) -> StationModule:
+	for m in modules:
+		if m.id == module_id:
+			return m
 	return null
 
 
-func instance_count(process_id: String) -> int:
-	return int(_instance_count.get(process_id, 0))
+func module_at(x: int, y: int) -> StationModule:
+	var id: int = int(_grid.get(_key(x, y), 0))
+	return null if id == 0 else get_module(id)
+
+
+func instance_count(def_id: String) -> int:
+	return int(_instance_count.get(def_id, 0))
+
+
+func amount_of(resource_id: String) -> int:
+	return int(store.get(resource_id, 0))
 
 
 ## Son bir oyun-saatindeki zafer kaynagi uretimi (birim / saat).
@@ -330,26 +490,32 @@ func sustain_progress() -> int:
 	return _sustain
 
 
+## Yorunge dongusunde bir sonraki golge/isik gecisine kalan tick.
+func ticks_to_orbit_change() -> int:
+	var phase := tick % Fixed.ORBIT_TICKS
+	if phase < Fixed.ORBIT_SUNLIT_TICKS:
+		return Fixed.ORBIT_SUNLIT_TICKS - phase
+	return Fixed.ORBIT_TICKS - phase
+
+
+func _key(x: int, y: int) -> String:
+	return "%d:%d" % [x, y]
+
+
 ## Determinizm testleri icin durumun bit-birebir parmak izi.
 func fingerprint() -> String:
 	var parts: Array[String] = []
 	parts.append("t=%d" % tick)
-	parts.append("e=%d/%d" % [energy_used, energy_generated])
-	for n in nodes:
-		parts.append("n%d:%s:%d:%d:%d:%s:%s" % [
-			n.id, n.process_id, n.state, n.build_progress, n.cycle_progress,
-			_buf_str(n.buf_in), _buf_str(n.buf_out)])
-	for e in edges:
-		parts.append("e%d:%d>%d:%s:%d" % [e.id, e.from_node, e.to_node, e.resource, e.moved_last])
-	parts.append("w=%d:%d:%d" % [int(won), win_tick, _prod_window_sum])
-	return "|".join(parts)
-
-
-func _buf_str(buf: Dictionary) -> String:
-	var keys: Array = buf.keys()
+	parts.append("p=%d/%d b=%d" % [power_used, power_generated, battery_charge])
+	parts.append("h=%d/%d" % [heat_generated, heat_capacity])
+	parts.append("alt=%d drag=%d" % [altitude, drag_per_tick])
+	for m in modules:
+		parts.append("m%d:%s@%d,%d:%d:%d:%d" % [
+			m.id, m.def_id, m.x, m.y, m.state, m.build_progress, m.cycle_progress])
+	var keys: Array = store.keys()
 	keys.sort()
-	var out: Array[String] = []
 	for k in keys:
-		if int(buf[k]) != 0:
-			out.append("%s=%d" % [k, int(buf[k])])
-	return ",".join(out)
+		if int(store[k]) != 0:
+			parts.append("s.%s=%d" % [k, int(store[k])])
+	parts.append("w=%d:%d:%d:%d" % [int(won), win_tick, _prod_window_sum, _sustain])
+	return "|".join(parts)

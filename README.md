@@ -7,6 +7,7 @@ otonom operasyona ulaşmak için geçen süredir.
 - Konsept: [docs/00-konsept.md](docs/00-konsept.md)
 - Çerçeve kararları: [docs/01-cerceve-kararlari.md](docs/01-cerceve-kararlari.md)
 - Teknoloji ve mimari: [docs/02-teknoloji-ve-mimari.md](docs/02-teknoloji-ve-mimari.md)
+- Şafak İstasyonu modül sistemi: [docs/03-safak-istasyonu.md](docs/03-safak-istasyonu.md)
 
 ## Gereksinim
 
@@ -52,9 +53,9 @@ Sunum katmanı duman testi:
 
 ```
 [4] meta/     seed, replay kaydı, skor doğrulama
-[3] game/     GraphEdit tabanlı editör, HUD          ← platforma bağlı TEK katman
-[2] data/     süreç tanımları, oranlar (JSON)        ← veri, kod değil
-[1] core/     deterministik tick simülasyonu         ← motor tipi içermez, tamsayı aritmetik
+[3] game/     istasyon ızgarası, port düğmeleri, HUD  ← platforma bağlı TEK katman
+[2] data/     modül tanımları, oranlar (JSON)         ← veri, kod değil
+[1] core/     deterministik tick simülasyonu          ← motor tipi içermez, tamsayı aritmetik
 ```
 
 İki kural pazarlığa kapalıdır:
@@ -66,6 +67,13 @@ Sunum katmanı duman testi:
 
 ## Şu anki durum
 
-İlk dikey dilim çalışıyor: `su → elektroliz → H₂ + O₂ → yakıt deposu`.
-Referans çözüm 183 tick'te kazanır; oksijen tahliyesi olmadan zincir geri basınçla
-kilitlenir. Ayrıntı için [docs/02](docs/02-teknoloji-ve-mimari.md) §7.
+**Şafak İstasyonu** çalışıyor: alçak Dünya yörüngesinde, modül modül büyütülen bir
+istasyon. Her modülün sınırlı portu vardır; bir porta basmak oraya takılabilecek
+modülleri listeler. Fiziksel olarak bağlı her modül ortak güç/ısı/madde hattını paylaşır
+— elle kablolama yoktur.
+
+Referans çözüm (~23 modül) 203 tick'te kazanır. Beş kısıt birden bağlayıcıdır: oksijen
+fazlası, gölge döngüsü, atık ısı, enerji ve yörünge sürüklemesi. Hiçbiri süs değil —
+her birini tek başına eksiltmek koşuyu düşürür.
+
+Ayrıntı: [docs/03-safak-istasyonu.md](docs/03-safak-istasyonu.md).

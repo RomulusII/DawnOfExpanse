@@ -1,19 +1,36 @@
 {
   "_aciklama": [
-    "Dikey dilim senaryosu. Amaci oyunu gostermek degil, dort katmanin ucdan uca",
-    "calistigini kanitlamaktir (docs/02, §7).",
+    "Dikey dilim senaryosu: Safak Istasyonu, alcak Dunya yorungesi.",
     "",
-    "Tasarlanan asgari cozum: 2 sevkiyat + 2 elektrolizor + 1 depo + 1 tahliye + 5 panel.",
-    "Merkez gerilim: elektroliz 8:1 O2/H2 verir, motor 6:1 ister -> O2 birikir,",
-    "tampon dolar, geri basincla tum zincir durur. Oyuncunun bunu kesfetmesi gerekir."
+    "Tasarlanan asgari cozum (~23 modul):",
+    "  1 docking, 1 elektrolizor, 1 yakit isleme, 1 tahliye, 1 montaj,",
+    "  4 panel, 2 batarya, 2 radyator, 3 tank, 1 itici, ~5 omurga.",
+    "",
+    "Uc kisit birden baglayicidir:",
+    "  O2  — elektroliz 8:1 verir, motor 6:1 ister; fazlasi tanki doldurur ve",
+    "        geri basincla tum zinciri durdurur.",
+    "  Guc — yorungenin 35 dakikasi golgede gecer; panel tek basina yetmez,",
+    "        batarya tamponu zorunludur.",
+    "  Isi  — vakumda isi yalnizca isimayla atilir; radyator yuzeyi yetmezse",
+    "        surecler durur.",
+    "",
+    "Ayrica surukleme: istasyon buyudukce daha hizli irtifa kaybeder ve iticiler",
+    "bunu kendi urettigin yakiti yakarak telafi eder."
   ],
-  "id": "vs_bootstrap",
-  "display_name": "Faz 1 — Yörünge Bootstrap",
+  "id": "vs_safak",
+  "display_name": "Faz 1 — Şafak İstasyonu",
+  "station_name": "Şafak İstasyonu",
   "seed": 20260823,
-  "max_concurrent_builds": 2,
+  "base_build_slots": 1,
+  "start_altitude": 420000,
+  "drag_factor": 3,
+  "base_drag": 10,
+  "thrust_setpoint": 410000,
+  "start_store": { "water": 2000 },
   "victory": {
     "resource": "propellant",
-    "rate_per_hour": 80000,
-    "sustain_ticks": 60
+    "rate_per_hour": 40000,
+    "sustain_ticks": 60,
+    "min_altitude": 380000
   }
 }

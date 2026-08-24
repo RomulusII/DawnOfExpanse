@@ -5,77 +5,116 @@ extends SceneTree
 ##
 ## Amaci konsept dokumu §2'deki "tek buyuk risk"i sayisal olarak olcmek:
 ## tek bir optimal cozum mu var, yoksa birden fazla gecerli yol mu?
-## Farkli yapilandirmalarin bitis tick'lerini yan yana koyar.
+## Farkli yapilandirmalarin bitis tick'lerini ve darbogazlarini yan yana koyar.
 
 const MAX_TICKS := 800
 
 
 func _initialize() -> void:
 	var db := ContentLoader.new().load_all()
-	if not db.validate().is_empty():
-		print("icerik hatali: ", db.validate())
+	var problems := db.validate()
+	if not problems.is_empty():
+		print("icerik hatali: ", problems)
 		quit(1)
 		return
 
 	print("")
-	print("Dawn of Expanse — denge raporu   (senaryo: %s)" % db.scenario.display_name)
-	print("hedef: %d birim/saat, %d tick surdurulmus" % [
-		db.scenario.victory.rate_per_hour, db.scenario.victory.sustain_ticks])
-	print("=".repeat(72))
-	print("  %-34s %8s %10s %10s" % ["yapilandirma", "skor", "enerji", "O2 fazla"])
-	print("-".repeat(72))
+	print("Dawn of Expanse — denge raporu   (%s)" % db.scenario.display_name)
+	print("hedef: %d birim/saat, %d tick surdurulmus, irtifa >= %d m" % [
+		db.scenario.victory.rate_per_hour, db.scenario.victory.sustain_ticks,
+		db.scenario.victory.min_altitude])
+	print("=".repeat(88))
+	print("  %-30s %6s %11s %11s %8s %s" % ["yapilandirma", "skor", "guc", "isi", "irtifa", "durum"])
+	print("-".repeat(88))
 
 	_report(db, "referans cozum", SliceSolution.build(true))
-	_report(db, "tahliyesiz (O2 kilitlenmesi)", SliceSolution.build(false))
-	_report(db, "referans + 2 fazla panel", _with_extra_solar(2))
-	_report(db, "referans - 1 panel (enerji acigi)", _with_fewer_solar(1))
+	_report(db, "tahliyesiz (O2 tikanmasi)", SliceSolution.build(false))
+	_report(db, "bataryasiz (golge cokusu)", _without(db, "battery", 2))
+	_report(db, "tek radyator (isi tavani)", _without(db, "radiator", 1))
+	_report(db, "iticisiz (yorungeden dusus)", _without(db, "thruster", 1))
+	_report(db, "uc panel (enerji acigi)", _without(db, "solar", 1))
 
-	print("=".repeat(72))
+	print("=".repeat(88))
 	print("")
 	quit(0)
 
 
+## Kosuyu tick tick isletir ve darbogazi SURE BOYUNCA olcer.
+##
+## Yalnizca bitis durumuna bakmak yaniltir: surecler durunca isi de duser, o
+## yuzden asiri isinmadan olen bir kosu sonunda serin gorunur. Asil sebep,
+## kosu boyunca en cok hangi kisitin engelledigidir.
 func _report(db: ContentDb, label: String, rep: Replay) -> void:
-	var sim := Replay.execute(db, rep, MAX_TICKS)
+	var sim := Sim.new(db)
+	var idx := 0
+	var min_alt := db.scenario.victory.min_altitude
+	var o2_cycle: int = int(db.get_module("electrolyzer").process.outputs["o2"])
+	# ILK ortaya cikan kisit raporlanir. Sayimlarin en buyugunu almak yaniltir:
+	# enerji yetmeyince uretim durur, duran uretim oksijeni tiкar, tikanan zincir
+	# yakit uretmez, yakitsiz itici irtifayi koruyamaz. Hepsi ayni kokten gelir.
+	var first_cause := ""
+	var cause_tick := 0
+
+	while sim.tick < MAX_TICKS and not sim.won:
+		while idx < rep.actions.size() and int(rep.actions[idx]["tick"]) <= sim.tick:
+			sim.apply_action(rep.actions[idx]["action"])
+			idx += 1
+		sim.step()
+		if first_cause != "":
+			continue
+		# Insaat suresince taban yuk henuz karsilanamaz; ilk yorungeyi sayma.
+		if sim.tick < Fixed.ORBIT_TICKS:
+			continue
+		if sim.brownout:
+			first_cause = "KARARTMA"
+		elif sim.power_limited:
+			first_cause = "ENERJI YETMEDI"
+		elif sim.overheat:
+			first_cause = "ASIRI ISINMA"
+		elif sim.heat_limited:
+			first_cause = "ISI ATILAMADI"
+		elif sim.amount_of("o2") + o2_cycle > sim.capacity_of("o2"):
+			first_cause = "O2 TIKANDI"
+		elif sim.altitude < min_alt:
+			first_cause = "IRTIFA DUSUK"
+		if first_cause != "":
+			cause_tick = sim.tick
+
 	var score := str(sim.win_tick) if sim.won else "-"
-	var surplus := 0
-	for n in sim.nodes:
-		surplus += int(n.buf_out.get("o2", 0)) + int(n.buf_in.get("o2", 0))
-	print("  %-34s %8s %10s %10d" % [
-		label, score, "%d/%d" % [sim.energy_used, sim.energy_generated], surplus])
+	var status := "kazandi"
+	if not sim.won:
+		if first_cause == "":
+			status = "hiz yetmedi (%d)" % sim.current_rate_per_hour()
+		else:
+			status = "%s (tick %d)" % [first_cause, cause_tick]
+	print("  %-30s %6s %11s %11s %8d %s" % [
+		label, score,
+		"%d/%d" % [sim.power_used, sim.power_generated],
+		"%d/%d" % [sim.heat_generated, sim.heat_capacity],
+		sim.altitude, status])
 
 
-func _with_extra_solar(count: int) -> Replay:
-	var rep := SliceSolution.build(true)
-	for _i in count:
-		rep.actions.append({ "tick": 0, "action": { "type": "build", "process": "solar_array" } })
-	return rep
+## Referans cozumu kurar, sonra belirli turden N modulu SOKER.
+##
+## Eylem listesinden dogrudan silmek yanlis olurdu: modul id'leri atama
+## sirasina gore olustugu icin bir modulu atlamak sonraki tum id'leri kaydirir
+## ve referans yerlesimdeki ebeveyn id'leri bozulur. Kurup sokmek id'leri
+## sabit tutar; hedeflenen moduller zaten uc modulu oldugu icin sokulebilirler.
+func _without(db: ContentDb, def_id: String, count: int) -> Replay:
+	var full := SliceSolution.build(true)
 
+	var scratch := Sim.new(db)
+	for entry in full.actions:
+		scratch.apply_action(entry["action"])
+	var ids: Array[int] = []
+	for m in scratch.modules:
+		if m.def_id == def_id:
+			ids.append(m.id)
 
-## Panel sayisini azaltmak dugum id'lerini kaydirir; kenarlar da ona gore kurulur.
-func _with_fewer_solar(count: int) -> Replay:
-	var rep := Replay.new()
-	rep.scenario_id = "vs_bootstrap"
-	rep.seed_value = 20260823
-	var solar := 5 - count
-	rep.record(0, { "type": "build", "process": "water_launch" })
-	rep.record(0, { "type": "build", "process": "water_launch" })
-	for _i in solar:
-		rep.record(0, { "type": "build", "process": "solar_array" })
-	rep.record(0, { "type": "build", "process": "electrolyzer" })
-	rep.record(0, { "type": "build", "process": "electrolyzer" })
-	rep.record(0, { "type": "build", "process": "propellant_depot" })
-	rep.record(0, { "type": "build", "process": "o2_vent" })
-	var elec_a := 3 + solar
-	var elec_b := elec_a + 1
-	var depot := elec_b + 1
-	var vent := depot + 1
-	rep.record(0, { "type": "connect", "from": 1, "to": elec_a, "resource": "water" })
-	rep.record(0, { "type": "connect", "from": 2, "to": elec_b, "resource": "water" })
-	rep.record(0, { "type": "connect", "from": elec_a, "to": depot, "resource": "h2" })
-	rep.record(0, { "type": "connect", "from": elec_b, "to": depot, "resource": "h2" })
-	rep.record(0, { "type": "connect", "from": elec_a, "to": depot, "resource": "o2" })
-	rep.record(0, { "type": "connect", "from": elec_b, "to": depot, "resource": "o2" })
-	rep.record(0, { "type": "connect", "from": elec_a, "to": vent, "resource": "o2" })
-	rep.record(0, { "type": "connect", "from": elec_b, "to": vent, "resource": "o2" })
-	return rep
+	var out := Replay.new()
+	out.scenario_id = full.scenario_id
+	out.seed_value = full.seed_value
+	out.actions = full.actions.duplicate()
+	for i in mini(count, ids.size()):
+		out.record(0, { "type": "remove", "module": ids[ids.size() - 1 - i] })
+	return out

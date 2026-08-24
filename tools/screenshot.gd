@@ -28,9 +28,12 @@ func _initialize() -> void:
 func _process(_delta: float) -> bool:
 	frame += 1
 	if frame == 3 and populate:
-		for pid in ["water_launch", "water_launch", "solar_array", "electrolyzer", "propellant_depot"]:
-			main._on_build_pressed(pid)
-		main._on_connection_request(&"n1", 0, &"n4", 0)
+		# Referans cozumu kurup uretime kadar isletir: dolu bir istasyonun
+		# ekranda nasil gorundugunu kontrol etmek icin.
+		for entry in SliceSolution.build().actions:
+			main.sim.apply_action(entry["action"])
+		main.sim.run_ticks(150)
+		main._rebuild_station()
 	# Ilk kareler duzen hesaplanirken gecer; erken yakalamak yari cizilmis UI verir.
 	if frame < 12:
 		return false

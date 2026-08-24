@@ -4,8 +4,7 @@ extends SceneTree
 ##   godot --headless --path . --script res://tools/ui_smoke.gd
 ##
 ## Ekran olmadan, [3] katmaninin [1] ile sozlesmesini dogrular:
-## dugme -> insa -> GraphNode, ve GraphEdit baglanti istegi -> Sim kenari.
-## Cikis kodu: 0 = gecti.
+## port dugmesi -> modul takma -> izgara hucresi. Cikis kodu: 0 = gecti.
 
 var main: Control
 var failures: Array[String] = []
@@ -14,8 +13,7 @@ var frame := 0
 
 
 func _initialize() -> void:
-	var packed: PackedScene = load("res://game/main.tscn")
-	main = packed.instantiate()
+	main = (load("res://game/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 
 
@@ -23,50 +21,66 @@ func _process(_delta: float) -> bool:
 	frame += 1
 	if frame == 2:
 		_drive()
-	if frame < 5:
+	if frame < 6:
 		return false
 	_report()
 	return true
 
 
 func _drive() -> void:
-	# 1) Insa: dugmeye basmak hem simulasyon dugumu hem gorsel dugum yaratmali.
-	main._on_build_pressed("water_launch")
-	main._on_build_pressed("electrolyzer")
-	_check(main.sim.nodes.size() == 2, "insa eylemi simulasyon dugumu yaratmadi")
-	_check(_graph_node_count() == 2, "insa eylemi GraphNode yaratmadi")
+	# 1) Oyun bos baslamaz: kok modul hazir durur ve dort portu vardir.
+	_check(main.sim.modules.size() == 1, "kok modul yerlestirilmedi")
+	_check(main.sim.free_ports(1).size() == 4, "kok modulun dort bos portu olmali")
+	_check(_cell_count() == 1, "kok modul icin izgara hucresi olusmadi")
+	_check(_port_button_count() == 4, "kok modulun portlari icin dugme olusmadi")
 
-	# 2) Gecerli baglanti: sevkiyat (su cikisi) -> elektrolizor (su girisi)
-	main._on_connection_request(&"n1", 0, &"n2", 0)
-	_check(main.sim.edges.size() == 1, "gecerli baglanti kenar olusturmadi")
-	_check(main._graph.get_connection_list().size() == 1, "kenar gorsel olarak cizilmedi")
+	# 2) Porta modul takmak hem simulasyona hem gorunume yansimali.
+	_attach(1, "e", "truss")
+	_check(main.sim.modules.size() == 2, "takma eylemi modul yaratmadi")
+	_check(_cell_count() == 2, "takma eylemi izgara hucresi yaratmadi")
 
-	# 3) Ayni baglantiyi tekrar kurmak reddedilmeli
-	main._on_connection_request(&"n1", 0, &"n2", 0)
-	_check(main.sim.edges.size() == 1, "yinelenen baglanti kabul edildi")
+	# 3) Dolu hucreye takilamaz.
+	_check(not main.sim.can_attach(1, "e", "solar"), "dolu hucreye takma kabul edildi")
 
-	# 4) Uyusmayan kaynak reddedilmeli: elektrolizor H2 cikisi -> elektrolizor su girisi
-	main._on_build_pressed("electrolyzer")
-	main._on_connection_request(&"n2", 0, &"n3", 0)
-	_check(main.sim.edges.size() == 1, "uyusmayan kaynak baglantisi kabul edildi")
+	# 4) Tek portlu modul takildiktan sonra dallanmaz.
+	_attach(2, "e", "solar")
+	_check(main.sim.free_ports(3).is_empty(), "tek portlu modulun bos portu var")
 
-	# 5) Kopartma hem simulasyondan hem gorunumden silmeli
-	main._on_disconnection_request(&"n1", 0, &"n2", 0)
-	_check(main.sim.edges.is_empty(), "kopartma kenari silmedi")
-	_check(main._graph.get_connection_list().is_empty(), "kopartma gorsel baglantiyi silmedi")
+	# 5) Kok modul sokulemez; uzerinde modul olan modul de sokulemez.
+	_check(not main.sim.apply_action({ "type": "remove", "module": 1 }), "kok modul sokulebildi")
+	_check(not main.sim.apply_action({ "type": "remove", "module": 2 }),
+		"uzerinde modul olan omurga sokulebildi")
 
-	# 6) Her eylem replay'e tam olarak bir kez yazilmali (reddedilenler haric).
-	#    build x3 + connect x1 + disconnect x1 = 5
-	_check(main.replay.actions.size() == 5,
+	# 6) Her kabul edilen eylem replay'e tam olarak bir kez yazilmali.
+	_check(main.replay.actions.size() == 2,
 		"replay kaydi eylemlerle ortusmuyor: %d" % main.replay.actions.size())
 
+	# 7) Simulasyon ilerleyebilmeli ve yorunge dongusu isliyor olmali.
+	for _i in Fixed.ORBIT_TICKS:
+		main.sim.step()
+	_check(main.sim.tick == Fixed.ORBIT_TICKS, "simulasyon beklenen tick sayisina ulasmadi")
+	_check(main.sim.altitude < main.content.scenario.start_altitude,
+		"surukleme irtifayi hic dusurmedi")
 
-func _graph_node_count() -> int:
-	var count := 0
-	for child in main._graph.get_children():
-		if child is GraphNode:
-			count += 1
-	return count
+
+func _attach(parent_id: int, dir: String, module_id: String) -> void:
+	main._on_port_pressed(parent_id, dir)
+	# main degiskeni Control olarak tipli oldugu icin uyeleri Variant doner;
+	# ":=" ile cikarim bu projede parse hatasidir, tip acikca yazilir.
+	var index: int = main._menu_options.find(module_id)
+	if index < 0:
+		_check(false, "port menusunde '%s' yok" % module_id)
+		return
+	main._on_menu_selected(index)
+	main._rebuild_station()
+
+
+func _cell_count() -> int:
+	return main._cells.size()
+
+
+func _port_button_count() -> int:
+	return main._port_buttons.size()
 
 
 func _check(condition: bool, message: String) -> void:

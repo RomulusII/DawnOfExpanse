@@ -15,9 +15,9 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	var db := ContentDb.new()
 
 	var res_doc: Variant = _read_json(data_dir + "resources.json")
-	var proc_doc: Variant = _read_json(data_dir + "processes.json")
+	var mod_doc: Variant = _read_json(data_dir + "modules.json")
 	var scen_doc: Variant = _read_json(data_dir + "scenario.json")
-	if res_doc == null or proc_doc == null or scen_doc == null:
+	if res_doc == null or mod_doc == null or scen_doc == null:
 		return db
 
 	for entry in res_doc.get("resources", []):
@@ -32,35 +32,59 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		db.resources[r.id] = r
 		db.resource_order.append(r.id)
 
-	for entry in proc_doc.get("processes", []):
-		var p := ContentDb.ProcessDef.new()
-		p.id = String(entry.get("id", ""))
-		p.display_name = String(entry.get("display_name", p.id))
-		p.category = String(entry.get("category", "process"))
-		p.inputs = _int_map(entry.get("inputs", {}))
-		p.outputs = _int_map(entry.get("outputs", {}))
-		p.energy_per_cycle = int(entry.get("energy_per_cycle", 0))
-		p.energy_out_per_tick = int(entry.get("energy_out_per_tick", 0))
-		p.cycle_ticks = int(entry.get("cycle_ticks", 1))
-		p.build_ticks = int(entry.get("build_ticks", 0))
-		p.default_buffer = int(entry.get("default_buffer", 0))
-		p.buffer_cap = _int_map(entry.get("buffer_cap", {}))
-		p.max_instances = int(entry.get("max_instances", -1))
-		if p.id == "":
-			errors.append("processes.json: id'siz kayit")
+	for entry in mod_doc.get("modules", []):
+		var m := ContentDb.ModuleDef.new()
+		m.id = String(entry.get("id", ""))
+		m.display_name = String(entry.get("display_name", m.id))
+		m.short_name = String(entry.get("short_name", m.display_name))
+		m.category = String(entry.get("category", "core"))
+		m.description = String(entry.get("description", ""))
+		m.port_count = int(entry.get("port_count", 1))
+		m.build_ticks = int(entry.get("build_ticks", 0))
+		m.max_instances = int(entry.get("max_instances", -1))
+		m.is_root = bool(entry.get("is_root", false))
+		m.power_use = int(entry.get("power_use", 0))
+		m.power_solar = int(entry.get("power_solar", 0))
+		m.battery_capacity = int(entry.get("battery_capacity", 0))
+		m.battery_rate = int(entry.get("battery_rate", 0))
+		m.heat_out = int(entry.get("heat_out", 0))
+		m.heat_reject = int(entry.get("heat_reject", 0))
+		m.storage = _int_map(entry.get("storage", {}))
+		m.build_slots = int(entry.get("build_slots", 0))
+		m.drag_area = int(entry.get("drag_area", 0))
+		m.thrust_propellant = int(entry.get("thrust_propellant", 0))
+		m.thrust_altitude = int(entry.get("thrust_altitude", 0))
+		if entry.has("process"):
+			var p_doc: Dictionary = entry["process"]
+			var p := ContentDb.ProcessDef.new()
+			p.inputs = _int_map(p_doc.get("inputs", {}))
+			p.outputs = _int_map(p_doc.get("outputs", {}))
+			p.cycle_ticks = int(p_doc.get("cycle_ticks", 1))
+			p.energy_per_cycle = int(p_doc.get("energy_per_cycle", 0))
+			p.heat_per_tick = int(p_doc.get("heat_per_tick", 0))
+			m.process = p
+		if m.id == "":
+			errors.append("modules.json: id'siz kayit")
 			continue
-		db.processes[p.id] = p
-		db.process_order.append(p.id)
+		db.modules[m.id] = m
+		db.module_order.append(m.id)
 
 	var s := ContentDb.Scenario.new()
 	s.id = String(scen_doc.get("id", ""))
 	s.display_name = String(scen_doc.get("display_name", s.id))
+	s.station_name = String(scen_doc.get("station_name", s.display_name))
 	s.seed_value = int(scen_doc.get("seed", 0))
-	s.max_concurrent_builds = int(scen_doc.get("max_concurrent_builds", 1))
+	s.base_build_slots = int(scen_doc.get("base_build_slots", 1))
+	s.start_altitude = int(scen_doc.get("start_altitude", 0))
+	s.drag_factor = int(scen_doc.get("drag_factor", 0))
+	s.base_drag = int(scen_doc.get("base_drag", 0))
+	s.thrust_setpoint = int(scen_doc.get("thrust_setpoint", 0))
+	s.start_store = _int_map(scen_doc.get("start_store", {}))
 	var v_doc: Dictionary = scen_doc.get("victory", {})
 	s.victory.resource = String(v_doc.get("resource", ""))
 	s.victory.rate_per_hour = int(v_doc.get("rate_per_hour", 0))
 	s.victory.sustain_ticks = int(v_doc.get("sustain_ticks", 0))
+	s.victory.min_altitude = int(v_doc.get("min_altitude", 0))
 	db.scenario = s
 
 	errors.append_array(db.validate())

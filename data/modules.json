@@ -1,0 +1,209 @@
+{
+  "_aciklama": [
+    "Safak Istasyonu modul tanimlari. Tum miktarlar TAMSAYIDIR.",
+    "  kutle: mili-kg (1 kg = 1000)   enerji: Wh   irtifa: metre   1 tick = 1 dakika",
+    "",
+    "port_count: modulun kac baglantisi olabilecegi. Bir hucrenin en fazla dort",
+    "komsusu vardir. Uc modulleri (panel, radyator, tank) 1 porta sahiptir: bir kez",
+    "takilirlar ve dallanmazlar. Omurga (truss) 4 port verir — istasyonun buyumesi",
+    "omurgaya baglidir, tipki ISS'te oldugu gibi.",
+    "",
+    "Fiziksel olarak bagli her modul ORTAK HATTI paylasir: tek guc barasi, tek isi",
+    "butcesi, tek madde stogu. Elle kablolama yoktur."
+  ],
+  "modules": [
+    {
+      "id": "control",
+      "display_name": "Kontrol Modulu",
+      "short_name": "Kontrol",
+      "category": "core",
+      "description": "Ussun cekirdegi. Genisleme buradan baslar; kendi kucuk tanklari vardir.",
+      "is_root": true,
+      "port_count": 4,
+      "build_ticks": 0,
+      "max_instances": 1,
+      "power_use": 200,
+      "heat_out": 200,
+      "drag_area": 3,
+      "storage": { "water": 5000, "o2": 5000, "h2": 2000, "propellant": 5000 }
+    },
+    {
+      "id": "truss",
+      "display_name": "Yapisal Omurga",
+      "short_name": "Omurga",
+      "category": "structure",
+      "description": "Dort port saglar. Ucu modulleri dallanmadigi icin buyume omurgaya baglidir.",
+      "port_count": 4,
+      "build_ticks": 4,
+      "drag_area": 2
+    },
+    {
+      "id": "docking",
+      "display_name": "Docking Modulu",
+      "short_name": "Docking",
+      "category": "logistics",
+      "description": "Dunya sevkiyati buraya iner. Pahali ve sinirli — bootstrap fazinin bagi.",
+      "port_count": 2,
+      "build_ticks": 10,
+      "max_instances": 4,
+      "power_use": 50,
+      "heat_out": 40,
+      "drag_area": 2,
+      "process": {
+        "inputs": {},
+        "outputs": { "water": 9000 },
+        "cycle_ticks": 10,
+        "energy_per_cycle": 1000,
+        "heat_per_tick": 20
+      }
+    },
+    {
+      "id": "solar",
+      "display_name": "Gunes Paneli Dizisi",
+      "short_name": "Panel",
+      "category": "power",
+      "description": "150 kW. Golgede sifir uretir — yorungenin 35 dakikasi golgededir.",
+      "port_count": 1,
+      "build_ticks": 5,
+      "power_solar": 2500,
+      "drag_area": 6
+    },
+    {
+      "id": "battery",
+      "display_name": "Batarya Modulu",
+      "short_name": "Batarya",
+      "category": "power",
+      "description": "Golge donemini karsilar. Panelsiz enerji olmaz, bataryasiz sureklilik olmaz.",
+      "port_count": 1,
+      "build_ticks": 6,
+      "battery_capacity": 120000,
+      "battery_rate": 4000,
+      "heat_out": 30,
+      "drag_area": 2
+    },
+    {
+      "id": "radiator",
+      "display_name": "Radyator Paneli",
+      "short_name": "Radyator",
+      "category": "thermal",
+      "description": "Vakumda isi yalnizca isimayla atilir. Yuzey yetmezse surecler durur.",
+      "port_count": 1,
+      "build_ticks": 5,
+      "heat_reject": 1200,
+      "drag_area": 5
+    },
+    {
+      "id": "tank_water",
+      "display_name": "Su Tanki",
+      "short_name": "Su Tanki",
+      "category": "storage",
+      "port_count": 1,
+      "build_ticks": 6,
+      "drag_area": 2,
+      "storage": { "water": 60000 }
+    },
+    {
+      "id": "tank_gas",
+      "display_name": "Gaz Tanki",
+      "short_name": "Gaz Tanki",
+      "category": "storage",
+      "description": "Yuksek basincli O2 ve H2. Kapasite dolarsa elektrolizor geri basincla durur.",
+      "port_count": 1,
+      "build_ticks": 6,
+      "drag_area": 2,
+      "storage": { "o2": 16000, "h2": 10000 }
+    },
+    {
+      "id": "tank_cryo",
+      "display_name": "Kriyojenik Tank",
+      "short_name": "Kriyo Tank",
+      "category": "storage",
+      "description": "Sivi itki yakiti. Sogutma surekli enerji yer.",
+      "port_count": 1,
+      "build_ticks": 8,
+      "power_use": 100,
+      "heat_out": 100,
+      "drag_area": 2,
+      "storage": { "propellant": 200000 }
+    },
+    {
+      "id": "electrolyzer",
+      "display_name": "Su Elektrolizoru",
+      "short_name": "Elektroliz",
+      "category": "process",
+      "description": "9 kg su -> 1 kg H2 + 8 kg O2. ~50 kWh/kg H2 gercek degerdir. Cok isi uretir.",
+      "port_count": 2,
+      "build_ticks": 20,
+      "heat_out": 50,
+      "drag_area": 2,
+      "process": {
+        "inputs": { "water": 9000 },
+        "outputs": { "h2": 1000, "o2": 8000 },
+        "cycle_ticks": 10,
+        "energy_per_cycle": 50000,
+        "heat_per_tick": 1200
+      }
+    },
+    {
+      "id": "propellant_plant",
+      "display_name": "Yakit Isleme Unitesi",
+      "short_name": "Yakit Isleme",
+      "category": "process",
+      "description": "LOX/LH2 motorlari 6:1 karisim ister; elektroliz 8:1 verir. Fazla O2 KALIR.",
+      "port_count": 2,
+      "build_ticks": 20,
+      "heat_out": 40,
+      "drag_area": 2,
+      "process": {
+        "inputs": { "h2": 1000, "o2": 6000 },
+        "outputs": { "propellant": 7000 },
+        "cycle_ticks": 10,
+        "energy_per_cycle": 2500,
+        "heat_per_tick": 150
+      }
+    },
+    {
+      "id": "o2_vent",
+      "display_name": "Oksijen Tahliyesi",
+      "short_name": "Tahliye",
+      "category": "sink",
+      "description": "Fazla O2 icin gecici cozum. Ileride: satis, yasam destegi, karbotermal girdi.",
+      "port_count": 1,
+      "build_ticks": 4,
+      "drag_area": 1,
+      "process": {
+        "inputs": { "o2": 2000 },
+        "outputs": {},
+        "cycle_ticks": 10,
+        "energy_per_cycle": 0,
+        "heat_per_tick": 0
+      }
+    },
+    {
+      "id": "thruster",
+      "display_name": "Itici Blogu",
+      "short_name": "Itici",
+      "category": "propulsion",
+      "description": "LEO'da surukleme vardir. Irtifayi korumak yakit yakar — urettigini tuketirsin.",
+      "port_count": 1,
+      "build_ticks": 8,
+      "power_use": 20,
+      "drag_area": 1,
+      "thrust_propellant": 100,
+      "thrust_altitude": 400
+    },
+    {
+      "id": "assembler",
+      "display_name": "Montaj Tezgahi",
+      "short_name": "Montaj",
+      "category": "industry",
+      "description": "Ayni anda yurutulebilen insaat sayisini artirir.",
+      "port_count": 2,
+      "build_ticks": 12,
+      "power_use": 150,
+      "heat_out": 100,
+      "drag_area": 2,
+      "build_slots": 1
+    }
+  ]
+}
