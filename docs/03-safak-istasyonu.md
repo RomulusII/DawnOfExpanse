@@ -102,20 +102,73 @@ dört modül ve sürekli O₂ maliyeti karşılığında ARGE hızı.
 
 ---
 
-## 6. Ölçülen Denge
+## 6. İnşa Ekonomisi
+
+Modüllerin bedava olması ekonominin en zayıf yeriydi. Konsept dökümünün bütün yayı
+"her şey Dünya'dan fırlatılır → yerinde üretim" üzerine kuruludur; modüller malzeme
+yemiyorsa o yayın karşılığı yoktur.
+
+### Üç yapı taşı
+
+Üçü, üç farklı **üretim zorluğuna** karşılık gelir ve konsept dökümündeki üç kaynak
+seviyesiyle birebir örtüşür:
+
+| Yapı taşı | Ne yapar | Yerinde üretmek | Kaynak seviyesi |
+|---|---|---|---|
+| **Yapı elemanı** | Omurga, çerçeve, tank iskeleti | En kolay — dökme metal | 2. seviye (Fe-Ni) |
+| **Mekanizma** | Pompa, kompresör, valf, türbin | Orta — alaşım, rafineri şart | 2. seviye ileri |
+| **Elektronik** | Aviyonik, sensör, dönüştürücü | En zor — PGM + nadir toprak | **3. seviye** |
+
+Sonuç: yapıyı erken yerinde üretirsin, elektroniği uzun süre Dünya'dan alırsın.
+Göbek bağı tasarım zorlamadan, doğru yerde, doğru sırada kopar.
+
+### Yaşam döngüsü
+
+```
+TASARI ──"İnşa Et"──> BEKLİYOR ──malzeme geldi──> İNŞAAT ──> ÇALIŞIYOR
+```
+
+Tasarlamak bedavadır, kurmak pahalıdır. **Kısmi tedarik**: her modül *kendi* faturası
+karşılandığında başlar — aksi hâlde tek eksik elektronik bütün tasarımı dondururdu.
+
+Sökülen modülün faturası **tam iade** edilir. Skor süre olduğu için bedel zaten
+zamandır; malzemeden ayrıca kesmek "kur, sök, yeniden kur" denemelerini cezalandırır
+ve speedrun oyununda tam istenmeyen şey odur.
+
+### Sipariş → transit → dok
+
+Dünya'dan **hammadde ısmarlanamaz** — yalnızca su ve yapı taşları satılır. Sipariş
+kredi harcar, transit süresi sonunda doka iner, oradan ortak stoğa boşalır.
+
+Üç tavan birden vardır:
+
+- **Para** — sabit bütçe. Referans koşu 130.000 ₢'nin 110.400'ünü harcar.
+- **Depo** — sığmayan kargo dokta bekler ve o **liman kilitlenir**; arkadaki
+  siparişler de inemez. Depo kapasitesi bir sayı değil, zamanlama problemidir.
+- **Roket** — bir sevkiyatın taşıma kapasitesi sınırlıdır (`max_payload`).
+  "Hepsini bir kerede ısmarla" bir strateji değil, reddedilen bir istektir.
+  Parti bölmek bu yüzden bir kayıp değil, zorunluluktur.
+
+Sabit kargo ücreti (sevkiyat başına 5.000 ₢) büyük parti ısmarlamayı ödüllendirir;
+roket kapasitesi bunu sınırlar. İkisi birlikte gerçek bir lojistik kararı üretir.
+
+---
+
+## 7. Ölçülen Denge
 
 `tools/balance_report.gd` çıktısı. Her satır referans çözümden tek bir modül eksiltir:
 
 | Yapılandırma | Skor | İlk engel |
 |---|---|---|
-| **Referans çözüm (~23 modül)** | **203 tick** | — kazanır |
-| Tahliyesiz | — | O₂ tıkandı (tick 145) |
-| Bataryasız | — | Karartma (tick 145) |
-| Tek radyatör | — | Isı atılamadı (tick 90) |
-| İticisiz | — | İrtifa düşük (tick 208) |
-| Üç panel | — | Enerji yetmedi (tick 163) |
+| **Referans çözüm (~23 modül)** | **265 tick** | — kazanır |
+| Tahliyesiz | — | O₂ tıkandı (tick 172) |
+| Bataryasız | — | Karartma (tick 176) |
+| Tek radyatör | — | Isı atılamadı (tick 176) |
+| İticisiz | — | İrtifa düşük (tick 262) |
+| Üç panel | — | Karartma (tick 258) |
+| Kapasite aşan sipariş | — | Sipariş reddedildi, hiçbir modül kurulamadı |
 
-Beş kısıtın **hepsi bağlayıcı**: hiçbiri süs değil, hiçbirinin fazlası ödüllendirilmiyor.
+Altı kısıtın **hepsi bağlayıcı**: hiçbiri süs değil, hiçbirinin fazlası ödüllendirilmiyor.
 
 Raporun ilk **ortaya çıkan** kısıtı bildirdiğine dikkat: yalnızca bitiş durumuna bakmak
 yanıltır, çünkü süreçler durunca ısı da düşer ve aşırı ısınmadan ölen bir koşu sonunda
@@ -123,11 +176,12 @@ serin görünür.
 
 ---
 
-## 7. Sıradaki Adaylar
+## 8. Sıradaki Adaylar
 
 - **O₂ tahliyesi yerine satış/kullanım** — gerçek "sat mı, kullan mı" kararı
 - **İnsan yolu** — yaşam birimi + ECLSS + airlock + sığınak, ARGE hızı karşılığında
 - **Delta-v katmanı** — Ay ve NEA'ya giden transfer araçları (konsept dökümü §3)
-- **Rafineri ve 2. seviye metal** (Fe-Ni), ardından PGM
+- **Rafineri ve 2. seviye metal** (Fe-Ni) — yapı taşlarını yerinde üretmenin ön koşulu
+- **Ay tedarikçisi** — konsept dökümü §8: tarih pencereyi açar, yatırım kapıdan geçirir
 - **Görünüm** — modüller şu an renkli kutular; istasyon silueti hak ediyor
 - **Yakınlaştırma** — 23 modüllük istasyon dikey ekranda çok kaydırma gerektiriyor

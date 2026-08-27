@@ -1,36 +1,56 @@
 {
   "_aciklama": [
-    "Dikey dilim senaryosu: Safak Istasyonu, alcak Dunya yorungesi.",
+    "Dikey dilim senaryosu: Şafak İstasyonu, alçak Dünya yörüngesi.",
     "",
-    "Tasarlanan asgari cozum (~23 modul):",
-    "  1 docking, 1 elektrolizor, 1 yakit isleme, 1 tahliye, 1 montaj,",
-    "  4 panel, 2 batarya, 2 radyator, 3 tank, 1 itici, ~5 omurga.",
+    "Oyun kontrol modulu + bir dok ile baslar. Dok olmadan hicbir siparis inemez.",
+    "Dunya'dan HAMMADDE ismarlanamaz — yalnizca su ve yapi taslari satilir.",
+    "Metal zinciri ve yerinde yapi tasi uretimi ileriki fazlarin isidir.",
     "",
-    "Uc kisit birden baglayicidir:",
-    "  O2  — elektroliz 8:1 verir, motor 6:1 ister; fazlasi tanki doldurur ve",
-    "        geri basincla tum zinciri durdurur.",
-    "  Guc — yorungenin 35 dakikasi golgede gecer; panel tek basina yetmez,",
-    "        batarya tamponu zorunludur.",
-    "  Isi  — vakumda isi yalnizca isimayla atilir; radyator yuzeyi yetmezse",
-    "        surecler durur.",
-    "",
-    "Ayrica surukleme: istasyon buyudukce daha hizli irtifa kaybeder ve iticiler",
-    "bunu kendi urettigin yakiti yakarak telafi eder."
+    "Alti kisit birden baglayicidir:",
+    "  Para  — sabit butce; Dunya'ya bagimlilik dogrudan cebe yazilir.",
+    "  Depo  — kargo inecek yer bulamazsa dok kilitlenir, arkasi da bekler.",
+    "  O2    — elektroliz 8:1 verir, motor 6:1 ister; fazlasi tanki doldurur",
+    "          ve geri basincla tum zinciri durdurur.",
+    "  Guc   — yorungenin 35 dakikasi golgede; batarya tamponu zorunlu.",
+    "  Isi   — vakumda isi yalnizca isimayla atilir; radyator yetmezse durur.",
+    "  Irtifa— istasyon buyudukce daha hizli duser; itici kendi yakitini yer."
   ],
   "id": "vs_safak",
   "display_name": "Faz 1 — Şafak İstasyonu",
   "station_name": "Şafak İstasyonu",
   "seed": 20260823,
+  "start_credits": 130000,
   "base_build_slots": 1,
   "start_altitude": 420000,
   "drag_factor": 3,
   "base_drag": 10,
   "thrust_setpoint": 410000,
-  "start_store": { "water": 2000 },
+  "start_store": {
+    "water": 5000,
+    "struct": 40,
+    "mech": 8,
+    "elec": 8
+  },
+  "suppliers": [
+    {
+      "id": "earth",
+      "display_name": "Dünya",
+      "transit_ticks": 30,
+      "cargo_fee": 5000,
+      "_fiyat_birimi": "gosterim birimi basina kredi (su: kg, yapi tasi: adet)",
+      "prices": {
+        "water": 200,
+        "struct": 100,
+        "mech": 400,
+        "elec": 900
+      },
+      "max_payload": 300
+    }
+  ],
   "victory": {
     "resource": "propellant",
     "rate_per_hour": 40000,
-    "sustain_ticks": 60,
-    "min_altitude": 380000
+    "sustain_ticks": 90,
+    "min_altitude": 390000
   }
 }

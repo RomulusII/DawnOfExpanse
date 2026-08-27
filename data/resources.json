@@ -1,9 +1,71 @@
 {
-  "_aciklama": "Kaynak tanimlari. scale = kac ic birim 1 gosterim birimine esittir (Fixed.KG = 1000).",
+  "_aciklama": [
+    "Kaynak tanimlari. scale = kac ic birim 1 gosterim birimine esittir.",
+    "Kutleler mili-kg tutulur (scale 1000); yapi taslari adet sayilir (scale 1).",
+    "",
+    "Uc yapi tasi, uc farkli URETIM ZORLUGUNA karsilik gelir ve konsept",
+    "dokumundeki uc kaynak seviyesiyle birebir ortusur:",
+    "  yapi elemani -> dokme metal, basit sekillendirme   (2. seviye, Fe-Ni)",
+    "  mekanizma    -> alasim, hassas tolerans, rafineri  (2. seviye ileri)",
+    "  elektronik   -> PGM + nadir toprak, temiz oda      (3. seviye, EN GEC)",
+    "Sonuc: yapiyi erken yerinde uretirsin, elektronigi uzun sure Dunya'dan",
+    "alirsin. Gobek bagi zorlamadan, dogru yerde, dogru sirada kopar.",
+    "",
+    "payload = bir birimin kaplayacagi kargo hacmi. Roketin tasima kapasitesi",
+    "sinirlidir; bu yuzden buyuk tedarik tek seferde gelmez, parti gerektirir."
+  ],
   "resources": [
-    { "id": "water",      "display_name": "Su",        "unit": "kg", "scale": 1000 },
-    { "id": "h2",         "display_name": "Hidrojen",  "unit": "kg", "scale": 1000 },
-    { "id": "o2",         "display_name": "Oksijen",   "unit": "kg", "scale": 1000 },
-    { "id": "propellant", "display_name": "İtki Yakıtı", "unit": "kg", "scale": 1000 }
+    {
+      "id": "water",
+      "display_name": "Su",
+      "unit": "kg",
+      "scale": 1000,
+      "payload": 1
+    },
+    {
+      "id": "h2",
+      "display_name": "Hidrojen",
+      "unit": "kg",
+      "scale": 1000,
+      "payload": 1
+    },
+    {
+      "id": "o2",
+      "display_name": "Oksijen",
+      "unit": "kg",
+      "scale": 1000,
+      "payload": 1
+    },
+    {
+      "id": "propellant",
+      "display_name": "İtki Yakıtı",
+      "unit": "kg",
+      "scale": 1000,
+      "payload": 1
+    },
+    {
+      "id": "struct",
+      "display_name": "Yapı Elemanı",
+      "unit": "adet",
+      "scale": 1,
+      "is_block": true,
+      "payload": 3
+    },
+    {
+      "id": "mech",
+      "display_name": "Mekanizma",
+      "unit": "adet",
+      "scale": 1,
+      "is_block": true,
+      "payload": 5
+    },
+    {
+      "id": "elec",
+      "display_name": "Elektronik",
+      "unit": "adet",
+      "scale": 1,
+      "is_block": true,
+      "payload": 2
+    }
   ]
 }

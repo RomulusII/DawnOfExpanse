@@ -24,7 +24,8 @@ func _initialize() -> void:
 		db.scenario.victory.rate_per_hour, db.scenario.victory.sustain_ticks,
 		db.scenario.victory.min_altitude])
 	print("=".repeat(88))
-	print("  %-30s %6s %11s %11s %8s %s" % ["yapilandirma", "skor", "guc", "isi", "irtifa", "durum"])
+	print("  %-30s %6s %11s %11s %8s %8s %s" % [
+		"yapilandirma", "skor", "guc", "isi", "irtifa", "kredi", "durum"])
 	print("-".repeat(88))
 
 	_report(db, "referans cozum", SliceSolution.build(true))
@@ -33,6 +34,7 @@ func _initialize() -> void:
 	_report(db, "tek radyator (isi tavani)", _without(db, "radiator", 1))
 	_report(db, "iticisiz (yorungeden dusus)", _without(db, "thruster", 1))
 	_report(db, "uc panel (enerji acigi)", _without(db, "solar", 1))
+	_report(db, "kapasite asan siparis", _single_batch())
 
 	print("=".repeat(88))
 	print("")
@@ -87,11 +89,28 @@ func _report(db: ContentDb, label: String, rep: Replay) -> void:
 			status = "hiz yetmedi (%d)" % sim.current_rate_per_hour()
 		else:
 			status = "%s (tick %d)" % [first_cause, cause_tick]
-	print("  %-30s %6s %11s %11s %8d %s" % [
+	print("  %-30s %6s %11s %11s %8d %8d %s" % [
 		label, score,
 		"%d/%d" % [sim.power_used, sim.power_generated],
 		"%d/%d" % [sim.heat_generated, sim.heat_capacity],
-		sim.altitude, status])
+		sim.altitude, sim.credits, status])
+
+
+## Butun malzemeyi tek seferde ismarlar. Roketin tasima kapasitesi asildigi icin
+## siparis REDDEDILIR: kredi hic harcanmaz, hicbir modul kurulamaz ve istasyon
+## taban isisiyla bogulur. "Parayi verdim, hepsi gelsin" diyen oyuncunun
+## carpacagi duvar budur — parti bolmek bir kayip degil, zorunluluktur.
+func _single_batch() -> Replay:
+	var full := SliceSolution.build(true)
+	var out := Replay.new()
+	out.scenario_id = full.scenario_id
+	out.seed_value = full.seed_value
+	for entry in full.actions:
+		if String(entry["action"].get("type", "")) != "order":
+			out.actions.append(entry)
+	out.record(0, { "type": "order", "supplier": "earth",
+		"items": { "struct": 108, "mech": 25, "elec": 24, "water": 240000 } })
+	return out
 
 
 ## Referans cozumu kurar, sonra belirli turden N modulu SOKER.

@@ -72,8 +72,12 @@ istasyon. Her modülün sınırlı portu vardır; bir porta basmak oraya takıla
 modülleri listeler. Fiziksel olarak bağlı her modül ortak güç/ısı/madde hattını paylaşır
 — elle kablolama yoktur.
 
-Referans çözüm (~23 modül) 203 tick'te kazanır. Beş kısıt birden bağlayıcıdır: oksijen
-fazlası, gölge döngüsü, atık ısı, enerji ve yörünge sürüklemesi. Hiçbiri süs değil —
-her birini tek başına eksiltmek koşuyu düşürür.
+Modüller **malzeme yer**: üç yapı taşı (yapı elemanı, mekanizma, elektronik). Tasarlamak
+bedava, kurmak pahalıdır — önce tasarlarsın, "İnşa Et" dersin, malzemeyi Dünya'dan
+ısmarlarsın; sipariş transit süresi sonunda doka iner ve inşaat başlar.
+
+Referans çözüm (~23 modül) 265 tick'te kazanır. Altı kısıt birden bağlayıcıdır: oksijen
+fazlası, gölge döngüsü, atık ısı, enerji, yörünge sürüklemesi ve bütçe. Hiçbiri süs
+değil — her birini tek başına eksiltmek koşuyu düşürür.
 
 Ayrıntı: [docs/03-safak-istasyonu.md](docs/03-safak-istasyonu.md).

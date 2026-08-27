@@ -10,6 +10,8 @@ class ResourceDef extends RefCounted:
 	var display_name: String
 	var unit: String          ## Gosterim birimi, orn. "kg"
 	var scale: int = 1        ## Kac ic birim = 1 gosterim birimi
+	## Bir birimin kapladigi kargo hacmi (roket tasima kapasitesi icin).
+	var payload: int = 0
 
 ## Bir modulun icindeki donusum sureci (varsa).
 class ProcessDef extends RefCounted:
@@ -39,6 +41,15 @@ class ModuleDef extends RefCounted:
 	var build_ticks: int = 0
 	var max_instances: int = -1      ## -1 = sinirsiz
 	var is_root: bool = false        ## oyun bu modulle basliyor mu
+	var starts_built: bool = false   ## oyun basinda kurulu gelir mi
+
+	## Insa faturasi: yapi_tasi_id -> adet. Modullerin bedava olmasi ekonominin
+	## en zayif yeriydi; konsept dokumunun "Dunya'ya bagimliliktan kurtulma" yayi
+	## ancak moduller malzeme yediginde bir anlam tasir.
+	var cost: Dictionary = {}
+
+	## Kac siparisi ayni anda karsilayabilir (docking modulu icin 1).
+	var berths: int = 0
 
 	## Guc: surekli tuketim, gunes gorurken uretim, batarya.
 	var power_use: int = 0           ## Wh / tick (kurulu ve acikken daima)
@@ -68,6 +79,23 @@ class ModuleDef extends RefCounted:
 	func has_process() -> bool:
 		return process != null
 
+## Bir tedarikci: Dunya, ileride Ay (konsept dokumu §8'deki NPC piyasa aktoru).
+class SupplierDef extends RefCounted:
+	var id: String
+	var display_name: String
+	## Mesafe zamana cevrilir: siparis bu kadar tick sonra doka iner.
+	var transit_ticks: int = 0
+	## Sevkiyat basina sabit kargo ucreti — parti halinde siparisi odullendirir.
+	var cargo_fee: int = 0
+	## Bir sevkiyatin tasiyabilecegi azami kargo hacmi. Buyuk tedarik tek
+	## seferde gelmez — parti bolmek bu yuzden bir karardir, kayip degil.
+	var max_payload: int = 0
+	## kaynak_id -> GOSTERIM birimi basina kredi (su icin kg, yapi tasi icin adet).
+	var prices: Dictionary = {}
+
+	func sells(resource_id: String) -> bool:
+		return prices.has(resource_id)
+
 class Victory extends RefCounted:
 	var resource: String = ""
 	## Zafer icin gereken uretim hizi (birim / oyun-saati).
@@ -82,6 +110,7 @@ class Scenario extends RefCounted:
 	var display_name: String
 	var station_name: String = ""
 	var seed_value: int = 0
+	var start_credits: int = 0
 	var base_build_slots: int = 1    ## kontrol modulunun sagladigi taban kapasite
 	var start_altitude: int = 0      ## metre
 	var drag_factor: int = 0         ## surukleme = drag_factor * (taban + alan)
@@ -95,7 +124,50 @@ var modules: Dictionary = {}         ## id -> ModuleDef
 ## Deterministik siralama icin: Dictionary uzerinde sirali gezinme yapilmaz.
 var resource_order: Array[String] = []
 var module_order: Array[String] = []
+var suppliers: Dictionary = {}       ## id -> SupplierDef
+var supplier_order: Array[String] = []
+## Insa faturalarinda kullanilan yapi tasi kaynaklari, gosterim sirasinda.
+var block_order: Array[String] = []
 var scenario: Scenario = Scenario.new()
+
+
+func get_supplier(id: String) -> SupplierDef:
+	return suppliers.get(id, null)
+
+
+## Bir siparisin toplam bedeli: kalem bedelleri + sabit kargo ucreti.
+## Fiyatlar GOSTERIM birimi basinadir, miktarlar ic birimdedir; donusum burada
+## yapilir ki sim ile arayuz ayni sayiyi gostersin.
+func order_cost(supplier_id: String, items: Dictionary) -> int:
+	var s := get_supplier(supplier_id)
+	if s == null:
+		return -1
+	var total := s.cargo_fee
+	for rid in items.keys():
+		var amount := int(items[rid])
+		if amount <= 0:
+			continue
+		if not s.sells(rid):
+			return -1
+		var r := get_resource(rid)
+		var scale := 1 if r == null else maxi(r.scale, 1)
+		total += Fixed.div_ceil(amount * int(s.prices[rid]), scale)
+	return total
+
+
+## Bir siparisin kapladigi kargo hacmi. Roketin kapasitesi sinirli oldugu icin
+## "hepsini bir kerede ismarla" bir strateji degil, reddedilen bir istektir.
+func order_payload(items: Dictionary) -> int:
+	var total := 0
+	for rid in items.keys():
+		var amount := int(items[rid])
+		if amount <= 0:
+			continue
+		var r := get_resource(rid)
+		if r == null:
+			continue
+		total += Fixed.div_ceil(amount * r.payload, maxi(r.scale, 1))
+	return total
 
 
 func get_module(id: String) -> ModuleDef:
@@ -130,6 +202,11 @@ func validate() -> Array[String]:
 		for rid in m.storage.keys():
 			if not resources.has(rid):
 				errors.append("%s: tanimsiz depo kaynagi '%s'" % [mid, rid])
+		for rid in m.cost.keys():
+			if not resources.has(rid):
+				errors.append("%s: tanimsiz insa malzemesi '%s'" % [mid, rid])
+			elif not block_order.has(rid):
+				errors.append("%s: '%s' yapi tasi olarak isaretlenmemis" % [mid, rid])
 		if m.has_process():
 			var p := m.process
 			if p.cycle_ticks <= 0:
@@ -147,6 +224,23 @@ func validate() -> Array[String]:
 	for rid in scenario.start_store.keys():
 		if not resources.has(rid):
 			errors.append("senaryo: tanimsiz baslangic kaynagi '%s'" % rid)
+	if supplier_order.is_empty():
+		errors.append("en az bir tedarikci gerekir")
+	for sid in supplier_order:
+		for rid in suppliers[sid].prices.keys():
+			if not resources.has(rid):
+				errors.append("%s: tanimsiz satis kaynagi '%s'" % [sid, rid])
+	# Insa faturasinda gecen her yapi tasi bir yerden temin edilebilmeli;
+	# aksi halde o modul hicbir zaman kurulamaz ve oyun sessizce kitlenir.
+	for rid in block_order:
+		var available := false
+		for sid in supplier_order:
+			if suppliers[sid].sells(rid):
+				available = true
+		if not available:
+			errors.append("'%s' hicbir tedarikcide yok" % rid)
+		if not has_storage_for(rid):
+			errors.append("'%s' icin depo kapasitesi veren modul yok" % rid)
 	return errors
 
 

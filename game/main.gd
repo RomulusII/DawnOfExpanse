@@ -52,6 +52,13 @@ var _goal: Label
 var _status: Label
 var _power: Label
 var _speed_button: Button
+var _credits: Label
+var _bill: Label
+var _orders_label: Label
+var _commit_button: Button
+var _order_button: Button
+var _water_button: Button
+var _fabricate_button: Button
 var _layout_dirty := true
 var _centered := false
 
@@ -125,6 +132,68 @@ func _build_ui() -> void:
 	_menu = PopupMenu.new()
 	_menu.id_pressed.connect(_on_menu_selected)
 	add_child(_menu)
+
+	# --- tedarik paneli
+	#
+	# Tasarim bedava, insaat pahali. Oyuncu once tasarlar, sonra "Insa Et" der;
+	# fatura burada cikar ve malzeme ya siparis edilir ya yerinde uretilir.
+	var supply := PanelContainer.new()
+	root.add_child(supply)
+	var supply_pad := MarginContainer.new()
+	_pad(supply_pad, 20, 10)
+	supply.add_child(supply_pad)
+	var supply_box := VBoxContainer.new()
+	supply_box.add_theme_constant_override("separation", 6)
+	supply_pad.add_child(supply_box)
+
+	_credits = Label.new()
+	_credits.add_theme_font_size_override("font_size", FONT_GOAL)
+	supply_box.add_child(_credits)
+
+	_bill = Label.new()
+	_bill.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
+	supply_box.add_child(_bill)
+
+	var supply_row := HBoxContainer.new()
+	supply_row.add_theme_constant_override("separation", 10)
+	supply_box.add_child(supply_row)
+
+	_commit_button = Button.new()
+	_commit_button.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+	_commit_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_commit_button.tooltip_text = "Tasarımı onayla: modüller malzeme kuyruğuna girer."
+	_commit_button.pressed.connect(_on_commit_pressed)
+	supply_row.add_child(_commit_button)
+
+	_order_button = Button.new()
+	_order_button.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+	_order_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_order_button.pressed.connect(_on_order_pressed)
+	supply_row.add_child(_order_button)
+
+	var supply_row2 := HBoxContainer.new()
+	supply_row2.add_theme_constant_override("separation", 10)
+	supply_box.add_child(supply_row2)
+
+	_water_button = Button.new()
+	_water_button.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+	_water_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_water_button.pressed.connect(_on_water_pressed)
+	supply_row2.add_child(_water_button)
+
+	_fabricate_button = Button.new()
+	_fabricate_button.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+	_fabricate_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fabricate_button.text = "Otomatik Üret"
+	_fabricate_button.disabled = true
+	# Yerinde uretim 2. seviye metal zincirine baglidir; bu fazda yoktur.
+	# Dugmeyi gizlemek yerine sebebiyle gostermek oyunun yayini anlatir.
+	_fabricate_button.tooltip_text = "Yerinde üretim için rafineri gerekir — 2. seviye metal zinciri henüz yok."
+	supply_row2.add_child(_fabricate_button)
+
+	_orders_label = Label.new()
+	_orders_label.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
+	supply_box.add_child(_orders_label)
 
 	# --- alt kontrol seridi
 	var footer := PanelContainer.new()
@@ -238,6 +307,104 @@ func _on_menu_selected(index: int) -> void:
 func _on_cell_pressed(module_id: int) -> void:
 	# Uc modulunu sokmek: yalnizca uzerinde baska modul yoksa.
 	_do({ "type": "remove", "module": module_id })
+
+
+func _on_commit_pressed() -> void:
+	_do({ "type": "commit" })
+
+
+func _on_order_pressed() -> void:
+	var items := _plan_block_order()
+	if items.is_empty():
+		return
+	_do({ "type": "order", "supplier": _supplier_id(), "items": items })
+
+
+func _on_water_pressed() -> void:
+	var items := _plan_water_order()
+	if items.is_empty():
+		return
+	_do({ "type": "order", "supplier": _supplier_id(), "items": items })
+
+
+func _supplier_id() -> String:
+	# Bu fazda tek tedarikci var. Ay acildiginda burasi bir secime doner
+	# (konsept dokumu §8: tarih pencereyi acar, yatirim kapidan gecirir).
+	return content.supplier_order[0] if not content.supplier_order.is_empty() else ""
+
+
+## Eksik malzemeyi ismarlanabilir bir sevkiyata cevirir.
+##
+## Iki tavana birden uyar: DEPO bosluguna ve ROKET kapasitesine. Oyuncuyu
+## sigmayacak bir siparise birakmak, en bastaki elektroliz sasikinliginin
+## aynisini uretirdi — kargo dokta kilitli kalir ve sebebi gorunmez.
+func _plan_block_order() -> Dictionary:
+	var s := content.get_supplier(_supplier_id())
+	if s == null:
+		return {}
+	var want := sim.shortfall()
+	var items := {}
+	for rid in content.block_order:
+		var need := int(want.get(rid, 0))
+		if need <= 0:
+			continue
+		var take := mini(need, _free_space(rid))
+		if take > 0:
+			items[rid] = take
+	return _fit_payload(items, s)
+
+
+func _plan_water_order() -> Dictionary:
+	var s := content.get_supplier(_supplier_id())
+	if s == null or not s.sells("water"):
+		return {}
+	var take := _free_space("water")
+	if take <= 0:
+		return {}
+	return _fit_payload({ "water": take }, s)
+
+
+## Depoda su an bos olan yer: kapasite - stok - yoldaki siparisler.
+func _free_space(rid: String) -> int:
+	var incoming := 0
+	for o in sim.orders:
+		incoming += int(o.items.get(rid, 0))
+	return maxi(sim.capacity_of(rid) - sim.amount_of(rid) - incoming, 0)
+
+
+## Sevkiyati roketin tasima kapasitesine sigdirir: once orantili kucultur,
+## sonra artan hacmi sirayla doldurur.
+func _fit_payload(items: Dictionary, s: ContentDb.SupplierDef) -> Dictionary:
+	if s.max_payload <= 0:
+		return items
+	var total := content.order_payload(items)
+	if total <= s.max_payload:
+		return items
+
+	var scaled := {}
+	for rid in items.keys():
+		scaled[rid] = int(items[rid]) * s.max_payload / total
+	# Orantili kuculttukten sonra kalan bosluk sirayla doldurulur; boylece
+	# tabana yuvarlamadan dogan kayip geri kazanilir.
+	for rid in content.block_order + ["water"]:
+		if not scaled.has(rid):
+			continue
+		var r := content.get_resource(rid)
+		if r == null or r.payload <= 0:
+			continue
+		var room := s.max_payload - content.order_payload(scaled)
+		var step := maxi(r.scale / maxi(r.payload, 1), 1)
+		while room > 0 and int(scaled[rid]) + step <= int(items[rid]):
+			scaled[rid] = int(scaled[rid]) + step
+			if content.order_payload(scaled) > s.max_payload:
+				scaled[rid] = int(scaled[rid]) - step
+				break
+			room = s.max_payload - content.order_payload(scaled)
+	var out := {}
+	for rid in scaled.keys():
+		if int(scaled[rid]) > 0:
+			out[rid] = int(scaled[rid])
+	return out
 
 
 func _on_speed_pressed() -> void:
@@ -398,6 +565,7 @@ func _refresh() -> void:
 		"" if flags.is_empty() else "   ·   " + "  ".join(flags)]
 
 	_speed_button.text = SPEED_LABELS[_speed]
+	_refresh_supply()
 
 	for m in sim.modules:
 		var info: Label = _cell_info.get(m.id, null)
@@ -405,8 +573,98 @@ func _refresh() -> void:
 			info.text = _module_status(m)
 
 
+func _refresh_supply() -> void:
+	_credits.text = "%s ₢" % _thousands(sim.credits)
+
+	# Fatura ve eksik yan yana durur: oyuncunun neyi neden ismarladigini
+	# gormek icin baska bir ekrana gitmesi gerekmez.
+	var bill := sim.pending_bill()
+	var short := sim.shortfall()
+	var parts: Array[String] = []
+	for rid in content.block_order:
+		var r := content.get_resource(rid)
+		var missing := int(short.get(rid, 0))
+		parts.append("%s %d/%d%s" % [
+			r.display_name, sim.amount_of(rid), int(bill.get(rid, 0)),
+			"" if missing <= 0 else "  (eksik %d)" % missing])
+	_bill.text = "  ·  ".join(parts)
+
+	var planned := sim.planned_count()
+	_commit_button.text = "İnşa Et (%d)" % planned if planned > 0 else "İnşa Et"
+	_commit_button.disabled = planned == 0
+
+	var items := _plan_block_order()
+	var cost := content.order_cost(_supplier_id(), items) if not items.is_empty() else -1
+	if items.is_empty():
+		_order_button.text = "Sipariş Ver"
+		_order_button.disabled = true
+		_order_button.tooltip_text = "Eksik malzeme yok ya da depoda yer kalmadı."
+	else:
+		_order_button.text = "Sipariş — %s ₢" % _thousands(cost)
+		_order_button.disabled = cost > sim.credits
+		_order_button.tooltip_text = _order_tooltip(items, cost)
+
+	var water := _plan_water_order()
+	var water_cost := content.order_cost(_supplier_id(), water) if not water.is_empty() else -1
+	if water.is_empty():
+		_water_button.text = "Su Siparişi"
+		_water_button.disabled = true
+		_water_button.tooltip_text = "Su deposunda yer yok — önce su tankı kur."
+	else:
+		_water_button.text = "Su %s — %s ₢" % [
+			_fmt(int(water["water"]), "water"), _thousands(water_cost)]
+		_water_button.disabled = water_cost > sim.credits
+		_water_button.tooltip_text = _order_tooltip(water, water_cost)
+
+	var in_transit := 0
+	var berthed := 0
+	for o in sim.orders:
+		if o.state == Sim.OrderState.BERTHED:
+			berthed += 1
+		else:
+			in_transit += 1
+	var line := "sipariş: %d yolda · %d dokta   ·   iskele %d" % [
+		in_transit, berthed, sim.berth_total()]
+	if sim.port_locked:
+		line += "   ·   LİMAN KİLİTLİ (depo dolu)"
+	var awaiting := sim.awaiting_count()
+	if awaiting > 0:
+		line += "   ·   %d modül malzeme bekliyor" % awaiting
+	_orders_label.text = line
+
+
+func _order_tooltip(items: Dictionary, cost: int) -> String:
+	var s := content.get_supplier(_supplier_id())
+	var lines: Array[String] = []
+	for rid in items.keys():
+		lines.append("%s  %s" % [_res_name(String(rid)), _fmt(int(items[rid]), String(rid))])
+	lines.append("kargo hacmi %d/%d" % [content.order_payload(items), s.max_payload])
+	lines.append("transit %d tick · toplam %s ₢" % [s.transit_ticks, _thousands(cost)])
+	return "\n".join(lines)
+
+
+func _thousands(value: int) -> String:
+	var text := str(absi(value))
+	var out := ""
+	while text.length() > 3:
+		out = "." + text.substr(text.length() - 3) + out
+		text = text.substr(0, text.length() - 3)
+	return ("-" if value < 0 else "") + text + out
+
+
 func _module_status(m: Sim.StationModule) -> String:
 	var d := content.get_module(m.def_id)
+	if m.state == Sim.ModuleState.PLANNED:
+		return "TASARI\n" + _cost_text(d)
+	if m.state == Sim.ModuleState.AWAITING:
+		# Neyin eksik oldugunu SOYLE. "Malzeme bekliyor" tek basina, oyuncuyu
+		# neyi ismarlayacagini tahmin etmeye birakir.
+		var missing: Array[String] = []
+		for rid in d.cost.keys():
+			var lack := int(d.cost[rid]) - sim.amount_of(String(rid))
+			if lack > 0:
+				missing.append("%s %d" % [_res_name(String(rid)), lack])
+		return "BEKLİYOR\n" + ("eksik: " + ", ".join(missing) if not missing.is_empty() else _cost_text(d))
 	if m.state == Sim.ModuleState.BUILDING:
 		return "inşa %d/%d" % [m.build_progress, d.build_ticks]
 
@@ -436,6 +694,15 @@ func _module_status(m: Sim.StationModule) -> String:
 		lines.resize(MAX_CELL_LINES)
 		lines[MAX_CELL_LINES - 1] = lines[MAX_CELL_LINES - 1] + " …"
 	return "\n".join(lines)
+
+
+## Bir modulun insa faturasi, hucreye sigacak kisalikta.
+func _cost_text(d: ContentDb.ModuleDef) -> String:
+	var parts: Array[String] = []
+	for rid in content.block_order:
+		if d.cost.has(rid):
+			parts.append("%s%d" % [_res_name(rid).substr(0, 1), int(d.cost[rid])])
+	return "bedava" if parts.is_empty() else " ".join(parts)
 
 
 ## Durma sebebinin kisa karsiligi. Oyuncunun ekranda okuyup ne yapacagini

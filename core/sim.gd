@@ -13,7 +13,13 @@ extends RefCounted
 ## Oksijen fazlasi gerilimi kaybolmaz: ortak stokta O2 birikir, tank kapasitesi
 ## dolar, elektrolizor geri basincla durur.
 
-enum ModuleState { BUILDING, IDLE, RUNNING, STALLED }
+## Bir modulun yasam dongusu. Oyuncu once TASARLAR (PLANNED), sonra "Insa Et"
+## der (AWAITING); malzeme geldiginde insaat baslar (BUILDING).
+## Sira onemlidir: is_built() bunun uzerine kuruludur.
+enum ModuleState { PLANNED, AWAITING, BUILDING, IDLE, RUNNING, STALLED }
+
+## Siparisin yolculugu: yolda -> dok bekliyor -> dokta bosaltiliyor.
+enum OrderState { TRANSIT, WAITING_BERTH, BERTHED }
 
 ## Bir modulun NEDEN durdugu. Sadece "DURDU" demek yetmez: istasyonun toplam
 ## isi/guc gostergesi saglikli gorunurken bir surec yine de durabilir, cunku
@@ -40,7 +46,7 @@ class StationModule extends RefCounted:
 	## olusan halkalarla bozulmaz ve yapi her zaman bagli bir agac kalir.
 	var parent_id: int = 0
 	var child_count: int = 0
-	var state: int = ModuleState.BUILDING
+	var state: int = ModuleState.PLANNED
 	var stall_reason: int = StallReason.NONE
 	var build_progress: int = 0
 	var cycle_progress: int = 0
@@ -48,10 +54,29 @@ class StationModule extends RefCounted:
 	var enabled: bool = true
 
 	func is_built() -> bool:
-		return state != ModuleState.BUILDING
+		return state >= ModuleState.IDLE
+
+	## Malzemesi odenmis mi? Odenmemis modul sokulurse iade de olmaz.
+	func is_paid() -> bool:
+		return state >= ModuleState.BUILDING
 
 	func connection_count() -> int:
 		return child_count + (1 if parent_id != 0 else 0)
+
+class Order extends RefCounted:
+	var id: int
+	var supplier_id: String
+	var items: Dictionary = {}       ## kaynak_id -> kalan miktar
+	var cost: int = 0
+	var arrive_tick: int = 0
+	var state: int = OrderState.TRANSIT
+	var berth_module: int = 0        ## hangi dokta bagli
+
+	func remaining() -> int:
+		var total := 0
+		for rid in items.keys():
+			total += int(items[rid])
+		return total
 
 var content: ContentDb
 var rng: DetRng
@@ -65,6 +90,13 @@ var _instance_count: Dictionary = {} ## def_id -> kurulu + insa halindeki sayi
 ## Ortak stok: istasyon genelinde tek envanter.
 var store: Dictionary = {}           ## kaynak_id -> miktar
 var store_capacity: Dictionary = {}  ## kaynak_id -> kapasite (kurulu depolardan)
+
+## Ekonomi
+var credits: int = 0
+var orders: Array = []               ## Order, id sirasinda
+var _next_order_id: int = 1
+## Depo dolu oldugu icin bosaltilamayan siparis var mi (dok kilitli)?
+var port_locked: bool = false
 
 ## Guc hatti
 var power_generated: int = 0
@@ -105,28 +137,49 @@ func _init(content_db: ContentDb) -> void:
 	_prod_window.resize(Fixed.TICKS_PER_HOUR)
 	_prod_window.fill(0)
 	altitude = content.scenario.start_altitude
-	for rid in content.scenario.start_store.keys():
-		store[rid] = int(content.scenario.start_store[rid])
-	_place_root()
+	credits = content.scenario.start_credits
+	_place_start_modules()
 	_recalc_station()
+	# Baslangic stogu kapasite hesaplandiktan SONRA konur, yoksa kirpilir.
+	for rid in content.scenario.start_store.keys():
+		store[rid] = mini(int(content.scenario.start_store[rid]), capacity_of(rid))
 
 
-## Oyun bos bir izgarada baslamaz: kontrol modulu merkezde hazir durur ve
-## genisleme onun portlarindan baslar.
-func _place_root() -> void:
+## Oyun bos bir izgarada baslamaz: kontrol modulu merkezde, yaninda en az bir
+## dok hazir durur. Dok olmadan hicbir siparis inemez, yani oyun baslamaz bile.
+func _place_start_modules() -> void:
 	var root_id := content.root_module_id()
 	if root_id == "":
 		return
+	_spawn_built(root_id, 0, 0, 0)
+	var host := get_module(1)
+	for mid in content.module_order:
+		var d := content.get_module(mid)
+		if not d.starts_built or d.is_root:
+			continue
+		# Kok modulun ilk bos portuna yerlestirilir.
+		for dir in Fixed.DIRS:
+			var nx := Fixed.dir_delta_x(dir)
+			var ny := Fixed.dir_delta_y(dir)
+			if _grid.has(_key(nx, ny)) or free_port_count(host) <= 0:
+				continue
+			_spawn_built(mid, nx, ny, host.id)
+			host.child_count += 1
+			break
+
+
+func _spawn_built(def_id: String, x: int, y: int, parent_id: int) -> void:
 	var m := StationModule.new()
 	m.id = _next_id
 	_next_id += 1
-	m.def_id = root_id
-	m.x = 0
-	m.y = 0
+	m.def_id = def_id
+	m.x = x
+	m.y = y
+	m.parent_id = parent_id
 	m.state = ModuleState.IDLE
 	modules.append(m)
-	_grid[_key(0, 0)] = m.id
-	_instance_count[root_id] = 1
+	_grid[_key(x, y)] = m.id
+	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
 
 
 # ---------------------------------------------------------------- eylemler ---
@@ -142,6 +195,12 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_remove(int(action.get("module", 0)))
 		"toggle":
 			ok = _do_toggle(int(action.get("module", 0)), bool(action.get("enabled", true)))
+		"commit":
+			ok = _do_commit()
+		"order":
+			ok = _do_order(String(action.get("supplier", "")), action.get("items", {}))
+		"return_order":
+			ok = _do_return_order(int(action.get("order", 0)))
 	if ok:
 		# Zafer sifir oyuncu mudahalesi gerektirir: her eylem sayaci sifirlar.
 		_sustain = 0
@@ -171,7 +230,9 @@ func _do_attach(parent_id: int, dir: String, def_id: String) -> bool:
 	m.x = parent.x + Fixed.dir_delta_x(dir)
 	m.y = parent.y + Fixed.dir_delta_y(dir)
 	m.parent_id = parent.id
-	m.state = ModuleState.BUILDING if d.build_ticks > 0 else ModuleState.IDLE
+	# Yeni modul once TASARIDIR. Malzeme ancak "Insa Et" dendikten ve fatura
+	# karsilandiktan sonra harcanir; boylece tasarlamak bedava, kurmak pahalidir.
+	m.state = ModuleState.PLANNED
 	parent.child_count += 1
 	modules.append(m)
 	_grid[_key(m.x, m.y)] = m.id
@@ -225,6 +286,15 @@ func _do_remove(module_id: int) -> bool:
 	if parent != null:
 		parent.child_count -= 1
 	_instance_count[m.def_id] = int(_instance_count.get(m.def_id, 1)) - 1
+
+	# Yapi taslari TAM iade edilir. Skor = sure oldugu icin bedel zaten zamandir;
+	# malzemeden ayrica kesmek "kur, sok, yeniden kur" denemelerini cezalandirir
+	# ve speedrun oyununda tam istenmeyen sey odur.
+	# Not: depo kapasitesi yetmiyorsa tasan kisim kaybolur (_recalc_station kirpar).
+	if m.is_paid():
+		var d := content.get_module(m.def_id)
+		for rid in d.cost.keys():
+			store[rid] = int(store.get(rid, 0)) + int(d.cost[rid])
 	return true
 
 
@@ -234,6 +304,62 @@ func _do_toggle(module_id: int, enabled: bool) -> bool:
 		return false
 	m.enabled = enabled
 	return true
+
+
+## Tasarimi onaylar: butun PLANNED moduller malzeme kuyruguna girer.
+func _do_commit() -> bool:
+	var changed := false
+	for m in modules:
+		if m.state == ModuleState.PLANNED:
+			m.state = ModuleState.AWAITING
+			changed = true
+	return changed
+
+
+func _do_order(supplier_id: String, raw_items: Variant) -> bool:
+	var s := content.get_supplier(supplier_id)
+	if s == null or not (raw_items is Dictionary):
+		return false
+	# Kalemler deterministik sirada saklanir: sozluk sirasina guvenilmez.
+	var items := {}
+	var keys: Array = (raw_items as Dictionary).keys()
+	keys.sort()
+	for k in keys:
+		var amount := int((raw_items as Dictionary)[k])
+		if amount > 0:
+			items[String(k)] = amount
+	if items.is_empty():
+		return false
+	var cost := content.order_cost(supplier_id, items)
+	if cost < 0 or cost > credits:
+		return false
+	# Roketin tasima kapasitesi: asan siparis hic verilemez.
+	if s.max_payload > 0 and content.order_payload(items) > s.max_payload:
+		return false
+
+	credits -= cost
+	var o := Order.new()
+	o.id = _next_order_id
+	_next_order_id += 1
+	o.supplier_id = supplier_id
+	o.items = items
+	o.cost = cost
+	o.arrive_tick = tick + s.transit_ticks
+	o.state = OrderState.TRANSIT
+	orders.append(o)
+	return true
+
+
+## Inemeyen bir siparisi geri gonderir. Bedelin yarisi geri alinir — depo
+## kapasitesini yanlis planlamanin bedeli budur.
+func _do_return_order(order_id: int) -> bool:
+	for i in orders.size():
+		if orders[i].id != order_id:
+			continue
+		credits += orders[i].cost / 2
+		orders.remove_at(i)
+		return true
+	return false
 
 
 # ------------------------------------------------------------------- tick ---
@@ -246,6 +372,7 @@ func step() -> void:
 	tick += 1
 	sunlit = Fixed.is_sunlit(tick)
 	_recalc_station()
+	_step_logistics()
 	_step_builds()
 	var produced := _step_systems()
 	_step_altitude()
@@ -284,7 +411,20 @@ func capacity_of(resource_id: String) -> int:
 
 
 func _step_builds() -> void:
-	# Tersane kapasitesi: ayni anda yalnizca N insaat ilerler.
+	# 1) Malzemesi tamamlanan tasarilar insaata gecer. KISMI TEDARIK: her modul
+	#    KENDI faturasi karsilandiginda baslar. Aksi halde tek eksik elektronik
+	#    butun tasarimi dondurur ve bu can sikici olur.
+	for m in modules:
+		if m.state != ModuleState.AWAITING:
+			continue
+		var d := content.get_module(m.def_id)
+		if not _can_afford_build(d):
+			continue
+		for rid in d.cost.keys():
+			store[rid] = int(store.get(rid, 0)) - int(d.cost[rid])
+		m.state = ModuleState.BUILDING if d.build_ticks > 0 else ModuleState.IDLE
+
+	# 2) Tersane kapasitesi: ayni anda yalnizca N insaat ilerler.
 	var slots := content.scenario.base_build_slots
 	for m in modules:
 		if m.is_built() and m.enabled:
@@ -298,6 +438,76 @@ func _step_builds() -> void:
 		slots -= 1
 		if m.build_progress >= content.get_module(m.def_id).build_ticks:
 			m.state = ModuleState.IDLE
+
+
+func _can_afford_build(d: ContentDb.ModuleDef) -> bool:
+	for rid in d.cost.keys():
+		if int(store.get(rid, 0)) < int(d.cost[rid]):
+			return false
+	return true
+
+
+## Siparislerin yolculugu: transit -> dok bekleme -> bosaltma.
+##
+## Depo doluysa kargo dokta bekler ve o dok KILITLI kalir; arkadaki siparisler
+## de inemez. Depo kapasitesi boylece bir sayidan zamanlama problemine doner.
+func _step_logistics() -> void:
+	port_locked = false
+	var occupied := {}
+	for o in orders:
+		if o.state == OrderState.BERTHED:
+			occupied[o.berth_module] = true
+
+	var done: Array[int] = []
+	for o in orders:
+		if o.state == OrderState.TRANSIT:
+			if tick >= o.arrive_tick:
+				o.state = OrderState.WAITING_BERTH
+			else:
+				continue
+		if o.state == OrderState.WAITING_BERTH:
+			var berth := _find_free_berth(occupied)
+			if berth == 0:
+				continue
+			o.state = OrderState.BERTHED
+			o.berth_module = berth
+			occupied[berth] = true
+		# Bosaltma: sigan kadari aktarilir, gerisi dokta bekler.
+		var keys: Array = o.items.keys()
+		keys.sort()
+		var moved := false
+		for rid in keys:
+			var remaining := int(o.items[rid])
+			if remaining <= 0:
+				continue
+			var space := capacity_of(rid) - int(store.get(rid, 0))
+			var amount := mini(remaining, maxi(space, 0))
+			if amount <= 0:
+				continue
+			store[rid] = int(store.get(rid, 0)) + amount
+			o.items[rid] = remaining - amount
+			moved = true
+		if o.remaining() <= 0:
+			done.append(o.id)
+		elif not moved:
+			port_locked = true
+
+	for oid in done:
+		for i in orders.size():
+			if orders[i].id == oid:
+				orders.remove_at(i)
+				break
+
+
+func _find_free_berth(occupied: Dictionary) -> int:
+	for m in modules:
+		if not m.is_built() or not m.enabled:
+			continue
+		if content.get_module(m.def_id).berths <= 0:
+			continue
+		if not occupied.has(m.id):
+			return m.id
+	return 0
 
 
 ## Guc, isi ve uretim tek fazda cozulur cunku birbirlerine bagimlidirlar.
@@ -506,6 +716,58 @@ func amount_of(resource_id: String) -> int:
 	return int(store.get(resource_id, 0))
 
 
+## Onaylanmis ama henuz malzemesi gelmemis modullerin toplam faturasi.
+func pending_bill() -> Dictionary:
+	var bill := {}
+	for m in modules:
+		if m.state != ModuleState.AWAITING:
+			continue
+		var d := content.get_module(m.def_id)
+		for rid in d.cost.keys():
+			bill[rid] = int(bill.get(rid, 0)) + int(d.cost[rid])
+	return bill
+
+
+## Faturanin stokla karsilanamayan kismi — siparis dugmesi bunu ismarlar.
+## Yolda olan siparisler de dusulur, yoksa oyuncu ayni malzemeyi iki kez alir.
+func shortfall() -> Dictionary:
+	var need := pending_bill()
+	for o in orders:
+		for rid in o.items.keys():
+			if need.has(rid):
+				need[rid] = int(need[rid]) - int(o.items[rid])
+	var out := {}
+	for rid in content.block_order:
+		var missing := int(need.get(rid, 0)) - int(store.get(rid, 0))
+		if missing > 0:
+			out[rid] = missing
+	return out
+
+
+func planned_count() -> int:
+	var n := 0
+	for m in modules:
+		if m.state == ModuleState.PLANNED:
+			n += 1
+	return n
+
+
+func awaiting_count() -> int:
+	var n := 0
+	for m in modules:
+		if m.state == ModuleState.AWAITING:
+			n += 1
+	return n
+
+
+func berth_total() -> int:
+	var n := 0
+	for m in modules:
+		if m.is_built() and m.enabled:
+			n += content.get_module(m.def_id).berths
+	return n
+
+
 ## Son bir oyun-saatindeki zafer kaynagi uretimi (birim / saat).
 func current_rate_per_hour() -> int:
 	return _prod_window_sum
@@ -534,6 +796,14 @@ func fingerprint() -> String:
 	parts.append("p=%d/%d b=%d" % [power_used, power_generated, battery_charge])
 	parts.append("h=%d/%d" % [heat_generated, heat_capacity])
 	parts.append("alt=%d drag=%d" % [altitude, drag_per_tick])
+	parts.append("cr=%d lock=%d" % [credits, int(port_locked)])
+	for o in orders:
+		var okeys: Array = o.items.keys()
+		okeys.sort()
+		var items: Array[String] = []
+		for k in okeys:
+			items.append("%s=%d" % [k, int(o.items[k])])
+		parts.append("o%d:%s:%d:%d:%s" % [o.id, o.supplier_id, o.state, o.arrive_tick, ",".join(items)])
 	for m in modules:
 		parts.append("m%d:%s@%d,%d:%d:%d:%d" % [
 			m.id, m.def_id, m.x, m.y, m.state, m.build_progress, m.cycle_progress])

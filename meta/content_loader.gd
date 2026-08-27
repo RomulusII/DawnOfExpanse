@@ -26,11 +26,14 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		r.display_name = String(entry.get("display_name", r.id))
 		r.unit = String(entry.get("unit", ""))
 		r.scale = int(entry.get("scale", 1))
+		r.payload = int(entry.get("payload", 0))
 		if r.id == "":
 			errors.append("resources.json: id'siz kayit")
 			continue
 		db.resources[r.id] = r
 		db.resource_order.append(r.id)
+		if bool(entry.get("is_block", false)):
+			db.block_order.append(r.id)
 
 	for entry in mod_doc.get("modules", []):
 		var m := ContentDb.ModuleDef.new()
@@ -43,6 +46,9 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.build_ticks = int(entry.get("build_ticks", 0))
 		m.max_instances = int(entry.get("max_instances", -1))
 		m.is_root = bool(entry.get("is_root", false))
+		m.starts_built = bool(entry.get("starts_built", false))
+		m.cost = _int_map(entry.get("cost", {}))
+		m.berths = int(entry.get("berths", 0))
 		m.power_use = int(entry.get("power_use", 0))
 		m.power_solar = int(entry.get("power_solar", 0))
 		m.battery_capacity = int(entry.get("battery_capacity", 0))
@@ -74,6 +80,20 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	s.display_name = String(scen_doc.get("display_name", s.id))
 	s.station_name = String(scen_doc.get("station_name", s.display_name))
 	s.seed_value = int(scen_doc.get("seed", 0))
+	s.start_credits = int(scen_doc.get("start_credits", 0))
+	for entry in scen_doc.get("suppliers", []):
+		var sup := ContentDb.SupplierDef.new()
+		sup.id = String(entry.get("id", ""))
+		sup.display_name = String(entry.get("display_name", sup.id))
+		sup.transit_ticks = int(entry.get("transit_ticks", 0))
+		sup.cargo_fee = int(entry.get("cargo_fee", 0))
+		sup.max_payload = int(entry.get("max_payload", 0))
+		sup.prices = _int_map(entry.get("prices", {}))
+		if sup.id == "":
+			errors.append("scenario.json: id'siz tedarikci")
+			continue
+		db.suppliers[sup.id] = sup
+		db.supplier_order.append(sup.id)
 	s.base_build_slots = int(scen_doc.get("base_build_slots", 1))
 	s.start_altitude = int(scen_doc.get("start_altitude", 0))
 	s.drag_factor = int(scen_doc.get("drag_factor", 0))
