@@ -43,6 +43,8 @@ Sabit tick'li simülasyon; oyuncu **duraklat / 1x / 4x** ile kontrol eder.
 Refleks gerektirmez, tur tabanlı da değildir — "kur, akışı izle, darboğazı düzelt".
 
 ### K3 — Ortam: Mobil tasarım hedefi, masaüstünde geliştirme
+> **DEĞİŞTİ — bkz. `04-kapsam-revizyonu.md`.** Oturum uzunluğu 8–15 dk değil, birkaç
+> saattir. Mobil dikey ekran hedefi de bu yüzden yeniden açıldı (docs/04 §2.3).
 - **Tasarım hedefi:** mobil dikey ekran, tek elle oynanabilir, **8–15 dk** oturum.
 - **Geliştirme/ilk çalışan sürüm:** masaüstü (hızlı iterasyon, cihaz derdi yok).
 - **Yayın:** tek kod tabanından sonradan iOS/Android paketleme.
@@ -50,6 +52,8 @@ Refleks gerektirmez, tur tabanlı da değildir — "kur, akışı izle, darboğa
   geliştirme ortamıdır, ayrı bir tasarım hedefi değildir.
 
 ### K4 — Kapsam: Tek koşu speedrun + seed'ler
+> **DEĞİŞTİ — bkz. `04-kapsam-revizyonu.md`.** Oyuncu tek istasyonda kalmaz; Şafak
+> İstasyonu 1. fazdır, sonra başka istasyonlar ve madenler gelir.
 - Her koşu bağımsız ve 8–15 dk.
 - Koşular arası **kalıcı ilerleme yok** (meta tech tree yok, roguelite yok).
 - Tekrar oynanabilirlik: **rastgele/haftalık seed** + liderlik tablosu.

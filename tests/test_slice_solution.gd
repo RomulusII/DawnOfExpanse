@@ -9,7 +9,8 @@ const MAX_TICKS := 600
 
 
 func expected_stages() -> Array[String]:
-	return ["referans_cozum", "o2_kilitlenmesi", "golge_dongusu", "port_butcesi"]
+	return ["referans_cozum", "o2_kilitlenmesi", "golge_dongusu", "port_butcesi",
+		"zincir_siniri"]
 
 
 func run() -> void:
@@ -17,6 +18,7 @@ func run() -> void:
 	_test_without_vent_it_deadlocks()
 	_test_eclipse_is_real()
 	_test_port_budget_is_binding()
+	_test_chain_limit_is_binding()
 
 
 func _test_reference_solution_wins() -> void:
@@ -84,8 +86,9 @@ func _test_eclipse_is_real() -> void:
 
 
 func _test_port_budget_is_binding() -> void:
-	# Uc modulleri (panel, tank, radyator) tek portludur: takildiktan sonra
-	# uzerlerine bir sey eklenemez. Buyume omurgaya bagli olmali.
+	# Uc modulleri (panel, tank, radyator) DOGRUSALDIR: yalnizca geldikleri
+	# yonun karsisina uzarlar. Yana dallanma omurganin ayricaligidir; boylece
+	# kollar duz kalir ve buyume omurga odemeyi gerektirir.
 	var db := ContentLoader.new().load_all()
 	var sim := Sim.new(db)
 	for entry in SliceSolution.build().actions:
@@ -97,9 +100,14 @@ func _test_port_budget_is_binding() -> void:
 			solar_id = m.id
 			break
 	gte(solar_id, 1, "referans cozumde panel bulunamadi")
-	check(sim.free_ports(solar_id).is_empty(), "tek portlu panelin bos portu var")
-	check(not sim.apply_action({ "type": "attach", "parent": solar_id, "dir": "n", "module": "truss" }),
-		"tek portlu modulun uzerine baglanti kabul edildi")
+
+	# Bu panel omurganin kuzeyine takilidir; tek acik yonu kuzey olmalidir.
+	eq(sim.free_ports(solar_id).size(), 1, "dogrusal modulun birden fazla acik yonu var")
+	check(sim.free_ports(solar_id).has("n"), "dogrusal modul geldigi yonun karsisina uzamiyor")
+	check(not sim.apply_action({ "type": "attach", "parent": solar_id, "dir": "e", "module": "truss" }),
+		"dogrusal modul yana dallandi")
+	check(sim.apply_action({ "type": "attach", "parent": solar_id, "dir": "n", "module": "solar" }),
+		"dogrusal modulun karsi portu baglanti kabul etmedi")
 
 	# Kok modul sokulemez, uzerine modul takilmis modul de sokulemez.
 	check(not sim.apply_action({ "type": "remove", "module": SliceSolution.CONTROL }),
@@ -107,3 +115,31 @@ func _test_port_budget_is_binding() -> void:
 	check(not sim.apply_action({ "type": "remove", "module": SliceSolution.TRUSS_W1 }),
 		"uzerinde modul olan omurga sokulebildi — istasyon parcalanabilir")
 	stage_done("port_butcesi")
+
+
+func _test_chain_limit_is_binding() -> void:
+	# Dogrusal modul sinirsiz uzayamaz: tek bir omurga portundan bitimsiz panel
+	# dizisi cikabilseydi port butcesi anlamini yitirirdi.
+	var db := ContentLoader.new().load_all()
+	var sim := Sim.new(db)
+	for entry in SliceSolution.build().actions:
+		sim.apply_action(entry["action"])
+
+	var limit := db.get_module("solar").max_chain
+	gte(limit, 1, "panel icin zincir siniri tanimlanmamis")
+
+	var tip := 0
+	for m in sim.modules:
+		if m.def_id == "solar":
+			tip = m.id
+			break
+	gte(tip, 1, "referans cozumde panel bulunamadi")
+
+	# Referans cozumdeki panel zincirin ilk halkasi; siniri dolduracak kadar uzat.
+	for link in range(2, limit + 1):
+		check(sim.apply_action({ "type": "attach", "parent": tip, "dir": "n", "module": "solar" }),
+			"zincir sinirindan once panel eklenemedi (halka %d/%d)" % [link, limit])
+		tip = sim.modules[sim.modules.size() - 1].id
+	check(not sim.apply_action({ "type": "attach", "parent": tip, "dir": "n", "module": "solar" }),
+		"zincir siniri asildi: %d halkadan fazlasi kabul edildi" % limit)
+	stage_done("zincir_siniri")

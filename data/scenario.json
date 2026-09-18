@@ -40,6 +40,7 @@
       "_fiyat_birimi": "gosterim birimi basina kredi (su: kg, yapi tasi: adet)",
       "prices": {
         "water": 200,
+        "propellant": 450,
         "struct": 100,
         "mech": 400,
         "elec": 900

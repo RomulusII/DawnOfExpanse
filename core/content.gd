@@ -20,6 +20,9 @@ class ProcessDef extends RefCounted:
 	var cycle_ticks: int = 1
 	var energy_per_cycle: int = 0    ## Wh
 	var heat_per_tick: int = 0       ## calisirken uretilen atik isi
+	## Cevrim tamamlaninca kasaya giren kredi. Yorungede uretileni yerinde
+	## satmanin karsiligi: kaynak stoktan cikar, para stoga girmez.
+	var credits_per_cycle: int = 0
 
 	func energy_per_tick() -> int:
 		return Fixed.div_ceil(energy_per_cycle, cycle_ticks)
@@ -37,6 +40,12 @@ class ModuleDef extends RefCounted:
 	## hucrenin en fazla dort komsusu oldugu icin ust sinir dorttur.
 	## 1 = uc modulu (bir kez takilir, dallanmaz), 4 = tam dagitim noktasi.
 	var port_count: int = 1
+	## Dogrusal modul: yalnizca ebeveynden gelen yonun KARSISINA uzayabilir.
+	## Dallanma omurganin ve cok portlu modullerin isidir; guc/isi kollari
+	## boylece duz kalir ve yerlesim okunabilir olur.
+	var linear: bool = false
+	## Ayni tipten en fazla kac modul arka arkaya dizilebilir (0 = sinirsiz).
+	var max_chain: int = 0
 
 	var build_ticks: int = 0
 	var max_instances: int = -1      ## -1 = sinirsiz
@@ -50,6 +59,13 @@ class ModuleDef extends RefCounted:
 
 	## Kac siparisi ayni anda karsilayabilir (docking modulu icin 1).
 	var berths: int = 0
+	## Calisirken bir iskele isgal eder. Satis bedava degildir: tanker
+	## yanasirken gelen kargo bekler — gelir, lojistigin kitligiyla odenir.
+	var needs_berth: bool = false
+	## Kurulabilmesi icin istasyonda BULUNMASI gereken modul (bos = kosulsuz).
+	## Romorkor bir arac, modul degil: tezgahta imal edilir. Tezgaha bitisik
+	## olmasi gerekmez — tezgahin var olmasi yeter, arac sonra yanasir.
+	var requires_module: String = ""
 
 	## Guc: surekli tuketim, gunes gorurken uretim, batarya.
 	var power_use: int = 0           ## Wh / tick (kurulu ve acikken daima)
@@ -197,6 +213,12 @@ func validate() -> Array[String]:
 			errors.append("%s: en az bir port gerekir" % mid)
 		if m.port_count > Fixed.DIRS.size():
 			errors.append("%s: bir hucrenin dortten fazla komsusu olamaz" % mid)
+		if m.linear and m.port_count > 2:
+			errors.append("%s: dogrusal modul ikiden fazla port tasiyamaz" % mid)
+		if m.max_chain < 0:
+			errors.append("%s: max_chain negatif olamaz" % mid)
+		if m.requires_module != "" and not modules.has(m.requires_module):
+			errors.append("%s: tanimsiz on kosul modulu '%s'" % [mid, m.requires_module])
 		if m.build_ticks < 0:
 			errors.append("%s: build_ticks negatif olamaz" % mid)
 		for rid in m.storage.keys():

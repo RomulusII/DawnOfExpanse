@@ -41,7 +41,7 @@
       "display_name": "İtki Yakıtı",
       "unit": "kg",
       "scale": 1000,
-      "payload": 1
+      "payload": 3
     },
     {
       "id": "struct",

@@ -39,6 +39,9 @@ var _last_tick_msec := 0
 
 var _canvas: Control
 var _scroll: ScrollContainer
+## Izgaranin sol-ust ucu. Istasyon negatif yone buyudugunde tuval koordinatlari
+## negatife dusmesin diye tum hucreler bu noktaya gore konumlanir.
+var _origin := Vector2i(0, 0)
 var _cells: Dictionary = {}             ## modul id -> PanelContainer
 var _cell_info: Dictionary = {}         ## modul id -> Label
 var _port_buttons: Array[Button] = []
@@ -46,6 +49,9 @@ var _menu: PopupMenu
 var _menu_options: Array[String] = []
 var _pending_parent := 0
 var _pending_dir := ""
+var _cell_menu: PopupMenu
+var _cell_menu_options: Array[String] = []
+var _pending_module := 0
 
 var _title: Label
 var _goal: Label
@@ -58,6 +64,7 @@ var _orders_label: Label
 var _commit_button: Button
 var _order_button: Button
 var _water_button: Button
+var _fuel_button: Button
 var _fabricate_button: Button
 var _layout_dirty := true
 var _centered := false
@@ -133,6 +140,10 @@ func _build_ui() -> void:
 	_menu.id_pressed.connect(_on_menu_selected)
 	add_child(_menu)
 
+	_cell_menu = PopupMenu.new()
+	_cell_menu.id_pressed.connect(_on_cell_menu_selected)
+	add_child(_cell_menu)
+
 	# --- tedarik paneli
 	#
 	# Tasarim bedava, insaat pahali. Oyuncu once tasarlar, sonra "Insa Et" der;
@@ -190,6 +201,13 @@ func _build_ui() -> void:
 	# Dugmeyi gizlemek yerine sebebiyle gostermek oyunun yayini anlatir.
 	_fabricate_button.tooltip_text = "Yerinde üretim için rafineri gerekir — 2. seviye metal zinciri henüz yok."
 	supply_row2.add_child(_fabricate_button)
+
+	# Hazir yakit: pahali ama aninda. Elektroliz zinciri kurmanin alternatifi.
+	_fuel_button = Button.new()
+	_fuel_button.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+	_fuel_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fuel_button.pressed.connect(_on_fuel_pressed)
+	supply_box.add_child(_fuel_button)
 
 	_orders_label = Label.new()
 	_orders_label.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
@@ -304,9 +322,38 @@ func _on_menu_selected(index: int) -> void:
 		"module": _menu_options[index] })
 
 
+## Modul menusu. Dogrudan sokmek tehlikeliydi: tek yanlis dokunus modulu
+## goturuyordu. Ayrica akiskan bosaltma dugmesinin de bir yeri olmali.
 func _on_cell_pressed(module_id: int) -> void:
-	# Uc modulunu sokmek: yalnizca uzerinde baska modul yoksa.
-	_do({ "type": "remove", "module": module_id })
+	_pending_module = module_id
+	_cell_menu.clear()
+	_cell_menu_options.clear()
+
+	var fluids := sim.purgeable(module_id)
+	if not fluids.is_empty():
+		var names: Array[String] = []
+		for rid in fluids:
+			names.append("%s %s" % [_res_name(rid), _fmt(sim.amount_of(rid), rid)])
+		_cell_menu.add_item("Boşalt — %s" % ", ".join(names), _cell_menu_options.size())
+		_cell_menu_options.append("purge")
+
+	_cell_menu.add_item("Söküp kaldır", _cell_menu_options.size())
+	_cell_menu_options.append("remove")
+
+	_cell_menu.reset_size()
+	_cell_menu.position = Vector2i(get_viewport().get_mouse_position())
+	_cell_menu.popup()
+
+
+func _on_cell_menu_selected(index: int) -> void:
+	if index < 0 or index >= _cell_menu_options.size():
+		return
+	match _cell_menu_options[index]:
+		"purge":
+			_do({ "type": "purge", "module": _pending_module })
+		"remove":
+			# Uc modulunu sokmek: yalnizca uzerinde baska modul yoksa.
+			_do({ "type": "remove", "module": _pending_module })
 
 
 func _on_commit_pressed() -> void:
@@ -322,6 +369,13 @@ func _on_order_pressed() -> void:
 
 func _on_water_pressed() -> void:
 	var items := _plan_water_order()
+	if items.is_empty():
+		return
+	_do({ "type": "order", "supplier": _supplier_id(), "items": items })
+
+
+func _on_fuel_pressed() -> void:
+	var items := _plan_fuel_order()
 	if items.is_empty():
 		return
 	_do({ "type": "order", "supplier": _supplier_id(), "items": items })
@@ -362,6 +416,19 @@ func _plan_water_order() -> Dictionary:
 	if take <= 0:
 		return {}
 	return _fit_payload({ "water": take }, s)
+
+
+## Dunya'dan hazir yakit. Kilogrami sudan pahali VE kargo hacmi uc kat: sivi
+## hidrojen seyrektir, roketin hacmini yer. Elektroliz zinciri kurmak bu yuzden
+## bir yatirimdir — marjinal maliyeti dusurur, ama once sermaye ister.
+func _plan_fuel_order() -> Dictionary:
+	var s := content.get_supplier(_supplier_id())
+	if s == null or not s.sells("propellant"):
+		return {}
+	var take := _free_space("propellant")
+	if take <= 0:
+		return {}
+	return _fit_payload({ "propellant": take }, s)
 
 
 ## Depoda su an bos olan yer: kapasite - stok - yoldaki siparisler.
@@ -427,6 +494,16 @@ func _on_save_pressed() -> void:
 ## kurma yeterince ucuz; artimli guncelleme karmasikligina gerek yok.
 func _rebuild_station() -> void:
 	_layout_dirty = false
+
+	# Izgara sola/yukari buyuduyse tum hucreler saga/asagi kayar. Kaydirmayi ayni
+	# miktarda telafi et, aksi halde modul ekleyince gorunum yerinden sicrar.
+	var b := _grid_bounds()
+	var shift := Vector2i(_origin.x - b.x, _origin.y - b.y)
+	_origin = Vector2i(b.x, b.y)
+	if shift != Vector2i.ZERO:
+		_scroll.scroll_horizontal += shift.x * CELL
+		_scroll.scroll_vertical += shift.y * CELL
+
 	for child in _canvas.get_children():
 		child.queue_free()
 	_cells.clear()
@@ -500,25 +577,31 @@ func _add_port_button(m: Sim.StationModule, dir: String) -> void:
 	_port_buttons.append(b)
 
 
-## Izgara koordinatini tuval konumuna cevirir. MARGIN, kokun her yone
-## buyuyebilmesi icin birakilan paydir.
+## Izgara koordinatini tuval konumuna cevirir. Konum _origin'e GOREdir: aksi
+## halde negatif koordinatli moduller tuvalin disina duser ve kaydirilarak
+## ulasilamaz. MARGIN, en distaki modulun otesinde birakilan paydir.
 func _cell_pos(x: int, y: int) -> Vector2:
-	return Vector2(MARGIN + x * CELL, MARGIN + y * CELL)
+	return Vector2(
+		MARGIN + (x - _origin.x) * CELL,
+		MARGIN + (y - _origin.y) * CELL)
+
+
+## Izgaranin sinirlarini dondurur: (min_x, min_y, max_x, max_y).
+func _grid_bounds() -> Vector4i:
+	var b := Vector4i(0, 0, 0, 0)
+	for m in sim.modules:
+		b.x = mini(b.x, m.x)
+		b.y = mini(b.y, m.y)
+		b.z = maxi(b.z, m.x)
+		b.w = maxi(b.w, m.y)
+	return b
 
 
 func _canvas_size() -> Vector2:
-	var min_x := 0
-	var max_x := 0
-	var min_y := 0
-	var max_y := 0
-	for m in sim.modules:
-		min_x = mini(min_x, m.x)
-		max_x = maxi(max_x, m.x)
-		min_y = mini(min_y, m.y)
-		max_y = maxi(max_y, m.y)
+	var b := _grid_bounds()
 	return Vector2(
-		MARGIN * 2 + (max_x - min_x + 1) * CELL,
-		MARGIN * 2 + (max_y - min_y + 1) * CELL)
+		MARGIN * 2 + (b.z - b.x + 1) * CELL,
+		MARGIN * 2 + (b.w - b.y + 1) * CELL)
 
 
 func _refresh() -> void:
@@ -614,6 +697,18 @@ func _refresh_supply() -> void:
 		_water_button.text = "Su %s — %s ₢" % [
 			_fmt(int(water["water"]), "water"), _thousands(water_cost)]
 		_water_button.disabled = water_cost > sim.credits
+
+	var fuel := _plan_fuel_order()
+	var fuel_cost := content.order_cost(_supplier_id(), fuel) if not fuel.is_empty() else -1
+	if fuel.is_empty():
+		_fuel_button.text = "Hazır Yakıt Siparişi"
+		_fuel_button.disabled = true
+		_fuel_button.tooltip_text = "Yakıt deposunda yer yok — önce kriyojenik tank kur."
+	else:
+		_fuel_button.text = "Hazır Yakıt %s — %s ₢" % [
+			_fmt(int(fuel["propellant"]), "propellant"), _thousands(fuel_cost)]
+		_fuel_button.disabled = fuel_cost > sim.credits
+		_fuel_button.tooltip_text = "Elektrolize gerek kalmadan hazır yakıt. Kilogramı pahalı ve kargo hacmi üç kat — zincir kurmak uzun vadede ucuzdur."
 		_water_button.tooltip_text = _order_tooltip(water, water_cost)
 
 	var in_transit := 0
@@ -716,6 +811,7 @@ func _stall_text(reason: int) -> String:
 		Sim.StallReason.BLACKOUT: return "karartma"
 		Sim.StallReason.OVERHEAT: return "aşırı ısınma"
 		Sim.StallReason.NO_FUEL: return "yakıt yok"
+		Sim.StallReason.NO_BERTH: return "iskele dolu"
 		_: return "bilinmiyor"
 
 
@@ -731,8 +827,12 @@ func _module_tooltip(d: ContentDb.ModuleDef) -> String:
 			lines.append("girdi  %s %s" % [_res_name(String(rid)), _fmt(int(p.inputs[rid]), String(rid))])
 		for rid in p.outputs.keys():
 			lines.append("çıktı  %s %s" % [_res_name(String(rid)), _fmt(int(p.outputs[rid]), String(rid))])
+		if p.credits_per_cycle > 0:
+			lines.append("gelir  %s ₢ / çevrim" % _thousands(p.credits_per_cycle))
 		lines.append("çevrim %d tick · %d Wh · %d ısı/tick" % [
 			p.cycle_ticks, p.energy_per_cycle, p.heat_per_tick])
+	if d.needs_berth:
+		lines.append("çevrim boyunca bir iskele tutar")
 	if d.power_use > 0:
 		lines.append("tüketim %d Wh/tick" % d.power_use)
 	if d.power_solar > 0:
@@ -771,4 +871,6 @@ func _category_color(category: String) -> Color:
 		"logistics": return Color(0.75, 0.65, 0.95)
 		"propulsion": return Color(0.95, 0.7, 0.5)
 		"sink": return Color(0.6, 0.65, 0.6)
+		"trade": return Color(0.55, 0.85, 0.8)
+		"service": return Color(0.95, 0.85, 0.55)
 		_: return Color(0.9, 0.92, 0.95)

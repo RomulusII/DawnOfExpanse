@@ -76,8 +76,13 @@ Modüller **malzeme yer**: üç yapı taşı (yapı elemanı, mekanizma, elektro
 bedava, kurmak pahalıdır — önce tasarlarsın, "İnşa Et" dersin, malzemeyi Dünya'dan
 ısmarlarsın; sipariş transit süresi sonunda doka iner ve inşaat başlar.
 
-Referans çözüm (~23 modül) 265 tick'te kazanır. Altı kısıt birden bağlayıcıdır: oksijen
-fazlası, gölge döngüsü, atık ısı, enerji, yörünge sürüklemesi ve bütçe. Hiçbiri süs
-değil — her birini tek başına eksiltmek koşuyu düşürür.
+Referans çözüm (~23 modül) 265 tick'te hedefi tutturur. Altı kısıt birden bağlayıcıdır:
+oksijen fazlası, gölge döngüsü, atık ısı, enerji, yörünge sürüklemesi ve bütçe. Hiçbiri
+süs değil — her birini tek başına eksiltmek koşuyu düşürür.
 
-Ayrıntı: [docs/03-safak-istasyonu.md](docs/03-safak-istasyonu.md).
+Bu bir **faz hedefi**, oyunun zaferi değil: Şafak İstasyonu birinci perdedir. Ardından
+Ay/NEA'ya transfer araçları, madencilik ve rafineri gelir; zafer 3. seviye kaynağa
+(PGM / nadir toprak) bağlanacak.
+
+Ayrıntı: [docs/03-safak-istasyonu.md](docs/03-safak-istasyonu.md),
+kapsam: [docs/04-kapsam-revizyonu.md](docs/04-kapsam-revizyonu.md).

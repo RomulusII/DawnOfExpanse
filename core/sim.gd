@@ -34,6 +34,7 @@ enum StallReason {
 	BLACKOUT,       ## taban yukler bile karsilanamiyor
 	OVERHEAT,       ## taban isi bile atilamiyor
 	NO_FUEL,        ## itici yakacak yakit bulamadi
+	NO_BERTH,       ## bos iskele yok (tanker yanasamiyor)
 }
 
 class StationModule extends RefCounted:
@@ -52,6 +53,9 @@ class StationModule extends RefCounted:
 	var cycle_progress: int = 0
 	var running: bool = false
 	var enabled: bool = true
+	## Cevrim boyunca tutulan iskelenin modul id'si (0 = tutmuyor). Cevrim
+	## bitene kadar birakilmaz: yanasmis tanker kargonun yerini kapar.
+	var berth_id: int = 0
 
 	func is_built() -> bool:
 		return state >= ModuleState.IDLE
@@ -201,6 +205,8 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_order(String(action.get("supplier", "")), action.get("items", {}))
 		"return_order":
 			ok = _do_return_order(int(action.get("order", 0)))
+		"purge":
+			ok = _do_purge(int(action.get("module", 0)))
 	if ok:
 		# Zafer sifir oyuncu mudahalesi gerektirir: her eylem sayaci sifirlar.
 		_sustain = 0
@@ -245,24 +251,76 @@ func can_attach(parent_id: int, dir: String, def_id: String) -> bool:
 	var d := content.get_module(def_id)
 	if parent == null or d == null or not Fixed.DIRS.has(dir):
 		return false
-	if free_port_count(parent) <= 0:
+	if d.requires_module != "" and not has_module_type(d.requires_module):
+		return false
+	if not expandable_dirs(parent).has(dir):
 		return false
 	var tx := parent.x + Fixed.dir_delta_x(dir)
 	var ty := parent.y + Fixed.dir_delta_y(dir)
-	return not _grid.has(_key(tx, ty))
+	if _grid.has(_key(tx, ty)):
+		return false
+	return _chain_fits(parent, def_id)
+
+
+## Bu tipte bir modul istasyonda var mi? TASARI olanlar da sayilir: oyuncu
+## tezgahi ve romorkoru ayni tasarim turunda cizebilmeli, once birini kurup
+## sonra otekini eklemeye zorlanmamali.
+func has_module_type(def_id: String) -> bool:
+	for m in modules:
+		if m.def_id == def_id:
+			return true
+	return false
 
 
 func free_port_count(m: StationModule) -> int:
 	return content.get_module(m.def_id).port_count - m.connection_count()
 
 
-## Bir modulun genisleyebilecegi yonler: bos portu varsa, bos komsu hucreler.
+## Bir modulun port butcesinin izin verdigi yonler — hucre dolulugundan
+## BAGIMSIZ. Dogrusal moduller yalnizca ebeveynden gelen yonun karsisina
+## uzar: guc ve isi kollari duz kalir, dallanma omurgaya aittir.
+func expandable_dirs(m: StationModule) -> Array[String]:
+	var out: Array[String] = []
+	if free_port_count(m) <= 0:
+		return out
+	var d := content.get_module(m.def_id)
+	if d.linear and m.parent_id != 0:
+		var p := get_module(m.parent_id)
+		if p != null:
+			var away := Fixed.dir_from_delta(m.x - p.x, m.y - p.y)
+			if away != "":
+				out.append(away)
+			return out
+	for dir in Fixed.DIRS:
+		out.append(dir)
+	return out
+
+
+## Kol uzunlugu siniri: ayni tipten kac modul arka arkaya dizilebilir.
+## Sinirsiz olsaydi tek bir omurga portundan bitimsiz panel dizisi cikardi ve
+## port butcesi anlamini yitirirdi.
+func _chain_fits(parent: StationModule, def_id: String) -> bool:
+	var d := content.get_module(def_id)
+	if d.max_chain <= 0:
+		return true
+	var run := 1
+	var cur := parent
+	while cur != null and cur.def_id == def_id:
+		run += 1
+		if run > d.max_chain:
+			return false
+		cur = get_module(cur.parent_id)
+	return true
+
+
+## Bir modulun genisleyebilecegi yonler: port butcesi izin veriyorsa, bos
+## komsu hucreler.
 func free_ports(module_id: int) -> Array[String]:
 	var out: Array[String] = []
 	var m := get_module(module_id)
-	if m == null or free_port_count(m) <= 0:
+	if m == null:
 		return out
-	for dir in Fixed.DIRS:
+	for dir in expandable_dirs(m):
 		if not _grid.has(_key(m.x + Fixed.dir_delta_x(dir), m.y + Fixed.dir_delta_y(dir))):
 			out.append(dir)
 	return out
@@ -303,6 +361,11 @@ func _do_toggle(module_id: int, enabled: bool) -> bool:
 	if m == null:
 		return false
 	m.enabled = enabled
+	# Kapatmak iskeleyi ANINDA birakir: lojistik surec adimindan once islediginden
+	# aksi halde kapali modul limani bir tick daha kilitli tutardi.
+	if not enabled:
+		m.running = false
+		_release_berth(m)
 	return true
 
 
@@ -348,6 +411,61 @@ func _do_order(supplier_id: String, raw_items: Variant) -> bool:
 	o.state = OrderState.TRANSIT
 	orders.append(o)
 	return true
+
+
+## Ortak stoktaki akiskanlari uzaya bosaltir: modulun DEPOLADIGI ya da
+## URETTIGI kaynaklar. Yapi taslari dokulmez — onlar kargodur, tikanma sebebi
+## degildir.
+##
+## Kilitlenmenin ELLE cozumu budur. Geri basinc zinciri durdurdugunda oyuncu
+## tanki bosaltip yeniden baslatabilir; bedeli kaynagin tamamen kaybidir.
+## Tahliye modulu bu isi surekli ve otomatik yapar — bu dugme acil valftir.
+func _do_purge(module_id: int) -> bool:
+	var m := get_module(module_id)
+	if m == null or not m.is_built():
+		return false
+	var d := content.get_module(m.def_id)
+	var targets := {}
+	for rid in d.storage.keys():
+		targets[String(rid)] = true
+	if d.has_process():
+		for rid in d.process.outputs.keys():
+			targets[String(rid)] = true
+
+	var keys: Array = targets.keys()
+	keys.sort()
+	var dumped := false
+	for rid in keys:
+		if content.block_order.has(rid):
+			continue
+		if int(store.get(rid, 0)) <= 0:
+			continue
+		store[rid] = 0
+		dumped = true
+	return dumped
+
+
+## Bir modulun bosaltabilecegi akiskanlar. Arayuz dugmeyi buna gore gosterir.
+func purgeable(module_id: int) -> Array[String]:
+	var out: Array[String] = []
+	var m := get_module(module_id)
+	if m == null or not m.is_built():
+		return out
+	var d := content.get_module(m.def_id)
+	var targets := {}
+	for rid in d.storage.keys():
+		targets[String(rid)] = true
+	if d.has_process():
+		for rid in d.process.outputs.keys():
+			targets[String(rid)] = true
+	var keys: Array = targets.keys()
+	keys.sort()
+	for rid in keys:
+		if content.block_order.has(rid):
+			continue
+		if int(store.get(rid, 0)) > 0:
+			out.append(String(rid))
+	return out
 
 
 ## Inemeyen bir siparisi geri gonderir. Bedelin yarisi geri alinir — depo
@@ -453,10 +571,7 @@ func _can_afford_build(d: ContentDb.ModuleDef) -> bool:
 ## de inemez. Depo kapasitesi boylece bir sayidan zamanlama problemine doner.
 func _step_logistics() -> void:
 	port_locked = false
-	var occupied := {}
-	for o in orders:
-		if o.state == OrderState.BERTHED:
-			occupied[o.berth_module] = true
+	var occupied := _occupied_berths()
 
 	var done: Array[int] = []
 	for o in orders:
@@ -497,6 +612,37 @@ func _step_logistics() -> void:
 			if orders[i].id == oid:
 				orders.remove_at(i)
 				break
+
+
+## Cevrim baslarken iskele tutar. Basarisizsa modul hic baslamaz — yarim
+## kalmis bir transfer iskeleyi bosuna kilitlemesin.
+func _claim_berth(m: StationModule) -> bool:
+	if m.berth_id != 0:
+		return true
+	var berth := _find_free_berth(_occupied_berths())
+	if berth == 0:
+		return false
+	m.berth_id = berth
+	return true
+
+
+## Iskeleyi birakir. Cevrim bitince, modul kapatilinca ya da sokulunce cagrilir;
+## aksi halde kapali bir modul limani sonsuza dek kilitli tutardi.
+func _release_berth(m: StationModule) -> void:
+	m.berth_id = 0
+
+
+## O an dolu iskeleler: hem yanasmis kargo, hem cevrimi suren satis modulu.
+## Ikisi ayni havuzdan beslenir — iskele bu yuzden gercek bir kitliktir.
+func _occupied_berths() -> Dictionary:
+	var occupied := {}
+	for o in orders:
+		if o.state == OrderState.BERTHED:
+			occupied[o.berth_module] = true
+	for m in modules:
+		if m.berth_id != 0:
+			occupied[m.berth_id] = true
+	return occupied
 
 
 func _find_free_berth(occupied: Dictionary) -> int:
@@ -562,6 +708,7 @@ func _step_systems() -> int:
 		if not m.enabled:
 			m.state = ModuleState.IDLE
 			m.running = false
+			_release_berth(m)
 			continue
 		if brownout or overheat:
 			_stall(m, StallReason.BLACKOUT if brownout else StallReason.OVERHEAT)
@@ -587,6 +734,12 @@ func _step_systems() -> int:
 			heat_limited = true
 			_stall(m, StallReason.HEAT)
 			continue
+		# Tanker yalnizca BITIS tick'inde yanasir. Cevrim boyunca tutsaydi liman
+		# surekli dolu kalir, kargo hic inemezdi. Yer yoksa yuk bekler, kaybolmaz.
+		if d.needs_berth and m.cycle_progress + 1 >= p.cycle_ticks and not _claim_berth(m):
+			_stall(m, StallReason.NO_BERTH)
+			continue
+
 		m.stall_reason = StallReason.NONE
 		budget -= need
 		power_used += need
@@ -600,8 +753,10 @@ func _step_systems() -> int:
 				store[rid] = int(store.get(rid, 0)) + amount
 				if rid == victory_res:
 					produced += amount
+			credits += p.credits_per_cycle
 			m.running = false
 			m.cycle_progress = 0
+			_release_berth(m)
 
 	# 5) Batarya dengelemesi
 	var net := power_generated - power_used

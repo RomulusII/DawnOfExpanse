@@ -39,6 +39,16 @@ static func dir_delta_y(dir: String) -> int:
 		_: return 0
 
 
+## Izgara farkini yon adina cevirir. Yalnizca bitisik hucreler icindir;
+## komsu olmayan fark bos dize dondurur.
+static func dir_from_delta(dx: int, dy: int) -> String:
+	if dx == 1 and dy == 0: return "e"
+	if dx == -1 and dy == 0: return "w"
+	if dx == 0 and dy == 1: return "s"
+	if dx == 0 and dy == -1: return "n"
+	return ""
+
+
 static func dir_opposite(dir: String) -> String:
 	match dir:
 		"n": return "s"

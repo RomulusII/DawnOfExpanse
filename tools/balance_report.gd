@@ -34,6 +34,11 @@ func _initialize() -> void:
 	_report(db, "tek radyator (isi tavani)", _without(db, "radiator", 1))
 	_report(db, "iticisiz (yorungeden dusus)", _without(db, "thruster", 1))
 	_report(db, "uc panel (enerji acigi)", _without(db, "solar", 1))
+	_report(db, "O2 satisi (bahsis geliri)", _selling())
+	_report(db, "yakit ikmal kolu", _extra("fuel_depot", SliceSolution.CRYO, "s",
+		{ "struct": 4, "mech": 3, "elec": 2 }))
+	_report(db, "romorkor (tezgah gerekir)", _extra("tug", SliceSolution.VENT, "e",
+		{ "struct": 12, "mech": 10, "elec": 6 }))
 	_report(db, "kapasite asan siparis", _single_batch())
 
 	print("=".repeat(88))
@@ -110,6 +115,39 @@ func _single_batch() -> Replay:
 			out.actions.append(entry)
 	out.record(0, { "type": "order", "supplier": "earth",
 		"items": { "struct": 108, "mech": 25, "elec": 24, "water": 240000 } })
+	return out
+
+
+## Tahliye yerine satis modulu: yapisal O2 fazlasi cope degil tankere gider.
+## Ayni yerlesim, ayni siparisler — fark yalnizca tek modulun tipi olsun ki
+## gelirin net etkisi okunabilsin.
+func _selling() -> Replay:
+	var full := SliceSolution.build(true)
+	var out := Replay.new()
+	out.scenario_id = full.scenario_id
+	out.seed_value = full.seed_value
+	for entry in full.actions:
+		var a: Dictionary = (entry["action"] as Dictionary).duplicate()
+		if String(a.get("module", "")) == "o2_vent":
+			a["module"] = "o2_transfer"
+		out.record(int(entry["tick"]), a)
+	return out
+
+
+## Referans cozume TEK modul ekler ve malzemesini ayri bir sevkiyatla ismarlar.
+## Ilk parti payload tavanina dayali oldugu icin ek yuk oraya sigmaz.
+func _extra(def_id: String, parent_id: int, dir: String, blocks: Dictionary) -> Replay:
+	var full := SliceSolution.build(true)
+	var out := Replay.new()
+	out.scenario_id = full.scenario_id
+	out.seed_value = full.seed_value
+	for entry in full.actions:
+		var a: Dictionary = (entry["action"] as Dictionary).duplicate()
+		if String(a.get("type", "")) == "commit":
+			out.record(0, { "type": "attach", "parent": parent_id,
+				"dir": dir, "module": def_id })
+		out.record(int(entry["tick"]), a)
+	out.record(5, { "type": "order", "supplier": "earth", "items": blocks })
 	return out
 
 

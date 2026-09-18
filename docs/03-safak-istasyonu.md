@@ -51,8 +51,10 @@ Bunun sonucu: modül bağlamak bir *yönlendirme* kararı değil, bir *oran* kar
   bağlantı sayılmaz — böylece kazara oluşan halkalar port bütçesini bozmaz.
 - **Sökme:** kök modül sökülemez; üzerine başka modül takılmış modül de sökülemez.
   Önce uç modüller kaldırılır. İstasyon hiçbir zaman parçalanamaz.
-- **Uç modülleri** (panel, batarya, radyatör, tank, tahliye, itici) 1 portludur:
-  bir kez takılırlar, dallanmazlar.
+- **Uç modülleri** (panel, batarya, radyatör, tank, tahliye, itici) **doğrusaldır**:
+  2 portları vardır ama yalnızca geldikleri yönün karşısına uzarlar — yana dallanmazlar.
+  Aynı tipten en fazla `max_chain` (şu an 4) tanesi arka arkaya dizilebilir.
+  *(2026-08-30'da değişti; önceden 1 portluydular ve hiç uzamıyorlardı.)*
 - **Omurga (truss)** 4 port verir. İstasyonun büyümesi omurgaya bağlıdır — tıpkı ISS'te
   olduğu gibi, yapının çoğu omurgadır.
 

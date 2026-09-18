@@ -15,7 +15,8 @@ func run() -> void:
 
 	for mid in ["control", "truss", "docking", "solar", "battery", "radiator",
 			"tank_water", "tank_gas", "tank_cryo", "electrolyzer",
-			"propellant_plant", "o2_vent", "thruster", "assembler"]:
+			"propellant_plant", "o2_vent", "o2_transfer", "fuel_depot", "tug",
+			"thruster", "assembler"]:
 		check(db.get_module(mid) != null, "modul eksik: " + mid)
 
 	eq(db.scenario.id, "vs_safak", "senaryo id'si beklenenden farkli")

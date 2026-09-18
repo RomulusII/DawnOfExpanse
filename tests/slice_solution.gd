@@ -29,6 +29,8 @@ const TRUSS_W3 := 12
 const TRUSS_E2 := 18
 const ELECTROLYZER := 21
 const PLANT := 22
+const VENT := 23
+const CRYO := 24
 
 
 static func build(with_vent: bool = true) -> Replay:
