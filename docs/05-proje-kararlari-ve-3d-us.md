@@ -35,6 +35,7 @@ belgeye atıf düşülmüştür.
 |---|---|
 | Yerleşim | Tek düzlem, **2D ızgara**; kat yok, bütün bağlantılar yatay yayılır. |
 | Bağlantılar | Yan yana iki **basınçlı** modül kendiliğinden **tünelle**, diğerleri **kafesle (truss)** bağlanır. |
+| Yerleştirme kuralı | (Akin, 2026-12-04) Prototipteki gibi **bitişik = bağlı**: üsse bitişik her boş hücreye modül konur; port bütçesi, düz kol ve ağaç kuralı yok. Üs ikiye bölünmedikçe her modül (kök hariç) sökülebilir. |
 | Kamera | Üssün **güneyinde**, aşağı eğik, **kuzeye** bakar. Kaydırma + döndürme; döndürülen açı **korunur**, pusulaya dokununca yeniden güneyden kuzeye bakar. |
 | Görünüm | Olabildiğince gerçekçi: altta Dünya, gerçek donanıma benzeyen modüller. |
 | Tasarım modu | Ayrı mod; kamera **90° tepeye** geçer. Eklenen taslaklar **silik yeşil**, sökülecekler **silik açık kırmızı**. **Kabul et / İptal** ile çıkılır; **geri al / yinele** var. |
@@ -46,8 +47,9 @@ belgeye atıf düşülmüştür.
 ## 3. Godot'daki uygulama
 
 Tarayıcı prototipi (`prototypes/web/yorunge-ussu-3d.html`) HTML gömülerek değil,
-Godot 3D'ye **yeniden yazılarak** taşındı. Simülasyon (`core/`) değişmedi; yalnızca
-taslak denemek için `Sim.clone()` eklendi.
+Godot 3D'ye **yeniden yazılarak** taşındı. Simülasyonda iki değişiklik var: taslak
+denemek için `Sim.clone()`, ve port kuralları yerine bitişiklik kuralı (`place` eylemi,
+`can_place`, `can_remove`). Denge raporu değişmedi.
 
 ```
 game/main.gd                  sahne kökü: sim döngüsü, HUD, tedarik, tasarım modu
@@ -107,11 +109,6 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
 
 ## 4. Açık kalanlar
 
-- **Yerleştirme kuralı:** "yan yana modüller kendiliğinden bağlanır" kararı,
-  docs/03 §3'teki port/ağaç kuralıyla ("bitişiklik tek başına bağlantı sayılmaz")
-  çelişiyor. Bu sürümde **görünüm** projedeki karara uyar (bitişik = tünel/kafes),
-  **kural** henüz port bütçesidir. Akin'in seçimi bekleniyor: prototipteki gibi
-  serbest bitişiklik mi, port kuralları mı, ikisinin karışımı mı.
 - Telefonda gerçek fps ölçümü; gerekirse çözünürlük ölçekleme (prototipte uyarlanabilir
   piksel oranı vardı).
 - Yaşam modülü (prototipte vardı, simülasyonda henüz yok — insan yolu, docs/03 §5).

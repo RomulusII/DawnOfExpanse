@@ -635,7 +635,7 @@ func _design_tap(cell: Vector2i) -> void:
 			if d.is_root:
 				_toast_msg("%s sökülemez" % d.display_name)
 			elif not _push_change(_ops + [{ "type": "remove", "module": here.id }]):
-				_toast_msg("Önce üzerine takılı modülleri sök")
+				_toast_msg("Sökülemez: üs ikiye bölünür")
 			return
 		# Kirmizi (sokulecek) module dokunmak onu geri getirir.
 		var gone := sim.module_at(cell.x, cell.y)
@@ -658,22 +658,12 @@ func _design_tap(cell: Vector2i) -> void:
 	_push_change(_ops + [action])
 
 
-## Hucreye bu tipi takmak icin gecerli bir "attach" eylemi (yoksa bos).
-## Komsulardan, port butcesi o yone izin veren ilki ebeveyn olur.
+## Hucreye bu tipi koymak icin gecerli bir "place" eylemi (yoksa bos).
+## Kural (docs/05): usse bitisik her bos hucre; bitisik moduller kendiliginden bagli.
 func _attach_action_for(cell: Vector2i, def_id: String) -> Dictionary:
-	var d := content.get_module(def_id)
-	if d == null or d.is_root:
+	if not _draft.can_place(cell.x, cell.y, def_id):
 		return {}
-	if d.max_instances >= 0 and _draft.instance_count(def_id) >= d.max_instances:
-		return {}
-	for dir in Fixed.DIRS:
-		# Komsu, hucrenin TERS yonundedir: komsudan hucreye bakan yon `dir`.
-		var nx := cell.x - Fixed.dir_delta_x(dir)
-		var ny := cell.y - Fixed.dir_delta_y(dir)
-		var n := _draft.module_at(nx, ny)
-		if n != null and _draft.can_attach(n.id, dir, def_id):
-			return { "type": "attach", "parent": n.id, "dir": dir, "module": def_id }
-	return {}
+	return { "type": "place", "x": cell.x, "y": cell.y, "module": def_id }
 
 
 func _why_not(cell: Vector2i, def_id: String) -> String:
@@ -682,9 +672,6 @@ func _why_not(cell: Vector2i, def_id: String) -> String:
 		return "%s en fazla %d adet olabilir" % [d.display_name, d.max_instances]
 	if d.requires_module != "" and not _draft.has_module_type(d.requires_module):
 		return "%s için önce %s gerekli" % [d.display_name, content.get_module(d.requires_module).display_name]
-	for dir in Fixed.DIRS:
-		if _draft.module_at(cell.x - Fixed.dir_delta_x(dir), cell.y - Fixed.dir_delta_y(dir)) != null:
-			return "Buradaki komşunun bu yönde boş portu yok"
 	return "Modül, üsse bitişik bir hücreye konmalı"
 
 
@@ -1116,7 +1103,7 @@ func _module_tooltip(d: ContentDb.ModuleDef) -> String:
 	lines.append(d.display_name)
 	if d.description != "":
 		lines.append(d.description)
-	lines.append("%d port · %d tick inşa" % [d.port_count, d.build_ticks])
+	lines.append("%d tick inşa%s" % [d.build_ticks, " · basınçlı" if d.pressurized else ""])
 	if d.has_process():
 		var p := d.process
 		for rid in p.inputs.keys():

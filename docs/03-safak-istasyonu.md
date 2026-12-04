@@ -21,8 +21,8 @@ hedefte taşınamaz hâle geliyordu. Porta basmak, kablo sürüklemekten kat kat
 **Ne kaybedilmedi:** Oksijen fazlası gerilimi aynen duruyor. Ortak hatta O₂ birikir,
 tank kapasitesi dolar, elektrolizör geri basınçla durur. Aynı karar, sıfır kablo.
 
-**K1'in korunan kısmı:** Serbest 2D yerleştirme hâlâ yok. Modül, basılan portun yönündeki
-komşu hücreye **kendiliğinden** oturur. Oyuncu hiçbir şey sürüklemez.
+**K1'in korunan kısmı:** Oyuncu hiçbir şey sürüklemez ve kablo çekmez. *(2026-12-04:
+yerleştirme artık tasarım modunda bitişik bir hücreye dokunarak yapılır, port yok — §3.)*
 
 ---
 
@@ -42,27 +42,22 @@ Bunun sonucu: modül bağlamak bir *yönlendirme* kararı değil, bir *oran* kar
 
 ---
 
-## 3. Port ve Bağlantı Kuralları
+## 3. Yerleşim ve Bağlantı Kuralları
 
-> **ÇELİŞKİ — bkz. `05-proje-kararlari-ve-3d-us.md` §4.** Projede "yan yana modüller
-> kendiliğinden tünel/kafesle bağlanır" kararı alındı; 3D görünüm buna uyar. Aşağıdaki
-> port/ağaç kuralı Akin'in seçimine kadar simülasyonda yürürlükte. Modül artık porta
-> basarak değil, **tasarım modunda bir hücreye dokunarak** takılır; ebeveyn, o yöne boş
-> portu olan komşudan kendiliğinden seçilir.
+> **DEĞİŞTİ (2026-12-04) — bkz. `05-proje-kararlari-ve-3d-us.md`.** Port bütçesi,
+> doğrusal kollar, zincir sınırı ve bağlantı ağacı kaldırıldı. Akin'in kararı:
+> prototipteki gibi **bitişik = bağlı**.
 
-- Her modül tanımının bir **`port_count`** değeri vardır (1–4). Yön taşımaz.
-- Yön taşımamasının nedeni: gerçek modüller döner. Portları mutlak yönlere sabitlemek,
-  tek portlu bir modülün yalnızca tek yönden takılabilmesi demek olurdu.
-- Bağlantı bir **ağaçtır**: her modülün tam bir ebeveyni vardır. Bitişiklik tek başına
-  bağlantı sayılmaz — böylece kazara oluşan halkalar port bütçesini bozmaz.
-- **Sökme:** kök modül sökülemez; üzerine başka modül takılmış modül de sökülemez.
-  Önce uç modüller kaldırılır. İstasyon hiçbir zaman parçalanamaz.
-- **Uç modülleri** (panel, batarya, radyatör, tank, tahliye, itici) **doğrusaldır**:
-  2 portları vardır ama yalnızca geldikleri yönün karşısına uzarlar — yana dallanmazlar.
-  Aynı tipten en fazla `max_chain` (şu an 4) tanesi arka arkaya dizilebilir.
-  *(2026-08-30'da değişti; önceden 1 portluydular ve hiç uzamıyorlardı.)*
-- **Omurga (truss)** 4 port verir. İstasyonun büyümesi omurgaya bağlıdır — tıpkı ISS'te
-  olduğu gibi, yapının çoğu omurgadır.
+- Modül, üssün herhangi bir modülüne **bitişik** (kuzey/güney/doğu/batı) her boş hücreye
+  konabilir. Tasarım modunda hücreye dokunmak yeter.
+- Bitişik her modül kendiliğinden bağlıdır: iki basınçlı modül arasında tünel, diğerlerinde
+  kafes. Bağlantının oyun etkisi yoktur — her şey ortak havuzu paylaşır.
+- **Sökme:** kök modül sökülemez; sökülünce üssü ikiye bölecek modül de sökülemez.
+  Bunun dışında her modül sökülebilir. İstasyon hiçbir zaman parçalanamaz.
+- **Omurga (truss)** artık port genişletici değil, ucuz bir kafes elemandır: üssü uzatır,
+  modülleri birbirinden uzak tutar.
+- Eski `attach` eylemi (komşu + yön) hâlâ kabul edilir ve aynı hücreye `place` demektir;
+  eski replay'ler geçerli kalır. Denge raporu değişmedi (referans çözüm 265 tick).
 
 ---
 
@@ -87,20 +82,20 @@ eşiğinin üstünde olmayı gerektirir: yörüngeden düşen bir istasyon başa
 
 ## 5. Modül Listesi
 
-| Modül | Port | Rolü |
-|---|---|---|
-| Kontrol Modülü | 4 | Kök. Küçük iç tankları var. Oyun bununla başlar. |
-| Yapısal Omurga | 4 | Port genişletici. Büyümenin ön koşulu. |
-| Docking Modülü | 2 | Dünya sevkiyatı (su). Azami 4 adet — bootstrap bağı. |
-| Güneş Paneli | 1 | 2500 Wh/tick, yalnızca güneşte. Yüksek sürükleme. |
-| Batarya Modülü | 1 | Gölge dönemini karşılar. |
-| Radyatör Paneli | 1 | 1200 ısı/tick atar. |
-| Su / Gaz / Kriyo Tankı | 1 | Ortak envanterin kapasitesi. |
-| Su Elektrolizörü | 2 | 9 kg su → 1 kg H₂ + 8 kg O₂. Çok ısı üretir. |
-| Yakıt İşleme Ünitesi | 2 | 1 H₂ + 6 O₂ → 7 kg itki yakıtı. |
-| Oksijen Tahliyesi | 1 | Fazla O₂ için geçici çözüm. |
-| İtici Bloğu | 1 | Reboost; yakıt yakar. |
-| Montaj Tezgâhı | 2 | Eşzamanlı inşaat sayısını artırır. |
+| Modül | Rolü |
+|---|---|
+| Kontrol Modülü | Kök. Küçük iç tankları var. Oyun bununla başlar. |
+| Yapısal Omurga | Ucuz kafes eleman; üssü uzatır. |
+| Docking Modülü | Dünya sevkiyatı (su). Azami 4 adet — bootstrap bağı. |
+| Güneş Paneli | 2500 Wh/tick, yalnızca güneşte. Yüksek sürükleme. |
+| Batarya Modülü | Gölge dönemini karşılar. |
+| Radyatör Paneli | 1200 ısı/tick atar. |
+| Su / Gaz / Kriyo Tankı | Ortak envanterin kapasitesi. |
+| Su Elektrolizörü | 9 kg su → 1 kg H₂ + 8 kg O₂. Çok ısı üretir. |
+| Yakıt İşleme Ünitesi | 1 H₂ + 6 O₂ → 7 kg itki yakıtı. |
+| Oksijen Tahliyesi | Fazla O₂ için geçici çözüm. |
+| İtici Bloğu | Reboost; yakıt yakar. |
+| Montaj Tezgâhı | Eşzamanlı inşaat sayısını artırır. |
 
 **Henüz yok (insan yolu):** Yaşam birimi, yaşam desteği (ECLSS), airlock, radyasyon
 sığınağı. Bunlar birlikte konsept dökümü §7'deki insan/robot gerilimini oluşturacak:

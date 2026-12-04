@@ -80,7 +80,7 @@ func _draft_some() -> void:
 	main._set_tool("remove")
 	for m in main.sim.modules:
 		var d = main._draft.get_module(m.id)
-		if d != null and d.child_count == 0 and m.def_id != "control" and m.def_id != "docking":
+		if d != null and main._draft.can_remove(m.id) and m.def_id != "control" and m.def_id != "docking":
 			main._on_cell_tapped(Vector2i(m.x, m.y))
 			break
 	main._set_tool("solar")

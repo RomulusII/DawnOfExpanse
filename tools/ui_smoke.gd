@@ -66,7 +66,15 @@ func _drive() -> void:
 	main._on_cell_tapped(Vector2i(1, 0))
 	_check(main._draft.modules.size() == 2, "taslak sokulmedi")
 	main._design_undo()
-	_check(main._draft.modules.size() == 3, "sokme geri alinamadi")
+	# Bitisik her hucre gecerli: omurganin dogusu da (eski port kurali yok).
+	main._set_tool("solar")
+	main._on_cell_tapped(Vector2i(2, 0))
+	_check(main._draft.module_at(2, 0) != null, "bitisik hucreye panel konamadi")
+	main._set_tool("remove")
+	main._on_cell_tapped(Vector2i(1, 0))
+	_check(main._draft.module_at(1, 0) != null, "ussu bolen omurga sokuldu")
+	main._design_undo()
+	_check(main._draft.modules.size() == 3, "geri al panel taslagini kaldirmadi")
 
 	# 6) Iptal: hicbir sey degismez, replay'e bir sey yazilmaz.
 	main._cancel_design()

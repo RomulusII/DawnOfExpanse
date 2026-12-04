@@ -38,7 +38,7 @@ static func build(with_vent: bool = true) -> Replay:
 	r.scenario_id = "vs_safak"
 	r.seed_value = 20260823
 
-	# --- tasarim: kontrolun uc bos portu (docking kuzeyde hazir geliyor)
+	# --- tasarim: kontrolun uc bos komsusu (docking kuzeyde hazir geliyor)
 	_attach(r, CONTROL, "s", "assembler")            # 3
 	_attach(r, CONTROL, "e", "truss")                # 4
 	_attach(r, CONTROL, "w", "truss")                # 5
