@@ -44,6 +44,12 @@ Bunun sonucu: modül bağlamak bir *yönlendirme* kararı değil, bir *oran* kar
 
 ## 3. Port ve Bağlantı Kuralları
 
+> **ÇELİŞKİ — bkz. `05-proje-kararlari-ve-3d-us.md` §4.** Projede "yan yana modüller
+> kendiliğinden tünel/kafesle bağlanır" kararı alındı; 3D görünüm buna uyar. Aşağıdaki
+> port/ağaç kuralı Akin'in seçimine kadar simülasyonda yürürlükte. Modül artık porta
+> basarak değil, **tasarım modunda bir hücreye dokunarak** takılır; ebeveyn, o yöne boş
+> portu olan komşudan kendiliğinden seçilir.
+
 - Her modül tanımının bir **`port_count`** değeri vardır (1–4). Yön taşımaz.
 - Yön taşımamasının nedeni: gerçek modüller döner. Portları mutlak yönlere sabitlemek,
   tek portlu bir modülün yalnızca tek yönden takılabilmesi demek olurdu.
@@ -130,6 +136,9 @@ Göbek bağı tasarım zorlamadan, doğru yerde, doğru sırada kopar.
 TASARI ──"İnşa Et"──> BEKLİYOR ──malzeme geldi──> İNŞAAT ──> ÇALIŞIYOR
 ```
 
+> **docs/05:** "TASARI" artık ayrı tasarım modunun taslağıdır; "Kabul et" hem taslağı
+> uygular hem de eski "İnşa Et"i yapar.
+
 Tasarlamak bedavadır, kurmak pahalıdır. **Kısmi tedarik**: her modül *kendi* faturası
 karşılandığında başlar — aksi hâlde tek eksik elektronik bütün tasarımı dondururdu.
 
@@ -185,5 +194,5 @@ serin görünür.
 - **Delta-v katmanı** — Ay ve NEA'ya giden transfer araçları (konsept dökümü §3)
 - **Rafineri ve 2. seviye metal** (Fe-Ni) — yapı taşlarını yerinde üretmenin ön koşulu
 - **Ay tedarikçisi** — konsept dökümü §8: tarih pencereyi açar, yatırım kapıdan geçirir
-- **Görünüm** — modüller şu an renkli kutular; istasyon silueti hak ediyor
-- **Yakınlaştırma** — 23 modüllük istasyon dikey ekranda çok kaydırma gerektiriyor
+- ~~**Görünüm** — modüller şu an renkli kutular~~ → 3D yörünge üssü, docs/05
+- ~~**Yakınlaştırma**~~ → 3D kamerada kaydır/döndür/yakınlaş, docs/05

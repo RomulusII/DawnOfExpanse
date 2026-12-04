@@ -45,6 +45,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.port_count = int(entry.get("port_count", 1))
 		m.linear = bool(entry.get("linear", false))
 		m.max_chain = int(entry.get("max_chain", 0))
+		m.pressurized = bool(entry.get("pressurized", false))
 		m.build_ticks = int(entry.get("build_ticks", 0))
 		m.max_instances = int(entry.get("max_instances", -1))
 		m.is_root = bool(entry.get("is_root", false))

@@ -12,11 +12,15 @@
     "faturasi TAM iade edilir — skor sure oldugu icin bedel zaten zamandir.",
     "",
     "Fiziksel olarak bagli her modul ORTAK HATTI paylasir: tek guc barasi, tek isi",
-    "butcesi, tek madde stogu. Elle kablolama yoktur."
+    "butcesi, tek madde stogu. Elle kablolama yoktur.",
+    "",
+    "pressurized: icinde atmosfer olan modul. Yan yana gelen iki basincli modul",
+    "arasina 3D gorunumde basincli tunel acilir; digerleri kafesle baglanir."
   ],
   "modules": [
     {
       "id": "control",
+      "pressurized": true,
       "display_name": "Kontrol Modülü",
       "short_name": "Kontrol",
       "category": "core",
@@ -36,6 +40,7 @@
     },
     {
       "id": "docking",
+      "pressurized": true,
       "display_name": "Docking Modülü",
       "short_name": "Docking",
       "category": "logistics",
@@ -164,6 +169,7 @@
     },
     {
       "id": "electrolyzer",
+      "pressurized": true,
       "display_name": "Su Elektrolizörü",
       "short_name": "Elektroliz",
       "category": "process",
@@ -183,6 +189,7 @@
     },
     {
       "id": "propellant_plant",
+      "pressurized": true,
       "display_name": "Yakıt İşleme Ünitesi",
       "short_name": "Yakıt İşleme",
       "category": "process",

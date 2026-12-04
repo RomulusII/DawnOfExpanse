@@ -944,6 +944,71 @@ func _key(x: int, y: int) -> String:
 	return "%d:%d" % [x, y]
 
 
+## Durumun bagimsiz bir kopyasi. Sunum katmani tasarim modunda taslaklari
+## bunun uzerinde dener: gercek kosuya dokunmadan "bu modul buraya takilir mi?"
+## sorusu, kurallarin TEK sahibi olan bu siniftan cevaplanir. Kopya ayni
+## eylemlerle ayni kimlikleri uretir; kabulde eylemler gercek kosuya aynen uygulanir.
+func clone() -> Sim:
+	var c := Sim.new(content)
+	c.rng.set_state(rng.get_state())
+	c.tick = tick
+	c.modules = []
+	for m in modules:
+		var n := StationModule.new()
+		n.id = m.id
+		n.def_id = m.def_id
+		n.x = m.x
+		n.y = m.y
+		n.parent_id = m.parent_id
+		n.child_count = m.child_count
+		n.state = m.state
+		n.stall_reason = m.stall_reason
+		n.build_progress = m.build_progress
+		n.cycle_progress = m.cycle_progress
+		n.running = m.running
+		n.enabled = m.enabled
+		n.berth_id = m.berth_id
+		c.modules.append(n)
+	c._grid = _grid.duplicate()
+	c._next_id = _next_id
+	c._instance_count = _instance_count.duplicate()
+	c.store = store.duplicate()
+	c.store_capacity = store_capacity.duplicate()
+	c.credits = credits
+	c.orders = []
+	for o in orders:
+		var q := Order.new()
+		q.id = o.id
+		q.supplier_id = o.supplier_id
+		q.items = o.items.duplicate()
+		q.cost = o.cost
+		q.arrive_tick = o.arrive_tick
+		q.state = o.state
+		q.berth_module = o.berth_module
+		c.orders.append(q)
+	c._next_order_id = _next_order_id
+	c.port_locked = port_locked
+	c.power_generated = power_generated
+	c.power_used = power_used
+	c.battery_charge = battery_charge
+	c.battery_capacity = battery_capacity
+	c.brownout = brownout
+	c.heat_generated = heat_generated
+	c.heat_capacity = heat_capacity
+	c.overheat = overheat
+	c.power_limited = power_limited
+	c.heat_limited = heat_limited
+	c.altitude = altitude
+	c.drag_per_tick = drag_per_tick
+	c.sunlit = sunlit
+	c.won = won
+	c.win_tick = win_tick
+	c._prod_window = _prod_window.duplicate()
+	c._prod_window_sum = _prod_window_sum
+	c._sustain = _sustain
+	return c
+
+
 ## Determinizm testleri icin durumun bit-birebir parmak izi.
 func fingerprint() -> String:
 	var parts: Array[String] = []

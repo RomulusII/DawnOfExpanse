@@ -1,0 +1,608 @@
+class_name BaseView
+extends Node3D
+## [3] Yorunge ussunun 3D gorunumu: Dunya, isik, kamera, moduller, baglantilar.
+##
+## Bu dugum simulasyonu BILMEZ. Kendisine verilen yerlesim listesini cizer ve
+## oyuncunun dokundugu hucreyi `cell_tapped` ile bildirir. Neyin nereye
+## takilabilecegine karar veren tek yer core/sim.gd'dir; burasi yalnizca gosterir.
+##
+## Kararlar (proje, 2026-11-30 / 12-02):
+## - Us tek duzlemde, 2D izgarada yayilir; kat yok.
+## - Yan yana iki basincli modul kendiliginden tunelle, digerleri kafesle baglanir.
+## - Kamera ussun guneyinde, asagi egik, kuzeye bakar. Kaydirma + dondurme var;
+##   dondurulen aci KORUNUR, pusulaya dokununca yeniden kuzeye bakar.
+## - Tasarim modunda kamera 90 derece tepeye gecer.
+
+signal cell_tapped(cell: Vector2i)
+signal camera_turned(yaw: float)
+
+const CELL := ModuleArt.CELL
+const SUN_DIR := ModuleArt.SUN_DIR
+
+const PITCH_VIEW := 0.68
+const PITCH_TOP := 1.565
+const DIST_MIN := 22.0
+const DIST_MAX := 260.0
+const TAP_SLOP := 14.0          ## piksel: bundan az kayan dokunus "tik" sayilir
+
+enum Look { OK, ADD, REMOVE, BUILD }
+
+var design := false
+var yaw := 0.0
+var pitch := PITCH_VIEW
+var dist := 95.0
+var target := Vector3.ZERO
+
+var _camera: Camera3D
+var _sun: DirectionalLight3D
+var _earthshine: DirectionalLight3D
+var _env: Environment
+var _sky_mat: ShaderMaterial
+var _earth_mat: ShaderMaterial
+var _backdrop: MeshInstance3D
+var _modules_root: Node3D
+var _links_root: Node3D
+var _grid: MeshInstance3D
+var _valid: MultiMeshInstance3D
+var _hover: MeshInstance3D
+var _marks_root: Node3D
+
+var _ghost_mats: Dictionary = {}
+var _cell_mats: Dictionary = {}
+var _pressurized: Dictionary = {}    ## def_id -> bool
+var _bounds := Rect2i(0, 0, 1, 1)
+
+var _daylight := 1.0
+var _daylight_goal := 1.0
+var _spin := 0.0
+var _sky_daylight := 1.0
+
+## Girdi durumu
+var _touches: Dictionary = {}        ## parmak indeksi -> konum
+var _press_pos := Vector2.ZERO
+var _moved := false
+var _grab: Variant = null            ## surukleme baslangicindaki zemin noktasi
+var _rotating := false
+var _pinch: Dictionary = {}
+
+
+func setup(pressurized_by_def: Dictionary) -> void:
+	_pressurized = pressurized_by_def
+
+
+func _ready() -> void:
+	_build_world()
+	_update_camera()
+
+
+# ----------------------------------------------------------------- dunya ---
+
+func _build_world() -> void:
+	_env = Environment.new()
+	_env.background_mode = Environment.BG_COLOR
+	_env.background_color = Color.BLACK
+	var sky := Sky.new()
+	_sky_mat = ShaderMaterial.new()
+	_sky_mat.shader = load("res://game/base3d/env_sky.gdshader")
+	_sky_mat.set_shader_parameter("sun_dir", SUN_DIR.normalized())
+	sky.sky_material = _sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
+	_env.sky = sky
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	_env.ambient_light_energy = 0.55
+	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	_env.tonemap_exposure = 1.0
+	var we := WorldEnvironment.new()
+	we.environment = _env
+	add_child(we)
+
+	_sun = DirectionalLight3D.new()
+	_sun.light_color = Color(1.0, 0.965, 0.91)
+	_sun.light_energy = 2.2
+	_sun.shadow_enabled = true
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	_sun.directional_shadow_max_distance = 220.0
+	_sun.shadow_bias = 0.04
+	_sun.shadow_normal_bias = 1.2
+	add_child(_sun)
+	_sun.basis = Basis.looking_at(-SUN_DIR.normalized(), Vector3.UP)
+
+	# Dunya'dan yansiyan isik: alttan, mavimsi, golgesiz.
+	_earthshine = DirectionalLight3D.new()
+	_earthshine.light_color = Color(0.45, 0.62, 1.0)
+	_earthshine.light_energy = 0.35
+	_earthshine.shadow_enabled = false
+	add_child(_earthshine)
+	_earthshine.basis = Basis.looking_at(Vector3(0.1, 1.0, 0.2).normalized(), Vector3.FORWARD)
+
+	_camera = Camera3D.new()
+	_camera.near = 0.5
+	_camera.far = 3000.0
+	_camera.fov = 50.0
+	add_child(_camera)
+	_camera.make_current()
+
+	_earth_mat = ShaderMaterial.new()
+	_earth_mat.shader = load("res://game/base3d/earth_backdrop.gdshader")
+	_earth_mat.set_shader_parameter("land_tex", _noise_tex(11, 1.6, 7))
+	_earth_mat.set_shader_parameter("cloud_tex", _noise_tex(29, 3.0, 5))
+	_earth_mat.set_shader_parameter("sun_dir", SUN_DIR.normalized())
+	_backdrop = MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2, 2)
+	_backdrop.mesh = quad
+	_backdrop.material_override = _earth_mat
+	_backdrop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_backdrop.extra_cull_margin = 16384.0
+	_camera.add_child(_backdrop)
+
+	_modules_root = Node3D.new()
+	add_child(_modules_root)
+	_links_root = Node3D.new()
+	add_child(_links_root)
+	_marks_root = Node3D.new()
+	add_child(_marks_root)
+
+	_grid = MeshInstance3D.new()
+	_grid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_grid.visible = false
+	add_child(_grid)
+
+	var cell_quad := PlaneMesh.new()
+	cell_quad.size = Vector2(CELL * 0.92, CELL * 0.92)
+	_valid = MultiMeshInstance3D.new()
+	_valid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = cell_quad
+	_valid.multimesh = mm
+	_valid.material_override = _flat_mat(Color(0.34, 0.89, 0.6, 0.12))
+	add_child(_valid)
+
+	_hover = MeshInstance3D.new()
+	_hover.mesh = cell_quad
+	_hover.material_override = _flat_mat(Color(0.34, 0.89, 0.6, 0.35))
+	_hover.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hover.visible = false
+	add_child(_hover)
+
+	_ghost_mats[Look.ADD] = ModuleArt.ghost_material(Color(0.04, 0.6, 0.22, 0.55), Color(0.02, 0.24, 0.09))
+	_ghost_mats[Look.REMOVE] = ModuleArt.ghost_material(Color(1.0, 0.43, 0.43, 0.42), Color(0.35, 0.06, 0.06))
+	_ghost_mats[Look.BUILD] = ModuleArt.ghost_material(Color(0.62, 0.78, 1.0, 0.33), Color(0.08, 0.14, 0.25))
+	_cell_mats[Look.ADD] = _flat_mat(Color(0.34, 0.89, 0.6, 0.22))
+	_cell_mats[Look.REMOVE] = _flat_mat(Color(1.0, 0.42, 0.35, 0.22))
+	_cell_mats[Look.BUILD] = _flat_mat(Color(0.55, 0.72, 1.0, 0.14))
+
+
+## Onceden uretilen, kenarlari dikissiz gurultu dokusu (kara / bulut icin).
+func _noise_tex(seed_value: int, freq: float, octaves: int) -> NoiseTexture2D:
+	var n := FastNoiseLite.new()
+	n.seed = seed_value
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.frequency = freq / 512.0
+	n.fractal_type = FastNoiseLite.FRACTAL_FBM
+	n.fractal_octaves = octaves
+	var t := NoiseTexture2D.new()
+	t.width = 1024
+	t.height = 512
+	t.seamless = true
+	t.generate_mipmaps = true
+	t.noise = n
+	return t
+
+
+func _flat_mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = c
+	m.disable_receive_shadows = true
+	return m
+
+
+# ------------------------------------------------------------- yerlesim ---
+
+## Yerlesimi bastan cizer. entries: [{ "def": String, "x": int, "y": int, "look": Look }]
+## Agler onbellekte oldugu icin bu ucuzdur: yalnizca MeshInstance3D yaratir.
+func show_layout(entries: Array) -> void:
+	for c in _modules_root.get_children():
+		c.queue_free()
+	for c in _links_root.get_children():
+		c.queue_free()
+	for c in _marks_root.get_children():
+		c.queue_free()
+
+	var at: Dictionary = {}
+	var b := Rect2i()
+	var first := true
+	# Kalici (OK) parcalar tek bir aga, malzeme basina tek yuzeye birlestirilir:
+	# 25 modullu us ~15 cizim cagrisi olur, ~200 degil. Yerlesim seyrek degistigi
+	# icin bu birlestirme yalnizca degisiklikte yapilir.
+	var solid: Array = []
+	for e in entries:
+		var cell := Vector2i(int(e["x"]), int(e["y"]))
+		at[cell] = e
+		if first:
+			b = Rect2i(cell, Vector2i(1, 1))
+			first = false
+		else:
+			b = b.expand(cell).expand(cell + Vector2i(1, 1))
+		var mesh := ModuleArt.mesh_for(String(e["def"]))
+		var look: int = e["look"]
+		if look == Look.OK:
+			solid.append([mesh, Transform3D(Basis(), cell_to_world(cell))])
+			continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.position = cell_to_world(cell)
+		mi.material_override = _ghost_mats[look]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_mark_cell(cell, look)
+		_modules_root.add_child(mi)
+	_bounds = b
+
+	# Baglantilar: her komsu cift icin bir kez (dogu ve guney komsusu).
+	for cell in at.keys():
+		var e: Dictionary = at[cell]
+		for step in [Vector2i(1, 0), Vector2i(0, 1)]:
+			var other: Vector2i = cell + step
+			if not at.has(other):
+				continue
+			var o: Dictionary = at[other]
+			var look := _link_look(int(e["look"]), int(o["look"]))
+			if look < 0:
+				continue
+			var pres: bool = _pressurized.get(String(e["def"]), false) and _pressurized.get(String(o["def"]), false)
+			var mid := (cell_to_world(cell) + cell_to_world(other)) * 0.5
+			var xf := Transform3D(Basis() if step.x == 1 else Basis(Vector3.UP, PI / 2), mid)
+			if look == Look.OK:
+				solid.append([ModuleArt.link_mesh(pres), xf])
+				continue
+			var mi := MeshInstance3D.new()
+			mi.mesh = ModuleArt.link_mesh(pres)
+			mi.transform = xf
+			mi.material_override = _ghost_mats[look]
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_links_root.add_child(mi)
+	var merged := MeshInstance3D.new()
+	merged.name = "Istasyon"
+	merged.mesh = _merge(solid)
+	_modules_root.add_child(merged)
+	_rebuild_grid()
+
+
+## [mesh, transform] ciftlerini malzeme basina birlestirir.
+static func _merge(parts: Array) -> ArrayMesh:
+	var tools: Dictionary = {}           ## Material -> SurfaceTool
+	var order: Array = []
+	for p in parts:
+		var mesh: ArrayMesh = p[0]
+		var xf: Transform3D = p[1]
+		for i in mesh.get_surface_count():
+			var m := mesh.surface_get_material(i)
+			var st: SurfaceTool = tools.get(m)
+			if st == null:
+				st = SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				tools[m] = st
+				order.append(m)
+			st.append_from(mesh, i, xf)
+	var out := ArrayMesh.new()
+	for m in order:
+		(tools[m] as SurfaceTool).commit(out)
+		out.surface_set_material(out.get_surface_count() - 1, m)
+	return out
+
+
+## Iki modul arasindaki baglantinin gorunumu; -1 = cizilmez.
+func _link_look(a: int, b: int) -> int:
+	if a == Look.REMOVE or b == Look.REMOVE:
+		# Sokulen modulun baglantisi da sokulur — ama yeni eklenenle hic kurulmamisti.
+		return -1 if (a == Look.ADD or b == Look.ADD) else Look.REMOVE
+	if a == Look.ADD or b == Look.ADD:
+		return Look.ADD
+	if a == Look.BUILD or b == Look.BUILD:
+		return Look.BUILD
+	return Look.OK
+
+
+func _mark_cell(cell: Vector2i, look: int) -> void:
+	if not _cell_mats.has(look):
+		return
+	var q := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(CELL * 0.92, CELL * 0.92)
+	q.mesh = pm
+	q.material_override = _cell_mats[look]
+	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	q.position = cell_to_world(cell) + Vector3(0, 0.03, 0)
+	_marks_root.add_child(q)
+
+
+## Tasarim modunda taslak konabilecek hucreler (silik yesil).
+func set_valid_cells(cells: Array) -> void:
+	var mm := _valid.multimesh
+	mm.instance_count = cells.size()
+	for i in cells.size():
+		mm.set_instance_transform(i, Transform3D(Basis(), cell_to_world(cells[i]) + Vector3(0, 0.02, 0)))
+
+
+func _rebuild_grid() -> void:
+	var r := _bounds.grow(4)
+	var im := ImmediateMesh.new()
+	im.surface_begin(Mesh.PRIMITIVE_LINES, _flat_mat(Color(0.56, 0.71, 1.0, 0.22)))
+	var x0 := (r.position.x - 0.5) * CELL
+	var x1 := (r.end.x - 0.5) * CELL
+	var z0 := (r.position.y - 0.5) * CELL
+	var z1 := (r.end.y - 0.5) * CELL
+	for i in range(r.position.x, r.end.x + 1):
+		var x := (i - 0.5) * CELL
+		im.surface_add_vertex(Vector3(x, 0, z0))
+		im.surface_add_vertex(Vector3(x, 0, z1))
+	for j in range(r.position.y, r.end.y + 1):
+		var z := (j - 0.5) * CELL
+		im.surface_add_vertex(Vector3(x0, 0, z))
+		im.surface_add_vertex(Vector3(x1, 0, z))
+	im.surface_end()
+	_grid.mesh = im
+
+
+static func cell_to_world(cell: Vector2i) -> Vector3:
+	# Izgarada y guneye artar; 3D'de guney +Z'dir (kamera guneyden kuzeye bakar).
+	return Vector3(cell.x * CELL, 0, cell.y * CELL)
+
+
+static func world_to_cell(p: Vector3) -> Vector2i:
+	return Vector2i(roundi(p.x / CELL), roundi(p.z / CELL))
+
+
+# ------------------------------------------------------------ mod / isik ---
+
+func set_design(on: bool) -> void:
+	design = on
+	_grid.visible = on
+	_valid.visible = on
+	_hover.visible = false
+
+
+## Gunesten golgeye gecis yumusak olur; sim yalnizca evet/hayir soyler.
+func set_sunlit(sunlit: bool) -> void:
+	_daylight_goal = 1.0 if sunlit else 0.0
+
+
+## Yer izi: Dunya ussun altinda dogu-bati kayar. Gorsel bir hizdir, gercek
+## 7,6 km/s degil — gercek hizda yuzey her tick'te 450 km kayardi.
+func set_ground_track(tick: int) -> void:
+	_spin = tick * 0.0035
+
+
+func focus_on(cell: Vector2i) -> void:
+	target = cell_to_world(cell)
+	_update_camera()
+
+
+func reset_north() -> void:
+	yaw = 0.0
+	_update_camera()
+	camera_turned.emit(yaw)
+
+
+func _process(delta: float) -> void:
+	# Kamera egimi moda gore yumusakca gecer.
+	var goal := PITCH_TOP if design else PITCH_VIEW
+	if absf(pitch - goal) > 0.0005:
+		pitch = lerpf(pitch, goal, clampf(delta * 6.0, 0.0, 1.0))
+		_update_camera()
+	_keyboard(delta)
+
+	if absf(_daylight - _daylight_goal) > 0.001:
+		_daylight = move_toward(_daylight, _daylight_goal, delta * 0.6)
+	_sun.light_energy = lerpf(0.04, 2.2, _daylight)
+	_earthshine.light_energy = lerpf(0.1, 0.35, _daylight)
+	_env.ambient_light_energy = lerpf(0.22, 0.55, _daylight)
+	_earth_mat.set_shader_parameter("daylight", _daylight)
+	_earth_mat.set_shader_parameter("spin", _spin)
+	_earth_mat.set_shader_parameter("cloud_drift", _spin * 0.25)
+	# Yansima goku yalnizca belirgin degisimde guncellenir (kup harita pahali).
+	if absf(_sky_daylight - _daylight) > 0.2 or (_daylight != _sky_daylight and (_daylight == 0.0 or _daylight == 1.0)):
+		_sky_daylight = _daylight
+		_sky_mat.set_shader_parameter("daylight", _sky_daylight)
+
+
+func _keyboard(delta: float) -> void:
+	var v := Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): v.y -= 1
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): v.y += 1
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): v.x -= 1
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): v.x += 1
+	var turn := 0.0
+	if Input.is_physical_key_pressed(KEY_Q): turn -= 1
+	if Input.is_physical_key_pressed(KEY_E): turn += 1
+	if v == Vector2.ZERO and turn == 0.0:
+		return
+	if v != Vector2.ZERO:
+		var speed := dist * 0.9 * delta
+		var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
+		var right := Vector3(cos(yaw), 0, -sin(yaw))
+		target += (right * v.x - fwd * v.y) * speed
+	if turn != 0.0:
+		yaw += turn * 1.6 * delta
+		camera_turned.emit(yaw)
+	_clamp_target()
+	_update_camera()
+
+
+func _update_camera() -> void:
+	if _camera == null:
+		return
+	var cp := cos(pitch)
+	var pos := target + Vector3(sin(yaw) * cp * dist, sin(pitch) * dist, cos(yaw) * cp * dist)
+	# Tepeden bakista "yukari" ekseni bakisla cakisir; kuzeyi ekranin ustunde tut.
+	var up := Vector3.UP if pitch < 1.5 else Vector3(-sin(yaw), 0, -cos(yaw))
+	_camera.look_at_from_position(pos, target, up)
+	_fit_backdrop()
+
+
+## Dunya levhasi uzak duzleme yakin durur ve gorus alanini tam kaplar.
+func _fit_backdrop() -> void:
+	var d := _camera.far * 0.9
+	var vp := get_viewport().get_visible_rect().size
+	var aspect := vp.x / maxf(vp.y, 1.0)
+	var h := 2.0 * d * tan(deg_to_rad(_camera.fov) * 0.5) * 1.15
+	_backdrop.position = Vector3(0, 0, -d)
+	_backdrop.scale = Vector3(h * aspect * 0.5 * 1.15, h * 0.5, 1)
+
+
+func _clamp_target() -> void:
+	var lo := cell_to_world(_bounds.position) - Vector3(CELL * 4, 0, CELL * 4)
+	var hi := cell_to_world(_bounds.end) + Vector3(CELL * 4, 0, CELL * 4)
+	target.x = clampf(target.x, lo.x, hi.x)
+	target.z = clampf(target.z, lo.z, hi.z)
+
+
+# ----------------------------------------------------------------- girdi ---
+
+func _ground_at(screen: Vector2) -> Variant:
+	var o := _camera.project_ray_origin(screen)
+	var d := _camera.project_ray_normal(screen)
+	if absf(d.y) < 1e-4:
+		return null
+	var t := -o.y / d.y
+	if t < 0.0:
+		return null
+	return o + d * t
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		_on_touch(event)
+	elif event is InputEventScreenDrag:
+		_on_drag(event)
+	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION:
+		_on_mouse_button(event)
+	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
+		_on_mouse_motion(event)
+	elif event is InputEventMagnifyGesture:
+		_zoom(1.0 / event.factor)
+
+
+func _on_mouse_button(e: InputEventMouseButton) -> void:
+	match e.button_index:
+		MOUSE_BUTTON_LEFT:
+			if e.pressed:
+				_begin_press(e.position)
+			else:
+				_end_press(e.position)
+		MOUSE_BUTTON_RIGHT:
+			_rotating = e.pressed
+		MOUSE_BUTTON_WHEEL_UP:
+			if e.pressed: _zoom(0.88)
+		MOUSE_BUTTON_WHEEL_DOWN:
+			if e.pressed: _zoom(1.0 / 0.88)
+
+
+func _on_mouse_motion(e: InputEventMouseMotion) -> void:
+	if _rotating:
+		_turn(-e.relative.x * 0.008)
+		return
+	if e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		_drag_to(e.position)
+	elif design:
+		_show_hover(e.position)
+
+
+func _on_touch(e: InputEventScreenTouch) -> void:
+	if e.pressed:
+		_touches[e.index] = e.position
+		if _touches.size() == 1:
+			_begin_press(e.position)
+		else:
+			_grab = null
+			_moved = true
+			_pinch = _pinch_info()
+	else:
+		var was_single := _touches.size() == 1
+		_touches.erase(e.index)
+		if was_single:
+			_end_press(e.position)
+		elif _touches.size() == 1:
+			# Iki parmaktan birine donuldu: kalan parmakla kaydirmaya devam et.
+			var p: Vector2 = _touches.values()[0]
+			_grab = _ground_at(p)
+		_pinch = {}
+
+
+func _on_drag(e: InputEventScreenDrag) -> void:
+	_touches[e.index] = e.position
+	if _touches.size() == 1:
+		_drag_to(e.position)
+	elif _touches.size() == 2 and not _pinch.is_empty():
+		var now := _pinch_info()
+		_zoom(_pinch["d"] / maxf(now["d"], 1.0))
+		_turn(wrapf(now["a"] - _pinch["a"], -PI, PI))
+		_pinch = now
+
+
+func _pinch_info() -> Dictionary:
+	var pts: Array = _touches.values()
+	var a: Vector2 = pts[0]
+	var b: Vector2 = pts[1]
+	return { "d": a.distance_to(b), "a": atan2(b.y - a.y, b.x - a.x) }
+
+
+func _begin_press(p: Vector2) -> void:
+	_press_pos = p
+	_moved = false
+	_grab = _ground_at(p)
+
+
+func _drag_to(p: Vector2) -> void:
+	if not _moved and p.distance_to(_press_pos) > TAP_SLOP:
+		_moved = true
+	if not _moved or _grab == null:
+		return
+	var h: Variant = _ground_at(p)
+	if h == null:
+		return
+	# Tutulan zemin noktasi parmagin altinda kalsin.
+	target += (_grab as Vector3) - (h as Vector3)
+	target.y = 0
+	_clamp_target()
+	_update_camera()
+
+
+func _end_press(p: Vector2) -> void:
+	var tapped := not _moved
+	_grab = null
+	_moved = false
+	if not tapped:
+		return
+	var h: Variant = _ground_at(p)
+	if h == null:
+		return
+	var cell := world_to_cell(h)
+	if design:
+		_hover.position = cell_to_world(cell) + Vector3(0, 0.04, 0)
+		_hover.visible = true
+	cell_tapped.emit(cell)
+
+
+func _show_hover(p: Vector2) -> void:
+	var h: Variant = _ground_at(p)
+	if h == null:
+		_hover.visible = false
+		return
+	_hover.position = cell_to_world(world_to_cell(h)) + Vector3(0, 0.04, 0)
+	_hover.visible = true
+
+
+func _zoom(f: float) -> void:
+	dist = clampf(dist * f, DIST_MIN, DIST_MAX)
+	_update_camera()
+
+
+func _turn(a: float) -> void:
+	yaw = wrapf(yaw + a, -PI, PI)
+	_update_camera()
+	camera_turned.emit(yaw)

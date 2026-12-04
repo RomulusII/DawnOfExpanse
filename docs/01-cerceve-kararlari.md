@@ -39,6 +39,8 @@ Uzamsal ızgara, alan kısıtı, bant döşeme **yoktur**.
 - Delta-v bir harita değil, graf üzerinde bir **kenar maliyetidir** (yakıt + gecikme).
 
 ### K2 — Zaman akışı: Deterministik tick simülasyonu + hız kontrolü
+> **DEĞİŞTİ — bkz. `05-proje-kararlari-ve-3d-us.md`.** Hızlar **duraklat / 1× / 2× / 4×**;
+> duraklatmak skor saatini de durdurur. Oyundan çıkınca zaman durur (çevrimdışı ilerleme yok).
 Sabit tick'li simülasyon; oyuncu **duraklat / 1x / 4x** ile kontrol eder.
 Refleks gerektirmez, tur tabanlı da değildir — "kur, akışı izle, darboğazı düzelt".
 
@@ -105,6 +107,6 @@ Bunlar tercih değil, yukarıdaki kararların teknik sonucudur:
 
 **Tasarım (teknolojiden sonra):**
 - [ ] Zafer eşiği X ve N değerleri
-- [ ] Seed'in neyi değiştirdiği (asteroid bileşimi? başlangıç stoğu? fiyatlar?)
+- [x] Seed'in neyi değiştirdiği → **harita üretimi** (aynı seed = aynı harita), bkz. docs/05
 - [ ] Tick süresi ve oyun-içi zaman ölçeği (1 tick = kaç saniye oyun zamanı)
 - [ ] İlk dikey dilim için hangi süreçler (muhtemelen: su → elektroliz → yakıt → Fe-Ni)

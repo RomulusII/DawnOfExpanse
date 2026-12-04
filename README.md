@@ -8,6 +8,8 @@ otonom operasyona ulaşmak için geçen süredir.
 - Çerçeve kararları: [docs/01-cerceve-kararlari.md](docs/01-cerceve-kararlari.md)
 - Teknoloji ve mimari: [docs/02-teknoloji-ve-mimari.md](docs/02-teknoloji-ve-mimari.md)
 - Şafak İstasyonu modül sistemi: [docs/03-safak-istasyonu.md](docs/03-safak-istasyonu.md)
+- Proje kararları ve 3D yörünge üssü: [docs/05-proje-kararlari-ve-3d-us.md](docs/05-proje-kararlari-ve-3d-us.md)
+  — **önceki belgelerle çeliştiği yerde bu geçerlidir**
 - Tarayıcı prototipleri (3D yörünge üssü, teknoloji grafiği): [prototypes/](prototypes/README.md)
 
 ## Gereksinim
@@ -50,11 +52,17 @@ Sunum katmanı duman testi:
 "$GODOT" --headless --path . --script res://tools/ui_smoke.gd
 ```
 
+Ekran görüntüsü (`dolu` referans üssü kurar, `tasarim` tasarım modunu, `golge` gölge evresini gösterir):
+
+```bash
+"$GODOT" --path . --script res://tools/screenshot.gd -- ui.png dolu tasarim
+```
+
 ## Mimari özeti
 
 ```
 [4] meta/     seed, replay kaydı, skor doğrulama
-[3] game/     istasyon ızgarası, port düğmeleri, HUD  ← platforma bağlı TEK katman
+[3] game/     3D yörünge üssü, tasarım modu, HUD      ← platforma bağlı TEK katman
 [2] data/     modül tanımları, oranlar (JSON)         ← veri, kod değil
 [1] core/     deterministik tick simülasyonu          ← motor tipi içermez, tamsayı aritmetik
 ```
@@ -69,9 +77,11 @@ Sunum katmanı duman testi:
 ## Şu anki durum
 
 **Şafak İstasyonu** çalışıyor: alçak Dünya yörüngesinde, modül modül büyütülen bir
-istasyon. Her modülün sınırlı portu vardır; bir porta basmak oraya takılabilecek
-modülleri listeler. Fiziksel olarak bağlı her modül ortak güç/ısı/madde hattını paylaşır
-— elle kablolama yoktur.
+istasyon — 400 km aşağıda Dünya ile **3D** görünür. Kamera güneyden kuzeye bakar;
+kaydır, döndür, yakınlaş. **Tasarım modunda** kamera tepeye geçer: hücreye dokun, taslak
+silik yeşil görünür; sökülecekler silik kırmızı; geri al/yinele; Kabul et ya da İptal.
+Yan yana basınçlı modüller tünelle, diğerleri kafesle bağlanır. Her modül ortak
+güç/ısı/madde havuzunu paylaşır — elle kablolama yoktur.
 
 Modüller **malzeme yer**: üç yapı taşı (yapı elemanı, mekanizma, elektronik). Tasarlamak
 bedava, kurmak pahalıdır — önce tasarlarsın, "İnşa Et" dersin, malzemeyi Dünya'dan

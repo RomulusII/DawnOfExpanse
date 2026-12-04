@@ -46,6 +46,10 @@ class ModuleDef extends RefCounted:
 	var linear: bool = false
 	## Ayni tipten en fazla kac modul arka arkaya dizilebilir (0 = sinirsiz).
 	var max_chain: int = 0
+	## Basincli (icinde atmosfer olan) modul mu? Iki basincli modul yan yana
+	## gelince aralarina kendiliginden basincli tunel acilir; digerleri kafes
+	## (truss) ile baglanir. Yalnizca gorunumu ve ileride insan yolunu etkiler.
+	var pressurized: bool = false
 
 	var build_ticks: int = 0
 	var max_instances: int = -1      ## -1 = sinirsiz
