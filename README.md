@@ -8,6 +8,7 @@ otonom operasyona ulaşmak için geçen süredir.
 - Çerçeve kararları: [docs/01-cerceve-kararlari.md](docs/01-cerceve-kararlari.md)
 - Teknoloji ve mimari: [docs/02-teknoloji-ve-mimari.md](docs/02-teknoloji-ve-mimari.md)
 - Şafak İstasyonu modül sistemi: [docs/03-safak-istasyonu.md](docs/03-safak-istasyonu.md)
+- Tarayıcı prototipleri (3D yörünge üssü, teknoloji grafiği): [prototypes/](prototypes/README.md)
 
 ## Gereksinim
 

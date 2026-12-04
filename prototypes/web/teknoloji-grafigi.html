@@ -1,0 +1,305 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Teknoloji Bağımlılık Grafiği</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: technical reference for a game designer
+   IDEA an engineering datasheet / tech-tree schematic: columns = steps from scratch, wires = requirements
+   PICTURE the full dependency graph, clickable; selecting a node lights its whole upstream and downstream
+   COLOUR white ground, ink #0b1020, cobalt #1240e0 leading, pink #e0246b for alternatives, green #0f8a5f for synergies
+   TYPE Space Grotesk 600 + Inter
+   LAYOUT cobalt title strip, graph full width with detail panel at right; phone: graph then panel */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b1020,#e8ecf8);--mute:light-dark(#566079,#97a1bd);--rule:light-dark(#d9deea,#262c40);--zone:light-dark(#eef2ff,#121831);--cob:light-dark(#1240e0,#6f8dff);--alt:light-dark(#d0195e,#ff5c95);--syn:light-dark(#0f8a5f,#3fd39b);--card:light-dark(#ffffff,#0f1426)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0}
+.band{padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.strip{background:#1240e0;color:#fff;padding-block:28px 22px}
+.strip h1{font-size:clamp(30px,4.4vw,46px);font-weight:700}
+.strip p{margin:10px 0 0;max-width:780px;color:#dfe6ff;font-size:16px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:10px 24px;margin-top:20px;max-width:900px}
+.figs b{display:block;font:600 28px/1 "Space Grotesk",sans-serif}
+.figs span{font-size:13px;color:#cdd8ff}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-block:14px;border-bottom:1px solid var(--rule)}
+.tools input{font:16px Inter,sans-serif;padding:8px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--card);color:var(--ink);width:min(260px,100%)}
+.chip{font:500 13px Inter,sans-serif;border:1px solid var(--rule);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 11px;cursor:pointer;display:inline-flex;gap:6px;align-items:center;min-height:34px}
+.chip i{width:9px;height:9px;border-radius:2px;display:inline-block}
+.chip[aria-pressed=false]{opacity:.42}
+.chip:hover{border-color:var(--cob)}
+.btn{font:600 13px Inter,sans-serif;border:1px solid var(--cob);color:var(--cob);background:transparent;border-radius:6px;padding:7px 11px;cursor:pointer;min-height:34px}
+.btn[aria-pressed=true]{background:var(--cob);color:#fff}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 360px;border-bottom:1px solid var(--rule)}
+.gwrap{overflow:auto;height:min(76vh,760px);background:var(--zone);position:relative;border-right:1px solid var(--rule)}
+.gwrap svg{display:block}
+.panel{padding:20px;overflow:auto;height:min(76vh,760px)}
+.panel h2{font-size:26px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 12px}
+.tag{font-size:12px;border-radius:4px;padding:3px 7px;background:var(--zone);color:var(--ink)}
+.panel h3{font-size:15px;margin:18px 0 6px}
+.panel p{margin:0 0 8px}
+.game{border-left:3px solid var(--cob);padding:6px 0 6px 12px;background:var(--zone)}
+.rq{list-style:none;padding:0;margin:0}
+.rq li{margin:4px 0}
+.rq a,.lk{color:var(--cob);cursor:pointer;text-decoration:none;font-weight:500}
+.rq a:hover,.lk:hover{text-decoration:underline}
+.or{color:var(--alt);font-weight:600;font-size:12px}
+.src a{color:var(--cob);overflow-wrap:anywhere}
+.n rect{fill:var(--card);stroke:var(--rule);stroke-width:1}
+.n text{fill:var(--ink);font:500 12.5px Inter,sans-serif;pointer-events:none}
+.n{cursor:pointer}
+.n:hover rect{stroke:var(--cob)}
+.n.sel rect{stroke:var(--cob);stroke-width:2.5}
+.n.dim{opacity:.18}
+.e{fill:none;stroke:var(--mute);stroke-width:1.1;opacity:.45}
+.e.alt{stroke:var(--alt);stroke-dasharray:5 4;opacity:.55}
+.e.syn{stroke:var(--syn);stroke-dasharray:2 4;stroke-width:1.8;opacity:.9}
+.e.dim{opacity:.05}
+.e.hi{opacity:1;stroke-width:1.9}
+.colh{fill:var(--mute);font:600 12px Inter,sans-serif}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mute);padding-block:10px}
+.legend svg{vertical-align:middle;margin-right:4px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:28px;padding-block:36px}
+.cols h2{font-size:22px;margin-bottom:10px}
+.cols ol,.cols ul{padding-left:18px;margin:0}
+.cols li{margin:6px 0}
+.note{font-size:13px;color:var(--mute);padding-block:0 32px}
+@media(max-width:860px){.main{grid-template-columns:1fr}.gwrap{height:62vh;border-right:0}.panel{height:auto;border-top:1px solid var(--rule)}}
+</style>
+
+<header class="band strip">
+  <h1>Dawn of Expanse teknoloji ağı</h1>
+  <p>Bugün uçan ve yakın/orta gelecekte gerçekçi teknolojiler, gerçek bağımlılıklarıyla. Sütunlar sıfırdan kaç adım uzakta olduğunu gösterir. Pembe kesikli çizgiler "bunlardan biri yeter" alternatiflerini, yeşil noktalı çizgiler sinerjileri gösterir. Bir kutuya dokununca tüm ön koşulları ve açtıkları yanar.</p>
+  <div class="figs" id="figs"></div>
+</header>
+
+<div class="band tools">
+  <input id="q" type="search" placeholder="Teknoloji ara…" aria-label="Teknoloji ara">
+  <button class="btn" id="synT" aria-pressed="false">Tüm sinerjiler</button>
+  <button class="btn" id="zin" aria-label="Yakınlaştır">+</button>
+  <button class="btn" id="zout" aria-label="Uzaklaştır">−</button>
+  <span id="cats" style="display:contents"></span>
+</div>
+
+<div class="main">
+  <div class="gwrap" id="gw"><svg id="g"></svg></div>
+  <aside class="panel" id="pn"></aside>
+</div>
+
+<div class="band legend" id="legend"></div>
+
+<section class="band cols" id="insights"></section>
+<p class="band note">Durum etiketleri 2026 sonu bilgisine göre yaklaşık bir sınıflamadır. "Spekülatif" işaretli olanlar fiziksel olarak mümkün ama mühendislik olarak gösterilmemiş fikirlerdir. Kaynağı olmayan düğümlerde iddia genel teknik bilgiye dayanır.</p>
+
+<script>
+{
+const CATS={L:["Fırlatma ve ulaşım","#1240e0"],Y:["Yakıt ve depo","#0a8fb8"],E:["Enerji ve ısı","#e6a100"],K:["Keşif ve yakalama","#7a3ff0"],M:["Madencilik","#8a5a2b"],I:["İşleme (metal/O₂)","#d0195e"],U:["Malzeme ve yapı taşları","#0f8a5f"],H:["Yaşam ve insan","#e2572b"],R:["Robotik ve otonomi","#4b5a78"],P:["Pazar ve ticaret","#b0329e"]};
+const ST=["Uçtu / kullanımda","Gösterildi / prototip","Laboratuvar / konsept","Spekülatif"];
+const S={
+f9:["Falcon 9","https://en.wikipedia.org/wiki/Falcon_9"],mev:["Mission Extension Vehicle","https://en.wikipedia.org/wiki/Mission_Extension_Vehicle"],dorbit:["D-Orbit (ION)","https://en.wikipedia.org/wiki/D-Orbit"],psyche:["Psyche uzay aracı","https://en.wikipedia.org/wiki/Psyche_(spacecraft)"],
+apis:["NASA NIAC: Mini Bee / optik madencilik","https://www.nasa.gov/general/mini-bee-prototype-to-demonstrate-the-apis-mission-architecture-and-optical-mining-technology"],apis2:["NASA: APIS, tek fırlatmayla 100 t su","https://www.nasa.gov/feature/apis-asteroid-provided-in-situ-supplies-100mt-of-water-from-a-single-falcon-9/"],
+bag:["Gizmodo: TransAstra torba fikri","https://gizmodo.com/nasa-backed-startup-to-try-ingenious-asteroid-mining-idea-just-bag-it-2000735650"],draco:["DRACO","https://en.wikipedia.org/wiki/Demonstration_Rocket_for_Agile_Cislunar_Operations"],varda:["Varda Space Industries","https://en.wikipedia.org/wiki/Varda_Space_Industries"],
+orbitfab:["Orbit Fab","https://en.wikipedia.org/wiki/Orbit_Fab"],issnl:["ISS National Lab: Orbit Fab","https://issnationallab.org/wp-content/uploads/dlm_uploads/2024/09/Fueling_the_Low_Earth_Orbit_Economy.pdf"],
+eclss:["NASA ECLSS","https://www.nasa.gov/reference/environmental-control-and-life-support-systems-eclss"],cfm:["NASA NTRS: kriyojenik sıvı yönetimi","https://ntrs.nasa.gov/api/citations/20230018652/downloads/AIAA_Scitech_Kenny_12272024_PDF.pdf"],sab:["Sabatier reaksiyonu","https://en.wikipedia.org/wiki/Sabatier_reaction"],
+rosa:["Roll Out Solar Array","https://en.wikipedia.org/wiki/Roll_Out_Solar_Array"],kilo:["NASA Kilopower","https://www.nasa.gov/directorates/spacetech/kilopower"],neos:["NEO Surveyor","https://en.wikipedia.org/wiki/NEO_Surveyor"],
+odin:["AstroForge Odin","https://www.astroforge.com/odin-mission"],afw:["AstroForge","https://en.wikipedia.org/wiki/AstroForge"],osiris:["OSIRIS-REx","https://en.wikipedia.org/wiki/OSIRIS-REx"],hay:["Hayabusa2","https://en.wikipedia.org/wiki/Hayabusa2"],
+beam:["BEAM modülü","https://en.wikipedia.org/wiki/Bigelow_Expandable_Activity_Module"],arm:["Asteroid Redirect Mission","https://en.wikipedia.org/wiki/Asteroid_Redirect_Mission"],
+carbo:["NASA NTRS: karbotermal indirgeme","https://ntrs.nasa.gov/citations/20250004151"],card:["NASA NTRS: CaRD (2026)","https://ntrs.nasa.gov/api/citations/20260002864/downloads/CaRD_ASCEND%202026_rev1.pdf"],
+blue:["Blue Origin: Blue Alchemist","https://www.blueorigin.com/news/blue-alchemist-powers-our-lunar-future/"],blue2:["Blue Alchemist kilometre taşı","https://www.blueorigin.com/news/blue-alchemist-hits-major-milestone-toward-permanent-sustainable-lunar-infrastructure"],ieee:["IEEE Spectrum: Blue Origin MRE","https://spectrum.ieee.org/blue-origin-molten-regolith-electrolysis"],
+ffc:["ESA: Ay tozundan oksijen (Metalysis)","https://www.esa.int/Science_Exploration/Human_and_Robotic_Exploration/Turning_Moon_dust_into_oxygen"],ffc2:["ESA: regolitten O₂ ve metal toz","https://www.esa.int/Space_in_Member_States/United_Kingdom/Oxygen_and_metal_powder_extracted_from_moonrocks"],
+mond:["Mond süreci","https://en.wikipedia.org/wiki/Mond_process"],carbonyl:["Karbonil metalurjisi","https://en.wikipedia.org/wiki/Carbonyl_metallurgy"],
+biorock:["Nature Comms: BioRock (2020)","https://pmc.ncbi.nlm.nih.gov/articles/PMC7656455"],esa3d:["ESA: ISS metal 3B yazıcı","https://esa.int/ESA_Multimedia/Images/2023/05/Metal_3D_printer_for_the_International_Space_Station"],airbus:["Airbus: ISS'te ilk metal parça","https://www.airbus.com/en/newsroom/stories/2024-09-behind-the-scenes-of-the-first-metal-part-to-be-3d-printed-aboard-the-iss"],
+osam2:["NASA OSAM-2","https://www.nasa.gov/mission/on-orbit-servicing-assembly-and-manufacturing-2-osam-2"],fibre:["ESA ACT: uzayda lifli yapılar","https://esa.int/gsp/ACT/projects/fibrous_structures"],
+maple:["Caltech: MAPLE uzayda kablosuz güç (2023)","https://lindecenter.caltech.edu/news/in-a-first-caltechs-space-solar-power-demonstrator-wirelessly-transmits-power-in-space"],pram:["NRL: PRAM yörünge testi (2020)","https://www.nrl.navy.mil/Media/News/Article/2220998/nrl-conducts-first-test-of-solar-power-satellite-hardware-in-orbit/"],darpa:["DARPA: lazer güç iletimi rekoru (2025)","https://www.darpa.mil/news/2025/darpa-program-distance-record-power-beaming"],solaris:["ESA SOLARIS: uzay tabanlı güneş enerjisi","https://www.esa.int/Enabling_Support/Space_Engineering_Technology/SOLARIS/FAQ_Frequently_Asked_Questions_on_Space-Based_Solar_Power"],rectw:["Rektenna","https://en.wikipedia.org/wiki/Rectenna"],
+starcloud:["NVIDIA: Starcloud-1 yörüngede H100","https://blogs.nvidia.com/blog/starcloud/"],haven:["Payload: Haven-1 2027'ye kaydı","https://payloadspace.com/vast-delays-haven-1-launch-to-2027/"],ofprice:["Orbit Fab: hidrazin ikmal fiyatı (2022)","https://www.orbitfab.com/news/hydrazine-fuel-price/"],kardashev:["Kardaşev ölçeği","https://en.wikipedia.org/wiki/Kardashev_scale"],tbird:["TBIRD lazer iletişim","https://en.wikipedia.org/wiki/TBIRD"],dragon:["Crew Dragon","https://en.wikipedia.org/wiki/SpaceX_Dragon_2"],issnlab:["ISS National Lab","https://en.wikipedia.org/wiki/ISS_National_Laboratory"],
+arm2:["Canadarm2","https://en.wikipedia.org/wiki/Canadarm2"],veggie:["Veggie","https://en.wikipedia.org/wiki/Vegetable_Production_System"]};
+// r: AND of OR-groups. b: synergies [target, why]
+const N=[
+{id:"launch",n:"Yeniden kullanılabilir fırlatma",c:"L",s:0,r:[],d:"Falcon 9 sınıfı yeniden kullanım kg başına yörünge maliyetini düşürdü; Starship tam yeniden kullanımı hedefliyor.",g:"Açılış kaynağı. Her şey pahalı ama garantili; yerinde üretimin her zaman kıyaslandığı taban fiyat.",src:["f9"]},
+{id:"docking",n:"Otonom buluşma ve kenetlenme",c:"L",s:0,r:[],d:"Dragon, Progress ve MEV otomatik olarak kenetleniyor.",g:"Depo, servis ve tanker zincirinin ortak ön koşulu.",src:["mev"]},
+{id:"tug",n:"Yörünge transfer aracı",c:"L",s:0,r:[["launch"],["docking"]],d:"D-Orbit ION ve benzeri araçlar yükleri yörüngeler arasında taşıyor.",g:"Lojistik hattı yok; tek tek görev araçları ortak havuza mal getirir.",src:["dorbit"]},
+{id:"sep",n:"Güneş-elektrik itki (Hall/iyon)",c:"L",s:0,r:[["solar_pv"]],d:"Dawn ve Psyche uzun derin uzay görevlerini Hall/iyon motorlarıyla yaptı. İtki düşük, verim çok yüksek.",g:"Yavaş ama ucuz yol. Uzun yolculuk süresi, oyuncunun zaman puanına baskı yapar.",src:["psyche"]},
+{id:"steam",n:"Su buharı / güneş-termal itki",c:"L",s:2,r:[["solar_conc"],["water_earth","lunar_water","c_water"]],d:"Güneşle ısıtılan su buharıyla itki (TransAstra APIS/Omnivore konsepti). Suyla çalışan küçük itki sistemleri uçtu; büyük ölçekli güneş-termal henüz gösterilmedi.",g:"Kısa yol: NEA suyu elektroliz ve sıvılaştırma olmadan doğrudan yakıt olur. Kriyojenik zinciri atlamayı sağlar.",src:["apis2"],b:[["tanker","NEA suyuyla yerinde dolum"]]},
+{id:"tanker",n:"NEA gidiş-dönüş tankeri",c:"L",s:1,r:[["tug"],["depot"],["sep","steam","ntp"]],d:"Ekipmanı NEA'ya götürüp malzemeyi geri getiren ağır transfer aracı. Bileşenleri var, bu ölçekte bir araç henüz yok.",g:"Üç itki yolu: SEP yavaş ve ucuz, su buharı NEA suyuna bağlı, nükleer termal hızlı ama pahalı.",src:[]},
+{id:"ntp",n:"Nükleer termal itki",c:"L",s:2,r:[["fission"],["cfm"]],d:"Reaktörle ısıtılan sıvı hidrojen. NERVA 1960'larda yer testleri yaptı; DRACO uçuş gösterimi 2025'te durduruldu.",g:"Hızlı transfer = kısa oyun süresi. Fisyon yatırımı yapan oyuncuya ikinci bir getiri.",src:["draco"]},
+{id:"reentry",n:"Yeniden giriş kapsülü",c:"L",s:0,r:[["launch"]],d:"Varda kapsülleri yörüngede üretilen ürünü 2024'ten itibaren Dünya'ya indirdi.",g:"Dünya'ya ürün satmanın kapısı.",src:["varda"]},
+{id:"massdriver",n:"Kütle sürücü",c:"L",s:3,r:[["beams"],["power_mw"]],d:"Elektromanyetik rayla malzemeyi itici gaz harcamadan fırlatma. Uzayda gösterilmedi.",g:"Uç oyun lojistiği: yakıtsız hammadde taşıma.",src:[],b:[["retrieve","yakıtsız taşıma"]]},
+{id:"water_earth",n:"Dünya'dan su ikmali",c:"Y",s:0,r:[["launch"]],d:"Bugünkü tek gerçek kaynak: kargo araçlarıyla su ve yakıt taşınır.",g:"Garantili ama pahalı. Oyuncunun ilk hedefi bu bağımlılığı azaltmak.",src:[]},
+{id:"depot",n:"Depolanabilir yakıt deposu",c:"Y",s:0,r:[["launch"],["docking"]],d:"Orbit Fab Tanker-001 (2021) yörüngedeki ilk ticari yakıt deposu; RAFTI standart ikmal portu.",g:"Üssün ilk ekonomik modülü: biriktir, doldur.",src:["orbitfab","issnl"]},
+{id:"electrolysis",n:"Su elektrolizi (PEM)",c:"Y",s:0,r:[["solar_pv"],["water_earth","lunar_water","c_water"]],d:"ISS Oksijen Üretim Sistemi suyu H₂ ve O₂'ye ayırıyor.",g:"Ağın en kalabalık kavşağı: yakıt, yaşam desteği, hidrojen indirgemesi ve Sabatier hepsi buradan geçer.",src:["eclss"]},
+{id:"cryo",n:"Kriyosoğutucu ve sıvılaştırma",c:"Y",s:1,r:[["electrolysis"],["radiators"]],d:"H₂ ve O₂'yi sıvılaştırma. Uzayda küçük kriyosoğutucular uçtu; tesis ölçeği yok.",g:"Pahalı ara adım. Su buharı itkisi bu adımı atlatır.",src:[]},
+{id:"cfm",n:"Kriyojenik sıvı yönetimi",c:"Y",s:1,r:[["depot"],["cryo"]],d:"Kriyojenik yakıtı kaynamadan saklama ve uzayda aktarma. NASA CFM programı; Starship 2024'te gemi içi aktarım denedi.",g:"Kaynama kaybı bir mikro-yönetim penceresi: zamanında aktarılmayan yakıt buharlaşır.",src:["cfm"]},
+{id:"sabatier",n:"Sabatier reaktörü (metan)",c:"Y",s:0,r:[["electrolysis"],["eclss","c_water"]],d:"CO₂ + 4H₂ → CH₄ + 2H₂O. ISS'te çalıştı.",g:"Karbon kaynağı ister: mürettebat nefesi küçük, C-tipi asteroit karbonu büyük ölçek.",src:["sab"],b:[["carbo","metanı geri kazanır"]]},
+{id:"propdepot",n:"Kriyojenik yakıt istasyonu",c:"Y",s:2,r:[["cfm"],["electrolysis"],["sabatier","cryo"]],d:"Yerinde üretilen O₂/H₂/CH₄'ü saklayan ve satan tam depo. Henüz yok.",g:"Ekonominin kalbi: kendi filonu besler, fazlası satılır.",src:[],b:[["o2_market","satış kapasitesi"],["refuel_service","kriyojenik müşteri"]]},
+{id:"solar_pv",n:"Güneş panelleri (ROSA)",c:"E",s:0,r:[],d:"Rulo açılır güneş dizileri ISS'e eklendi (iROSA).",g:"Başlangıç gücü. Ölçeklemek için Dünya'dan panel almak pahalı.",src:["rosa"]},
+{id:"radiators",n:"Isı atma radyatörleri",c:"E",s:0,r:[],d:"ISS amonyak döngülü radyatörler. Vakumda tek soğutma yolu ışımadır.",g:"Gizli darboğaz: her yüksek sıcaklık süreci radyatör kapasitesi tüketir.",src:["eclss"]},
+{id:"battery",n:"Batarya depolama",c:"E",s:0,r:[],d:"Li-ion piller LEO'daki gölge dönemini karşılar.",g:"Yaklaşık 90 dakikalık yörüngede 35 dakika gölge: güç dalgalanması.",src:[]},
+{id:"rfc",n:"Rejeneratif yakıt hücresi",c:"E",s:1,r:[["electrolysis"],["battery"]],d:"Fazla güçle su ayrıştırılır, gölgede H₂ ve O₂ yakıt hücresinde geri yakılır.",g:"Elektroliz yatırımını güç depolamaya da çevirir.",src:[],b:[["mre","kesintisiz ısı"]]},
+{id:"solar_conc",n:"Güneş yoğunlaştırıcı",c:"E",s:1,r:[["launch"]],d:"Ayna veya Fresnel ile yoğun güneş ısısı. Yerde olgun, uzayda hafif yoğunlaştırıcılar test aşamasında.",g:"Tek yatırım, çok kullanım: optik madencilik, karbotermal, sinterleme, buhar itkisi.",src:[]},
+{id:"fission",n:"Fisyon reaktörü (Kilopower)",c:"E",s:1,r:[["launch"],["radiators"]],d:"KRUSTY 2018'de yer testinde başarıyla çalıştı. NASA Fission Surface Power 2030'ları hedefliyor.",g:"Pahalı ve büyük ama gölgeden bağımsız. MRE ve nükleer itkinin anahtarı.",src:["kilo"],b:[["thermal_vol","gece de çalışır"]]},
+{id:"power_mw",n:"Megavat sınıfı güç",c:"E",s:2,r:[["fission","solar_pv","sun_swarm"],["radiators"]],d:"Çok sayıda reaktör, devasa güneş dizisi ya da üsse hüzmeyle güç gönderen uydu sürüsü. Yörüngede bu ölçek henüz yok.",g:"Üç yol: fisyon (pahalı teknoloji), çok sayıda Dünya paneli (pahalı kütle) ya da kendi güneş sürün. Yerinde güneş hücresi panel yolunu ucuzlatır.",src:[]},
+{id:"droplet",n:"Sıvı damla radyatörü",c:"E",s:3,r:[["radiators"]],d:"Damlacık perdesiyle hafif ve büyük ısı atımı. 1980'lerden beri konsept.",g:"Isı darboğazını kırar.",src:[],b:[["power_mw","daha fazla ısı atılır"],["mre","yüksek ısı yükü"],["laser_beam","lazer atık ısısı"],["orbital_dc","dev soğutma"]]},
+{id:"rectenna",n:"Rektenna (alıcı anten)",c:"E",s:0,r:[],d:"Mikrodalgayı doğrudan elektriğe çeviren anten dizisi. 1975'te Goldstone'da 1,5 km'den yaklaşık 30 kW alındı; dönüşüm verimi %80'in üstüne çıkabiliyor.",g:"Müşteri tarafının yatırımı: Dünya'da yer istasyonu ya da başka istasyonda alıcı. Alıcı yoksa satış da yok.",src:["rectw"]},
+{id:"mw_beam",n:"Mikrodalga güç iletimi",c:"E",s:1,r:[["solar_pv"],["rectenna"]],d:"Faz dizili antenle elektronik yönlendirilen mikrodalga hüzmesi. NRL PRAM 2020'de yörüngede güneş-RF dönüşümünü test etti; Caltech MAPLE 2023'te uzayda kablosuz güç aktarıp Dünya'ya algılanabilir sinyal gönderdi.",g:"Bulut ve atmosferden geçer: Dünya'ya satışın doğal yolu. Hüzme geniş, büyük verici ve büyük alıcı ister.",src:["maple","pram"]},
+{id:"laser_beam",n:"Lazer güç iletimi",c:"E",s:1,r:[["solar_pv"],["radiators"]],d:"Lazer ve fotovoltaik alıcıyla optik güç aktarımı. DARPA POWER programı 2025'te yerde 8,6 km'den 800 W'tan fazla güç aktardı (verim yaklaşık %20).",g:"Dar hüzme, küçük alıcı: istasyonlar arası satış için ideal. Atık ısısı yüksek, radyatör kapasitesi yer.",src:["darpa"],b:[["sep","lazerle beslenen itki"]]},
+{id:"beam_relay",n:"İletim ağı ve röle uyduları",c:"E",s:2,r:[["mw_beam","laser_beam"],["beams"]],d:"Daha büyük verici açıklığı, hassas hüzme yönlendirme ve röle aynaları. Mesafe arttıkça hüzme genişler; büyük açıklık ve röleler kaybı azaltır. Tasarım ve konsept aşaması.",g:"İletim kapasitesi yatırımı: her yükseltme daha uzak müşteriye ve daha çok satışa açılır.",src:["solaris"],b:[["power_sale_st","menzil ve yeni müşteri"],["power_sale_earth","daha az kayıp, daha çok hacim"]]},
+{id:"sps_node",n:"Güneş enerjisi uydu düğümü",c:"E",s:2,r:[["solar_pv","solar_fab"],["beams"],["mw_beam","laser_beam"]],d:"Panel, kiriş iskelet ve verici antenden oluşan modüler enerji uydusu. ESA SOLARIS ve Caltech SSPP bu modüler yapıyı inceliyor.",g:"Yapı taşı tüketen birim: her düğüm kiriş ve panel ister, karşılığında sürüye güç ekler.",src:["solaris","maple"]},
+{id:"sun_swarm",n:"Güneş sürüsü (Dyson sürüsü tohumu)",c:"E",s:3,r:[["sps_node"],["autonomy"],["servicer"]],d:"Birlikte yönlendirilen yüzlerce güneş enerjisi uydusu. Dünya yörüngesinde bir güneş uydusu takımı orta vadede mümkün; gerçek Dyson sürüsü ölçeği spekülatif.",g:"Teknolojiyi açınca oyuncu sürüyü kurar ve yapı taşlarıyla düğüm ekler. Büyüdükçe hem üssü besler hem satılacak fazla üretir.",src:["solaris"],b:[["mre","bol güç"],["massdriver","bol güç"]]},
+{id:"power_sale_st",rv:"Küçük pazar: ilk giren müşterileri kapar, rakipler girdikçe fiyat düşer.",n:"İstasyonlara enerji satışı",c:"P",s:2,r:[["laser_beam","mw_beam"],["docking"]],d:"Başka uydu ve istasyonlara hüzmeyle güç satmak. Birkaç girişim bu pazarı hedefliyor; henüz ticari değil.",g:"Yüksek fiyat, düşük kapasite: az sayıda müşteri var ve her birinin alıcı kurmuş olması gerekir. Erken dönemde marjı en yüksek enerji geliri; pazar küçük olduğu için çabuk doyar.",src:["darpa"]},
+{id:"power_sale_earth",rv:"Rakip enerji şirketleri kWh fiyatını aşağı çeker; hacim ve verim kazanır.",n:"Dünya'ya enerji satışı",c:"P",s:3,r:[["mw_beam"],["rectenna"],["sun_swarm","sps_node"]],d:"Yörüngeden yer rektennasına mikrodalgayla elektrik satmak. ESA SOLARIS fizibiliteyi inceliyor; NASA'nın 2024 analizi karasal enerjiden pahalı buldu.",g:"Düşük fiyat, çok yüksek kapasite. Ölçeğe ve iletim verimine yatırım yapmadan kâr etmez. İstasyon pazarı doyunca asıl büyüme burada: yüksek marjdan yüksek hacme geçiş. PGM'ye alternatif gelir yolu. Aday oyun modu: Dünya'nın tüm enerjisini karşılama yarışı.",b:[["sun_swarm","talep sınırsız, sürü büyür"]],src:["solaris"]},
+{id:"pv_rd",n:"Güneş hücresi verim ARGE'si",c:"E",s:1,r:[["solar_pv"],["crew","autonomy"]],d:"Uzay sınıfı çok eklemli hücreler bugün yaklaşık %30 verimde; laboratuvar rekorları %45'in üstünde ama pahalı. Her nesil birkaç puanlık kazanç getiriyor.",g:"Tekrarlanabilir ARGE: her seviye çok pahalı, kazanç minik. Uzun vadede kWh maliyetini düşüren ana kol.",src:[],b:[["sps_node","daha çok güç, aynı kütle"],["power_sale_earth","maliyet düşer"]]},
+{id:"beam_rd",n:"İletim verimi ARGE'si",c:"E",s:2,r:[["mw_beam","laser_beam"],["crew","autonomy"]],d:"Güneşten şebekeye uçtan uca verim bugün yaklaşık %10 ile %20 arası; dönüşüm, hüzme kaybı ve alıcı verimi her biri ayrı araştırma alanı.",g:"Tekrarlanabilir ARGE: küçük adımlar, büyük toplam etki. İletimde her puan doğrudan satış kapasitesine yansır.",src:["darpa"],b:[["power_sale_earth","daha az kayıp"],["power_sale_st","daha uzak müşteri"]]},
+{id:"giga_plant",n:"Gigavat sınıfı enerji santrali",c:"E",s:3,r:[["sun_swarm"],["beam_relay"],["hull","beams"]],d:"Kilometre ölçekli güneş enerjisi uydusu. Japonya ve ESA tasarımları 1 ile 2 GW'lık yapılar öngörüyor; inşası yıllar sürecek bir yapı.",g:"Uzun inşa, çok yüksek üretim. Büyük tesisler yapı taşı ve zaman yutar, karşılığında enerji alt oyununu ölçeklendirir.",src:["solaris"],b:[["power_sale_earth","dev hacim"]]},
+{id:"kardashev",n:"Tip I medeniyet (aday hedef)",c:"P",s:3,r:[["giga_plant"],["power_sale_earth"]],d:"Kardaşev Tip I, gezegene düşen güneş gücü ölçeğinde (10¹⁶ W civarı) enerji kullanımı. İnsanlık bugün yaklaşık 2×10¹³ W kullanıyor.",g:"Aday uç hedef. Maliyet düştükçe satış fiyatı düşer ama Dünya'nın talebi artar: daha ucuz enerji daha çok tüketim demek. Hedef gittikçe büyüyen bir talebi yakalamak.",src:["kardashev"],rv:"Rakip enerji şirketleri aynı talebi paylaşır; fiyatı kim daha hızlı düşürürse pazarı o alır."},
+{id:"refuel_service",n:"Yakıt ikmal hizmeti satışı",c:"P",s:1,r:[["depot"],["docking"]],d:"Orbit Fab 2022'de GEO'da 100 kg'a kadar hidrazin ikmali için 20 milyon dolar fiyat açıkladı; müşteriler RAFTI portu ile hazırlanıyor.",g:"Mekanizma: (1) kg başı yakıt fiyatı, kaynağına göre maliyet değişir (Dünya, Ay, asteroit); (2) kenetlenme ve hizmet ücreti; (3) uzun vadeli rezervasyon sözleşmesi, düzenli ama düşük marjlı. Depolanabilir yakıtla küçük müşteri, kriyojenikle büyük müşteri.",src:["ofprice","orbitfab"],rv:"Rakip depolar kg fiyatını kırar; yerel yakıt üreten maliyet avantajı kazanır."},
+{id:"laser_comm",n:"Lazer iletişim (optik veri bağı)",c:"R",s:0,r:[["launch"]],d:"NASA TBIRD 2022'de yörüngeden 200 Gbps veri indirdi.",g:"Veri merkezinin Dünya'ya bağlantısı. Lazer güç iletimiyle aynı yönlendirme teknolojisi.",src:["tbird"]},
+{id:"electronics",n:"Dünya'dan elektronik",c:"U",s:0,r:[["launch"]],d:"İşlemci ve çipler Dünya'da üretilir; uzayda yarı iletken üretimi yalnızca deney ölçeğinde.",g:"Her zaman Dünya'dan satın alınan kalem: veri merkezinin süregelen gideri.",src:[]},
+{id:"adv_cooling",n:"Gelişmiş ısı atımı",c:"E",s:1,r:[["radiators"]],d:"İki fazlı pompalı döngüler, açılır büyük radyatörler ve yüksek sıcaklıklı ısı pompaları. Bileşenleri uçtu, veri merkezi ölçeğinde değil.",g:"Veri merkezi için zorunlu kapı. Damla radyatörü bunun spekülatif ama güçlü alternatifi.",src:[],b:[["mre","ısı kapasitesi"],["laser_beam","atık ısı"]]},
+{id:"orbital_dc",n:"Yörünge veri merkezi",c:"R",s:1,r:[["adv_cooling","droplet"],["electronics"],["power_mw","sps_node"],["laser_comm"]],d:"Starcloud-1 Kasım 2025'te bir NVIDIA H100 GPU'yu yörüngeye taşıdı. Fikir: sürekli güneş gücü ve ışımayla soğutma; asıl sorun ısı atımı ve radyasyon.",g:"Bileşenlerle büyür: işlem rafları, radyatör kanatları, güç bağlantısı. Soğutma kapasitesi büyümenin tavanı.",src:["starcloud"],b:[["lab_rental","boş kapasite"]]},
+{id:"compute_sale",n:"Dünya'ya işlem gücü satışı",c:"P",s:2,r:[["orbital_dc"],["laser_comm"]],d:"Yörüngedeki işlem gücünü yer müşterilerine kiralamak. İlk ticari denemeler başladı, ekonomisi henüz kanıtlanmadı.",g:"Elektronik ve soğutma maliyetine karşı gelir. Enerji yolunu açan oyuncu için doğal ikinci müşteri.",src:["starcloud"],rv:"Yerdeki veri merkezleri ve rakip yörünge şirketleri fiyatı belirler."},
+{id:"shuttle",n:"Yolcu mekiği / ticari kapsül",c:"L",s:0,r:[["launch"],["docking"]],d:"Crew Dragon 2020'den beri astronot ve özel yolcu taşıyor.",g:"Turizmin taşıma bileşeni; filo büyüdükçe kapasite artar.",src:["dragon"]},
+{id:"hotel",n:"Otel istasyonu (ayrı üs)",c:"H",s:1,r:[["inflatable","hull"],["eclss"],["docking"]],d:"Vast Haven-1 gibi ticari istasyonlar geliyor; Haven-1 lansmanı 2027'ye kaydı. Özel turistler 2001'den beri ISS'e ve Crew Dragon ile yörüngeye çıktı.",g:"Ana üsten ayrı ikinci üs. Otel modülleri, dock'lar, mekikler ve depolarla büyür. Yerinde gıda, su ve kalkan işletme maliyetini düşürür.",src:["haven"]},
+{id:"tourism",n:"Uzay turizmi geliri",c:"P",s:1,r:[["hotel"],["shuttle"]],d:"Yörüngede kalış başı onlarca milyon dolar düzeyinde fiyatlar.",g:"Yüksek fiyat, düşük hacim. Kapasite oda ve dock sayısıyla, talep konfor ve güvenlikle artar.",src:["dragon"],rv:"Rakip oteller fiyat ve konforla yarışır; ilk açan yüksek fiyatı yakalar."},
+{id:"lab_rental",n:"Laboratuvar ve kapasite kirası",c:"P",s:0,r:[["biolab","metal3d","depot"]],d:"ISS National Lab, araştırmacılara yer ve donanım kapasitesi sağlıyor.",g:"Pasif gelir: kullanılmayan laboratuvar, yazıcı, depo veya işlem kapasitesi kiraya verilir. Kendi işin için geri çekersen gelir düşer.",src:["issnlab"]},
+{id:"survey",n:"NEA gözlem taraması",c:"K",s:0,r:[],d:"Yer teleskopları ve NEO Surveyor (2027 hedefli) yakın asteroitleri katalogluyor.",g:"Seed haritanın ilk katmanı: konum ve yörünge, bileşim belirsiz.",src:["neos"]},
+{id:"spectro",n:"Uzaktan spektroskopi",c:"K",s:0,r:[["survey"]],d:"Yansıma spektrumundan C, S, M sınıfı tahmini.",g:"Sisi kısmen kaldırır; yanlış sınıflama ihtimali kalır.",src:[],b:[["bag","doğru hedef seçimi"]]},
+{id:"prospector",rv:"Rakipler en iyi NEA hedeflerine önce talip olabilir.",n:"Prospeksiyon sondası",c:"K",s:1,r:[["sep"],["spectro"]],d:"AstroForge Odin (Şubat 2025) ilk ticari NEA keşif sondası oldu; iletişim kayboldu.",g:"Hedefin kesin bileşimini öğrenmek için ilk yatırım.",src:["odin","afw"]},
+{id:"sample",n:"Örnek dönüşü",c:"K",s:0,r:[["prospector"],["docking"]],d:"Hayabusa2 ve OSIRIS-REx, Ryugu ve Bennu'dan örnek getirdi.",g:"Bileşimi kesinleştirir: yanlış işleme yoluna yatırım riskini sıfırlar.",src:["hay","osiris"],b:[["c_water","doğru hedef"],["mond","Fe-Ni oranı bilinir"]]},
+{id:"inflatable",n:"Şişirilebilir yapılar",c:"K",s:0,r:[["launch"]],d:"BEAM modülü 2016'dan beri ISS'te.",g:"Hafif hacim: torba ve yoğunlaştırıcı için temel.",src:["beam"],b:[["solar_conc","hafif ayna"]]},
+{id:"bag",n:"Torbayla asteroit yakalama",c:"K",s:2,r:[["prospector"],["inflatable"],["tug"]],d:"TransAstra'nın şişirilebilir yakalama torbası; NASA NIAC destekli, yer prototipi aşamasında.",g:"Küçük asteroidi bütün olarak al, torba içinde işle.",src:["bag","apis"]},
+{id:"anchor",n:"Mikroyerçekiminde tutunma",c:"K",s:1,r:[["prospector"],["robot_arm"]],d:"Philae zıpkını tutmadı; OSIRIS-REx dokun-kaç yöntemiyle örnek aldı.",g:"Büyük asteroitte yerinde çalışma yolu.",src:["osiris"]},
+{id:"retrieve",n:"Asteroidi üsse getirme",c:"K",s:2,r:[["bag","anchor"],["sep","steam"]],d:"NASA'nın ARM görevi (2017'de iptal) bir kaya parçasını Ay yörüngesine getirmeyi planlıyordu.",g:"Ham madde üssün yanına gelir; işleme merkezde yapılır. Merkezi üs tasarımıyla uyumlu.",src:["arm"],b:[["sinter","bol hammadde"],["regolith_dig","üste kazı"]]},
+{id:"regolith_dig",n:"Mikroyerçekimi kazı",c:"M",s:1,r:[["anchor","bag"],["robot_arm"]],d:"NASA IPEx karşı yönde dönen tamburlarla tepki kuvvetini sıfırlıyor; düşük çekimde test ediliyor.",g:"Her katı işlemenin giriş kapısı.",src:[]},
+{id:"optical",n:"Optik madencilik",c:"M",s:2,r:[["solar_conc"],["bag"]],d:"Yoğun güneş ışığıyla yüzeyi parçalayıp uçucuları torbada toplama; laboratuvarda gösterildi.",g:"Kazı ve robot gerektirmeyen su yolu.",src:["apis","apis2"]},
+{id:"thermal_vol",n:"Isıl uçucu çıkarma",c:"M",s:1,r:[["regolith_dig"],["solar_pv","fission"]],d:"Kazılan malzemeyi ısıtıp suyu buharlaştırma ve yoğuşturma. Ay için yer testleri yapılıyor.",g:"Optik madenciliğe alternatif: robot yatırımı gerektirir, torba gerektirmez.",src:[]},
+{id:"c_water",n:"C-tipi asteroitten su",c:"M",s:2,r:[["optical","thermal_vol"]],d:"C-tipi asteroitlerin killi mineralleri ağırlıkça yüzde birkaçtan yaklaşık 20'ye kadar su içerebilir.",g:"Su ile birlikte karbon ve azot gelir: Sabatier, Mond ve DES yollarını besler.",src:["apis2"],b:[["propdepot","yerel su"],["shield","su kalkanı"],["sabatier","karbon"]]},
+{id:"lunar_water",rv:"Rakipler aynı anlaşmaya talip; erken imzalayan daha iyi fiyat alır.",n:"Ay suyu tedarik anlaşması",c:"M",s:2,r:[["depot"],["tug"]],d:"Ay kutup buzu; gerçek çıkarım 2030'larda bekleniyor. Oyunda NPC piyasa: tarih penceresi açar, yatırım aktive eder.",g:"Su derdini azaltıp metale erken geçiş için kestirme.",src:[]},
+{id:"magsep",n:"Manyetik ayırma",c:"M",s:1,r:[["regolith_dig"]],d:"Asteroit regolitindeki serbest Fe-Ni taneleri mıknatısla toplanabilir. Yerde standart.",g:"Ucuz giriş: az enerji, sınırlı ürün.",src:[]},
+{id:"comminution",n:"Kırma ve eleme",c:"M",s:1,r:[["regolith_dig","retrieve"]],d:"Mikroyerçekiminde öğütme ve eleme; reaktörler için tane boyutu kontrolü.",g:"Tüm kimyasal ve termal işlemenin ortak girişi.",src:[]},
+{id:"salt",n:"CaCl₂ tuz stoğu",c:"I",s:0,r:[["launch"]],d:"FFC sürecinin eriyik tuzu; Dünya'dan gelir, kısmen geri kazanılır.",g:"FFC'nin gizli bedeli: süregelen ikmal.",src:[]},
+{id:"h2red",n:"Hidrojen indirgemesi",c:"I",s:1,r:[["electrolysis"],["comminution"]],d:"FeTiO₃ + H₂ → Fe + TiO₂ + H₂O. Su elektrolizle yeniden ayrışır. NASA ve ESA yer testleri yapıldı.",g:"Hidrojen döngüsü kaybolmaz: elektroliz yatırımını ikiye katlar. Verim düşük.",src:[],b:[["electrolysis","su geri döner"],["o2_market","O₂ yan ürün"]]},
+{id:"carbo",n:"Karbotermal indirgeme",c:"I",s:1,r:[["sabatier"],["solar_conc","fission"],["comminution"]],d:"Erimiş regolit + metan → CO + H₂; metan geri kazanılır, O₂ ayrılır. NASA ve Sierra Space yer gösterimleri (CaRD).",g:"Ürettiği CO, Mond sürecinin girdisi olur.",src:["carbo","card"],b:[["o2_market","O₂ yan ürün"],["mond","CO sağlar"]]},
+{id:"mre",n:"Ergimiş regolit elektrolizi",c:"I",s:1,r:[["comminution"],["power_mw"]],d:"1600°C üstü eriyiği doğrudan elektrolizle O₂ ve metallere ayırma. Blue Alchemist ve Lunar Resources yerde gösterdi.",g:"Reaktif istemez, devasa güç ister. Metalleri oksit kararlılığına göre sırayla çeker: tek reaktörden damıtma.",src:["blue","blue2","ieee"],b:[["o2_market","O₂ yan ürün"],["basalt","eriyik"]]},
+{id:"ffc",n:"FFC Cambridge (tuz elektrolizi)",c:"I",s:1,r:[["comminution"],["salt"],["solar_pv","fission"]],d:"Metalysis, ESA için regolit simülantından oksijenin yaklaşık %96'sını çıkardı; ürün doğrudan metal alaşım tozu.",g:"Orta sıcaklık, orta güç; tuz ikmali bedeli. Çıktısı yazıcıya hazır toz.",src:["ffc","ffc2"],b:[["o2_market","O₂ yan ürün"],["metal3d","hazır toz"]]},
+{id:"mond",n:"Mond / karbonil süreci",c:"I",s:2,r:[["magsep"],["carbo","c_water"]],d:"Fe-Ni metali CO ile Ni(CO)₄ ve Fe(CO)₅ gazına çevrilip saf metal olarak geri çöktürülür. Dünya'da 1900'lerden beri endüstriyel; uzayda gösterilmedi.",g:"Kalıntıda platin grubu birikir. Buhar biriktirmeyle doğrudan şekilli parça üretilebilir.",src:["mond","carbonyl"],b:[["pgm","PGM kalıntıda birikir"],["beams","buhar biriktirme"]]},
+{id:"pyrolysis",n:"Vakum termolizi",c:"I",s:3,r:[["solar_conc"],["comminution"]],d:"Vakumda 2000°C üstüne ısıtıp oksitleri buharlaştırarak ayırma. Laboratuvar ve konsept aşaması.",g:"Elektrot ve reaktif gerektirmeyen, sadece ayna isteyen uç yol.",src:[],b:[["o2_market","O₂ yan ürün"]]},
+{id:"des",n:"Derin ötektik çözücü liçi",c:"I",s:2,r:[["comminution"],["c_water"]],d:"Kolin klorür ve üre gibi çözücülerle seçici metal çözme. Yerde laboratuvar ölçeği.",g:"Düşük enerji, seçici. Çözücü hammaddesi C-tipi karbon ve azottan gelir.",src:[]},
+{id:"bio",n:"Biyomadencilik",c:"I",s:1,r:[["biolab"],["comminution"]],d:"BioRock (ISS, 2019) bakterilerin bazalttan nadir toprak elementlerini mikroyerçekiminde çözdüğünü gösterdi.",g:"Yavaş ama ucuz ve seçici: sabır isteyen yatırım.",src:["biorock"]},
+{id:"pgm",n:"PGM rafinasyonu",c:"I",s:2,r:[["mond","mre"]],d:"M-tipi metalden platin grubu metalleri ayırma. AstroForge yerde rafineri prototipi denedi.",g:"Skorun yüksek değerli ürünü.",src:["afw"]},
+{id:"ree",n:"Nadir toprak ayrıştırma",c:"I",s:2,r:[["bio","des"]],d:"Biyolojik veya çözücü liçiyle nadir toprak elementi ayırma.",g:"Mıknatıs ve elektronik için; iki ayrı ve birbirinden bağımsız yol.",src:["biorock"]},
+{id:"polymer3d",n:"Polimer 3B baskı",c:"U",s:0,r:[["launch"]],d:"ISS'te 2014'ten beri plastik parça basılıyor.",g:"Küçük yedek parça; metal baskının basamağı.",src:[]},
+{id:"metal3d",n:"Metal 3B baskı",c:"U",s:1,r:[["polymer3d"],["solar_pv"]],d:"ESA ve Airbus yazıcısı 2024'te ISS'te ilk metal parçayı bastı.",g:"Yapı taşı üretiminin çekirdeği. Hammaddesi başta Dünya'dan gelir.",src:["esa3d","airbus"]},
+{id:"weld",n:"Uzayda kaynak",c:"U",s:1,r:[["robot_arm"]],d:"Sovyet Vulkan deneyi 1969'da uzayda kaynak yaptı; bugün yeniden araştırılıyor.",g:"Kiriş ve gövde için baskıya alternatif.",src:[]},
+{id:"feedstock",n:"Yerel metal hammadde (toz/tel)",c:"U",s:2,r:[["ffc","mond","mre","magsep","h2red"]],d:"Yazıcı ve kiriş makinelerine yerinde metal besleme. Hiçbir yolla henüz yapılmadı.",g:"Beş farklı yol: her işleme tekniği farklı kalitede ve maliyette hammadde verir.",src:[],b:[["beams","ucuz kiriş"],["sps_node","ucuz iskelet"]]},
+{id:"beams",n:"Yörüngede kiriş üretimi",c:"U",s:1,r:[["metal3d","weld"],["robot_arm"],["feedstock","launch"]],d:"Archinaut / OSAM-2 yörüngede yapı basmayı hedefledi; görev 2023'te uçmadan kapandı.",g:"Dünya'dan tel ile mümkün ama pahalı; yerel hammaddeyle ucuzlar.",src:["osam2"]},
+{id:"sinter",n:"Regolit sinterleme",c:"U",s:1,r:[["regolith_dig","retrieve"],["solar_conc","fission"]],d:"Regolit tozunu ısıyla kaynaştırıp blok veya kalkan yapma; yerde gösterildi.",g:"Ucuz ve düşük kaliteli yapı taşı.",src:[]},
+{id:"basalt",n:"Bazalt / cam elyafı",c:"U",s:2,r:[["mre","solar_conc"],["comminution"]],d:"Erimiş silikattan elyaf çekme; yerde endüstriyel, uzayda araştırma.",g:"Metalsiz güçlü kompozit: alternatif yapı yolu.",src:["fibre"],b:[["hull","kompozit takviye"]]},
+{id:"solar_fab",n:"Yerinde güneş hücresi üretimi",c:"U",s:2,r:[["mre"]],d:"Blue Alchemist regolit simülantından silikon ve alüminyum çıkarıp güneş hücresi üretti.",g:"Kendini büyüten döngü: güç üretimi artırır, üretim gücü artırır.",src:["blue"],b:[["power_mw","ucuz güç"],["sps_node","ucuz panel"]]},
+{id:"shield",n:"Radyasyon kalkanı",c:"U",s:1,r:[["sinter","water_earth","c_water"]],d:"Su veya regolit kütlesi kozmik ışınımı azaltır.",g:"Su hem kalkan hem yakıt: sakla mı, yak mı?",src:[],b:[["crew","mürettebat maliyeti düşer"],["hotel","güvenli otel"]]},
+{id:"hull",n:"Yerinde basınçlı modül gövdesi",c:"U",s:2,r:[["beams"],["weld"],["feedstock"]],d:"Yerel metalden kabuk ve kiriş. Gerçekte henüz yapılmadı.",g:"En pahalı yapı taşı: üssü Dünya'dan bağımsız büyütmenin anahtarı.",src:[]},
+{id:"eclss",n:"Yaşam desteği (ECLSS)",c:"H",s:0,r:[["electrolysis"],["water_earth","lunar_water","c_water"]],d:"ISS su geri kazanımı 2023'te yaklaşık %98'e ulaştı.",g:"İnsan istiyorsan su ve O₂ akışı şart.",src:["eclss"]},
+{id:"crew",n:"Mürettebat",c:"H",s:0,r:[["eclss"],["launch"]],d:"Astronot, kimyager ve mühendis.",g:"ARGE ve arıza çözümünü hızlandırır; pahalı ve risk taşır.",src:[],b:[["selfrepair","arıza çözümü"],["autonomy","ARGE hızı"]]},
+{id:"biolab",n:"Biyoloji laboratuvarı",c:"H",s:0,r:[["eclss"]],d:"ISS'te biyoreaktör ve hücre deneyleri sürüyor.",g:"Biyomadencilik ve gıdanın kapısı.",src:[]},
+{id:"food",n:"Yerinde gıda üretimi",c:"H",s:1,r:[["biolab"]],d:"Veggie ISS'te marul ve çiçek yetiştirdi.",g:"Mürettebat ikmal maliyetini düşürür.",src:["veggie"],b:[["crew","ikmal azalır"],["hotel","otel ikmali azalır"]]},
+{id:"robot_arm",n:"Robotik kol",c:"R",s:0,r:[],d:"Canadarm2 2001'den beri ISS'te montaj yapıyor.",g:"Montaj, kazı ve kaynak için başlangıç robotu.",src:["arm2"]},
+{id:"teleop",n:"Dünya'dan teleoperasyon",c:"R",s:0,r:[],d:"Uzay robotları yerden kumanda ediliyor.",g:"NEA'da ışık gecikmesi dakikalar: uzaklaştıkça otonomi şart.",src:[]},
+{id:"autonomy",n:"Otonom navigasyon ve karar",c:"R",s:1,r:[["teleop"]],d:"OSIRIS-REx doğal özellik takibiyle otonom dokundu; Perseverance AutoNav ile kendi yolunu buluyor.",g:"İnsansız yolun omurgası.",src:["osiris"],b:[["prospector","derin uzay operasyonu"],["regolith_dig","gecikmesiz kazı"]]},
+{id:"servicer",n:"Servis robotu (MEV)",c:"R",s:0,r:[["robot_arm"],["docking"]],d:"MEV-1 2020'de Intelsat 901'e kenetlenip ömrünü uzattı.",g:"Bakım ve modül değişimi.",src:["mev"]},
+{id:"selfrepair",n:"Yerinde yedek parça ve onarım",c:"R",s:2,r:[["metal3d"],["feedstock"],["servicer"]],d:"Kırılanı yerinde basıp takmak. Bileşenleri tek tek gösterildi, döngü olarak yok.",g:"Dünya ikmal bağımlılığını keser.",src:[]},
+{id:"swarm",n:"Otonom robot sürüsü",c:"R",s:2,r:[["autonomy"],["servicer"],["selfrepair"]],d:"Birbirini onaran ve iş paylaşan robot filosu. Konsept.",g:"Mürettebatı gereksiz kılar.",src:[]},
+{id:"victory",n:"Tam otonom endüstriyel döngü",c:"R",s:3,r:[["swarm"],["propdepot","steam"],["mre","ffc","mond"],["power_mw"],["hull"]],d:"İnsan müdahalesi olmadan kendi kendini besleyen ve büyüten zincir.",g:"Zafer koşulu. Her grup için farklı yollar seçilebilir.",src:[]},
+{id:"o2_market",rv:"Rakip üreticiler ve Ay tedarikçileri fiyat baskısı yapar.",n:"Yörüngede oksijen satışı",c:"P",s:2,r:[["cfm"],["electrolysis","mre","ffc","carbo","h2red"]],d:"Gelecekteki yörünge yakıt pazarı.",g:"Metal işlemenin yan ürünü O₂: sat mı, kullan mı?",src:[]},
+{id:"pgm_export",rv:"Rakipler de PGM basarsa fiyat daha hızlı çöker.",n:"PGM'yi Dünya'ya ihraç",c:"P",s:3,r:[["pgm"],["reentry"]],d:"Dünya'ya inen tek kompakt ve değerli ürün.",g:"Çok basarsan fiyat çöker: çeşitlendirmeye zorlar.",src:[]}
+];
+const by=Object.fromEntries(N.map(x=>[x.id,x]));
+N.forEach(x=>{x.r.forEach(g=>g.forEach(o=>{if(!by[o])console.warn("missing",o,x.id)}));(x.b||[]).forEach(b=>{if(!by[b[0]])console.warn("missing syn",b[0])})});
+// depth: max over groups of min over options
+N.forEach(x=>x.dp=0);
+for(let it=0;it<60;it++){let ch=0;N.forEach(x=>{const d=x.r.length?1+Math.max(...x.r.map(g=>Math.min(...g.map(o=>by[o].dp)))):0;if(d!==x.dp){x.dp=d;ch=1}});if(!ch)break}
+// children
+N.forEach(x=>{x.kids=[];x.syIn=[]});
+N.forEach(x=>{x.r.forEach(g=>g.forEach(o=>by[o].kids.push(x.id)));(x.b||[]).forEach(b=>by[b[0]].syIn.push([x.id,b[1]]))});
+// route count (approximate, shared prerequisites counted per route)
+const rc={};const routes=id=>{if(rc[id]!=null)return rc[id];rc[id]=1;const x=by[id];let p=1;x.r.forEach(g=>{p*=g.reduce((a,o)=>a+routes(o),0)});return rc[id]=p};
+N.forEach(x=>routes(x.id));
+const catKeys=Object.keys(CATS);
+const maxD=Math.max(...N.map(x=>x.dp));
+const cols=[...Array(maxD+1)].map((_,d)=>N.filter(x=>x.dp===d).sort((a,b)=>catKeys.indexOf(a.c)-catKeys.indexOf(b.c)||a.n.localeCompare(b.n,"tr")));
+const NW=224,NH=34,GX=74,RH=44,PX=22,PY=46;
+cols.forEach((c,d)=>c.forEach((x,i)=>{x.x=PX+d*(NW+GX);x.y=PY+i*RH}));
+const W=PX*2+(maxD+1)*(NW+GX)-GX,H=PY+Math.max(...cols.map(c=>c.length))*RH+10;
+let zoom=1,sel=null,allSyn=false,q="";const on=new Set(catKeys);
+const svg=document.getElementById("g"),gw=document.getElementById("gw"),pn=document.getElementById("pn");
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const path=(a,b)=>{const x1=a.x+NW,y1=a.y+NH/2,x2=b.x,y2=b.y+NH/2;const dx=Math.max(40,(x2-x1)/2);return `M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}`};
+const synPath=(a,b)=>{const x1=a.x+NW/2,y1=a.y+NH,x2=b.x+NW/2,y2=b.y;return `M${x1},${y1} C${x1},${y1+60} ${x2},${y2-60} ${x2},${y2}`};
+function up(id,s=new Set()){by[id].r.forEach(g=>g.forEach(o=>{if(!s.has(o)){s.add(o);up(o,s)}}));return s}
+function down(id,s=new Set()){by[id].kids.forEach(k=>{if(!s.has(k)){s.add(k);down(k,s)}});return s}
+function marker(s){return s===0?'<circle r="4.5" fill="currentColor"/>':s===1?'<circle r="4" fill="none" stroke="currentColor" stroke-width="2"/><circle r="1.6" fill="currentColor"/>':s===2?'<circle r="4" fill="none" stroke="currentColor" stroke-width="1.6"/>':'<circle r="4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 2"/>'}
+function draw(){
+  const U=sel?up(sel):null,D=sel?down(sel):null;
+  const lit=id=>!sel||id===sel||U.has(id)||D.has(id);
+  const vis=x=>on.has(x.c)&&(!q||x.n.toLocaleLowerCase("tr").includes(q));
+  let e="",s="",n="",h="";
+  cols.forEach((c,d)=>{h+=`<text class="colh" x="${PX+d*(NW+GX)}" y="26">${d===0?"Başlangıç":d+". adım"}</text>`});
+  N.forEach(x=>x.r.forEach(g=>g.forEach(o=>{const a=by[o];const hi=sel&&lit(o)&&lit(x.id)&&(o===sel||x.id===sel||U.has(x.id)&&U.has(o)||D.has(x.id)&&(D.has(o)||o===sel));const dim=sel&&!hi||!vis(x)||!vis(a);e+=`<path class="e${g.length>1?" alt":""}${hi?" hi":""}${dim?" dim":""}" d="${path(a,x)}"/>`})));
+  N.forEach(x=>(x.b||[]).forEach(b=>{if(allSyn||sel===x.id||sel===b[0])s+=`<path class="e syn" d="${synPath(x,by[b[0]])}"/>`}));
+  N.forEach(x=>{const c=CATS[x.c][1];const dim=!lit(x.id)||!vis(x);n+=`<g class="n${sel===x.id?" sel":""}${dim?" dim":""}" data-id="${x.id}" transform="translate(${x.x},${x.y})" tabindex="0" role="button" aria-label="${esc(x.n)}"><rect width="${NW}" height="${NH}" rx="5"/><rect width="5" height="${NH}" rx="2" fill="${c}" stroke="none"/><g transform="translate(${NW-12},${NH/2})" style="color:${c}">${marker(x.s)}</g><text x="13" y="${NH/2+4.5}">${esc(x.n.length>30?x.n.slice(0,29)+"…":x.n)}</text></g>`});
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.setAttribute("width",W*zoom);svg.setAttribute("height",H*zoom);
+  svg.innerHTML=h+e+s+n;
+}
+function link(id){return `<a data-go="${id}">${esc(by[id].n)}</a>`}
+function panel(){
+  if(!sel){const hubs=[...N].sort((a,b)=>b.kids.length-a.kids.length).slice(0,6);
+    pn.innerHTML=`<h2>Bir teknoloji seç</h2><p style="margin-top:10px">Grafikte bir kutuya dokun: ön koşulları, açtıkları, alternatif yolları ve sinerjileri burada görünür.</p><h3>En çok kapı açan kavşaklar</h3><ul class="rq">${hubs.map(x=>`<li>${link(x.id)} <span class="tag">${x.kids.length} doğrudan bağımlı</span></li>`).join("")}</ul><h3>Zafer koşuluna giden yaklaşık yol sayısı</h3><p><b style="font:600 30px 'Space Grotesk'">${routes("victory").toLocaleString("tr-TR")}</b><br><span style="color:var(--mute);font-size:13px">Her "veya" grubundaki seçeneklerin çarpımı; ortak ön koşullar tekrar sayıldığı için kaba bir labirent ölçüsü.</span></p>`;return}
+  const x=by[sel];const c=CATS[x.c];
+  const req=x.r.length?`<ul class="rq">${x.r.map(g=>`<li>${g.length>1?`<span class="or">BİRİ YETER:</span> `+g.map(link).join(" · "):link(g[0])}</li>`).join("")}</ul>`:"<p>Ön koşulu yok, başlangıçta mevcut.</p>";
+  const kids=x.kids.length?`<ul class="rq">${x.kids.map(k=>`<li>${link(k)}${by[k].r.some(g=>g.length>1&&g.includes(sel))?' <span class="or">alternatif yol</span>':""}</li>`).join("")}</ul>`:"<p>Doğrudan açtığı bir teknoloji yok.</p>";
+  const syn=[...(x.b||[]).map(b=>`<li>→ ${link(b[0])}: ${esc(b[1])}</li>`),...x.syIn.map(b=>`<li>← ${link(b[0])}: ${esc(b[1])}</li>`)];
+  pn.innerHTML=`<h2>${esc(x.n)}</h2><div class="meta"><span class="tag" style="box-shadow:inset 3px 0 0 ${c[1]}">${c[0]}</span><span class="tag">${ST[x.s]}</span><span class="tag">${x.dp}. adım</span><span class="tag">≈${routes(sel).toLocaleString("tr-TR")} yol</span></div><p>${esc(x.d)}</p><p class="game">${esc(x.g)}</p>${x.rv?`<p class="game" style="border-color:var(--alt)"><b>Rakipler:</b> ${esc(x.rv)}</p>`:""}<h3>Gerektirdikleri</h3>${req}<h3>Açtıkları</h3>${kids}${syn.length?`<h3>Sinerjiler</h3><ul class="rq">${syn.join("")}</ul>`:""}${x.src.length?`<h3>Kaynaklar</h3><ul class="rq src">${x.src.map(k=>`<li><a href="${S[k][1]}" target="_blank" rel="noopener">${esc(S[k][0])}</a></li>`).join("")}</ul>`:""}`;
+}
+function pick(id,scroll){sel=sel===id&&!scroll?null:id;draw();panel();if(scroll&&sel){const x=by[sel];gw.scrollTo({left:x.x*zoom-gw.clientWidth/2+NW*zoom/2,top:x.y*zoom-gw.clientHeight/2,behavior:"smooth"})}}
+svg.addEventListener("click",ev=>{const g=ev.target.closest(".n");if(g)pick(g.dataset.id);else{sel=null;draw();panel()}});
+svg.addEventListener("keydown",ev=>{const g=ev.target.closest(".n");if(g&&(ev.key==="Enter"||ev.key===" ")){ev.preventDefault();pick(g.dataset.id)}});
+document.addEventListener("click",ev=>{const a=ev.target.closest("[data-go]");if(a){ev.preventDefault();pick(a.dataset.go,true)}});
+document.getElementById("q").addEventListener("input",ev=>{q=ev.target.value.trim().toLocaleLowerCase("tr");draw()});
+const synT=document.getElementById("synT");synT.onclick=()=>{allSyn=!allSyn;synT.setAttribute("aria-pressed",allSyn);draw()};
+document.getElementById("zin").onclick=()=>{zoom=Math.min(1.6,zoom+.15);draw()};
+document.getElementById("zout").onclick=()=>{zoom=Math.max(.45,zoom-.15);draw()};
+document.getElementById("cats").innerHTML=catKeys.map(k=>`<button class="chip" data-c="${k}" aria-pressed="true"><i style="background:${CATS[k][1]}"></i>${CATS[k][0]}</button>`).join("");
+document.getElementById("cats").addEventListener("click",ev=>{const b=ev.target.closest(".chip");if(!b)return;const k=b.dataset.c;on.has(k)?on.delete(k):on.add(k);b.setAttribute("aria-pressed",on.has(k));draw()});
+const cnt=ST.map((_,i)=>N.filter(x=>x.s===i).length);
+const altN=N.filter(x=>x.r.some(g=>g.length>1)).length,synN=N.reduce((a,x)=>a+(x.b||[]).length,0);
+document.getElementById("figs").innerHTML=[[N.length,"teknoloji"],[cnt[0]+cnt[1],"bugün uçan ya da gösterilmiş"],[altN,"birden çok yolla açılan"],[synN,"sinerji bağı"],[maxD,"adım derinlik"]].map(f=>`<div><b>${f[0]}</b><span>${f[1]}</span></div>`).join("");
+document.getElementById("legend").innerHTML=ST.map((t,i)=>`<span><svg width="14" height="14" viewBox="-7 -7 14 14" style="color:var(--ink)">${marker(i)}</svg>${t} (${cnt[i]})</span>`).join("")+`<span><svg width="30" height="10"><path d="M0,5H30" class="e" style="opacity:1"/></svg>Zorunlu ön koşul</span><span><svg width="30" height="10"><path d="M0,5H30" class="e alt" style="opacity:1"/></svg>Seçeneklerden biri yeter</span><span><svg width="30" height="10"><path d="M0,5H30" class="e syn"/></svg>Sinerji (güçlendirir)</span>`;
+const multi=[...N].filter(x=>x.r.some(g=>g.length>1)).sort((a,b)=>Math.max(...b.r.map(g=>g.length))-Math.max(...a.r.map(g=>g.length))).slice(0,8);
+const synHubs=[...N].sort((a,b)=>((b.b||[]).length+b.syIn.length)-((a.b||[]).length+a.syIn.length)).slice(0,6);
+document.getElementById("insights").innerHTML=`
+<div><h2>Labirent burada doğuyor</h2><ol>
+<li><b>Su kaynağı üçe ayrılır.</b> Dünya ikmali, Ay anlaşması ve C-tipi asteroit aynı kapıları açar; farkı fiyat, zamanlama ve yan ürün (karbon, azot).</li>
+<li><b>Yakıta iki yol.</b> Kriyojenik zincir (elektroliz, sıvılaştırma, sıfır kaynama) esnek ama pahalı; su buharı itkisi tüm zinciri atlar ama güneş yoğunlaştırıcıya bağlanır.</li>
+<li><b>Metal işleme dört aileye ayrılır.</b> MRE devasa güç ister, FFC tuz ikmali ister, karbotermal metan döngüsü ister, Mond karbon ve manyetik ayırma ister. Hepsi yan ürün olarak O₂ verir.</li>
+<li><b>Güç sorusu her şeyi şekillendirir.</b> Fisyon pahalı bir teknoloji kilidi; Dünya paneli pahalı kütle; yerinde güneş hücresi ise MRE'yi açan oyuncuya kendini büyüten bir döngü verir.</li>
+<li><b>Enerji kendi başına bir ekonomi.</b> Mikrodalga Dünya'ya satış için, lazer istasyonlar arası satış için doğal yol. Güneş sürüsü hem üssün megavat gücüne üçüncü bir yol açar hem de PGM'ye alternatif gelir verir.</li>
+<li><b>Enerji satışının marj eğrisi.</b> İstasyonlara satış pahalı ama düşük kapasiteli, Dünya'ya satış ucuz ama devasa kapasiteli. Bu yoldan erken giden yüksek kâr eder, sonra marj düşer ve büyüme hacimden gelir.</li>
+<li><b>Enerji alt oyunu.</b> Verim ARGE'si minik adımlarla ilerler, gigavat santraller yıllarca sürer. Maliyet düştükçe satış fiyatı düşer ama Dünya'nın talebi büyür; uç hedef Tip I medeniyet.</li>
+<li><b>Gelir portföyü.</b> Yakıt hizmeti, enerji, işlem gücü, turizm, kira ve PGM birbirine bağlı ama ayrı yollar. Veri merkezi enerji yolunu, otel yaşam desteği yolunu ödüllendirir.</li>
+<li><b>Ham maddeyi getir ya da oraya git.</b> Torbayla yakalayıp üsse getirmek merkezi üs tasarımına uyar; yerinde tutunma daha büyük asteroitlere açılır.</li>
+</ol></div>
+<div><h2>En çok seçenekli düğümler</h2><ul>${multi.map(x=>`<li>${link(x.id)}: ${x.r.filter(g=>g.length>1).map(g=>g.length+" alternatif").join(", ")}</li>`).join("")}</ul>
+<h2 style="margin-top:22px">Sinerji merkezleri</h2><ul>${synHubs.map(x=>`<li>${link(x.id)}: ${(x.b||[]).length+x.syIn.length} bağ</li>`).join("")}</ul></div>
+<div><h2>Mikro-yönetim pencereleri</h2><ul>
+<li><b>Fırlatma pencereleri:</b> NEA'lara düşük delta-v fırsatı yalnızca yakın geçişlerde açılır; kaçırılırsa aylar beklenir.</li>
+<li><b>Kaynama kaybı:</b> kriyojenik yakıt zamanında aktarılmazsa buharlaşır.</li>
+<li><b>Gölge döngüsü:</b> LEO'da her turda yaklaşık 35 dakika güç yok; yüksek güçlü işleri güneşe göre sıralamak ekstra çıktı sağlar.</li>
+<li><b>MRE sıralı damıtma:</b> voltajı doğru anlarda değiştiren oyuncu tek eriyikten birden fazla saf metal alır.</li>
+<li><b>Radyatör sınırı:</b> ısı kapasitesini süreçler arasında paylaştırmak darboğazı aşmanın yolu.</li>
+</ul>
+<h2 style="margin-top:22px">Rakip şirketler nerede yarışır</h2><p>Rakipler düğüm değil, denge sistemi. Panelde pembe çizgili notla işaretli yerlerde fiyatı, hedefi veya pazarı paylaşırlar: Ay anlaşması, NEA hedefleri, yakıt ikmali, O₂, enerji satışı, işlem gücü, turizm ve PGM.</p><h2 style="margin-top:22px">Aday oyun modu</h2><p><b>Dünya'nın enerjisi yarışı.</b> Hedef, Dünya'nın tüm elektrik talebini (ortalama yaklaşık 3,5 TW) yörüngeden karşılamak; skor yine süre. Bu modda güneş sürüsü, iletim ağı ve Dünya'ya satış ana yol olur. Metal ve yakıt zinciri, sürüyü büyütecek yapı taşlarını sağlar.</p></div>`;
+draw();panel();
+}
+</script>
+
+</body></html>
