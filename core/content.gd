@@ -35,17 +35,10 @@ class ModuleDef extends RefCounted:
 	var category: String = "core"
 	var description: String = ""
 
-	## Kac baglantisi olabilecegi. Yon TASIMAZ: gercek moduller donebilir, bu
-	## yuzden portlari mutlak yonlere sabitlemek yanlis olurdu. Izgarada bir
-	## hucrenin en fazla dort komsusu oldugu icin ust sinir dorttur.
-	## 1 = uc modulu (bir kez takilir, dallanmaz), 4 = tam dagitim noktasi.
-	var port_count: int = 1
-	## Dogrusal modul: yalnizca ebeveynden gelen yonun KARSISINA uzayabilir.
-	## Dallanma omurganin ve cok portlu modullerin isidir; guc/isi kollari
-	## boylece duz kalir ve yerlesim okunabilir olur.
-	var linear: bool = false
-	## Ayni tipten en fazla kac modul arka arkaya dizilebilir (0 = sinirsiz).
-	var max_chain: int = 0
+	## Basincli (icinde atmosfer olan) modul mu? Iki basincli modul yan yana
+	## gelince aralarina kendiliginden basincli tunel acilir; digerleri kafes
+	## (truss) ile baglanir. Yalnizca gorunumu ve ileride insan yolunu etkiler.
+	var pressurized: bool = false
 
 	var build_ticks: int = 0
 	var max_instances: int = -1      ## -1 = sinirsiz
@@ -209,14 +202,6 @@ func validate() -> Array[String]:
 		var m: ModuleDef = modules[mid]
 		if m.is_root:
 			roots += 1
-		if m.port_count < 1:
-			errors.append("%s: en az bir port gerekir" % mid)
-		if m.port_count > Fixed.DIRS.size():
-			errors.append("%s: bir hucrenin dortten fazla komsusu olamaz" % mid)
-		if m.linear and m.port_count > 2:
-			errors.append("%s: dogrusal modul ikiden fazla port tasiyamaz" % mid)
-		if m.max_chain < 0:
-			errors.append("%s: max_chain negatif olamaz" % mid)
 		if m.requires_module != "" and not modules.has(m.requires_module):
 			errors.append("%s: tanimsiz on kosul modulu '%s'" % [mid, m.requires_module])
 		if m.build_ticks < 0:

@@ -6,8 +6,8 @@ extends RefCounted
 ## ve kayan nokta kullanmaz. Girdi = (seed, eylem listesi); cikti = (durum, skor).
 ## Ayni girdi her platformda bit-birebir ayni ciktiyi vermek zorundadir.
 ##
-## MODEL: Istasyon bir izgara uzerinde modullerden olusur. Moduller portlarindan
-## birbirine tutunur. Fiziksel olarak bagli olan her sey ORTAK HATTI paylasir —
+## MODEL: Istasyon bir izgara uzerinde modullerden olusur. Bitisik moduller
+## kendiliginden baglidir (docs/05). Bagli olan her sey ORTAK HATTI paylasir —
 ## tek bir guc barasi, tek bir isi butcesi, tek bir madde stogu. Gercek
 ## istasyonlar boyle calisir ve bu, elle kablolamayi tumden ortadan kaldirir.
 ## Oksijen fazlasi gerilimi kaybolmaz: ortak stokta O2 birikir, tank kapasitesi
@@ -42,11 +42,6 @@ class StationModule extends RefCounted:
 	var def_id: String
 	var x: int
 	var y: int
-	## Baglanti agaci: her modulun tam bir ebeveyni vardir (kok haric).
-	## Bitisiklik tek basina baglanti sayilmaz — boylece port butcesi kazara
-	## olusan halkalarla bozulmaz ve yapi her zaman bagli bir agac kalir.
-	var parent_id: int = 0
-	var child_count: int = 0
 	var state: int = ModuleState.PLANNED
 	var stall_reason: int = StallReason.NONE
 	var build_progress: int = 0
@@ -63,9 +58,6 @@ class StationModule extends RefCounted:
 	## Malzemesi odenmis mi? Odenmemis modul sokulurse iade de olmaz.
 	func is_paid() -> bool:
 		return state >= ModuleState.BUILDING
-
-	func connection_count() -> int:
-		return child_count + (1 if parent_id != 0 else 0)
 
 class Order extends RefCounted:
 	var id: int
@@ -155,31 +147,28 @@ func _place_start_modules() -> void:
 	var root_id := content.root_module_id()
 	if root_id == "":
 		return
-	_spawn_built(root_id, 0, 0, 0)
-	var host := get_module(1)
+	_spawn_built(root_id, 0, 0)
 	for mid in content.module_order:
 		var d := content.get_module(mid)
 		if not d.starts_built or d.is_root:
 			continue
-		# Kok modulun ilk bos portuna yerlestirilir.
+		# Kok modulun ilk bos komsusuna yerlestirilir.
 		for dir in Fixed.DIRS:
 			var nx := Fixed.dir_delta_x(dir)
 			var ny := Fixed.dir_delta_y(dir)
-			if _grid.has(_key(nx, ny)) or free_port_count(host) <= 0:
+			if _grid.has(_key(nx, ny)):
 				continue
-			_spawn_built(mid, nx, ny, host.id)
-			host.child_count += 1
+			_spawn_built(mid, nx, ny)
 			break
 
 
-func _spawn_built(def_id: String, x: int, y: int, parent_id: int) -> void:
+func _spawn_built(def_id: String, x: int, y: int) -> void:
 	var m := StationModule.new()
 	m.id = _next_id
 	_next_id += 1
 	m.def_id = def_id
 	m.x = x
 	m.y = y
-	m.parent_id = parent_id
 	m.state = ModuleState.IDLE
 	modules.append(m)
 	_grid[_key(x, y)] = m.id
@@ -192,9 +181,17 @@ func _spawn_built(def_id: String, x: int, y: int, parent_id: int) -> void:
 func apply_action(action: Dictionary) -> bool:
 	var ok := false
 	match String(action.get("type", "")):
-		"attach":
-			ok = _do_attach(int(action.get("parent", 0)), String(action.get("dir", "")),
+		"place":
+			ok = _do_place(int(action.get("x", 0)), int(action.get("y", 0)),
 				String(action.get("module", "")))
+		"attach":
+			# Eski bicim (komsu + yon). Ayni hucreye "place" demektir; eski
+			# replay'ler ve testler bu yuzden aynen gecerli kalir.
+			var parent := get_module(int(action.get("parent", 0)))
+			var dir := String(action.get("dir", ""))
+			if parent != null and Fixed.DIRS.has(dir):
+				ok = _do_place(parent.x + Fixed.dir_delta_x(dir), parent.y + Fixed.dir_delta_y(dir),
+					String(action.get("module", "")))
 		"remove":
 			ok = _do_remove(int(action.get("module", 0)))
 		"toggle":
@@ -214,52 +211,58 @@ func apply_action(action: Dictionary) -> bool:
 	return ok
 
 
-## Bir modulu, ebeveynin verilen yonundeki portuna tutturur.
-## Uc kosul birden saglanmalidir: ebeveynde o yonde bos port, yeni modulde
-## karsi yonde port, ve hedef hucrenin bos olmasi.
-func _do_attach(parent_id: int, dir: String, def_id: String) -> bool:
-	var parent := get_module(parent_id)
-	if parent == null or not Fixed.DIRS.has(dir):
+## Bir modulu bos bir hucreye koyar. Proje karari (2026-12-04, docs/05): port
+## butcesi yoktur; ussun herhangi bir modulune BITISIK her bos hucreye modul
+## konabilir ve bitisik her modul bagli sayilir (basincli ciftler tunelle,
+## digerleri kafesle). Hepsi ortak havuzu paylasir.
+func _do_place(x: int, y: int, def_id: String) -> bool:
+	if not can_place(x, y, def_id):
 		return false
-	var d := content.get_module(def_id)
-	if d == null or d.is_root:
-		return false
-	if d.max_instances >= 0 and int(_instance_count.get(def_id, 0)) >= d.max_instances:
-		return false
-	if not can_attach(parent_id, dir, def_id):
-		return false
-
 	var m := StationModule.new()
 	m.id = _next_id
 	_next_id += 1
 	m.def_id = def_id
-	m.x = parent.x + Fixed.dir_delta_x(dir)
-	m.y = parent.y + Fixed.dir_delta_y(dir)
-	m.parent_id = parent.id
+	m.x = x
+	m.y = y
 	# Yeni modul once TASARIDIR. Malzeme ancak "Insa Et" dendikten ve fatura
 	# karsilandiktan sonra harcanir; boylece tasarlamak bedava, kurmak pahalidir.
 	m.state = ModuleState.PLANNED
-	parent.child_count += 1
 	modules.append(m)
 	_grid[_key(m.x, m.y)] = m.id
 	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
 	return true
 
 
-func can_attach(parent_id: int, dir: String, def_id: String) -> bool:
-	var parent := get_module(parent_id)
+## Bu tip bu hucreye konabilir mi? Hucre bos, usse bitisik, tip sinirlari uygun.
+func can_place(x: int, y: int, def_id: String) -> bool:
 	var d := content.get_module(def_id)
-	if parent == null or d == null or not Fixed.DIRS.has(dir):
+	if d == null or d.is_root:
+		return false
+	if d.max_instances >= 0 and int(_instance_count.get(def_id, 0)) >= d.max_instances:
 		return false
 	if d.requires_module != "" and not has_module_type(d.requires_module):
 		return false
-	if not expandable_dirs(parent).has(dir):
+	if _grid.has(_key(x, y)):
 		return false
-	var tx := parent.x + Fixed.dir_delta_x(dir)
-	var ty := parent.y + Fixed.dir_delta_y(dir)
-	if _grid.has(_key(tx, ty)):
+	return not neighbors_of(x, y).is_empty()
+
+
+## Eski bicimle uyumluluk: komsunun verilen yonundeki hucreye konabilir mi?
+func can_attach(parent_id: int, dir: String, def_id: String) -> bool:
+	var parent := get_module(parent_id)
+	if parent == null or not Fixed.DIRS.has(dir):
 		return false
-	return _chain_fits(parent, def_id)
+	return can_place(parent.x + Fixed.dir_delta_x(dir), parent.y + Fixed.dir_delta_y(dir), def_id)
+
+
+## Bir hucrenin dolu komsulari (modul id'leri, DIRS sirasinda).
+func neighbors_of(x: int, y: int) -> Array[int]:
+	var out: Array[int] = []
+	for dir in Fixed.DIRS:
+		var k := _key(x + Fixed.dir_delta_x(dir), y + Fixed.dir_delta_y(dir))
+		if _grid.has(k):
+			out.append(int(_grid[k]))
+	return out
 
 
 ## Bu tipte bir modul istasyonda var mi? TASARI olanlar da sayilir: oyuncu
@@ -272,77 +275,56 @@ func has_module_type(def_id: String) -> bool:
 	return false
 
 
-func free_port_count(m: StationModule) -> int:
-	return content.get_module(m.def_id).port_count - m.connection_count()
-
-
-## Bir modulun port butcesinin izin verdigi yonler — hucre dolulugundan
-## BAGIMSIZ. Dogrusal moduller yalnizca ebeveynden gelen yonun karsisina
-## uzar: guc ve isi kollari duz kalir, dallanma omurgaya aittir.
-func expandable_dirs(m: StationModule) -> Array[String]:
-	var out: Array[String] = []
-	if free_port_count(m) <= 0:
-		return out
-	var d := content.get_module(m.def_id)
-	if d.linear and m.parent_id != 0:
-		var p := get_module(m.parent_id)
-		if p != null:
-			var away := Fixed.dir_from_delta(m.x - p.x, m.y - p.y)
-			if away != "":
-				out.append(away)
-			return out
-	for dir in Fixed.DIRS:
-		out.append(dir)
-	return out
-
-
-## Kol uzunlugu siniri: ayni tipten kac modul arka arkaya dizilebilir.
-## Sinirsiz olsaydi tek bir omurga portundan bitimsiz panel dizisi cikardi ve
-## port butcesi anlamini yitirirdi.
-func _chain_fits(parent: StationModule, def_id: String) -> bool:
-	var d := content.get_module(def_id)
-	if d.max_chain <= 0:
-		return true
-	var run := 1
-	var cur := parent
-	while cur != null and cur.def_id == def_id:
-		run += 1
-		if run > d.max_chain:
-			return false
-		cur = get_module(cur.parent_id)
-	return true
-
-
-## Bir modulun genisleyebilecegi yonler: port butcesi izin veriyorsa, bos
-## komsu hucreler.
+## Bir modulun bos komsu yonleri.
 func free_ports(module_id: int) -> Array[String]:
 	var out: Array[String] = []
 	var m := get_module(module_id)
 	if m == null:
 		return out
-	for dir in expandable_dirs(m):
+	for dir in Fixed.DIRS:
 		if not _grid.has(_key(m.x + Fixed.dir_delta_x(dir), m.y + Fixed.dir_delta_y(dir))):
 			out.append(dir)
 	return out
 
 
-## Kok modul sokulemez. Uzerine baska modul takilmis bir modul de sokulemez:
-## istasyon parcalanamaz, once uc modulleri kaldirilmalidir.
-func _do_remove(module_id: int) -> bool:
+## Kok modul sokulemez. Sokum ussu ikiye bolecekse de sokulemez: istasyon
+## hicbir zaman parcalanamaz (kopan parca yorungede suzulurdu).
+func can_remove(module_id: int) -> bool:
 	var m := get_module(module_id)
-	if m == null:
+	if m == null or content.get_module(m.def_id).is_root:
 		return false
-	if content.get_module(m.def_id).is_root or m.child_count > 0:
-		return false
+	return _stays_connected_without(m)
 
+
+func _stays_connected_without(gone: StationModule) -> bool:
+	var root: StationModule = null
+	for m in modules:
+		if m != gone and content.get_module(m.def_id).is_root:
+			root = m
+			break
+	if root == null:
+		return false
+	var seen := { root.id: true }
+	var queue: Array = [root]
+	while not queue.is_empty():
+		var c: StationModule = queue.pop_back()
+		for nid in neighbors_of(c.x, c.y):
+			if nid == gone.id or seen.has(nid):
+				continue
+			seen[nid] = true
+			queue.append(get_module(nid))
+	return seen.size() == modules.size() - 1
+
+
+func _do_remove(module_id: int) -> bool:
+	if not can_remove(module_id):
+		return false
+	var m := get_module(module_id)
 	for i in modules.size():
 		if modules[i].id == module_id:
 			modules.remove_at(i)
 			break
 	_grid.erase(_key(m.x, m.y))
-	var parent := get_module(m.parent_id)
-	if parent != null:
-		parent.child_count -= 1
 	_instance_count[m.def_id] = int(_instance_count.get(m.def_id, 1)) - 1
 
 	# Yapi taslari TAM iade edilir. Skor = sure oldugu icin bedel zaten zamandir;
@@ -942,6 +924,69 @@ func ticks_to_orbit_change() -> int:
 
 func _key(x: int, y: int) -> String:
 	return "%d:%d" % [x, y]
+
+
+## Durumun bagimsiz bir kopyasi. Sunum katmani tasarim modunda taslaklari
+## bunun uzerinde dener: gercek kosuya dokunmadan "bu modul buraya takilir mi?"
+## sorusu, kurallarin TEK sahibi olan bu siniftan cevaplanir. Kopya ayni
+## eylemlerle ayni kimlikleri uretir; kabulde eylemler gercek kosuya aynen uygulanir.
+func clone() -> Sim:
+	var c := Sim.new(content)
+	c.rng.set_state(rng.get_state())
+	c.tick = tick
+	c.modules = []
+	for m in modules:
+		var n := StationModule.new()
+		n.id = m.id
+		n.def_id = m.def_id
+		n.x = m.x
+		n.y = m.y
+		n.state = m.state
+		n.stall_reason = m.stall_reason
+		n.build_progress = m.build_progress
+		n.cycle_progress = m.cycle_progress
+		n.running = m.running
+		n.enabled = m.enabled
+		n.berth_id = m.berth_id
+		c.modules.append(n)
+	c._grid = _grid.duplicate()
+	c._next_id = _next_id
+	c._instance_count = _instance_count.duplicate()
+	c.store = store.duplicate()
+	c.store_capacity = store_capacity.duplicate()
+	c.credits = credits
+	c.orders = []
+	for o in orders:
+		var q := Order.new()
+		q.id = o.id
+		q.supplier_id = o.supplier_id
+		q.items = o.items.duplicate()
+		q.cost = o.cost
+		q.arrive_tick = o.arrive_tick
+		q.state = o.state
+		q.berth_module = o.berth_module
+		c.orders.append(q)
+	c._next_order_id = _next_order_id
+	c.port_locked = port_locked
+	c.power_generated = power_generated
+	c.power_used = power_used
+	c.battery_charge = battery_charge
+	c.battery_capacity = battery_capacity
+	c.brownout = brownout
+	c.heat_generated = heat_generated
+	c.heat_capacity = heat_capacity
+	c.overheat = overheat
+	c.power_limited = power_limited
+	c.heat_limited = heat_limited
+	c.altitude = altitude
+	c.drag_per_tick = drag_per_tick
+	c.sunlit = sunlit
+	c.won = won
+	c.win_tick = win_tick
+	c._prod_window = _prod_window.duplicate()
+	c._prod_window_sum = _prod_window_sum
+	c._sustain = _sustain
+	return c
 
 
 ## Determinizm testleri icin durumun bit-birebir parmak izi.

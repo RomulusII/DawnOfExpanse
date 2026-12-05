@@ -15,6 +15,9 @@
 **Eski K4 —** Her koşu bağımsız ve 8–15 dk. Koşular arası kalıcı ilerleme yok.
 Derinlik içerikten değil, optimize etmekten gelir.
 
+> **GÜNCELLENDİ — bkz. `05-proje-kararlari-ve-3d-us.md` §1.** Tam oyun ilk kez oynayan için
+> 10–20 saat, optimize koşu en az ~2 saat. Fazlar sert aşama değil; üs sonuna kadar merkezde.
+
 **Yeni K3 —** Oturum uzunluğu **birkaç saat**. Şafak İstasyonu'nu hedef seviyeye getirmek
 oyunun tamamı değil, **birinci fazıdır**. Oyunu defalarca oynamış, planı kafasında olan
 bir oyuncu hızlı modda yarım saatte bitirebilir; ilk kez oynayan bunu yapamaz.
@@ -86,7 +89,10 @@ formatı ile skor doğrulama formatı aynı şey olur — iki ayrı serileştirm
 Riski: koşu uzadıkça yükleme süresi uzar. Ölçülmeli; gerekirse periyodik anlık görüntü
 (checkpoint) + aradaki eylemler biçiminde melez çözüm.
 
-### 2.3 Mobil hedef sorgulanmalı — AÇIK KARAR
+### 2.3 Mobil hedef sorgulanmalı — KISMEN KARARLAŞTI
+
+> **docs/05:** Hedef telefonda akıcı 30+ fps 3D üs görünümü. Arayüz şimdilik dikey
+> ekrana göre; yön (dikey/yatay) kararı hâlâ açık.
 
 > **KARAR — bkz. `05-yol-haritasi.md` D1:** mobil birincil.
 
@@ -116,6 +122,9 @@ güvenli — tick anlamını değiştirmek bütün oranları bozar.
 
 **Kod etkisi:** `Fixed.TICKS_PER_HOUR` ve buna bağlı zafer penceresi.
 
+> **Karar (docs/05):** tick anlamı değişmedi; hızlar duraklat / 1× / 2× / 4×
+> (2 / 4 / 8 tick/sn). Daha yüksek çarpan gerekirse ayrıca ele alınır.
+
 ### 2.5 Delta-v katmanı artık zorunlu
 
 "Başka istasyonlar ve madenler" konsept dökümü §3'teki halka tablosunun kendisidir.
@@ -134,6 +143,9 @@ ayarlandı. Uzun kampanyada bunların hepsi yeniden ölçülmeli. Özellikle:
 ---
 
 ## 3. Üç Perde (güncellenmiş)
+
+> **docs/05:** Perdeler sert aşamalar değildir. Üs büyüdükçe sonraki operasyonlar kademeli
+> açılır; aşağıdaki tablo içerik sırasını anlatır, kilitli sahneleri değil.
 
 Konsept dökümü §2'deki üç perde korunuyor, süreleri değişiyor:
 
@@ -164,12 +176,13 @@ tesis, 3. perdede rafineri ve ihracat limanı olur.
 
 ## 5. Açık Sorular
 
-> Güncel durum için bkz. `05-yol-haritasi.md` §1 ve §5.
+> Güncel durum için bkz. `05-yol-haritasi.md` §1 ve §5; ikisi çelişirse
+> `05-proje-kararlari-ve-3d-us.md` geçerlidir.
 
-- [ ] **Mobil mi masaüstü mü?** (§2.3 — en acil karar, UI işini kilitliyor)
+- [x] **Mobil mi masaüstü mü?** → telefon hedefi (30+ fps), yön açık — docs/05
 - [ ] Zafer eşiği hangi kaynak, hangi miktar? (saatte 1M kredi? 100k PGM?)
 - [ ] Kayıt: saf replay mi, checkpoint melezi mi? (§2.2)
-- [ ] Hız çarpanları nereye kadar? (şu an 1x/4x; 64x gerekir mi?)
+- [x] Hız çarpanları → duraklat / 1× / 2× / 4× — docs/05
 - [ ] Leaderboard uzun koşuda ne anlama geliyor? Tek skor mu, faz başına skor mu?
-- [ ] Seed neyi değiştirir? (konsept dökümü §2'deki soru hâlâ açık)
+- [x] Seed neyi değiştirir? → harita üretimi — docs/05
 - [ ] Çok istasyon: her istasyon ayrı ızgara mı, tek ızgarada uzak bölgeler mi?

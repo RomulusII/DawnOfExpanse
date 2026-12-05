@@ -1,0 +1,623 @@
+class_name ModuleArt
+extends RefCounted
+## [3] 3D modul gorselleri — gercek donanima benzeyen, tamamen prosedurel.
+##
+## Tarayici prototipinin (prototypes/web/yorunge-ussu-3d.html) Godot karsiligi.
+## Her modul ilkel govdelerden (silindir, kure, kutu, simit) kurulur ve sonra
+## MALZEME BASINA TEK YUZEYE birlestirilir: bir modul 4-6 cizim cagrisi demektir,
+## parca sayisi kadar degil. Prototipte bu birlestirme cizim cagrisini 962'den
+## 152'ye indirmisti; telefonda 30+ fps hedefi buna dayanir.
+##
+## Agler def_id basina BIR KEZ uretilip onbellege alinir. Ayni tipten on modul
+## ayni ArrayMesh'i paylasir.
+##
+## Birimler: 1 birim = 1 metre. Izgara hucresi CELL metre; modul ekseni zeminden
+## AXIS metre yukarida durur.
+
+const CELL := 10.0
+const AXIS := 2.4
+## Gunes yonu (isiga dogru). Panel ve radyatorler buna gore yonelir.
+const SUN_DIR := Vector3(-0.55, 0.62, 0.56)
+
+static var _mats: Dictionary = {}
+static var _meshes: Dictionary = {}
+static var _prims: Dictionary = {}
+static var _link_meshes: Dictionary = {}
+
+
+# ---------------------------------------------------------------- malzemeler ---
+
+static func mat(name: String) -> Material:
+	if _mats.is_empty():
+		_build_materials()
+	return _mats[name]
+
+
+static func _std(color: Color, rough: float, metal: float, tex: Texture2D = null,
+		uv_scale := Vector3.ONE) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rough
+	m.metallic = metal
+	if tex != null:
+		m.albedo_texture = tex
+		m.uv1_scale = uv_scale
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+
+static func _glow(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = color
+	return m
+
+
+static func _build_materials() -> void:
+	_mats["hull"] = _std(Color.WHITE, 0.55, 0.05, _panel_tex(), Vector3(2, 1, 1))
+	_mats["fabric"] = _std(Color(0.95, 0.93, 0.87), 0.92, 0.0, _fabric_tex(), Vector3(4, 2, 1))
+	_mats["gold"] = _std(Color(0.85, 0.64, 0.29), 0.33, 1.0)
+	_mats["silver"] = _std(Color(0.83, 0.84, 0.87), 0.28, 1.0)
+	_mats["truss"] = _std(Color(0.6, 0.63, 0.66), 0.42, 0.85)
+	_mats["dark"] = _std(Color(0.16, 0.18, 0.2), 0.55, 0.6)
+	_mats["steel"] = _std(Color(0.72, 0.74, 0.76), 0.25, 0.9)
+	_mats["solar"] = _std(Color.WHITE, 0.22, 0.55, _solar_tex())
+	_mats["back"] = _std(Color(0.85, 0.83, 0.77), 0.7, 0.2)
+	_mats["rad"] = _std(Color.WHITE, 0.38, 0.05, _rad_tex(), Vector3(2, 1, 1))
+	_mats["win"] = _std(Color(0.02, 0.03, 0.06), 0.06, 0.9)
+	_mats["orange"] = _std(Color(0.82, 0.42, 0.16), 0.75, 0.0)
+	_mats["bell"] = _std(Color(0.29, 0.27, 0.27), 0.35, 0.9)
+	_mats["dish"] = _std(Color(0.94, 0.94, 0.92), 0.45, 0.1)
+	_mats["blue"] = _std(Color(0.18, 0.44, 0.84), 0.5, 0.0)
+	_mats["red"] = _glow(Color(1.0, 0.23, 0.19))
+	_mats["green"] = _glow(Color(0.2, 1.0, 0.42))
+	_mats["lamp"] = _glow(Color(1.0, 0.95, 0.78))
+	for k in ["solar", "rad", "dish", "bell"]:
+		(_mats[k] as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+
+
+## Taslak/sokum/insaat hayaletleri. Golge atmaz, derinlik yazmaz.
+static func ghost_material(color: Color, emission: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = color
+	m.cull_mode = BaseMaterial3D.CULL_BACK
+	m.no_depth_test = false
+	m.disable_receive_shadows = true
+	m.emission_enabled = emission != Color.BLACK
+	m.emission = emission
+	return m
+
+
+# ------------------------------------------------------------- dokular ---
+
+static func _tex(img: Image) -> ImageTexture:
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+static func _panel_tex() -> Texture2D:
+	var n := 256
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color8(236, 235, 230))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for _i in 14:
+		var c := rng.randf() * 0.05
+		img.fill_rect(Rect2i(rng.randi_range(0, 7) * 32, rng.randi_range(0, 7) * 32,
+			32 * rng.randi_range(1, 2), 32), Color(1.0 - c * 3.0, 1.0 - c * 3.0, 1.0 - c * 3.0) * Color8(236, 235, 230))
+	var line := Color8(185, 184, 178)
+	for i in 9:
+		var p := mini(i * 32, n - 1)
+		img.fill_rect(Rect2i(p, 0, 1, n), line)
+		img.fill_rect(Rect2i(0, p, n, 1), line)
+	var rivet := Color8(167, 166, 160)
+	for x in 8:
+		for y in 8:
+			for o in [Vector2i(3, 3), Vector2i(28, 3), Vector2i(3, 28), Vector2i(28, 28)]:
+				img.set_pixel(x * 32 + o.x, y * 32 + o.y, rivet)
+	return _tex(img)
+
+
+static func _fabric_tex() -> Texture2D:
+	var n := 128
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color8(239, 234, 219))
+	var seam := Color8(205, 198, 182)
+	for i in range(0, n, 16):
+		img.fill_rect(Rect2i(i, 0, 1, n), seam)
+		img.fill_rect(Rect2i(0, i, n, 1), seam)
+	return _tex(img)
+
+
+static func _solar_tex() -> Texture2D:
+	var w := 128
+	var h := 256
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color8(201, 204, 210))
+	var cw := w / 4
+	var ch := h / 8
+	for x in 4:
+		for y in 8:
+			for yy in range(2, ch - 2):
+				var t := float(yy) / ch
+				img.fill_rect(Rect2i(x * cw + 2, y * ch + yy, cw - 4, 1),
+					Color8(11, 29, 70).lerp(Color8(19, 47, 110), t))
+			for k in range(1, 4):
+				img.fill_rect(Rect2i(x * cw + 2, y * ch + k * ch / 4, cw - 4, 1), Color8(70, 84, 120))
+	return _tex(img)
+
+
+static func _rad_tex() -> Texture2D:
+	var n := 128
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color8(243, 243, 240))
+	for x in range(0, n, 8):
+		img.fill_rect(Rect2i(x, 0, 2, n), Color8(211, 213, 214))
+	img.fill_rect(Rect2i(0, 0, n, 3), Color8(196, 198, 200))
+	img.fill_rect(Rect2i(0, n - 3, n, 3), Color8(196, 198, 200))
+	return _tex(img)
+
+
+# ------------------------------------------------------------ ilkel govdeler ---
+
+static func _cyl(r: float, h: float, seg := 20, r_top := -1.0) -> Mesh:
+	var key := "c%.2f/%.2f/%.2f/%d" % [r, h, r_top, seg]
+	if not _prims.has(key):
+		var m := CylinderMesh.new()
+		m.bottom_radius = r
+		m.top_radius = r if r_top < 0.0 else r_top
+		m.height = h
+		m.radial_segments = seg
+		m.rings = 1
+		_prims[key] = m
+	return _prims[key]
+
+
+static func _sphere(r: float, seg := 20, hemi := false) -> Mesh:
+	var key := "s%.2f/%d/%d" % [r, seg, int(hemi)]
+	if not _prims.has(key):
+		var m := SphereMesh.new()
+		m.radius = r
+		m.height = r * 2.0 if not hemi else r
+		m.is_hemisphere = hemi
+		m.radial_segments = seg
+		m.rings = maxi(seg / 2, 4)
+		_prims[key] = m
+	return _prims[key]
+
+
+static func _box(size: Vector3) -> Mesh:
+	var key := "b%.3f/%.3f/%.3f" % [size.x, size.y, size.z]
+	if not _prims.has(key):
+		var m := BoxMesh.new()
+		m.size = size
+		_prims[key] = m
+	return _prims[key]
+
+
+static func _torus(r: float, tube: float, seg := 24) -> Mesh:
+	var key := "t%.2f/%.2f/%d" % [r, tube, seg]
+	if not _prims.has(key):
+		var m := TorusMesh.new()
+		m.inner_radius = r - tube
+		m.outer_radius = r + tube
+		m.rings = seg
+		m.ring_segments = 6
+		_prims[key] = m
+	return _prims[key]
+
+
+static func _capsule(r: float, h: float, seg := 20) -> Mesh:
+	var key := "k%.2f/%.2f/%d" % [r, h, seg]
+	if not _prims.has(key):
+		var m := CapsuleMesh.new()
+		m.radius = r
+		m.height = h
+		m.radial_segments = seg
+		m.rings = 4
+		_prims[key] = m
+	return _prims[key]
+
+
+# ------------------------------------------------------------- birlestirici ---
+
+## Parcalari malzeme basina toplayan kucuk yardimci.
+class Kit extends RefCounted:
+	var tools: Dictionary = {}     ## malzeme adi -> SurfaceTool
+
+	func add(mesh: Mesh, mat_name: String, pos := Vector3.ZERO, rot := Vector3.ZERO,
+			basis_override: Variant = null) -> void:
+		var b: Basis = basis_override if basis_override != null else Basis.from_euler(rot)
+		add_xf(mesh, mat_name, Transform3D(b, pos))
+
+	func add_xf(mesh: Mesh, mat_name: String, xf: Transform3D) -> void:
+		var st: SurfaceTool = tools.get(mat_name)
+		if st == null:
+			st = SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			tools[mat_name] = st
+		st.append_from(mesh, 0, xf)
+
+	## a'dan b'ye t kalinliginda kare kesitli kiris.
+	func beam(a: Vector3, b: Vector3, t: float, mat_name := "truss") -> void:
+		var d := b - a
+		var length := d.length()
+		if length < 0.001:
+			return
+		var up := Vector3.UP if absf(d.normalized().y) < 0.95 else Vector3.RIGHT
+		var basis := Basis.looking_at(d / length, up)
+		add_xf(ModuleArt._box(Vector3(t, t, length)), mat_name, Transform3D(basis, (a + b) * 0.5))
+
+	## Dort boylamasli ve capraz cubuklu kafes (truss) — ISS'in omurgasi gibi.
+	func truss(a: Vector3, b: Vector3, w: float, t := 0.09, mat_name := "truss") -> void:
+		var d := b - a
+		var length := d.length()
+		var dir := d / length
+		var up := Vector3.RIGHT if absf(dir.y) > 0.9 else Vector3.UP
+		var s1 := dir.cross(up).normalized() * (w * 0.5)
+		var s2 := dir.cross(s1).normalized() * (w * 0.5)
+		var cs := [s1 + s2, s1 - s2, -s1 - s2, -s1 + s2]
+		for c in cs:
+			beam(a + c, b + c, t, mat_name)
+		var bays := maxi(1, roundi(length / w))
+		for i in bays:
+			var p0 := a + dir * (length * i / bays)
+			var p1 := a + dir * (length * (i + 1) / bays)
+			for k in 4:
+				var c0: Vector3 = cs[k]
+				var c1: Vector3 = cs[(k + 1) % 4]
+				if i % 2 == 0:
+					beam(p0 + c1, p1 + c0, t * 0.6, mat_name)
+				else:
+					beam(p0 + c0, p1 + c1, t * 0.6, mat_name)
+
+	func commit() -> ArrayMesh:
+		var out := ArrayMesh.new()
+		var names: Array = tools.keys()
+		names.sort()
+		for n in names:
+			var st: SurfaceTool = tools[n]
+			st.commit(out)
+			out.surface_set_material(out.get_surface_count() - 1, ModuleArt.mat(n))
+		return out
+
+
+# ------------------------------------------------------------- modul agi ---
+
+## def_id icin onbellekteki agi dondurur; tanimadigi tip icin genel bir kutu.
+static func mesh_for(def_id: String) -> ArrayMesh:
+	if not _meshes.has(def_id):
+		var k := Kit.new()
+		match def_id:
+			"control": _control(k)
+			"docking": _docking(k)
+			"truss": _truss_node(k)
+			"warehouse": _warehouse(k)
+			"solar": _solar(k)
+			"battery": _battery(k)
+			"radiator": _radiator(k)
+			"tank_water": _water_tank(k)
+			"tank_gas": _gas_tank(k)
+			"tank_cryo": _cryo_tank(k)
+			"electrolyzer": _electrolyzer(k)
+			"propellant_plant": _propellant_plant(k)
+			"o2_vent": _vent(k)
+			"o2_transfer": _o2_transfer(k)
+			"thruster": _thruster(k)
+			"fuel_depot": _fuel_arm(k)
+			"tug": _tug(k)
+			"assembler": _assembler(k)
+			_: _generic(k)
+		_meshes[def_id] = k.commit()
+	return _meshes[def_id]
+
+
+const _HX := Vector3(0, 0, PI / 2)   ## Y eksenli silindiri X eksenine yatirir
+const _HZ := Vector3(PI / 2, 0, 0)   ## Y eksenli silindiri Z eksenine yatirir
+
+
+static func _control(k: Kit) -> void:
+	# Baglanti dugumu: dort yone kapili silindirik govde, iki ucu kubbeli.
+	k.add(_cyl(1.95, 4.2, 28), "hull", Vector3(0, AXIS, 0), _HZ)
+	k.add(_sphere(1.95, 24, true), "hull", Vector3(0, AXIS, 2.1), Vector3(PI / 2, 0, 0))
+	k.add(_sphere(1.95, 24, true), "hull", Vector3(0, AXIS, -2.1), Vector3(-PI / 2, 0, 0))
+	for s in [-1.0, 1.0]:
+		k.add(_cyl(1.05, 1.4, 20), "hull", Vector3(s * 2.4, AXIS, 0), _HX)
+		k.add(_torus(1.08, 0.12), "steel", Vector3(s * 3.1, AXIS, 0), Vector3(0, 0, PI / 2))
+		k.add(_torus(1.08, 0.12), "steel", Vector3(0, AXIS, s * 3.35), Vector3(PI / 2, 0, 0))
+	for x in [-1.0, 1.0]:
+		k.add(_cyl(0.32, 0.12, 16), "win", Vector3(x, AXIS + 1.6, 1.2), Vector3(-0.4, 0, 0))
+	k.add(_cyl(0.7, 0.5, 16), "steel", Vector3(0, AXIS + 2.0, 0))
+	k.add(_sphere(0.09, 8), "green", Vector3(1.5, AXIS + 1.3, 0))
+	# Iletisim direkleri: kontrol modulu ussun aviyonik merkezidir.
+	k.truss(Vector3(-1.2, AXIS + 1.5, -1.0), Vector3(-1.2, AXIS + 4.2, -1.0), 0.5, 0.05)
+	k.add(_cyl(0.9, 0.1, 20, 0.3), "dish", Vector3(-1.2, AXIS + 4.6, -1.0), Vector3(0.6, 0, 0))
+
+
+static func _docking(k: Kit) -> void:
+	# Kenetlenme limani: govde + yanasik bekleyen kargo kapsulu.
+	k.add(_cyl(1.6, 3.2, 24), "hull", Vector3(0, AXIS, 0.6), _HZ)
+	k.add(_sphere(1.6, 24, true), "hull", Vector3(0, AXIS, 2.2), Vector3(PI / 2, 0, 0))
+	for s in [-1.0, 1.0]:
+		k.add(_cyl(1.0, 1.2, 20), "hull", Vector3(s * 2.0, AXIS, 0.6), _HX)
+	k.add(_torus(1.05, 0.16), "steel", Vector3(0, AXIS, -1.05), Vector3(PI / 2, 0, 0))
+	k.add(_cyl(0.95, 0.8, 20), "hull", Vector3(0, AXIS, -1.4), _HZ)
+	# Kargo araci (Dragon/Cygnus benzeri)
+	k.add(_cyl(1.35, 1.6, 24, 0.0), "hull", Vector3(0, AXIS, -2.3), Vector3(-PI / 2, 0, 0))
+	k.add(_cyl(1.35, 2.2, 24), "hull", Vector3(0, AXIS, -4.2), _HZ)
+	k.add(_capsule(1.25, 3.9, 20), "orange", Vector3(0, AXIS, -6.0), _HZ)
+	k.add(_cyl(0.3, 1.3, 20, 0.9), "bell", Vector3(0, AXIS, -8.1), _HZ)
+	for s in [-1.0, 1.0]:
+		k.add(_box(Vector3(2.8, 0.05, 1.3)), "solar", Vector3(s * 2.85, AXIS, -4.2))
+		k.beam(Vector3(s * 1.35, AXIS, -4.2), Vector3(s * 1.5, AXIS, -4.2), 0.1, "steel")
+	k.add(_sphere(0.07, 8), "red", Vector3(-1.4, AXIS + 0.5, -4.9))
+	k.add(_sphere(0.07, 8), "green", Vector3(1.4, AXIS + 0.5, -4.9))
+
+
+static func _truss_node(k: Kit) -> void:
+	# Yapisal omurga dugumu: kutu kafes + dort yone cikan baglanti flanslari.
+	var a := 1.6
+	var y0 := AXIS - a
+	var y1 := AXIS + a
+	var cs := [Vector3(-a, 0, -a), Vector3(a, 0, -a), Vector3(a, 0, a), Vector3(-a, 0, a)]
+	for i in 4:
+		var c0: Vector3 = cs[i]
+		var c1: Vector3 = cs[(i + 1) % 4]
+		k.beam(c0 + Vector3(0, y0, 0), c1 + Vector3(0, y0, 0), 0.16)
+		k.beam(c0 + Vector3(0, y1, 0), c1 + Vector3(0, y1, 0), 0.16)
+		k.beam(c0 + Vector3(0, y0, 0), c0 + Vector3(0, y1, 0), 0.16)
+		k.beam(c0 + Vector3(0, y0, 0), c1 + Vector3(0, y1, 0), 0.08)
+	k.add(_box(Vector3(1.2, 1.0, 1.2)), "dark", Vector3(0, AXIS, 0))
+	k.add(_cyl(0.18, 4.0, 10), "steel", Vector3(0, AXIS + a + 0.2, 0), _HX)
+	k.add(_cyl(0.18, 4.0, 10), "steel", Vector3(0, AXIS + a + 0.2, 0), _HZ)
+
+
+static func _warehouse(k: Kit) -> void:
+	# Dis kargo tasiyicisi (ELC benzeri): duz palet uzerinde ORU kutulari.
+	k.add(_box(Vector3(7.0, 0.3, 4.6)), "truss", Vector3(0, AXIS - 1.2, 0))
+	var sizes := [Vector3(1.6, 1.2, 1.4), Vector3(1.2, 1.6, 1.2), Vector3(2.0, 1.0, 1.6),
+		Vector3(1.4, 1.4, 1.4), Vector3(1.0, 0.8, 1.2)]
+	var spots := [Vector3(-2.4, 0, -1.1), Vector3(-0.6, 0, -1.2), Vector3(1.6, 0, -1.0),
+		Vector3(-1.8, 0, 1.2), Vector3(0.6, 0, 1.1)]
+	for i in sizes.size():
+		var s: Vector3 = sizes[i]
+		var mat_name := "fabric" if i % 2 == 0 else "hull"
+		k.add(_box(s), mat_name, spots[i] + Vector3(0, AXIS - 1.05 + s.y * 0.5, 0))
+	k.add(_box(Vector3(1.6, 1.0, 1.4)), "gold", Vector3(2.4, AXIS - 0.55, 1.2))
+	k.add(_box(Vector3(1.0, 1.0, 1.0)), "dark", Vector3(0, AXIS, 0))
+
+
+static func _solar(k: Kit) -> void:
+	k.add(_box(Vector3(1.4, 1.4, 1.4)), "dark", Vector3(0, AXIS, 0))
+	k.truss(Vector3(0, AXIS + 0.7, 0), Vector3(0, AXIS + 3.8, 0), 0.7, 0.07)
+	k.add(_cyl(0.55, 0.7, 16), "steel", Vector3(0, AXIS + 4.1, 0), _HX)
+	# Kanatlar gunese doner (beta acisi). Donus aga gomulur, animasyon yok.
+	var piv := Transform3D(Basis.from_euler(Vector3(atan2(SUN_DIR.z, SUN_DIR.y), 0, 0)),
+		Vector3(0, AXIS + 4.3, 0))
+	for s in [-1.0, 1.0]:
+		k.add_xf(_box(Vector3(4.3, 0.05, 7.4)), "solar", piv * Transform3D(Basis(), Vector3(s * 2.65, 0, 0)))
+		k.add_xf(_box(Vector3(4.3, 0.02, 7.4)), "back", piv * Transform3D(Basis(), Vector3(s * 2.65, -0.04, 0)))
+		for z in [-3.75, 3.75]:
+			_beam_xf(k, piv, Vector3(s * 0.5, -0.06, z), Vector3(s * 4.8, -0.06, z), 0.07)
+		_beam_xf(k, piv, Vector3(s * 4.8, -0.06, -3.75), Vector3(s * 4.8, -0.06, 3.75), 0.07)
+	_beam_xf(k, piv, Vector3(-0.5, 0, 0), Vector3(0.5, 0, 0), 0.2, "steel")
+
+
+static func _beam_xf(k: Kit, xf: Transform3D, a: Vector3, b: Vector3, t: float, m := "truss") -> void:
+	k.beam(xf * a, xf * b, t, m)
+
+
+static func _battery(k: Kit) -> void:
+	# Batarya ORU dizisi: kafes uzerinde iki sira kutu, ustte termal kaplama.
+	k.add(_box(Vector3(6.0, 0.25, 3.2)), "truss", Vector3(0, AXIS - 1.0, 0))
+	for i in 4:
+		for j in 2:
+			var p := Vector3(-2.2 + i * 1.47, AXIS - 0.3, -0.75 + j * 1.5)
+			k.add(_box(Vector3(1.25, 1.2, 1.25)), "fabric" if (i + j) % 2 == 0 else "hull", p)
+			k.add(_box(Vector3(0.5, 0.12, 0.5)), "dark", p + Vector3(0, 0.66, 0))
+	k.add(_box(Vector3(1.0, 1.0, 1.0)), "dark", Vector3(0, AXIS, 0))
+	k.add(_sphere(0.07, 8), "green", Vector3(2.9, AXIS + 0.5, 0))
+
+
+static func _radiator(k: Kit) -> void:
+	k.add(_box(Vector3(1.6, 1.2, 1.6)), "hull", Vector3(0, AXIS, 0))
+	k.truss(Vector3(0, AXIS + 0.6, 0), Vector3(0, AXIS + 2.4, 0), 0.6, 0.06)
+	# Radyator kanatlari gunese KENARINI doner: isinan yuzey uzaya bakar.
+	var piv := Transform3D(Basis.from_euler(Vector3(0, atan2(SUN_DIR.x, SUN_DIR.z), 0)),
+		Vector3(0, AXIS + 2.6, 0))
+	_beam_xf(k, piv, Vector3(-3.4, 0, 0), Vector3(3.4, 0, 0), 0.18, "steel")
+	for x in [-3.0, -1.0, 1.0, 3.0]:
+		k.add_xf(_box(Vector3(0.06, 3.4, 6.6)), "rad", piv * Transform3D(Basis(), Vector3(x, 1.9, 0)))
+		_beam_xf(k, piv, Vector3(x, 0, 0), Vector3(x, 0.2, 0), 0.12, "steel")
+
+
+static func _water_tank(k: Kit) -> void:
+	for x in [-2.2, 2.2]:
+		k.add(_sphere(2.05, 24), "fabric", Vector3(x, AXIS + 0.2, 0))
+		k.add(_torus(2.07, 0.08, 28), "steel", Vector3(x, AXIS + 0.2, 0))
+	for z in [-2.3, 2.3]:
+		k.beam(Vector3(-4.2, AXIS - 1.9, z), Vector3(4.2, AXIS - 1.9, z), 0.16)
+		k.beam(Vector3(-4.2, AXIS - 1.9, z), Vector3(-4.2, AXIS + 2.2, z), 0.14)
+		k.beam(Vector3(4.2, AXIS - 1.9, z), Vector3(4.2, AXIS + 2.2, z), 0.14)
+	k.add(_cyl(0.14, 1.2, 10), "steel", Vector3(0, AXIS + 0.2, 0), _HX)
+	k.add(_box(Vector3(0.9, 0.6, 0.9)), "dark", Vector3(0, AXIS + 1.0, 0))
+	k.add(_sphere(0.07, 8), "lamp", Vector3(0, AXIS + 1.35, 0))
+
+
+static func _gas_tank(k: Kit) -> void:
+	# Yuksek basincli gaz tupleri: O2 icin beyaz, H2 icin gumus — dort kure.
+	for i in 4:
+		var x := -2.6 + (i % 2) * 5.2
+		var z := -1.4 + (i / 2) * 2.8
+		k.add(_sphere(1.25, 20), "hull" if i % 2 == 0 else "silver", Vector3(x * 0.6, AXIS, z))
+	k.add(_box(Vector3(6.0, 0.25, 5.0)), "truss", Vector3(0, AXIS - 1.4, 0))
+	k.add(_cyl(0.1, 5.4, 8), "steel", Vector3(0, AXIS + 0.9, 0), _HX)
+	k.add(_cyl(0.1, 3.4, 8), "steel", Vector3(0, AXIS + 0.9, 0), _HZ)
+	k.add(_torus(1.27, 0.06, 20), "red", Vector3(-1.56, AXIS, -1.4))
+	k.add(_torus(1.27, 0.06, 20), "blue", Vector3(1.56, AXIS, 1.4))
+
+
+static func _cryo_tank(k: Kit) -> void:
+	# Kriyojenik depo: altin MLI kapli uc kapsul, kafes cerceve, kaynama tahliyesi.
+	for z in [-2.75, 0.0, 2.75]:
+		k.add(_capsule(1.25, 7.1, 20), "gold", Vector3(0, AXIS, z), _HX)
+	for x in [-2.2, 2.2]:
+		var y0 := AXIS - 1.45
+		var y1 := AXIS + 1.45
+		k.beam(Vector3(x, y0, -4.1), Vector3(x, y0, 4.1), 0.16)
+		k.beam(Vector3(x, y1, -4.1), Vector3(x, y1, 4.1), 0.16)
+		k.beam(Vector3(x, y0, -4.1), Vector3(x, y1, -4.1), 0.16)
+		k.beam(Vector3(x, y0, 4.1), Vector3(x, y1, 4.1), 0.16)
+	k.beam(Vector3(-2.2, AXIS + 1.45, 0), Vector3(2.2, AXIS + 1.45, 0), 0.16)
+	k.add(_cyl(0.09, 6.0, 8), "steel", Vector3(3.6, AXIS + 1.3, 0), _HZ)
+	for c in [Vector2(-2.2, -4.1), Vector2(2.2, 4.1), Vector2(-2.2, 4.1), Vector2(2.2, -4.1)]:
+		k.add(_box(Vector3(0.5, 0.5, 0.5)), "dark", Vector3(c.x, AXIS + 1.6, c.y))
+		k.add(_cyl(0.12, 0.3, 10, 0.0), "bell", Vector3(c.x, AXIS + 1.95, c.y))
+
+
+static func _electrolyzer(k: Kit) -> void:
+	k.add(_box(Vector3(6.4, 3.0, 4.6)), "hull", Vector3(0, AXIS, 0))
+	for i in 4:
+		var x := -2.25 + i * 1.5
+		k.add(_cyl(0.5, 1.9, 16), "steel", Vector3(x, AXIS + 2.45, -0.8))
+		for j in 5:
+			k.add(_cyl(0.53, 0.08, 16), "dark", Vector3(x, AXIS + 1.75 + j * 0.35, -0.8))
+		k.add(_cyl(0.09, 1.2, 8), "steel", Vector3(x, AXIS + 2.0, 0.4), _HZ)
+	k.add(_cyl(0.1, 6.0, 8), "steel", Vector3(0, AXIS + 2.6, 1.0), _HX)
+	k.add(_sphere(0.95, 20), "hull", Vector3(-1.6, AXIS + 2.6, 1.4))
+	k.add(_sphere(0.95, 20), "hull", Vector3(1.6, AXIS + 2.6, 1.4))
+	k.add(_torus(0.96, 0.07, 20), "red", Vector3(-1.6, AXIS + 2.6, 1.4))
+	k.add(_torus(0.96, 0.07, 20), "blue", Vector3(1.6, AXIS + 2.6, 1.4))
+	for s in [-1.0, 1.0]:
+		k.add(_cyl(1.0, 0.8, 20), "hull", Vector3(s * 3.5, AXIS, 0), _HX)
+	k.add(_box(Vector3(0.05, 1.6, 3.6)), "rad", Vector3(0, AXIS + 4.1, -0.8))
+
+
+static func _propellant_plant(k: Kit) -> void:
+	# Yakit isleme: silindirik reaktor govdesi + sivilastirma kolonlari.
+	k.add(_cyl(2.1, 6.0, 24), "hull", Vector3(0, AXIS, 0), _HX)
+	for s in [-1.0, 1.0]:
+		k.add(_sphere(2.1, 24, true), "hull", Vector3(s * 3.0, AXIS, 0), Vector3(0, 0, -s * PI / 2))
+	for x in [-1.8, 0.0, 1.8]:
+		k.add(_cyl(0.45, 3.0, 14), "silver", Vector3(x, AXIS + 3.0, -0.6))
+		k.add(_torus(0.46, 0.05, 14), "dark", Vector3(x, AXIS + 3.6, -0.6))
+	k.add(_cyl(0.1, 4.4, 8), "steel", Vector3(0, AXIS + 4.4, -0.6), _HX)
+	k.add(_box(Vector3(1.4, 1.0, 1.0)), "dark", Vector3(0, AXIS + 2.2, 1.4))
+	k.add(_torus(2.12, 0.08, 28), "gold", Vector3(-1.5, AXIS, 0), Vector3(0, 0, PI / 2))
+	k.add(_torus(2.12, 0.08, 28), "gold", Vector3(1.5, AXIS, 0), Vector3(0, 0, PI / 2))
+
+
+static func _vent(k: Kit) -> void:
+	k.add(_box(Vector3(1.4, 1.2, 1.4)), "hull", Vector3(0, AXIS, 0))
+	k.add(_cyl(0.12, 3.0, 8), "steel", Vector3(0, AXIS + 0.6, 1.5), _HZ)
+	k.add(_cyl(0.12, 0.6, 12, 0.35), "bell", Vector3(0, AXIS + 0.6, 3.2), _HZ)
+	k.add(_sphere(0.6, 16), "hull", Vector3(0, AXIS + 1.0, -0.4))
+	k.add(_torus(0.62, 0.05, 16), "red", Vector3(0, AXIS + 1.0, -0.4))
+
+
+static func _o2_transfer(k: Kit) -> void:
+	k.add(_box(Vector3(2.0, 1.4, 2.0)), "hull", Vector3(0, AXIS, 0))
+	k.add(_sphere(1.0, 18), "hull", Vector3(0, AXIS + 1.6, 0))
+	k.add(_torus(1.02, 0.06, 18), "blue", Vector3(0, AXIS + 1.6, 0))
+	# Transfer bomu ve hortum makarasi
+	k.truss(Vector3(0.8, AXIS + 0.4, 0), Vector3(4.2, AXIS + 0.4, 0), 0.5, 0.05)
+	k.add(_cyl(0.5, 0.4, 16), "dark", Vector3(4.2, AXIS + 0.4, 0), _HZ)
+	k.add(_cyl(0.18, 0.6, 10, 0.08), "steel", Vector3(4.6, AXIS + 0.4, 0), _HX)
+
+
+static func _thruster(k: Kit) -> void:
+	# Itici blogu: yakit tanki + dort motor canlari, kuyruk yonune bakar.
+	k.add(_box(Vector3(2.4, 2.0, 2.4)), "fabric", Vector3(0, AXIS, 0))
+	k.add(_capsule(0.8, 2.8, 16), "silver", Vector3(0, AXIS + 0.2, -0.4), _HX)
+	for c in [Vector2(-0.7, -0.6), Vector2(0.7, -0.6), Vector2(-0.7, 0.6), Vector2(0.7, 0.6)]:
+		k.add(_cyl(0.18, 1.2, 14, 0.55), "bell", Vector3(c.x, AXIS + c.y * 0.9, 1.8), _HZ)
+		k.add(_cyl(0.15, 0.3, 10), "dark", Vector3(c.x, AXIS + c.y * 0.9, 1.15), _HZ)
+	k.add(_sphere(0.07, 8), "red", Vector3(1.2, AXIS + 1.1, 0))
+
+
+static func _fuel_arm(k: Kit) -> void:
+	# Yakit ikmal kolu: dondurulebilir bom + yanasan musteri arac icin ikmal agzi.
+	k.add(_box(Vector3(1.8, 1.4, 1.8)), "hull", Vector3(0, AXIS, 0))
+	k.add(_capsule(0.7, 3.0, 16), "gold", Vector3(0, AXIS + 1.3, 0), _HX)
+	var sh := Vector3(0.6, AXIS + 0.9, 0.9)
+	var el := Vector3(2.4, AXIS + 2.6, 2.0)
+	var wr := Vector3(3.8, AXIS + 1.2, 2.8)
+	k.add(_sphere(0.3, 12), "steel", sh)
+	k.beam(sh, el, 0.26, "hull")
+	k.add(_sphere(0.28, 12), "steel", el)
+	k.beam(el, wr, 0.22, "hull")
+	k.add(_cyl(0.3, 0.6, 12, 0.15), "dark", wr)
+	k.add(_sphere(0.07, 8), "lamp", wr + Vector3(0, 0.4, 0))
+
+
+static func _tug(k: Kit) -> void:
+	# Yorunge romorkoru: kisa govdeli arac, kanatcik paneller ve tek ana motor.
+	k.add(_box(Vector3(1.0, 1.0, 1.0)), "dark", Vector3(0, AXIS, 0))
+	k.add(_cyl(1.1, 2.6, 20), "hull", Vector3(0, AXIS, -1.6), _HZ)
+	k.add(_capsule(1.0, 2.4, 16), "gold", Vector3(0, AXIS, 0.9), _HZ)
+	k.add(_cyl(0.35, 1.2, 16, 0.85), "bell", Vector3(0, AXIS, 2.8), _HZ)
+	for s in [-1.0, 1.0]:
+		k.add(_box(Vector3(3.0, 0.05, 1.5)), "solar", Vector3(s * 2.6, AXIS, -1.6))
+		k.beam(Vector3(s * 1.1, AXIS, -1.6), Vector3(s * 1.2, AXIS, -1.6), 0.12, "steel")
+	k.add(_sphere(0.07, 8), "red", Vector3(-1.1, AXIS + 0.6, -2.6))
+	k.add(_sphere(0.07, 8), "green", Vector3(1.1, AXIS + 0.6, -2.6))
+
+
+static func _assembler(k: Kit) -> void:
+	var a := 4.0
+	var y0 := AXIS - 2.2
+	var y1 := AXIS + 4.2
+	var cs := [Vector2(-a, -a), Vector2(a, -a), Vector2(a, a), Vector2(-a, a)]
+	for i in 4:
+		var c0: Vector2 = cs[i]
+		var c1: Vector2 = cs[(i + 1) % 4]
+		k.beam(Vector3(c0.x, y0, c0.y), Vector3(c1.x, y0, c1.y), 0.22)
+		k.beam(Vector3(c0.x, y1, c0.y), Vector3(c1.x, y1, c1.y), 0.22)
+		k.beam(Vector3(c0.x, y0, c0.y), Vector3(c0.x, y1, c0.y), 0.22)
+		if i % 2 == 0:
+			k.beam(Vector3(c0.x, y0, c0.y), Vector3(c1.x, y1, c1.y), 0.12)
+	k.beam(Vector3(-a, y1, 0), Vector3(a, y1, 0), 0.25, "steel")
+	# Yapim halindeki govde: acik silindir + halkalar + motor cani
+	k.add(_cyl(1.6, 4.2, 24), "silver", Vector3(0.2, AXIS, 0), _HX)
+	for x in [-1.9, -0.6, 0.7, 2.0]:
+		k.add(_torus(1.6, 0.08, 24), "steel", Vector3(x, AXIS, 0), Vector3(0, 0, PI / 2))
+	k.add(_cyl(0.3, 1.8, 20, 1.2), "bell", Vector3(-3.0, AXIS, 0), Vector3(0, 0, -PI / 2))
+	k.add(_sphere(1.6, 20, true), "hull", Vector3(2.3, AXIS, 0), Vector3(0, 0, -PI / 2))
+	var sh := Vector3(1.5, y1, 0)
+	var el := Vector3(2.6, AXIS + 3.6, 1.6)
+	var wr := Vector3(1.0, AXIS + 1.9, 1.4)
+	k.add(_sphere(0.32, 12), "steel", sh)
+	k.beam(sh, el, 0.28, "hull")
+	k.add(_sphere(0.3, 12), "steel", el)
+	k.beam(el, wr, 0.24, "hull")
+	k.add(_cyl(0.25, 0.5, 12), "dark", wr)
+	for c in cs:
+		k.add(_box(Vector3(0.3, 0.2, 0.3)), "lamp", Vector3(c.x, y1 + 0.2, c.y))
+
+
+static func _generic(k: Kit) -> void:
+	k.add(_box(Vector3(4.0, 2.6, 4.0)), "hull", Vector3(0, AXIS, 0))
+	k.add(_box(Vector3(1.0, 1.0, 1.0)), "dark", Vector3(0, AXIS + 1.8, 0))
+
+
+# ------------------------------------------------------------ baglantilar ---
+
+## Iki komsu hucre arasindaki baglanti agi, X ekseni boyunca, merkezden merkeze.
+## Basincli: icinden gecilebilen tunel. Degilse: kafes + tesisat borusu.
+static func link_mesh(pressurized: bool) -> ArrayMesh:
+	var key := "p" if pressurized else "t"
+	if not _link_meshes.has(key):
+		var k := Kit.new()
+		var a := Vector3(-CELL * 0.5, AXIS, 0)
+		var b := Vector3(CELL * 0.5, AXIS, 0)
+		if pressurized:
+			k.add(_cyl(0.95, CELL, 20), "hull", Vector3(0, AXIS, 0), _HX)
+			for f in [-0.15, 0.15]:
+				k.add(_torus(0.97, 0.07, 20), "steel", Vector3(f * CELL, AXIS, 0), Vector3(0, 0, PI / 2))
+		else:
+			k.truss(a, b, 1.1, 0.1)
+			k.beam(a + Vector3(0, 0.75, 0), b + Vector3(0, 0.75, 0), 0.12, "steel")
+		_link_meshes[key] = k.commit()
+	return _link_meshes[key]

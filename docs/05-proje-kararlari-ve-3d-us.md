@@ -1,0 +1,117 @@
+# Proje Kararları ve 3D Yörünge Üssü
+
+> Ön koşul: `01`–`04`. Tarih: 2026-12-04
+> Durum: **Bu belge önceki belgelerle çeliştiği her yerde geçerlidir.**
+
+---
+
+## 0. Öncelik kuralı
+
+Akin (2026-12-04): *"Burada verdiğimiz kararlar var olan kararlarla çelişiyorsa
+buradakiler geçerli olacak."* Proje sohbetinde ve tasarım iş parçacıklarında
+alınan kararlar, repodaki eski belgelerin önüne geçer. Çelişen eski satırlara bu
+belgeye atıf düşülmüştür.
+
+---
+
+## 1. Oyun tasarımı kararları
+
+| Konu | Karar | Değiştirdiği |
+|---|---|---|
+| Oyun uzunluğu | İlk kez oynayan için tam oyun **10–20 saat**; optimize edilmiş koşu en az **~2 saat** (oyuncular daha hızlı yol bulabilir). Skor hâlâ süredir. | docs/04 §1 "birkaç saat / yarım saat" |
+| Fazlar | Fazlar **sert aşamalar değildir**. Yörünge üssü büyüdükçe sonraki operasyonlar kademeli açılır; onlar da ilerisinin zeminini hazırlar. **Üs sonuna kadar merkezdedir** ve büyümeye devam eder. | docs/04 §2.1 "faz hedefleri zinciri", §3 "Üç Perde" |
+| Çevrimdışı ilerleme | Yok. Oyuncu oyundan çıkınca zaman durur. | — (yeni) |
+| Zaman akışı | Gerçek zamanlı; **duraklat / 1× / 2× / 4×**. Duraklatmak **skor saatini de durdurur** ("şimdilik"; planlarken saatin işlemesi seçeneği ilginç bulundu, açık). | docs/01 K2 "duraklat / 1x / 4x", docs/04 §2.4 |
+| Tekrar oynanabilirlik | **Seed tabanlı harita üretimi**: aynı seed = aynı harita; rastgele seed farklı harita. Skorlu/liderlik koşuları sabit seed kullanabilir. | docs/01 §5, docs/04 §5 "Seed neyi değiştirir?" |
+| Üs içi lojistik | Bina başına bağlantı/lojistik hattı **yok** (Factorio değil). Üsteki her bileşen **ortak kaynak havuzundan** çeker ve ona besler. | docs/03 §2 ile uyumlu, pekiştirir |
+| Çekirdek zorluk | **Yatırım sırası.** Modüller pahalı yapı taşı ister; sonra ham madde çıkarılır, yapı taşı sentezlenir; her adım büyük yatırım + teknoloji. Her hedefe birden çok yol; bazı yollar başkalarını açar ya da kârlı kılar — büyük bir "labirent". Mikro yönetim bazen başka türlü ulaşılamayan sonuçları mümkün kılmalı. | — (yeni) |
+| Rakipler | Rakip yapay zekâ şirketleri **zorunlu**; hız/yol ayarları dengenin kalbi. | — (yeni) |
+| Piyasa | Fiyatlar otomatik, oyuncu belirlemez; dalgalanır. Rakipler bir sektöre yatırım yaptıkça fiyat düşer. Eğilim: seed toplam talep eğrisini (+olayları) sabitler; fiyat talep ile toplam arzdan (oyuncu + rakipler) doğar. | docs/01 §4 "hafif fiyat eğrisi" genişler |
+| Gelir dalları | Enerji (iletim + Dyson sürüsü benzeri yapı; Dünya'ya ucuz/yüksek kapasite, istasyonlara pahalı/düşük kapasite; aday hedef: Kardashev I), yakıt deposu hizmeti, ayrı otel istasyonu (turizm), yörünge veri merkezi, kapasite kiralama. | — (yeni) |
+
+## 2. 3D yörünge üssü kararları
+
+| Konu | Karar |
+|---|---|
+| Yerleşim | Tek düzlem, **2D ızgara**; kat yok, bütün bağlantılar yatay yayılır. |
+| Bağlantılar | Yan yana iki **basınçlı** modül kendiliğinden **tünelle**, diğerleri **kafesle (truss)** bağlanır. |
+| Yerleştirme kuralı | (Akin, 2026-12-04) Prototipteki gibi **bitişik = bağlı**: üsse bitişik her boş hücreye modül konur; port bütçesi, düz kol ve ağaç kuralı yok. Üs ikiye bölünmedikçe her modül (kök hariç) sökülebilir. |
+| Kamera | Üssün **güneyinde**, aşağı eğik, **kuzeye** bakar. Kaydırma + döndürme; döndürülen açı **korunur**, pusulaya dokununca yeniden güneyden kuzeye bakar. |
+| Görünüm | Olabildiğince gerçekçi: altta Dünya, gerçek donanıma benzeyen modüller. |
+| Tasarım modu | Ayrı mod; kamera **90° tepeye** geçer. Eklenen taslaklar **silik yeşil**, sökülecekler **silik açık kırmızı**. **Kabul et / İptal** ile çıkılır; **geri al / yinele** var. |
+| HUD | **Tam kapasitede** ısı üretimi ve radyatör atımı (radyatörler yetiyor mu?) ve depolama kapasiteleri. |
+| Performans | Telefonda akıcı **30+ fps**, görünür kalite kaybı olmadan. |
+
+---
+
+## 3. Godot'daki uygulama
+
+Tarayıcı prototipi (`prototypes/web/yorunge-ussu-3d.html`) HTML gömülerek değil,
+Godot 3D'ye **yeniden yazılarak** taşındı. Simülasyonda iki değişiklik var: taslak
+denemek için `Sim.clone()`, ve port kuralları yerine bitişiklik kuralı (`place` eylemi,
+`can_place`, `can_remove`). Denge raporu değişmedi.
+
+```
+game/main.gd                  sahne kökü: sim döngüsü, HUD, tedarik, tasarım modu
+game/base3d/base_view.gd      Dünya, ışık, kamera, girdi, modül/bağlantı çizimi
+game/base3d/module_art.gd     prosedürel modül ağları + malzemeler (önbellekli)
+game/base3d/earth_backdrop.gdshader   400 km aşağıda Dünya, atmosfer, yıldızlar
+game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
+```
+
+- **Katman kuralı korunur:** `base_view.gd` simülasyonu bilmez; ona verilen yerleşim
+  listesini çizer ve dokunulan hücreyi bildirir. Hangi modülün nereye takılabileceğine
+  yalnızca `core/sim.gd` karar verir.
+- **Tasarım modu kopya üzerinde çalışır.** Girişte `Sim.clone()` alınır; her taslak
+  eylemi bu kopyaya uygulanır. Geçerli hücreler, taslak ve "neden olmaz" mesajları
+  kopyadan okunur. **Kabul et** = eylemler gerçek koşuya sırasıyla uygulanır + `commit`
+  (eski "İnşa Et"): modüller malzeme kuyruğuna girer. **İptal** gerçek koşuya ve
+  replay'e hiçbir şey yazmaz. Simülasyon tasarım modunda da işler (oyuncu isterse
+  duraklatır).
+- **Modül görünümleri.** Sim modülü → donanım karşılığı: Kontrol (bağlantı düğümü),
+  Docking (yanaşık kargo aracıyla), Omurga (kafes düğüm), Ambar (dış kargo taşıyıcı),
+  Panel (güneşe dönük kanatlar), Batarya (ORU dizisi), Radyatör, Su/Gaz/Kriyo tankı,
+  Elektroliz, Yakıt İşleme, Tahliye, O₂ Transfer, İtici, İkmal Kolu, Römorkör, Montaj.
+  `data/modules.json` içine `pressurized` alanı eklendi (tünel mi kafes mi).
+- **İnşaattaki modül** (malzeme bekliyor / inşa ediliyor) yarı saydam mavi hayalet
+  olarak çizilir; bittiğinde gerçek görünüme geçer.
+- **Gölge evresi:** simülasyon gölgeye girince güneş ışığı yumuşakça söner, Dünya'nın
+  gece yüzü ve şehir ışıkları görünür. Enerji ritmi ekrandan okunur.
+- **Isı birimi:** HUD'da güç ve ısı kW olarak gösterilir (Wh/tick × 60 / 1000;
+  1 tick = 1 dk). Isı değerleri aynı ölçekle okunur ki radyatör karşılaştırması tek
+  birimde olsun.
+
+### Performans önlemleri (telefon 30+ fps hedefi)
+
+- Kalıcı modüller ve bağlantılar yerleşim her değiştiğinde **tek ağa, malzeme başına
+  tek yüzeye** birleştirilir. 24 modüllük referans üs: kare başına ~90 çizim çağrısı
+  (çoğu arayüz), birleştirme öncesi ~355.
+- Dünya her karede gürültü üretmez: önceden üretilmiş iki dikişsiz doku birkaç ölçekte
+  örneklenir. Dünya gök (sky) shader'ı değil, kameraya bağlı uzak bir levhadır — gök
+  değişseydi yansıma küp haritası her karede yeniden hesaplanırdı.
+- Yansıma göğü yalnızca gölge/güneş geçişinde güncellenir.
+- Güneş gölgesi tek kademeli ortografik, 220 m mesafe.
+- **Ölçülmedi:** gerçek telefonda fps. Sunucuda yazılımsal OpenGL (llvmpipe) ile
+  çalıştı; telefonda ölçüm sıradaki iş.
+
+### Kontroller
+
+| | Dokunmatik | Masaüstü |
+|---|---|---|
+| Kaydır | tek parmak sürükle | sol tık sürükle · WASD / oklar |
+| Döndür | iki parmak çevir | sağ tık sürükle · Q / E |
+| Yakınlaş | iki parmak çimdik | tekerlek |
+| Kuzeye dön | pusula (K) | pusula (K) |
+| Geri al / yinele | düğmeler | Ctrl+Z / Ctrl+Y |
+| Duraklat | II | Boşluk |
+
+---
+
+## 4. Açık kalanlar
+
+- Telefonda gerçek fps ölçümü; gerekirse çözünürlük ölçekleme (prototipte uyarlanabilir
+  piksel oranı vardı).
+- Yaşam modülü (prototipte vardı, simülasyonda henüz yok — insan yolu, docs/03 §5).
+- Anten modülü (prototipte vardı, simülasyonda yok).
+- Kayıt/yükleme (docs/04 §2.2) ve "çevrimdışı ilerleme yok" kuralının kayıtla birlikte
+  uygulanması.

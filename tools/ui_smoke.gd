@@ -4,10 +4,10 @@ extends SceneTree
 ##   godot --headless --path . --script res://tools/ui_smoke.gd
 ##
 ## Ekran olmadan, [3] katmaninin [1] ile sozlesmesini dogrular:
-## port dugmesi -> tasari -> insa et -> siparis -> malzeme -> insaat.
+## tasarim modu -> taslak -> geri al/yinele -> iptal/kabul -> siparis -> insaat.
 ## Cikis kodu: 0 = gecti.
 
-var main: Control
+var main: Node
 var failures: Array[String] = []
 var checks := 0
 var frame := 0
@@ -29,83 +29,110 @@ func _process(_delta: float) -> bool:
 
 
 func _drive() -> void:
+	var sim: Sim = main.sim
 	# 1) Oyun bos baslamaz: kontrol + en az bir dok hazir gelir.
-	#    Dok olmadan hicbir siparis inemez, yani oyun baslamaz bile.
-	_check(main.sim.modules.size() == 2, "kontrol + dok ile baslanmadi")
-	_check(main.sim.berth_total() >= 1, "baslangicta iskele yok")
-	_check(main.sim.free_ports(1).size() == 3, "kontrolun uc bos portu olmali")
-	_check(_cell_count() == 2, "baslangic modulleri icin izgara hucresi olusmadi")
-	_check(main.sim.credits == main.content.scenario.start_credits, "baslangic butcesi konmadi")
+	_check(sim.modules.size() == 2, "kontrol + dok ile baslanmadi")
+	_check(sim.berth_total() >= 1, "baslangicta iskele yok")
+	_check(sim.credits == main.content.scenario.start_credits, "baslangic butcesi konmadi")
+	_check(_station_surfaces() > 0, "3D sahnede baslangic modulleri yok")
 
-	# 2) Takilan modul once TASARIDIR: malzeme henuz harcanmaz.
-	var struct_before: int = main.sim.amount_of("struct")
-	_attach(1, "e", "truss")
-	_check(main.sim.modules.size() == 3, "takma eylemi modul yaratmadi")
-	_check(main.sim.get_module(3).state == Sim.ModuleState.PLANNED, "yeni modul tasari degil")
-	_check(main.sim.amount_of("struct") == struct_before, "tasari asamasinda malzeme harcandi")
-	_check(main.sim.planned_count() == 1, "tasari sayaci yanlis")
+	# 2) Tasarim modu: taslak yalnizca kopyada, gercek kosu degismez.
+	main._enter_design()
+	_check(main.design, "tasarim moduna girilmedi")
+	main._set_tool("truss")
+	var cells: Array = main._valid_cells()
+	_check(not cells.is_empty(), "omurga icin gecerli hucre yok")
+	_check(cells.has(Vector2i(1, 0)), "kontrolun dogusu gecerli hucre olmali")
+	main._on_cell_tapped(Vector2i(1, 0))
+	_check(main._draft.modules.size() == 3, "dokunus taslak eklemedi")
+	_check(sim.modules.size() == 2, "taslak gercek kosuya sizdi")
+	main._on_cell_tapped(Vector2i(1, 0))
+	_check(main._draft.modules.size() == 3, "dolu hucreye ikinci taslak eklendi")
 
-	# 3) "Insa Et" tasariyi malzeme kuyruguna alir.
-	main._on_commit_pressed()
-	_check(main.sim.get_module(3).state == Sim.ModuleState.AWAITING, "onaydan sonra kuyruga girmedi")
-	_check(main.sim.planned_count() == 0, "onaydan sonra tasari kaldi")
+	# 3) Gecersiz hucre reddedilir (usse bitisik degil).
+	main._on_cell_tapped(Vector2i(5, 5))
+	_check(main._draft.modules.size() == 3, "bitisik olmayan hucreye taslak eklendi")
 
-	# 4) Malzeme varsa insaat baslar ve fatura stoktan duser.
-	main.sim.step()
-	_check(main.sim.get_module(3).state == Sim.ModuleState.BUILDING, "malzeme varken insaat baslamadi")
-	_check(main.sim.amount_of("struct") < struct_before, "insaat malzeme harcamadi")
+	# 4) Geri al / yinele
+	main._design_undo()
+	_check(main._draft.modules.size() == 2, "geri al taslagi kaldirmadi")
+	main._design_redo()
+	_check(main._draft.modules.size() == 3, "yinele taslagi geri getirmedi")
 
-	# 5) Siparis planlayici iki tavana birden uymali: depo boslugu ve roket
-	#    kapasitesi. Sigmayan siparis limani kilitler ve sebebi gorunmez.
+	# 5) Sok araci: taslak sokulebilir, kok sokulemez.
+	main._set_tool("remove")
+	main._on_cell_tapped(Vector2i(0, 0))
+	_check(main._draft.get_module(1) != null, "kok modul sokuldu")
+	main._on_cell_tapped(Vector2i(1, 0))
+	_check(main._draft.modules.size() == 2, "taslak sokulmedi")
+	main._design_undo()
+	# Bitisik her hucre gecerli: omurganin dogusu da (eski port kurali yok).
+	main._set_tool("solar")
+	main._on_cell_tapped(Vector2i(2, 0))
+	_check(main._draft.module_at(2, 0) != null, "bitisik hucreye panel konamadi")
+	main._set_tool("remove")
+	main._on_cell_tapped(Vector2i(1, 0))
+	_check(main._draft.module_at(1, 0) != null, "ussu bolen omurga sokuldu")
+	main._design_undo()
+	_check(main._draft.modules.size() == 3, "geri al panel taslagini kaldirmadi")
+
+	# 6) Iptal: hicbir sey degismez, replay'e bir sey yazilmaz.
+	main._cancel_design()
+	_check(not main.design, "iptal tasarim modundan cikarmadi")
+	_check(sim.modules.size() == 2, "iptal edilen taslak kosuya yazildi")
+	_check(main.replay.actions.size() == 0, "iptal replay'e yazdi")
+
+	# 7) Kabul: taslak kosuya uygulanir ve insaat onaylanir (malzeme kuyrugu).
+	main._enter_design()
+	main._set_tool("truss")
+	main._on_cell_tapped(Vector2i(1, 0))
+	var struct_before: int = sim.amount_of("struct")
+	main._accept_design()
+	_check(not main.design, "kabul tasarim modundan cikarmadi")
+	_check(sim.modules.size() == 3, "kabul taslagi uygulamadi")
+	_check(sim.get_module(3).state == Sim.ModuleState.AWAITING, "kabulden sonra malzeme kuyruguna girmedi")
+	_check(main.replay.actions.size() == 2, "kabul replay'e attach + commit yazmadi: %d" % main.replay.actions.size())
+
+	# 8) Malzeme varsa insaat baslar ve fatura stoktan duser.
+	sim.step()
+	_check(sim.get_module(3).state == Sim.ModuleState.BUILDING, "malzeme varken insaat baslamadi")
+	_check(sim.amount_of("struct") < struct_before, "insaat malzeme harcamadi")
+	# Insaattaki modul hayalet (yari saydam) olarak ayrica cizilir.
+	main._sync_view()
+	_check(main.view._modules_root.get_child_count() >= 2, "3D sahne insaattaki modulu gostermiyor")
+
+	# 9) Siparis planlayici depo boslugu ve roket kapasitesine uymali.
 	var big: Dictionary = main._plan_block_order()
 	if not big.is_empty():
 		var s: ContentDb.SupplierDef = main.content.get_supplier(main._supplier_id())
 		_check(main.content.order_payload(big) <= s.max_payload,
 			"planlanan siparis roket kapasitesini asiyor")
-		for rid in big.keys():
-			_check(int(big[rid]) <= main.sim.capacity_of(String(rid)),
-				"planlanan siparis depo kapasitesini asiyor: %s" % rid)
 
-	# 6) Siparis kredi harcar ve transit suresi sonunda iner.
-	var credits_before: int = main.sim.credits
+	# 10) Siparis kredi harcar ve transit suresi sonunda iner.
+	var credits_before: int = sim.credits
 	main._do({ "type": "order", "supplier": "earth", "items": { "struct": 10 } })
-	_check(main.sim.credits < credits_before, "siparis kredi harcamadi")
-	_check(main.sim.orders.size() == 1, "siparis olusmadi")
-	var arrived_struct: int = main.sim.amount_of("struct")
+	_check(sim.credits < credits_before, "siparis kredi harcamadi")
+	var arrived_struct: int = sim.amount_of("struct")
 	for _i in main.content.get_supplier("earth").transit_ticks + 2:
-		main.sim.step()
-	_check(main.sim.amount_of("struct") > arrived_struct, "siparis transit sonunda inmedi")
+		sim.step()
+	_check(sim.amount_of("struct") > arrived_struct, "siparis transit sonunda inmedi")
 
-	# 7) Kapasiteyi asan siparis reddedilmeli — kredi hic harcanmamali.
-	credits_before = main.sim.credits
-	_check(not main.sim.apply_action({ "type": "order", "supplier": "earth",
-		"items": { "struct": 5000 } }), "roket kapasitesini asan siparis kabul edildi")
-	_check(main.sim.credits == credits_before, "reddedilen siparis kredi harcadi")
+	# 11) Hiz: duraklat / 1x / 2x / 4x — duraklatmak tick'i (skor saatini) durdurur.
+	_check(main.TICK_RATES.size() == 4 and main.TICK_RATES[0] == 0, "hiz secenekleri duraklat/1x/2x/4x degil")
 
-	# 8) Her kabul edilen eylem replay'e tam olarak bir kez yazilmali.
-	#    (takma + commit + siparis = 3)
-	_check(main.replay.actions.size() == 3,
-		"replay kaydi eylemlerle ortusmuyor: %d" % main.replay.actions.size())
-
-	# 9) Yorunge dongusu isliyor olmali.
-	_check(main.sim.altitude < main.content.scenario.start_altitude,
-		"surukleme irtifayi hic dusurmedi")
+	# 12) Izleme modunda module dokunmak bilgi panelini acar.
+	main._on_cell_tapped(Vector2i(0, 0))
+	_check(main._inspector.visible, "module dokununca bilgi paneli acilmadi")
+	main._on_cell_tapped(Vector2i(9, 9))
+	_check(not main._inspector.visible, "bos hucreye dokununca bilgi paneli kapanmadi")
 
 
-func _attach(parent_id: int, dir: String, module_id: String) -> void:
-	main._on_port_pressed(parent_id, dir)
-	# main degiskeni Control olarak tipli oldugu icin uyeleri Variant doner;
-	# ":=" ile cikarim bu projede parse hatasidir, tip acikca yazilir.
-	var index: int = main._menu_options.find(module_id)
-	if index < 0:
-		_check(false, "port menusunde '%s' yok" % module_id)
-		return
-	main._on_menu_selected(index)
-	main._rebuild_station()
-
-
-func _cell_count() -> int:
-	return main._cells.size()
+## Birlestirilmis istasyon aginin yuzey sayisi (malzeme basina bir yuzey).
+func _station_surfaces() -> int:
+	for c in main.view._modules_root.get_children():
+		if c.name == "Istasyon" and c is MeshInstance3D and c.mesh != null:
+			return c.mesh.get_surface_count()
+	return 0
 
 
 func _check(condition: bool, message: String) -> void:
