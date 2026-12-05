@@ -302,6 +302,7 @@ func _add_palette_button(tool: String, title: String, sub: String) -> void:
 
 func _make_theme() -> Theme:
 	var t := Theme.new()
+	t.default_font = _ui_font()
 	t.default_font_size = FONT_BASE
 	var panel := StyleBoxFlat.new()
 	panel.bg_color = C_PANEL
@@ -309,6 +310,16 @@ func _make_theme() -> Theme:
 	panel.set_border_width_all(1)
 	t.set_stylebox("panel", "PanelContainer", panel)
 	return t
+
+
+## Godot'nun yerlesik fontu ₢ ↶ ↷ ↺ ✓ ✗ icermez. Masaustunde isletim sistemi
+## eksikleri tamamlar; web'de sistem fontu yoktur ve kutu gorunur. Gorunum ayni
+## kalsin diye yerlesik font temel, DejaVu Sans yalnizca yedek (fallback).
+func _ui_font() -> Font:
+	var f := FontVariation.new()
+	f.base_font = ThemeDB.fallback_font
+	f.fallbacks = [preload("res://game/fonts/DejaVuSans.ttf")]
+	return f
 
 
 func _panel() -> PanelContainer:

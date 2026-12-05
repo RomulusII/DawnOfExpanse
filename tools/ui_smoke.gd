@@ -28,6 +28,19 @@ func _process(_delta: float) -> bool:
 	return true
 
 
+## Web'de sistem fontu yoktur: arayuz metnindeki her karakter UI fontunda
+## (yerlesik + DejaVu yedegi) bulunmali, yoksa ekranda kutu gorunur.
+func _check_glyphs() -> void:
+	var font: Font = main._ui.theme.default_font
+	var src := FileAccess.get_file_as_string("res://game/main.gd")
+	var missing := {}
+	for i in src.length():
+		var c := src.unicode_at(i)
+		if c > 0x7F and not font.has_char(c):
+			missing[String.chr(c)] = true
+	_check(missing.is_empty(), "UI fontunda olmayan karakterler: %s" % " ".join(missing.keys()))
+
+
 func _drive() -> void:
 	var sim: Sim = main.sim
 	# 1) Oyun bos baslamaz: kontrol + en az bir dok hazir gelir.
@@ -35,6 +48,7 @@ func _drive() -> void:
 	_check(sim.berth_total() >= 1, "baslangicta iskele yok")
 	_check(sim.credits == main.content.scenario.start_credits, "baslangic butcesi konmadi")
 	_check(_station_surfaces() > 0, "3D sahnede baslangic modulleri yok")
+	_check_glyphs()
 
 	# 2) Tasarim modu: taslak yalnizca kopyada, gercek kosu degismez.
 	main._enter_design()
