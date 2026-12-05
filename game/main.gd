@@ -6,8 +6,9 @@ extends Node
 ##
 ## Iki mod vardir (docs/05):
 ## - IZLEME: kamera ussun guneyinde, egik. Module dokunmak bilgisini acar.
-## - TASARIM: kamera tepeye gecer. Eklenen taslaklar silik yesil, sokulecekler
-##   silik kirmizi gorunur; geri al / yinele; Kabul Et ya da Iptal ile cikilir.
+## - TASARIM: oyun durur, kamera tepeye gecer. Eklenen taslaklar saydam yesil,
+##   sokulecekler saydam kirmizi gorunur; ↶ geri al / ↷ ileri al. ✓ kabul edip
+##   cikar; ✗ degisiklik varsa "kaybolacak, emin misin?" diye sorar.
 ##   Taslaklar simulasyonun bir KOPYASI uzerinde denenir (Sim.clone), boylece
 ##   "buraya takilir mi" sorusunu kurallarin tek sahibi olan core/ cevaplar.
 ##   Kabulde taslak eylemleri gercek kosuya aynen uygulanir ve insaat baslar.
@@ -24,6 +25,7 @@ const FONT_BASE := 30
 const FONT_TITLE := 40
 const FONT_SMALL := 25
 const TOUCH_HEIGHT := 84
+const STATS_WIDTH := 640
 const MAX_CELL_LINES := 4
 const UNDO_LIMIT := 200
 
@@ -54,19 +56,24 @@ var _selected_module := 0            ## izleme modunda incelenen modul
 # --- arayuz dugumleri
 var _ui: Control
 var _title: Label
+var _mode_tag: Label
 var _clock: Label
 var _speed_buttons: Array[Button] = []
 var _compass: Button
+var _credits: Label
 var _goal: Label
-var _status: Label
 var _power: Label
 var _heat: Label
+var _status: Label
+var _details: Control                ## istatistik kutusunun acilir kismi
+var _details_button: Button
+var _power_detail: Label
+var _heat_detail: Label
 var _bars: GridContainer
-var _bar_rows: Dictionary = {}       ## kaynak_id -> [Label, ProgressBar, Label]
+var _bar_rows: Dictionary = {}       ## kaynak_id -> [Label, ProgressBar]
 var _fps: Label
 
 var _view_bar: Control
-var _credits: Label
 var _bill: Label
 var _orders_label: Label
 var _order_button: Button
@@ -75,10 +82,15 @@ var _fuel_button: Button
 
 var _design_bar: Control
 var _design_tag: Label
+var _design_bill: Label
 var _undo_button: Button
 var _redo_button: Button
 var _palette: HBoxContainer
 var _palette_buttons: Dictionary = {}
+var _speed_before_design := 0        ## tasarimdan cikinca geri gelen hiz
+
+var _confirm: Control                ## "degisiklikler kaybolacak" onayi
+var _confirm_text: Label
 
 var _inspector: PanelContainer
 var _inspect_label: Label
@@ -110,6 +122,8 @@ func _ready() -> void:
 
 
 func _new_run() -> void:
+	if design:
+		_exit_design()
 	sim = Sim.new(content)
 	replay = Replay.new()
 	replay.scenario_id = content.scenario.id
@@ -117,8 +131,6 @@ func _new_run() -> void:
 	_speed = 0
 	_last_tick_msec = 0
 	_layout_key = ""
-	if design:
-		_exit_design()
 
 
 # --------------------------------------------------------------------- UI ---
@@ -132,59 +144,142 @@ func _build_ui() -> void:
 	_ui.theme = _make_theme()
 	layer.add_child(_ui)
 
-	var root := VBoxContainer.new()
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_theme_constant_override("separation", 0)
-	_ui.add_child(root)
+	# --- ust: solda istasyon kutusu, sagda zaman ve pusula (prototipteki duzen)
+	var top := _hbox(16)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var top_margin := _margin(top, 16, 16)
+	top_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_margin.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_ui.add_child(top_margin)
+	top.add_child(_build_stats())
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(gap)
+	var tools := _vbox(10)
+	tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tools.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	top.add_child(tools)
+	for i in TICK_RATES.size():
+		var b := _button(SPEED_LABELS[i], _on_speed_selected.bind(i), Vector2(TOUCH_HEIGHT + 12, TOUCH_HEIGHT))
+		b.tooltip_text = "Duraklat — skor saati de durur" if i == 0 else "Simülasyon hızı"
+		b.toggle_mode = true
+		tools.add_child(b)
+		_speed_buttons.append(b)
+	_compass = _button("K", view.reset_north, Vector2(TOUCH_HEIGHT + 12, TOUCH_HEIGHT))
+	_compass.tooltip_text = "Kamerayı yeniden güneyden kuzeye çevir"
+	tools.add_child(_compass)
 
-	# --- ust: us durumu (HUD)
-	var top := _panel()
-	root.add_child(top)
-	var top_box := _vbox(4)
-	top.add_child(_margin(top_box, 20, 12))
+	# --- alt: bildirim, modul bilgisi ve modun cubugu; yukari dogru buyur
+	var bottom := _vbox(10)
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bottom_margin := _margin(bottom, 16, 16)
+	bottom_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom_margin.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom_margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_ui.add_child(bottom_margin)
 
-	var row := _hbox(10)
-	top_box.add_child(row)
-	var titles := _vbox(0)
-	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(titles)
+	_toast = _label(FONT_BASE)
+	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_toast.add_theme_color_override("font_outline_color", Color.BLACK)
+	_toast.add_theme_constant_override("outline_size", 10)
+	_toast.visible = false
+	bottom.add_child(_toast)
+
+	_inspector = _panel()
+	_inspector.visible = false
+	bottom.add_child(_inspector)
+	var ib := _vbox(6)
+	_inspector.add_child(_margin(ib, 22, 14))
+	_inspect_label = _label(FONT_SMALL)
+	_inspect_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ib.add_child(_inspect_label)
+	_inspect_actions = _hbox(10)
+	ib.add_child(_inspect_actions)
+
+	bottom.add_child(_build_view_bar())
+	bottom.add_child(_build_design_bar())
+
+	_build_confirm()
+
+
+## Sol ustteki istasyon kutusu: yalnizca karar verdiren degerler. Depolar ve
+## tam kapasite ayrintisi ▾ ile acilir; kapaliyken sahne gorunur kalir.
+func _build_stats() -> Control:
+	var panel := _panel()
+	panel.custom_minimum_size = Vector2(STATS_WIDTH, 0)
+	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var box := _vbox(4)
+	panel.add_child(_margin(box, 24, 16))
+
+	var head := _hbox(12)
+	box.add_child(head)
 	_title = Label.new()
-	_title.text = content.scenario.station_name + " · LEO"
+	_title.text = content.scenario.station_name
 	_title.add_theme_font_size_override("font_size", FONT_TITLE)
 	_title.clip_text = true
-	titles.add_child(_title)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_title)
+	_mode_tag = Label.new()
+	_mode_tag.text = "TASARIM"
+	_mode_tag.add_theme_font_size_override("font_size", FONT_SMALL)
+	_mode_tag.add_theme_color_override("font_color", Color(0.09, 0.035, 0.0))
+	var tag_box := StyleBoxFlat.new()
+	tag_box.bg_color = C_ACCENT
+	tag_box.set_corner_radius_all(10)
+	tag_box.content_margin_left = 12
+	tag_box.content_margin_right = 12
+	_mode_tag.add_theme_stylebox_override("normal", tag_box)
+	_mode_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_mode_tag.visible = false
+	head.add_child(_mode_tag)
+	_details_button = _button("▾", _toggle_details, Vector2(TOUCH_HEIGHT - 12, TOUCH_HEIGHT - 12))
+	_details_button.tooltip_text = "Depolar ve ayrıntılar"
+	head.add_child(_details_button)
+
 	_clock = _label(FONT_SMALL, C_DIM)
-	titles.add_child(_clock)
-	for i in TICK_RATES.size():
-		var b := _button(SPEED_LABELS[i], _on_speed_selected.bind(i), Vector2(88, TOUCH_HEIGHT))
-		b.tooltip_text = "Duraklat — skor saati de durur" if i == 0 else "Simülasyon hızı"
-		row.add_child(b)
-		_speed_buttons.append(b)
-	_compass = _button("K", view.reset_north, Vector2(TOUCH_HEIGHT, TOUCH_HEIGHT))
-	_compass.tooltip_text = "Kamerayı yeniden güneyden kuzeye çevir"
-	row.add_child(_compass)
+	box.add_child(_clock)
 
-	_goal = _label(FONT_BASE)
-	top_box.add_child(_goal)
-	_power = _label(FONT_SMALL)
-	top_box.add_child(_power)
-	_heat = _label(FONT_SMALL)
-	top_box.add_child(_heat)
-	_status = _label(FONT_SMALL, C_DIM)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 20)
+	grid.add_theme_constant_override("v_separation", 2)
+	box.add_child(grid)
+	_credits = _stat_row(grid, "Kredi")
+	_goal = _stat_row(grid, "Yakıt hedefi")
+	_power = _stat_row(grid, "Güç")
+	_heat = _stat_row(grid, "Isı")
+
+	_status = _label(FONT_SMALL, C_WARN)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	top_box.add_child(_status)
+	var warn_box := StyleBoxFlat.new()
+	warn_box.bg_color = Color(1.0, 0.35, 0.27, 0.16)
+	warn_box.set_corner_radius_all(12)
+	warn_box.set_content_margin_all(8)
+	warn_box.content_margin_left = 12
+	_status.add_theme_stylebox_override("normal", warn_box)
+	box.add_child(_status)
 
+	_details = _vbox(6)
+	_details.visible = false
+	box.add_child(_details)
+	_power_detail = _label(FONT_SMALL - 2, C_DIM)
+	_power_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_details.add_child(_power_detail)
+	_heat_detail = _label(FONT_SMALL - 2, C_DIM)
+	_heat_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_details.add_child(_heat_detail)
 	# Depolama: iki sutunlu kucuk kartlar — ad + stok/kapasite, altinda ince cubuk.
 	_bars = GridContainer.new()
 	_bars.columns = 2
-	_bars.add_theme_constant_override("h_separation", 24)
-	_bars.add_theme_constant_override("v_separation", 4)
-	top_box.add_child(_bars)
+	_bars.add_theme_constant_override("h_separation", 20)
+	_bars.add_theme_constant_override("v_separation", 6)
+	_details.add_child(_bars)
 	for rid in content.resource_order:
-		var cellbox := _vbox(0)
+		var cellbox := _vbox(2)
 		cellbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var val := _label(FONT_SMALL - 2, C_DIM)
+		var val := _label(FONT_SMALL - 3, C_DIM)
 		val.clip_text = true
 		var pb := ProgressBar.new()
 		pb.show_percentage = false
@@ -193,39 +288,34 @@ func _build_ui() -> void:
 		cellbox.add_child(pb)
 		_bars.add_child(cellbox)
 		_bar_rows[rid] = [val, pb]
+	_fps = _label(FONT_SMALL - 4, C_DIM)
+	_details.add_child(_fps)
+	return panel
 
-	# --- orta: 3D sahne gorunur kalir; dokunuslar kameraya gecer
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(spacer)
 
-	_toast = _label(FONT_BASE)
-	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_toast.add_theme_color_override("font_outline_color", Color.BLACK)
-	_toast.add_theme_constant_override("outline_size", 10)
-	_toast.visible = false
-	root.add_child(_toast)
+## Iki sutunlu satir: solda soluk ad, sagda deger. Degerin etiketini dondurur.
+func _stat_row(grid: GridContainer, name: String) -> Label:
+	var k := _label(FONT_BASE - 2, C_DIM)
+	k.text = name
+	grid.add_child(k)
+	var v := _label(FONT_BASE - 2)
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.clip_text = true
+	grid.add_child(v)
+	return v
 
-	_inspector = _panel()
-	_inspector.visible = false
-	root.add_child(_inspector)
-	var ib := _vbox(6)
-	_inspector.add_child(_margin(ib, 20, 10))
-	_inspect_label = _label(FONT_SMALL)
-	_inspect_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ib.add_child(_inspect_label)
-	_inspect_actions = _hbox(10)
-	ib.add_child(_inspect_actions)
 
-	# --- alt: izleme modu cubugu (tedarik + mod gecisi)
+func _toggle_details() -> void:
+	_details.visible = not _details.visible
+	_details_button.text = "▴" if _details.visible else "▾"
+
+
+## Izleme modu cubugu: tedarik ve tasarima gecis.
+func _build_view_bar() -> Control:
 	_view_bar = _panel()
-	root.add_child(_view_bar)
-	var vb := _vbox(6)
-	_view_bar.add_child(_margin(vb, 20, 10))
-	_credits = _label(FONT_BASE)
-	vb.add_child(_credits)
+	var vb := _vbox(8)
+	_view_bar.add_child(_margin(vb, 20, 14))
 	_bill = _label(FONT_SMALL, C_DIM)
 	_bill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_bill)
@@ -242,37 +332,49 @@ func _build_ui() -> void:
 	vb.add_child(_orders_label)
 	var r2 := _hbox(10)
 	vb.add_child(r2)
-	var design_b := _button("Tasarım", _enter_design)
-	design_b.add_theme_color_override("font_color", C_ACCENT)
-	design_b.tooltip_text = "Kamera tepeye geçer; modül ekle/sök, sonra Kabul Et."
+	var design_b := _button("Tasarım modu", _enter_design)
+	design_b.theme_type_variation = "PrimaryButton"
+	design_b.size_flags_stretch_ratio = 2.0
+	design_b.tooltip_text = "Oyun durur, kamera tepeye geçer; modül ekle/sök, sonra ✓ ile kabul et."
 	r2.add_child(design_b)
 	r2.add_child(_button("Baştan", _on_reset_pressed))
 	var save := _button("Kaydet", _on_save_pressed)
 	save.tooltip_text = "Koşuyu replay olarak yazar: " + REPLAY_PATH
 	r2.add_child(save)
-	_fps = _label(FONT_SMALL - 4, C_DIM)
-	vb.add_child(_fps)
+	return _view_bar
 
-	# --- alt: tasarim modu cubugu
+
+## Tasarim modu cubugu: ↶ ↷ | ozet | ✗ ✓, altinda fatura ve modul paleti.
+func _build_design_bar() -> Control:
 	_design_bar = _panel()
 	_design_bar.visible = false
-	root.add_child(_design_bar)
 	var db := _vbox(8)
-	_design_bar.add_child(_margin(db, 20, 10))
+	_design_bar.add_child(_margin(db, 20, 14))
 	var acts := _hbox(10)
 	db.add_child(acts)
-	_undo_button = _button("↶ Geri al", _design_undo)
+	var icon := Vector2(TOUCH_HEIGHT + 28, TOUCH_HEIGHT)
+	_undo_button = _button("↶", _design_undo, icon)
 	_undo_button.tooltip_text = "Geri al (Ctrl+Z)"
 	acts.add_child(_undo_button)
-	_redo_button = _button("Yinele ↷", _design_redo)
-	_redo_button.tooltip_text = "Yinele (Ctrl+Y)"
+	_redo_button = _button("↷", _design_redo, icon)
+	_redo_button.tooltip_text = "İleri al (Ctrl+Y)"
 	acts.add_child(_redo_button)
-	acts.add_child(_button("İptal", _cancel_design))
-	var accept := _button("Kabul et", _accept_design)
-	accept.add_theme_color_override("font_color", C_ACCENT)
+	_design_tag = _label(FONT_BASE)
+	_design_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_design_tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_design_tag.clip_text = true
+	acts.add_child(_design_tag)
+	var cancel := _button("✗", _cancel_design, icon)
+	cancel.theme_type_variation = "DangerButton"
+	cancel.tooltip_text = "Tasarımdan çık, değişiklikleri at (Esc)"
+	acts.add_child(cancel)
+	var accept := _button("✓", _accept_design, icon)
+	accept.theme_type_variation = "PrimaryButton"
+	accept.tooltip_text = "Değişiklikleri kabul et ve çık"
 	acts.add_child(accept)
-	_design_tag = _label(FONT_SMALL, C_DIM)
-	db.add_child(_design_tag)
+	_design_bill = _label(FONT_SMALL, C_DIM)
+	_design_bill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	db.add_child(_design_bill)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 190)
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -285,6 +387,39 @@ func _build_ui() -> void:
 		if d.is_root:
 			continue
 		_add_palette_button(mid, d.short_name, _cost_text(d))
+	return _design_bar
+
+
+## ✗ ile cikarken, degisiklik varsa sorulan onay. Tam ekran ortu: arkadaki
+## sahneye ve dugmelere dokunus gecmez.
+func _build_confirm() -> void:
+	_confirm = ColorRect.new()
+	(_confirm as ColorRect).color = Color(0, 0, 0, 0.55)
+	_confirm.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_confirm.mouse_filter = Control.MOUSE_FILTER_STOP
+	_confirm.visible = false
+	_ui.add_child(_confirm)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_confirm.add_child(center)
+	var panel := _panel()
+	panel.custom_minimum_size = Vector2(760, 0)
+	center.add_child(panel)
+	var box := _vbox(16)
+	panel.add_child(_margin(box, 32, 28))
+	var title := _label(FONT_TITLE)
+	title.text = "Değişiklikler kaybolacak"
+	box.add_child(title)
+	_confirm_text = _label(FONT_BASE, C_DIM)
+	_confirm_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_confirm_text)
+	var row := _hbox(12)
+	box.add_child(row)
+	row.add_child(_button("Vazgeç", _close_confirm))
+	var discard := _button("Evet, at", _discard_design)
+	discard.theme_type_variation = "DangerButton"
+	row.add_child(discard)
 
 
 func _add_palette_button(tool: String, title: String, sub: String) -> void:
@@ -296,20 +431,77 @@ func _add_palette_button(tool: String, title: String, sub: String) -> void:
 	b.pressed.connect(_set_tool.bind(tool))
 	if tool != "remove":
 		b.tooltip_text = _module_tooltip(content.get_module(tool))
+	else:
+		b.theme_type_variation = "RemoveTool"
 	_palette.add_child(b)
 	_palette_buttons[tool] = b
 
 
+## Prototipin gorunumu: yari saydam koyu paneller, yuvarlak koseler, turuncu
+## birincil dugme (docs/05; prototypes/web/yorunge-ussu-3d.html).
 func _make_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font = _ui_font()
 	t.default_font_size = FONT_BASE
-	var panel := StyleBoxFlat.new()
-	panel.bg_color = C_PANEL
-	panel.border_color = Color(1, 1, 1, 0.1)
-	panel.set_border_width_all(1)
-	t.set_stylebox("panel", "PanelContainer", panel)
+	t.set_stylebox("panel", "PanelContainer", _box(C_PANEL, Color(1, 1, 1, 0.1), 24))
+
+	var text := Color(0.91, 0.93, 0.96)
+	_button_styles(t, "Button", Color(0.06, 0.09, 0.15, 0.86), Color(1, 1, 1, 0.14), text)
+	# Secili hiz / palet araci: turuncu cerceve ve hafif turuncu zemin.
+	t.set_stylebox("pressed", "Button", _box(Color(1.0, 0.48, 0.1, 0.18), C_ACCENT, 16))
+	t.set_stylebox("hover_pressed", "Button", _box(Color(1.0, 0.48, 0.1, 0.24), C_ACCENT, 16))
+	t.set_color("font_pressed_color", "Button", text)
+	t.set_color("font_hover_pressed_color", "Button", text)
+
+	t.set_type_variation("PrimaryButton", "Button")
+	_button_styles(t, "PrimaryButton", C_ACCENT, C_ACCENT, Color(0.09, 0.035, 0.0))
+	t.set_type_variation("DangerButton", "Button")
+	_button_styles(t, "DangerButton", Color(0.42, 0.08, 0.06, 0.9), Color(1.0, 0.42, 0.36, 0.7), Color(1.0, 0.8, 0.76))
+	t.set_type_variation("RemoveTool", "Button")
+	_button_styles(t, "RemoveTool", Color(0.06, 0.09, 0.15, 0.86), Color(1, 1, 1, 0.14), Color(1.0, 0.62, 0.56))
+	t.set_stylebox("pressed", "RemoveTool", _box(Color(1.0, 0.35, 0.27, 0.2), Color(1.0, 0.42, 0.36), 16))
+	t.set_stylebox("hover_pressed", "RemoveTool", _box(Color(1.0, 0.35, 0.27, 0.26), Color(1.0, 0.42, 0.36), 16))
+
+	var bar_bg := _box(Color(1, 1, 1, 0.1), Color(0, 0, 0, 0), 4)
+	bar_bg.set_content_margin_all(0)
+	var bar_fill := _box(Color(0.45, 0.7, 1.0, 0.9), Color(0, 0, 0, 0), 4)
+	bar_fill.set_content_margin_all(0)
+	t.set_stylebox("background", "ProgressBar", bar_bg)
+	t.set_stylebox("fill", "ProgressBar", bar_fill)
+
+	var tip := _box(Color(0.03, 0.05, 0.09, 0.96), Color(1, 1, 1, 0.14), 12)
+	t.set_stylebox("panel", "TooltipPanel", tip)
 	return t
+
+
+func _box(bg: Color, border: Color, radius: int) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(2 if border.a > 0.0 else 0)
+	s.set_corner_radius_all(radius)
+	s.content_margin_left = 18
+	s.content_margin_right = 18
+	s.content_margin_top = 8
+	s.content_margin_bottom = 8
+	return s
+
+
+func _button_styles(t: Theme, type: String, bg: Color, border: Color, font: Color) -> void:
+	t.set_stylebox("normal", type, _box(bg, border, 16))
+	t.set_stylebox("hover", type, _box(bg.lightened(0.12), border.lightened(0.2), 16))
+	t.set_stylebox("pressed", type, _box(bg.darkened(0.15), border, 16))
+	t.set_stylebox("hover_pressed", type, _box(bg.darkened(0.1), border, 16))
+	var off := bg
+	off.a *= 0.45
+	t.set_stylebox("disabled", type, _box(off, Color(border, border.a * 0.4), 16))
+	t.set_stylebox("focus", type, StyleBoxEmpty.new())
+	t.set_color("font_color", type, font)
+	t.set_color("font_hover_color", type, font)
+	t.set_color("font_pressed_color", type, font)
+	t.set_color("font_focus_color", type, font)
+	t.set_color("font_hover_pressed_color", type, font)
+	t.set_color("font_disabled_color", type, Color(font, 0.4))
 
 
 ## Godot'nun yerlesik fontu ₢ ↶ ↷ ↺ ✓ ✗ icermez. Masaustunde isletim sistemi
@@ -398,7 +590,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.echo:
 		return
-	if k.keycode == KEY_SPACE:
+	if _confirm.visible:
+		if k.keycode == KEY_ESCAPE:
+			_close_confirm()
+		return
+	if k.keycode == KEY_SPACE and not design:
 		_on_speed_selected(1 if _speed == 0 else 0)
 	elif design and k.ctrl_pressed and k.keycode == KEY_Z:
 		if k.shift_pressed:
@@ -533,7 +729,11 @@ func _toast_msg(text: String) -> void:
 
 # ------------------------------------------------------------ tasarim modu ---
 
+## Tasarim modunda oyun durur: taslak kurarken us degismesin, kaynaklar
+## erimesin. Cikista onceki hiz geri gelir.
 func _enter_design() -> void:
+	_speed_before_design = _speed
+	_on_speed_selected(0)
 	design = true
 	_close_inspector()
 	_ops = []
@@ -543,6 +743,9 @@ func _enter_design() -> void:
 	view.set_design(true)
 	_view_bar.visible = false
 	_design_bar.visible = true
+	_mode_tag.visible = true
+	for b in _speed_buttons:
+		b.disabled = true
 	_set_tool(_tool)
 
 
@@ -556,14 +759,61 @@ func _exit_design() -> void:
 	if _view_bar != null:
 		_view_bar.visible = true
 		_design_bar.visible = false
+		_mode_tag.visible = false
+		_confirm.visible = false
+		for b in _speed_buttons:
+			b.disabled = false
 	_layout_key = ""
+	_on_speed_selected(_speed_before_design)
+	_speed_before_design = 0
 
 
+## ✗: degisiklik yoksa hemen cikar; varsa once sorar.
 func _cancel_design() -> void:
-	var changed := not _ops.is_empty()
+	if not design:
+		return
+	if _ops.is_empty():
+		_exit_design()
+		return
+	_confirm_text.text = "%s Tasarım modundan çıkılsın mı?" % _change_summary()
+	_confirm.visible = true
+
+
+func _discard_design() -> void:
 	_exit_design()
-	if changed:
-		_toast_msg("Değişiklikler iptal edildi")
+	_toast_msg("Değişiklikler atıldı")
+
+
+func _close_confirm() -> void:
+	_confirm.visible = false
+
+
+## "2 modül eklenecek, 1 modül sökülecek." — onayda ve cubukta ayni sayim.
+func _change_summary() -> String:
+	var c := _change_counts()
+	var parts: Array[String] = []
+	if c.x > 0:
+		parts.append("%d modül eklenecekti" % c.x)
+	if c.y > 0:
+		parts.append("%d modül sökülecekti" % c.y)
+	if parts.is_empty():
+		return "Taslakta değişiklik var."
+	return ", ".join(parts) + "."
+
+
+## x = eklenen, y = sokulen modul sayisi (taslak ile gercek kosu farki).
+func _change_counts() -> Vector2i:
+	var added := 0
+	var removed := 0
+	for m in _draft.modules:
+		var real := sim.get_module(m.id)
+		if real == null or real.def_id != m.def_id:
+			added += 1
+	for m in sim.modules:
+		var d := _draft.get_module(m.id)
+		if d == null or d.def_id != m.def_id:
+			removed += 1
+	return Vector2i(added, removed)
 
 
 ## Taslak eylemleri gercek kosuya sirasiyla uygulanir, ardindan insaat
@@ -722,22 +972,25 @@ func _capacity_stats(modules: Array) -> Dictionary:
 
 
 func _refresh() -> void:
+	var text := Color(0.91, 0.93, 0.96)
 	var v := content.scenario.victory
 	if sim.won:
-		_goal.text = "KİLOMETRE TAŞI — %d tick" % sim.win_tick
+		_goal.text = "KİLOMETRE TAŞI · %d tick" % sim.win_tick
 	else:
-		_goal.text = "Hedef: %s %s / %s saatte · %d/%d" % [
-			_res_name(v.resource),
+		_goal.text = "%s / %s sa · %d/%d" % [
 			_fmt(sim.current_rate_per_hour(), v.resource),
 			_fmt(v.rate_per_hour, v.resource),
 			sim.sustain_progress(), v.sustain_ticks]
+	_goal.tooltip_text = "Hedef: saatte %s %s, %d tick kesintisiz" % [
+		_fmt(v.rate_per_hour, v.resource), _res_name(v.resource), v.sustain_ticks]
 
 	var mins := sim.tick
-	_clock.text = "T+ %d g %02d:%02d · tick %d · %s (%d) · %d km" % [
-		mins / 1440, (mins % 1440) / 60, mins % 60, sim.tick,
-		"güneşte" if sim.sunlit else "GÖLGEDE", sim.ticks_to_orbit_change(), sim.altitude / 1000]
+	_clock.text = "T+ %d g %02d:%02d · LEO %d km · %s %d dk" % [
+		mins / 1440, (mins % 1440) / 60, mins % 60, sim.altitude / 1000,
+		"güneşte" if sim.sunlit else "GÖLGEDE", sim.ticks_to_orbit_change()]
 	for i in _speed_buttons.size():
-		_speed_buttons[i].add_theme_color_override("font_color", C_ACCENT if i == _speed else Color(0.91, 0.93, 0.96))
+		_speed_buttons[i].set_pressed_no_signal(i == _speed)
+	_credits.text = "%s ₢" % _thousands(sim.credits)
 
 	# Tasarim modunda taslagin, izleme modunda kurulu usun tam kapasite dengesi.
 	var shown: Array = _draft.modules if design else sim.modules
@@ -746,31 +999,35 @@ func _refresh() -> void:
 	if sim.battery_capacity > 0:
 		battery_pct = sim.battery_charge * 100 / sim.battery_capacity
 	var orbit_avg: int = cap["solar"] * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
-	_power.text = "Güç  şimdi %s / %s · batarya %d%%\n      tam kapasite: tüketim %s · üretim %s (yörünge ort. %s)" % [
-		_kw(sim.power_used), _kw(sim.power_generated), battery_pct,
+	var power_short: bool = cap["use"] > orbit_avg
+	_power.text = "%s / %s · %%%d" % [_kw(sim.power_used), _kw(sim.power_generated), battery_pct]
+	_power.tooltip_text = "şimdi tüketim / üretim · batarya"
+	_power.add_theme_color_override("font_color", C_WARN if power_short else text)
+	_power_detail.text = "Güç, tam kapasite: tüketim %s · üretim %s · yörünge ort. %s" % [
 		_kw(cap["use"]), _kw(cap["solar"]), _kw(orbit_avg)]
-	_power.add_theme_color_override("font_color", C_WARN if cap["use"] > orbit_avg else Color(0.91, 0.93, 0.96))
 	var heat_ok: bool = cap["heat"] <= cap["reject"]
-	_heat.text = "Isı  tam kapasite: üretim %s / atım %s  %s\n      şimdi %s / %s" % [
-		_kw(cap["heat"]), _kw(cap["reject"]),
-		"✓ yeterli" if heat_ok else "✗ %s eksik" % _kw(cap["heat"] - cap["reject"]),
-		_kw(sim.heat_generated), _kw(sim.heat_capacity)]
+	_heat.text = "%s / %s %s" % [_kw(cap["heat"]), _kw(cap["reject"]), "✓" if heat_ok else "✗"]
+	_heat.tooltip_text = "tam kapasitede üretim / atım"
 	_heat.add_theme_color_override("font_color", C_OK if heat_ok else C_WARN)
+	_heat_detail.text = "Isı, şimdi: %s / %s%s" % [
+		_kw(sim.heat_generated), _kw(sim.heat_capacity),
+		"" if heat_ok else " · tam kapasitede %s eksik" % _kw(cap["heat"] - cap["reject"])]
 
 	var flags: Array[String] = []
 	if sim.brownout: flags.append("KARARTMA")
 	if sim.overheat: flags.append("AŞIRI ISINMA")
 	if sim.power_limited: flags.append("ENERJİ YETERSİZ")
 	if sim.heat_limited: flags.append("RADYATÖR YETERSİZ")
+	if power_short and not sim.power_limited: flags.append("tam kapasitede enerji yetmez")
+	if not heat_ok and not sim.heat_limited: flags.append("tam kapasitede ısı atılamaz")
 	var stalled := 0
 	for m in sim.modules:
 		if m.state == Sim.ModuleState.STALLED:
 			stalled += 1
 	if stalled > 0:
 		flags.append("%d modül durdu" % stalled)
-	_status.text = "  ·  ".join(flags)
+	_status.text = " · ".join(flags)
 	_status.visible = not flags.is_empty()
-	_status.add_theme_color_override("font_color", C_WARN)
 
 	# Depolama: stok / kapasite. Tasarimda yeni kapasite okla gosterilir.
 	for rid in _bar_rows.keys():
@@ -795,17 +1052,11 @@ func _refresh() -> void:
 
 
 func _refresh_design_bar() -> void:
-	var added := 0
-	var removed := 0
-	for m in _draft.modules:
-		if sim.get_module(m.id) == null:
-			added += 1
-	for m in sim.modules:
-		if _draft.get_module(m.id) == null:
-			removed += 1
+	var c := _change_counts()
 	var bill := {}
 	for m in _draft.modules:
-		if sim.get_module(m.id) != null:
+		var real := sim.get_module(m.id)
+		if real != null and real.def_id == m.def_id:
 			continue
 		var d := content.get_module(m.def_id)
 		for rid in d.cost.keys():
@@ -814,15 +1065,15 @@ func _refresh_design_bar() -> void:
 	for rid in content.block_order:
 		if bill.has(rid):
 			parts.append("%s %d" % [_res_name(rid), int(bill[rid])])
-	_design_tag.text = "Tasarım · +%d −%d   ·   fatura: %s" % [
-		added, removed, "—" if parts.is_empty() else ", ".join(parts)]
+	_design_tag.text = "+%d  −%d" % [c.x, c.y]
+	_design_tag.add_theme_color_override("font_color",
+		Color(0.91, 0.93, 0.96) if c.x + c.y > 0 else C_DIM)
+	_design_bill.text = "Fatura: " + ("—" if parts.is_empty() else ", ".join(parts))
 	_undo_button.disabled = _undo.is_empty()
 	_redo_button.disabled = _redo.is_empty()
 
 
 func _refresh_supply() -> void:
-	_credits.text = "%s ₢" % _thousands(sim.credits)
-
 	# Fatura ve eksik yan yana durur: oyuncunun neyi neden ismarladigini
 	# gormek icin baska bir ekrana gitmesi gerekmez.
 	var bill := sim.pending_bill()
@@ -912,6 +1163,8 @@ func _on_fuel_pressed() -> void:
 
 
 func _on_speed_selected(index: int) -> void:
+	if design:
+		return    # tasarim modunda oyun durur; hiz cikista geri gelir
 	_speed = index
 	_last_tick_msec = Time.get_ticks_msec()
 

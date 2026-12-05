@@ -90,11 +90,33 @@ func _drive() -> void:
 	main._design_undo()
 	_check(main._draft.modules.size() == 3, "geri al panel taslagini kaldirmadi")
 
-	# 6) Iptal: hicbir sey degismez, replay'e bir sey yazilmaz.
+	# 6) ✗ degisiklik varken once sorar; "Vazgec" tasarimda birakir, "Evet, at"
+	#    hicbir seyi kosuya ya da replay'e yazmadan cikar.
 	main._cancel_design()
+	_check(main.design, "degisiklik varken ✗ sormadan cikti")
+	_check(main._confirm.visible, "degisiklik varken onay acilmadi")
+	main._close_confirm()
+	_check(main.design and main._draft.modules.size() == 3, "Vazgec taslagi bozdu")
+	main._cancel_design()
+	main._discard_design()
 	_check(not main.design, "iptal tasarim modundan cikarmadi")
+	_check(not main._confirm.visible, "cikinca onay acik kaldi")
 	_check(sim.modules.size() == 2, "iptal edilen taslak kosuya yazildi")
 	_check(main.replay.actions.size() == 0, "iptal replay'e yazdi")
+	# Degisiklik yoksa ✗ sormadan cikar.
+	main._enter_design()
+	main._cancel_design()
+	_check(not main.design and not main._confirm.visible, "degisiklik yokken ✗ sordu")
+
+	# 6b) Tasarim modu oyunu durdurur, cikista onceki hiz geri gelir.
+	main._on_speed_selected(2)
+	main._enter_design()
+	_check(main._speed == 0, "tasarim modu oyunu durdurmadi")
+	main._on_speed_selected(1)
+	_check(main._speed == 0, "tasarim modunda hiz degisti")
+	main._cancel_design()
+	_check(main._speed == 2, "tasarimdan cikinca hiz geri gelmedi")
+	main._on_speed_selected(0)
 
 	# 7) Kabul: taslak kosuya uygulanir ve insaat onaylanir (malzeme kuyrugu).
 	main._enter_design()

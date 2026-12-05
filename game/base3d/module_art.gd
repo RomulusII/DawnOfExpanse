@@ -39,11 +39,24 @@ static func _std(color: Color, rough: float, metal: float, tex: Texture2D = null
 	m.albedo_color = color
 	m.roughness = rough
 	m.metallic = metal
-	if tex != null:
-		m.albedo_texture = tex
-		m.uv1_scale = uv_scale
-		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	# Dokusuz malzeme de 1x1 beyaz doku alir: renk x beyaz = renk, gorunum ayni.
+	# Boylece dokulu ve dokusuz malzeme AYNI shader'i paylasir. Web'de shader'lar
+	# ilk cizimde ana is parcaciginda derlenir; her ayri shader acilista telefonda
+	# saniyeler demek (2026-12-05 olcumu: modul shader'lari acilis donmasinin ~%85'i).
+	m.albedo_texture = tex if tex != null else _white_tex()
+	m.uv1_scale = uv_scale
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
+
+
+static var _white: ImageTexture
+
+static func _white_tex() -> ImageTexture:
+	if _white == null:
+		var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+		img.fill(Color.WHITE)
+		_white = ImageTexture.create_from_image(img)
+	return _white
 
 
 static func _glow(color: Color) -> StandardMaterial3D:

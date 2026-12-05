@@ -167,8 +167,8 @@ func _build_world() -> void:
 	_hover.visible = false
 	add_child(_hover)
 
-	_ghost_mats[Look.ADD] = ModuleArt.ghost_material(Color(0.04, 0.6, 0.22, 0.55), Color(0.02, 0.24, 0.09))
-	_ghost_mats[Look.REMOVE] = ModuleArt.ghost_material(Color(1.0, 0.43, 0.43, 0.42), Color(0.35, 0.06, 0.06))
+	_ghost_mats[Look.ADD] = ModuleArt.ghost_material(Color(0.25, 0.85, 0.45, 0.5), Color(0.1, 0.42, 0.2))
+	_ghost_mats[Look.REMOVE] = ModuleArt.ghost_material(Color(1.0, 0.4, 0.38, 0.5), Color(0.45, 0.08, 0.07))
 	_ghost_mats[Look.BUILD] = ModuleArt.ghost_material(Color(0.62, 0.78, 1.0, 0.33), Color(0.08, 0.14, 0.25))
 	_cell_mats[Look.ADD] = _flat_mat(Color(0.34, 0.89, 0.6, 0.22))
 	_cell_mats[Look.REMOVE] = _flat_mat(Color(1.0, 0.42, 0.35, 0.22))
