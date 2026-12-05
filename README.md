@@ -54,6 +54,14 @@ Sunum katmanı duman testi:
 "$GODOT" --headless --path . --script res://tools/ui_smoke.gd
 ```
 
+Web derlemesi (`build/web/`; Godot 4.7.2 web export şablonları kurulu olmalı). Thread
+desteği kapalıdır, sunucuda COOP/COEP başlığı gerekmez:
+
+```bash
+GODOT="$GODOT" tools/build_web.sh
+python -m http.server 8060 --directory build/web   # yerelde dene: http://localhost:8060
+```
+
 Ekran görüntüsü (`dolu` referans üssü kurar, `tasarim` tasarım modunu, `golge` gölge evresini gösterir):
 
 ```bash
