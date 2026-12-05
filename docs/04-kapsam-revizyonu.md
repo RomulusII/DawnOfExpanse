@@ -56,6 +56,10 @@ Bunlar tercih değil, yukarıdaki iki değişikliğin doğrudan sonucudur.
 
 ### 2.1 Zafer koşulu taşınır
 
+> **DÜZELTİLDİ — bkz. `05-yol-haritasi.md` D5.** Perdeler arasında eşik veya kilometre
+> taşı yoktur; sonraki aşama gerekli bileşen kurulunca başlar. Aşağıdaki "faz hedefleri
+> zinciri" modeli geçersizdir.
+
 Mevcut zafer koşulu — *40.000 birim/saat itki yakıtı, 90 tick kesintisiz, irtifa ≥ 390 km* —
 **zafer olmaktan çıkar, 1. faz kilometre taşı olur.**
 
@@ -83,6 +87,8 @@ Riski: koşu uzadıkça yükleme süresi uzar. Ölçülmeli; gerekirse periyodik
 (checkpoint) + aradaki eylemler biçiminde melez çözüm.
 
 ### 2.3 Mobil hedef sorgulanmalı — AÇIK KARAR
+
+> **KARAR — bkz. `05-yol-haritasi.md` D1:** mobil birincil.
 
 Eski K3 iki şey söylüyordu: oturum uzunluğu **ve** mobil dikey ekran / tek el. Bu
 revizyon birincisini değiştiriyor, ama ikincisi birinciye dayanıyordu.
@@ -157,6 +163,8 @@ tesis, 3. perdede rafineri ve ihracat limanı olur.
 ---
 
 ## 5. Açık Sorular
+
+> Güncel durum için bkz. `05-yol-haritasi.md` §1 ve §5.
 
 - [ ] **Mobil mi masaüstü mü?** (§2.3 — en acil karar, UI işini kilitliyor)
 - [ ] Zafer eşiği hangi kaynak, hangi miktar? (saatte 1M kredi? 100k PGM?)

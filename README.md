@@ -8,6 +8,8 @@ otonom operasyona ulaşmak için geçen süredir.
 - Çerçeve kararları: [docs/01-cerceve-kararlari.md](docs/01-cerceve-kararlari.md)
 - Teknoloji ve mimari: [docs/02-teknoloji-ve-mimari.md](docs/02-teknoloji-ve-mimari.md)
 - Şafak İstasyonu modül sistemi: [docs/03-safak-istasyonu.md](docs/03-safak-istasyonu.md)
+- Kapsam revizyonu: [docs/04-kapsam-revizyonu.md](docs/04-kapsam-revizyonu.md)
+- **Yol haritası ve güncel kararlar:** [docs/05-yol-haritasi.md](docs/05-yol-haritasi.md)
 - Tarayıcı prototipleri (3D yörünge üssü, teknoloji grafiği): [prototypes/](prototypes/README.md)
 
 ## Gereksinim
@@ -81,9 +83,9 @@ Referans çözüm (~23 modül) 265 tick'te hedefi tutturur. Altı kısıt birden
 oksijen fazlası, gölge döngüsü, atık ısı, enerji, yörünge sürüklemesi ve bütçe. Hiçbiri
 süs değil — her birini tek başına eksiltmek koşuyu düşürür.
 
-Bu bir **faz hedefi**, oyunun zaferi değil: Şafak İstasyonu birinci perdedir. Ardından
-Ay/NEA'ya transfer araçları, madencilik ve rafineri gelir; zafer 3. seviye kaynağa
-(PGM / nadir toprak) bağlanacak.
+Bu hedef bir **ölçüm ölçütüdür**, oyun kuralı değil: perdeler arasında eşik yoktur,
+sonraki aşama gerekli bileşen kurulunca başlar ve Şafak İstasyonu çalışmaya devam eder.
+Tek zafer oyunun sonundadır ve 3. seviye kaynağa (PGM / nadir toprak) bağlanacak.
 
 Ayrıntı: [docs/03-safak-istasyonu.md](docs/03-safak-istasyonu.md),
 kapsam: [docs/04-kapsam-revizyonu.md](docs/04-kapsam-revizyonu.md).
