@@ -432,7 +432,7 @@ func set_sunlit(sunlit: bool) -> void:
 ## tick kesirlidir: sunum iki tick arasini kareye gore ara degerler, yoksa
 ## Dunya saniyede 2-8 kez sicrayarak kayar.
 func set_ground_track(tick: float) -> void:
-	_spin = tick * 0.0035
+	_spin = tick * 0.00117    # 2026-12: 0.0035'ten 1/3'e (cok hizli kayiyordu)
 
 
 func focus_on(cell: Vector2i) -> void:
