@@ -25,6 +25,8 @@
   "drag_factor": 3,
   "base_drag": 10,
   "thrust_setpoint": 410000,
+  "_reference_mass": "surukleme ve itici degerleri bu kutle icin (mili-kg, 93 t = referans us); gercek kutleyle ters orantili olceklenir",
+  "reference_mass": 93000000,
   "start_store": {
     "water": 5000,
     "struct": 40,

@@ -110,7 +110,8 @@ func _ready() -> void:
 	var pressurized := {}
 	for mid in content.module_order:
 		pressurized[mid] = content.get_module(mid).pressurized
-	view.setup(pressurized)
+	view.setup(pressurized, func(a: String, b: String) -> bool:
+		return content.can_link(content.get_module(a), content.get_module(b)))
 	add_child(view)
 	view.cell_tapped.connect(_on_cell_tapped)
 	view.camera_turned.connect(_on_camera_turned)
@@ -631,6 +632,7 @@ func _sync_view(force := false) -> void:
 		key += "#" + _tool + "#" + str(_ops.size()) + "#" + str(_undo.size())
 	if key != _layout_key or force:
 		_layout_key = key
+		view.set_zones((_draft if design else sim).build_zones())
 		view.show_layout(entries)
 		view.set_valid_cells(_valid_cells() if design else [])
 	view.set_sunlit(sim.sunlit)
@@ -940,16 +942,25 @@ func _why_not(cell: Vector2i, def_id: String) -> String:
 		Sim.PlaceError.INCOMPATIBLE:
 			var other := content.get_module(_draft.get_module(
 				_draft.incompatible_neighbor(cell.x, cell.y, def_id)).def_id)
-			if d.placement_class == "kanat" and other.placement_class == "kanat":
-				return "%s yalnızca omurgaya ya da başka bir %s modülüne eklenir" % [
+			if d.placement_class == "kanat":
+				return "%s yalnızca omurgaya ya da başka bir %s modülüne bağlanır" % [
 					d.display_name, d.short_name.to_lower()]
-			return "%s, %s yanına konamaz" % [d.display_name, other.display_name]
+			return "%s buradaki hiçbir modüle bağlanamaz (ör. %s)" % [d.display_name, other.display_name]
 		Sim.PlaceError.PRESSURE_DETACHED:
 			return "Basınçlı modül, basınçlı gövdeye bitişik konmalı"
 		Sim.PlaceError.BLOCKS_FREE_SIDE:
 			return "Docking, itici ve O₂ tahliyesinin bir yanı boş kalmalı"
 		Sim.PlaceError.NO_FREE_SIDE:
 			return "%s için en az bir yanı boş bir hücre gerekli" % d.display_name
+		Sim.PlaceError.IN_BUILD_ZONE:
+			return "Burası bir inşaat kızağının bölgesi; üs modülü konamaz"
+		Sim.PlaceError.SLIPWAY_EDGE:
+			return "%s üssün ucuna, tek bir modüle bitişik konmalı" % d.display_name
+		Sim.PlaceError.ZONE_BLOCKED:
+			return "%s önündeki %d×%d inşaat bölgesinde modül var" % [
+				d.display_name, d.zone_width, d.zone_length]
+		Sim.PlaceError.ZONE_OVERLAP:
+			return "İnşaat bölgesi başka bir kızağın bölgesiyle çakışıyor"
 	return "Modül, üsse bitişik bir hücreye konmalı"
 
 

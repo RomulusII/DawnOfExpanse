@@ -1,12 +1,13 @@
 extends SceneTree
 ## Arayuz ekran goruntusu araci.
 ##
-##   godot --path . --script res://tools/screenshot.gd -- <cikti.png> [dolu] [tasarim] [don] [golge]
+##   godot --path . --script res://tools/screenshot.gd -- <cikti.png> [dolu] [tasarim] [don] [golge] [kizak]
 ##
 ## Motorun kendi framebuffer'indan okur. "dolu": referans cozumun modullerini
 ## kurup uretime kadar isletir. "tasarim": tasarim moduna girip birkac taslak
 ## ekler/soker (yesil/kirmizi hayaletler). "don": kamerayi biraz dondurur.
-## "golge": dolu kosuyu Dunya golgesindeki bir anda yakalar.
+## "golge": dolu kosuyu Dunya golgesindeki bir anda yakalar. "kizak": dolu usse
+## kuzeyde bir insaat kizagi ekler ve bolgesi gorunsun diye kamerayi uzaklastirir.
 ##
 ## --headless ile CALISMAZ: cizim olmadan yakalanacak bir kare de yoktur.
 ## Sunucuda: xvfb-run -a godot --rendering-driver opengl3 --path . --script ...
@@ -18,6 +19,7 @@ var populate := false
 var design := false
 var turn := false
 var args_golge := false
+var slipway := false
 
 
 func _initialize() -> void:
@@ -28,6 +30,7 @@ func _initialize() -> void:
 	design = args.has("tasarim")
 	turn = args.has("don")
 	args_golge = args.has("golge")
+	slipway = args.has("kizak")
 
 	main = (load("res://game/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
@@ -40,11 +43,22 @@ func _process(_delta: float) -> bool:
 		# ekranda nasil gorundugunu kontrol etmek icin.
 		for entry in SliceSolution.build().actions:
 			main.sim.apply_action(entry["action"])
+		if slipway:
+			for a in [{ "type": "place", "x": 1, "y": -1, "module": "truss" },
+					{ "type": "place", "x": 1, "y": -2, "module": "truss" },
+					{ "type": "place", "x": 1, "y": -3, "module": "slipway" },
+					{ "type": "commit" }]:
+				if not main.sim.apply_action(a):
+					print("kizak eylemi reddedildi: %s" % str(a))
 		# 120. tick gunesli evre, 150. tick golge evresi.
 		main.sim.run_ticks(150 if args_golge else 120)
 	if frame == 4 and turn:
 		main.view.yaw = 0.6
 		main.view.dist = 120.0
+		main.view._update_camera()
+	if frame == 4 and slipway:
+		main.view.dist = 300.0
+		main.view.target = BaseView.cell_to_world(Vector2i(1, -8))
 		main.view._update_camera()
 	if frame == 5 and design:
 		main._enter_design()

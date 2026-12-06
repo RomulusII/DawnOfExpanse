@@ -10,7 +10,8 @@ const MAX_TICKS := 600
 
 func expected_stages() -> Array[String]:
 	return ["referans_cozum", "o2_kilitlenmesi", "golge_dongusu", "bitisiklik",
-		"parcalanmaz", "yerlesim_kurallari", "basincli_govde"]
+		"parcalanmaz", "yerlesim_kurallari", "basincli_govde", "kutle",
+		"insaat_bolgesi"]
 
 
 func run() -> void:
@@ -21,6 +22,8 @@ func run() -> void:
 	_test_station_never_splits()
 	_test_placement_classes()
 	_test_pressurized_body()
+	_test_mass_scales_altitude()
+	_test_build_zone()
 
 
 func _test_reference_solution_wins() -> void:
@@ -147,8 +150,9 @@ func _test_station_never_splits() -> void:
 
 
 func _test_placement_classes() -> void:
-	# docs/08: yan yana gelen her cift izinli olmali; kanat yalnizca ayni tur
-	# kanada ya da omurgaya eklenir; dok, itici ve tahliyenin bir yani bos kalir.
+	# docs/08: yalnizca izinli ciftler baglanir, yeni modul en az bir komsusuna
+	# baglanmali; kanat yalnizca ayni tur kanada ya da omurgaya baglanir; dok,
+	# itici ve tahliyenin bir yani bos kalir.
 	var db := ContentLoader.new().load_all()
 	var sim := Sim.new(db)
 	for entry in SliceSolution.build().actions:
@@ -162,14 +166,15 @@ func _test_placement_classes() -> void:
 			check(db.can_link(d, db.get_module(sim.get_module(nid).def_id)),
 				"referans yerlesimde izinsiz komsuluk: %s" % m.def_id)
 
-	# Agir ekipmanin yanina panel konamaz (ambar 2,1 -> 2,2).
-	eq(sim.place_error(2, 2, "solar"), Sim.PlaceError.INCOMPATIBLE, "panel ambarin yanina kondu")
-	# Panel radyatore eklenemez, radyator radyatore eklenir (radyator kanadi 2,-1 / 2,-2).
-	eq(sim.place_error(1, -2, "solar"), Sim.PlaceError.INCOMPATIBLE, "panel radyatorun yanina kondu")
+	# Hicbir komsusuna baglanamayan modul konamaz: ambar ve bataryalarin
+	# arasindaki (2,2) hucresine panel.
+	eq(sim.place_error(2, 2, "solar"), Sim.PlaceError.INCOMPATIBLE, "panel baglanamayacagi hucreye kondu")
+	# Panel radyatore baglanmaz, radyator radyatore baglanir.
+	eq(sim.place_error(1, -2, "solar"), Sim.PlaceError.INCOMPATIBLE, "panel yalnizca radyatore bitisik kondu")
 	eq(sim.place_error(2, -3, "radiator"), Sim.PlaceError.OK, "radyator kanadi uzatilamadi")
-	# Basincli govdeye yalnizca basincli, omurga ya da dis platform bitisir.
-	eq(sim.place_error(0, 1, "tank_water"), Sim.PlaceError.INCOMPATIBLE, "tank kontrole bitisik kondu")
-	eq(sim.place_error(0, 1, "docking"), Sim.PlaceError.INCOMPATIBLE, "dok tezgahin yanina kondu")
+	# Izinsiz komsu yan yana durabilir (kompakt us): tank kontrolun guneyine,
+	# tezgaha baglanarak konur; kontrolle arasinda baglanti olmaz.
+	eq(sim.place_error(0, 1, "tank_water"), Sim.PlaceError.OK, "izinsiz komsulukla birlikte baglanabilen tank konamadi")
 	eq(sim.place_error(-1, -1, "docking"), Sim.PlaceError.OK, "basincli govdeye ikinci dok konamadi")
 	# Elektroliz ve yakit isleme artik basincsiz (agir sinif).
 	check(not db.get_module("electrolyzer").pressurized, "elektroliz hala basincli")
@@ -179,6 +184,12 @@ func _test_placement_classes() -> void:
 	check(sim.apply_action({ "type": "place", "x": -4, "y": -1, "module": "truss" }), "itici yanina omurga konamadi")
 	check(sim.apply_action({ "type": "place", "x": -4, "y": 1, "module": "truss" }), "itici yanina ikinci omurga konamadi")
 	eq(sim.place_error(-5, 0, "truss"), Sim.PlaceError.BLOCKS_FREE_SIDE, "iticinin son bos yani kapatildi")
+
+	# Baglantisiz komsuluk ussu bir arada tutmaz: tank (0,1) yalnizca tezgaha
+	# bagli; tezgah sokulurse tank kontrolun yaninda kalsa da kopar.
+	check(sim.apply_action({ "type": "place", "x": 0, "y": 1, "module": "tank_water" }), "tank kontrolun guneyine konamadi")
+	eq(sim.remove_error(SliceSolution.ASSEMBLER), Sim.RemoveError.SPLITS_STATION,
+		"tek baglantisi giden tank yalnizca bitisiklikle usse bagli sayildi")
 	stage_done("yerlesim_kurallari")
 
 
@@ -202,3 +213,70 @@ func _test_pressurized_body() -> void:
 	check(sim.apply_action({ "type": "remove", "module": tip }), "uctaki basincli modul sokulemedi")
 	check(sim.apply_action({ "type": "remove", "module": middle }), "uc sokulunce ortadaki sokulemedi")
 	stage_done("basincli_govde")
+
+
+func _test_mass_scales_altitude() -> void:
+	# Surukleme ve itici referans kutle (93 t) icin yazildi. Referans us tam
+	# kuruldugunda kutle tam o degerdir ve surukleme olceklenmeden uygulanir;
+	# yarim kurulu (hafif) us ayni alanla daha hizli duser.
+	var db := ContentLoader.new().load_all()
+	var sim := Replay.execute(db, SliceSolution.build(true), 200)
+	eq(sim.station_mass, db.scenario.reference_mass, "referans usun kutlesi referans kutle degil")
+	var area := db.scenario.base_drag
+	for m in sim.modules:
+		if m.is_built():
+			area += db.get_module(m.def_id).drag_area
+	eq(sim.drag_per_tick, db.scenario.drag_factor * area, "referans kutlede surukleme olceklendi")
+
+	var light := Sim.new(db)
+	light.step()
+	var light_area := db.scenario.base_drag
+	for m in light.modules:
+		light_area += db.get_module(m.def_id).drag_area
+	gte(light.drag_per_tick, db.scenario.drag_factor * light_area + 1,
+		"hafif istasyon referans kutledekinden hizli dusmuyor")
+	stage_done("kutle")
+
+
+func _test_build_zone() -> void:
+	# Insaat kizagi (docs/08 §7): tek komsuyla ussun ucuna konur, komsunun tersi
+	# yonunde 11x20 hucrelik bolge ayrilir; bolgeye modul konamaz, bolgeler
+	# cakisamaz. Kontrol (0,0), dok (0,-1).
+	var db := ContentLoader.new().load_all()
+	var d := db.get_module("slipway")
+	check(d != null and d.has_zone(), "kizak tanimi ya da bolgesi yok")
+	var sim := Sim.new(db)
+	check(sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" }), "omurga 1 konamadi")
+	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "truss" }), "omurga 2 konamadi")
+	check(sim.apply_action({ "type": "place", "x": 3, "y": 0, "module": "slipway" }), "uctaki kizak konamadi")
+	var east := sim.module_at(3, 0)
+	eq(east.zone_dir, "e", "bolge komsunun tersine bakmiyor")
+	# Bolge: x 4..23, y -5..5
+	eq(sim.zone_owner_at(4, 0), east.id, "kizagin onu bolgede degil")
+	eq(sim.zone_owner_at(23, 0), east.id, "bolge 20 hucre uzanmiyor")
+	eq(sim.zone_owner_at(24, 0), 0, "bolge 20 hucreden uzun")
+	eq(sim.zone_owner_at(4, 5), east.id, "bolge 11 hucre genis degil")
+	eq(sim.zone_owner_at(4, 6), 0, "bolge 11 hucreden genis")
+	eq(sim.zone_owner_at(3, 1), 0, "kizagin yani bolgeye girdi")
+	eq(sim.place_error(4, 0, "truss"), Sim.PlaceError.IN_BUILD_ZONE, "bolgeye omurga kondu")
+	eq(sim.place_error(3, 1, "truss"), Sim.PlaceError.OK, "kizagin yanina omurga konamadi")
+
+	# Iki komsulu hucre: kizak ucta degil.
+	check(sim.apply_action({ "type": "place", "x": 0, "y": -2, "module": "truss" }), "dok ustu omurga konamadi")
+	eq(sim.place_error(1, -1, "slipway"), Sim.PlaceError.SLIPWAY_EDGE, "iki komsulu hucreye kizak kondu")
+	# (2,-1) kuzeye bakar: bolgesi (0,-2)'deki omurgayi icine alir.
+	eq(sim.place_error(2, -1, "slipway"), Sim.PlaceError.ZONE_BLOCKED, "bolgesi modulun ustune dusen kizak kondu")
+	# (1,1) guneye bakar: bolgesi (x -4..6, y 2..21) dogu bolgesiyle cakisir.
+	eq(sim.place_error(1, 1, "slipway"), Sim.PlaceError.ZONE_OVERLAP, "cakisan bolgeli kizak kondu")
+
+	# Bati ucunda ikinci kizak: bolgeler ayrik, kurulabilir.
+	check(sim.apply_action({ "type": "place", "x": -1, "y": 0, "module": "truss" }), "bati omurgasi konamadi")
+	check(sim.apply_action({ "type": "place", "x": -2, "y": 0, "module": "slipway" }), "ikinci kizak konamadi")
+	eq(sim.build_zones().size(), 2, "iki kizagin iki bolgesi yok")
+	eq(sim.clone().zone_owner_at(4, 0), east.id, "kopya bolgeyi kaybetti")
+
+	# Kizak sokulunce bolge bosalir.
+	check(sim.apply_action({ "type": "remove", "module": east.id }), "kizak sokulemedi")
+	eq(sim.zone_owner_at(4, 0), 0, "sokulen kizagin bolgesi kaldi")
+	eq(sim.place_error(3, 0, "truss"), Sim.PlaceError.OK, "bosalan hucreye omurga konamadi")
+	stage_done("insaat_bolgesi")

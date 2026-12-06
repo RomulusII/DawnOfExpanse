@@ -322,6 +322,7 @@ static func mesh_for(def_id: String) -> ArrayMesh:
 			"fuel_depot": _fuel_arm(k)
 			"tug": _tug(k)
 			"assembler": _assembler(k)
+			"slipway": _slipway(k)
 			_: _generic(k)
 		_meshes[def_id] = k.commit()
 	return _meshes[def_id]
@@ -608,6 +609,30 @@ static func _assembler(k: Kit) -> void:
 	k.add(_cyl(0.25, 0.5, 12), "dark", wr)
 	for c in cs:
 		k.add(_box(Vector3(0.3, 0.2, 0.3)), "lamp", Vector3(c.x, y1 + 0.2, c.y))
+
+
+## Insaat kizagi: alcak bir taban cercevesi, dort koseden yukselen kenetleme
+## kollari ve ortada bos besik. Bolge yonu her yone olabildigi icin simetrik.
+static func _slipway(k: Kit) -> void:
+	var a := 4.2
+	var y0 := AXIS - 1.6
+	var cs := [Vector2(-a, -a), Vector2(a, -a), Vector2(a, a), Vector2(-a, a)]
+	for i in 4:
+		var c0: Vector2 = cs[i]
+		var c1: Vector2 = cs[(i + 1) % 4]
+		k.beam(Vector3(c0.x, y0, c0.y), Vector3(c1.x, y0, c1.y), 0.28, "steel")
+		k.beam(Vector3(c0.x * 0.55, y0, c0.y * 0.55), Vector3(c1.x * 0.55, y0, c1.y * 0.55), 0.16)
+		# Kenetleme kolu: kose -> icerde yukarida, ucunda kiskac.
+		var top := Vector3(c0.x * 0.45, AXIS + 2.6, c0.y * 0.45)
+		k.beam(Vector3(c0.x, y0, c0.y), Vector3(c0.x, AXIS + 1.2, c0.y), 0.22)
+		k.beam(Vector3(c0.x, AXIS + 1.2, c0.y), top, 0.18, "hull")
+		k.add(_sphere(0.3, 12), "steel", Vector3(c0.x, AXIS + 1.2, c0.y))
+		k.add(_box(Vector3(0.6, 0.35, 0.6)), "dark", top)
+		k.add(_box(Vector3(0.3, 0.2, 0.3)), "lamp", Vector3(c0.x, y0 + 0.3, c0.y))
+	# Besik: iki capraz ray, ortada baglanti gobegi.
+	k.beam(Vector3(-a, y0 + 0.25, 0), Vector3(a, y0 + 0.25, 0), 0.2, "silver")
+	k.beam(Vector3(0, y0 + 0.25, -a), Vector3(0, y0 + 0.25, a), 0.2, "silver")
+	k.add(_cyl(0.9, 0.5, 20), "dark", Vector3(0, y0 + 0.45, 0))
 
 
 static func _generic(k: Kit) -> void:

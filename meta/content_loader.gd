@@ -45,6 +45,9 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.placement_class = String(entry.get("class", ""))
 		m.pressurized = m.placement_class == "basincli"
 		m.needs_free_side = bool(entry.get("needs_free_side", false))
+		var zone: Dictionary = entry.get("build_zone", {})
+		m.zone_width = int(zone.get("width", 0))
+		m.zone_length = int(zone.get("length", 0))
 		m.build_ticks = int(entry.get("build_ticks", 0))
 		m.max_instances = int(entry.get("max_instances", -1))
 		m.is_root = bool(entry.get("is_root", false))
@@ -62,6 +65,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.storage = _int_map(entry.get("storage", {}))
 		m.build_slots = int(entry.get("build_slots", 0))
 		m.drag_area = int(entry.get("drag_area", 0))
+		m.mass = int(entry.get("mass", 0))
 		m.thrust_propellant = int(entry.get("thrust_propellant", 0))
 		m.thrust_altitude = int(entry.get("thrust_altitude", 0))
 		if entry.has("process"):
@@ -104,6 +108,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	s.drag_factor = int(scen_doc.get("drag_factor", 0))
 	s.base_drag = int(scen_doc.get("base_drag", 0))
 	s.thrust_setpoint = int(scen_doc.get("thrust_setpoint", 0))
+	s.reference_mass = int(scen_doc.get("reference_mass", 0))
 	s.start_store = _int_map(scen_doc.get("start_store", {}))
 	var v_doc: Dictionary = scen_doc.get("victory", {})
 	s.victory.resource = String(v_doc.get("resource", ""))

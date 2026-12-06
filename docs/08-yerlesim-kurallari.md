@@ -1,7 +1,7 @@
 # Üs Yerleşim Kuralları
 
 > Ön koşul: `05-proje-kararlari-ve-3d-us.md` §2. Tarih: 2026-12-06
-> Durum: **Karar, uygulandı.** docs/05'teki "üsse bitişik her boş hücreye modül konur"
+> Durum: **Karar, uygulandı** (gevşek komşuluk, kütle ve inşaat bölgesi aynı gün eklendi). docs/05'teki "üsse bitişik her boş hücreye modül konur"
 > kuralını daraltır; çeliştiği yerde bu belge geçerlidir.
 
 ---
@@ -13,7 +13,8 @@ ve üs karman çorman görünüyordu. Bu kurallar gerçek istasyonların düzeni
 eder: basınçlı modüller tek bir gövde oluşturur, dış ekipman gövdeden uzanan kafes
 omurgaya takılır, paneller ve radyatörler omurganın uçlarından kanat olarak uzanır.
 
-Bitişik = bağlı kuralı (docs/05) sürer; port bütçesi yoktur.
+Port bütçesi yoktur. docs/05'teki "bitişik = bağlı" kuralı daralır: **yalnızca izinli
+çiftler bağlanır**; izinsiz komşular yan yana durabilir ama aralarında bağlantı olmaz.
 
 ---
 
@@ -25,7 +26,7 @@ Her modül `data/modules.json` içinde bir `class` taşır.
 |---|---|---|
 | Basınçlı | `basincli` | kontrol, docking · ileride yaşam, ECLSS, airlock, sığınak, ARGE çekirdeği, basınçlı laboratuvarlar |
 | Kafes / omurga | `kafes` | omurga (truss) |
-| Ağır dış ekipman | `agir` | su/gaz/kriyo tankları, yakıt deposu, elektroliz, yakıt işleme, ambar, montaj tezgâhı, römorkör |
+| Ağır dış ekipman | `agir` | su/gaz/kriyo tankları, yakıt deposu, elektroliz, yakıt işleme, ambar, montaj tezgâhı, römorkör, inşaat kızağı |
 | Küçük dış ekipman | `kucuk` | batarya, O₂ transferi, O₂ tahliyesi, itici |
 | Kanat | `kanat` | güneş paneli, radyatör |
 | Dış platform | `platform` | ileride itki laboratuvarı, gözlemevi, güç test platformu, dış deney platformu |
@@ -40,7 +41,7 @@ oksijenini ileride yaşam desteği sağlayacak.
 
 ## 2. Bağlantı tablosu
 
-Yan yana gelebilen sınıf çiftleri (`core/content.gd` → `PLACEMENT_LINKS`):
+Birbirine bağlanabilen sınıf çiftleri (`core/content.gd` → `PLACEMENT_LINKS`):
 
 |   | basınçlı | kafes | ağır | küçük | kanat | platform |
 |---|---|---|---|---|---|---|
@@ -60,11 +61,15 @@ Yan yana gelebilen sınıf çiftleri (`core/content.gd` → `PLACEMENT_LINKS`):
 
 ## 3. Yerleştirme kuralları
 
-1. **Kesin komşuluk.** Yeni modülün yanına düşen **her** komşuyla çifti tabloda izinli
-   olmalı. Tek bir izinsiz komşu yerleştirmeyi reddeder.
-2. **Bitişiklik.** Hücre boş ve en az bir modüle bitişik olmalı (docs/05).
+1. **Bağlantı.** Hücre boş olmalı ve yeni modül komşularından **en az birine
+   bağlanabilmeli** (tablodaki izinli bir çift).
+2. **Gevşek komşuluk.** İzinsiz komşu yan yana durabilir; aralarında tünel ya da
+   kafes çizilmez, ortak hat da oradan geçmez. Böylece kompakt üs kurulabilir.
+   *(İlk sürümde her komşunun izinli olması gerekiyordu — "kesin komşuluk". Üssü
+   gereksiz büyüttüğü ve kompakt yerleşimi imkânsız kıldığı için aynı gün
+   gevşetildi.)*
 3. **Basınçlı gövde tektir.** Yeni basınçlı modül, var olan bir basınçlı modüle
-   bitişik konur. Gövdenin kökü kontrol modülüdür.
+   bitişik konur (basınçlı–basınçlı çifti her zaman bağlanır). Gövdenin kökü kontrol modülüdür.
 4. **Bir yanı boş kalanlar.** Docking (araç yanaşır), itici ve O₂ tahliyesi
    (dışarı püskürtür) `needs_free_side` taşır: en az bir yanları hep boş kalır.
    Böyle bir modülün son boş yanına modül konamaz; bu modüller de bütün yanları
@@ -73,11 +78,12 @@ Yan yana gelebilen sınıf çiftleri (`core/content.gd` → `PLACEMENT_LINKS`):
 ## 4. Sökme kuralları
 
 1. Kök modül sökülemez.
-2. Üs ikiye bölünemez.
+2. Üs ikiye bölünemez. Bütünlük **bağlantılar** üzerinden denetlenir: yalnızca
+   izinsiz komşusuyla yan yana kalan modül kopmuş sayılır.
 3. **Basınçlı gövde ikiye bölünemez.** Ortadaki basınçlı modül, uçtakiler
    sökülmeden sökülemez — üs omurga üzerinden bağlı kalsa bile.
 
-Sökme bir komşuluğu yalnızca kaldırdığı için yeni bir kural ihlali doğuramaz.
+Sökme bir bağlantıyı yalnızca kaldırdığı için başka bir kural ihlali doğuramaz.
 
 ---
 
@@ -89,8 +95,9 @@ Sökme bir komşuluğu yalnızca kaldırdığı için yeni bir kural ihlali doğ
 | `core/content.gd` | `PLACEMENT_CLASSES`, `PLACEMENT_LINKS`, `can_link()`; geçersiz sınıf yükleme hatasıdır |
 | `core/sim.gd` | `place_error()` → `PlaceError`, `remove_error()` → `RemoveError`; `can_place` / `can_remove` bunlara dayanır |
 | `game/main.gd` | Tasarım modunda reddin sebebi oyuncuya yazılır |
+| `game/base3d/base_view.gd` | Yalnızca bağlanan çiftlerin arasına tünel/kafes çizilir |
 | `tests/slice_solution.gd` | Referans yerleşim kurallara göre yeniden düzenlendi |
-| `tests/test_slice_solution.gd` | `yerlesim_kurallari`, `basincli_govde` aşamaları |
+| `tests/test_slice_solution.gd` | `yerlesim_kurallari`, `basincli_govde`, `kutle`, `insaat_bolgesi` aşamaları |
 
 Referans yerleşim (kontrol merkezde, x doğuya, y güneye):
 
@@ -108,7 +115,54 @@ Aynı 22 modül, aynı siparişler: denge raporu değişmedi, referans çözüm 
 
 ---
 
-## 6. Hâlâ açık
+## 6. Kütle ve irtifa — Karar, uygulandı
+
+Her modülün bir kuru kütlesi var (`mass`, mili-kg); üssün kütlesi kurulu modüllerin
+toplamıdır. Sürükleme kuvveti alana, ondan doğan yavaşlama kütleye bağlıdır:
+
+- İrtifa kaybı / tick = `sürükleme katsayısı × alan × referans kütle ÷ kütle`
+- İtici kazancı / ateşleme = `itki × referans kütle ÷ kütle`
+
+Referans kütle (`scenario.json` → `reference_mass`) referans üssün kütlesidir
+(93 t); bu yüzden tam kurulu referans üs eskisi gibi davranır. Kütle iki yönde aynı
+oranda etki ettiği için **irtifayı korumanın yakıt bedeli kütleye değil sürükleme
+alanına bağlıdır** (fizikte de böyle). Kütle şuralarda hissedilir: hafif üs hızlı
+düşer (hata payı az), ağır üs yavaş düşer; ileride tek seferlik manevralar (enkazdan
+kaçış, yörünge değiştirme) kütleyle orantılı yakıt yakacak.
+
+Depodaki maddenin kütlesi şimdilik sayılmıyor (modüllerin yanında küçük).
+
+Denge: referans çözüm yine 265 tick. İticisiz üs artık tick 231'de düşüyor (önce 261):
+erken üs hafif olduğu için daha hızlı alçalıyor.
+
+---
+
+## 7. İnşaat kızağı ve inşaat bölgesi — Karar, uygulandı
+
+Gemiler üsse bağlı olarak, inşaat kızağında (`slipway`, ağır sınıf) yapılır
+(docs/07 §5.4). Kızağın önünde geniş bir boş alan gerekir:
+
+1. **Kızak üssün ucundadır.** Kondu anda **tam bir** komşusu olmalı. Bölge bu
+   komşunun **ters** yönüne bakar; yön modülde saklanır (`zone_dir`), sonradan
+   kızağın yanlarına modül eklenmesi onu değiştirmez.
+2. **Bölge:** kızağın hemen önünden başlar, bakış yönünde **20** hücre uzanır,
+   ona dik yönde **11** hücre genişliğindedir (kızağa ortalı). Ölçü veride:
+   `modules.json` → `build_zone: { width, length }`; en tek sayı olmalı.
+3. **Bölgeye hiçbir üs modülü konamaz** (tasarı olanlar dahil).
+4. Kızak, bölgesine bir modül düşüyorsa konamaz.
+5. **Birden çok kızak** kurulabilir; bölgeleri **çakışamaz**.
+6. Kızak sökülünce bölgesi boşalır. *(İleride: üzerinde gemi varken sökülemez.)*
+
+Gemi ızgarası üs ızgarasının yarısıdır: bölge 22×40 gemi hücresidir (docs/07 §5.4).
+
+Hatalar: `IN_BUILD_ZONE`, `SLIPWAY_EDGE`, `ZONE_BLOCKED`, `ZONE_OVERLAP`
+(`core/sim.gd` → `place_error`). Bölge sorguları: `build_zones()`,
+`zone_owner_at()`, `zone_rect()`. 3D görünümde bölge zeminde yarı saydam turuncu
+alan ve kesik çerçeve olarak çizilir; ızgara ve kamera sınırları bölgeyi de kapsar.
+
+---
+
+## 8. Hâlâ açık
 
 - [ ] Kanat uzunluğuna üst sınır (yapısal) gerekli mi?
 - [ ] Paneller ile radyatörler arasında yön kuralı (ör. paneller kuzey-güney,

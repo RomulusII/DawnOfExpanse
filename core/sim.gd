@@ -51,6 +51,8 @@ class StationModule extends RefCounted:
 	## Cevrim boyunca tutulan iskelenin modul id'si (0 = tutmuyor). Cevrim
 	## bitene kadar birakilmaz: yanasmis tanker kargonun yerini kapar.
 	var berth_id: int = 0
+	## Kizaksa insaat bolgesinin baktigi yon (konduğu anda tek komsunun tersi).
+	var zone_dir: String = ""
 
 	func is_built() -> bool:
 		return state >= ModuleState.IDLE
@@ -117,6 +119,8 @@ var heat_limited: bool = false
 ## Yorunge
 var altitude: int = 0
 var drag_per_tick: int = 0
+## Kurulu modullerin toplam kuru kutlesi (mili-kg).
+var station_mass: int = 0
 var sunlit: bool = true
 
 ## Zafer takibi
@@ -227,6 +231,8 @@ func _do_place(x: int, y: int, def_id: String) -> bool:
 	# Yeni modul once TASARIDIR. Malzeme ancak "Insa Et" dendikten ve fatura
 	# karsilandiktan sonra harcanir; boylece tasarlamak bedava, kurmak pahalidir.
 	m.state = ModuleState.PLANNED
+	if content.get_module(def_id).has_zone():
+		m.zone_dir = slipway_dir(x, y)
 	modules.append(m)
 	_grid[_key(m.x, m.y)] = m.id
 	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
@@ -242,10 +248,14 @@ enum PlaceError {
 	REQUIRES,          ## on kosul modulu yok
 	OCCUPIED,          ## hucre dolu
 	DETACHED,          ## usse bitisik degil
-	INCOMPATIBLE,      ## komsulardan biriyle yan yana gelemez (docs/08 §2)
+	INCOMPATIBLE,      ## hicbir komsusuna baglanamaz (docs/08 §2)
 	PRESSURE_DETACHED, ## basincli modul basincli govdeye bitismiyor
 	BLOCKS_FREE_SIDE,  ## komsunun son bos yanini kapatir (dok, itici, tahliye)
 	NO_FREE_SIDE,      ## kendisi bos yan isteyen modul, hucrenin bos yani yok
+	IN_BUILD_ZONE,     ## hucre bir kizagin insaat bolgesinde (docs/08 §7)
+	SLIPWAY_EDGE,      ## kizak tam bir komsuyla, ussun ucuna konur
+	ZONE_BLOCKED,      ## kizagin bolgesine bir modul dusuyor
+	ZONE_OVERLAP,      ## kizagin bolgesi baska bir kizagin bolgesiyle cakisiyor
 }
 
 ## Sokum reddinin sebebi.
@@ -264,8 +274,9 @@ func can_place(x: int, y: int, def_id: String) -> bool:
 
 
 ## Yerlesim kurallari (docs/05 bitisiklik + docs/08 siniflar):
-## hucre bos ve usse bitisik; yan yana gelen her cift izinli; basincli modul
-## basincli govdeye bitisik; bos yan isteyen modullerin bos yani korunur.
+## hucre bos ve en az bir komsuya BAGLANABILIR (izinsiz komsu yan yana durabilir
+## ama baglanmaz); basincli modul basincli govdeye baglanir; bos yan isteyen
+## modullerin bos yani korunur.
 func place_error(x: int, y: int, def_id: String) -> int:
 	var d := content.get_module(def_id)
 	if d == null or d.is_root:
@@ -276,10 +287,12 @@ func place_error(x: int, y: int, def_id: String) -> int:
 		return PlaceError.REQUIRES
 	if _grid.has(_key(x, y)):
 		return PlaceError.OCCUPIED
+	if zone_owner_at(x, y) != 0:
+		return PlaceError.IN_BUILD_ZONE
 	var near := neighbors_of(x, y)
 	if near.is_empty():
 		return PlaceError.DETACHED
-	if incompatible_neighbor(x, y, def_id) != 0:
+	if linked_neighbors(x, y, def_id).is_empty():
 		return PlaceError.INCOMPATIBLE
 	if d.pressurized:
 		var touches := false
@@ -294,16 +307,94 @@ func place_error(x: int, y: int, def_id: String) -> int:
 		var n := get_module(nid)
 		if content.get_module(n.def_id).needs_free_side and free_ports(nid).size() <= 1:
 			return PlaceError.BLOCKS_FREE_SIDE
+	if d.has_zone():
+		if near.size() != 1:
+			return PlaceError.SLIPWAY_EDGE
+		var r := zone_rect(x, y, slipway_dir(x, y), d)
+		for m in modules:
+			if _rect_has(r, m.x, m.y):
+				return PlaceError.ZONE_BLOCKED
+		for z in build_zones():
+			if _rects_overlap(r, z):
+				return PlaceError.ZONE_OVERLAP
 	return PlaceError.OK
 
 
-## Hucreye bu tip konursa yan yana gelemeyecegi ilk komsu (0 = yok).
+## Tek komsulu hucreye konan kizagin bolge yonu: komsunun tersi ("" = tek komsu yok).
+func slipway_dir(x: int, y: int) -> String:
+	var dirs: Array[String] = []
+	for dir in Fixed.DIRS:
+		if _grid.has(_key(x + Fixed.dir_delta_x(dir), y + Fixed.dir_delta_y(dir))):
+			dirs.append(dir)
+	if dirs.size() != 1:
+		return ""
+	return Fixed.dir_opposite(dirs[0])
+
+
+## Kizagin (x, y) ve yon dir icin insaat bolgesi: { x0, y0, x1, y1 } (uclar dahil).
+## Bolge kizagin hemen onunden baslar, boyu dir yonunde, eni ona dik ve ortalidir.
+func zone_rect(x: int, y: int, dir: String, d: ContentDb.ModuleDef) -> Dictionary:
+	var dx := Fixed.dir_delta_x(dir)
+	var dy := Fixed.dir_delta_y(dir)
+	var half := d.zone_width / 2
+	var ax := x + dx
+	var ay := y + dy
+	var bx := x + dx * d.zone_length
+	var by := y + dy * d.zone_length
+	# Dik eksende genislik: yon yataysa y'de, dikeyse x'te.
+	if dx != 0:
+		return { "x0": mini(ax, bx), "x1": maxi(ax, bx), "y0": y - half, "y1": y + half }
+	return { "x0": x - half, "x1": x + half, "y0": mini(ay, by), "y1": maxi(ay, by) }
+
+
+## Var olan (tasari dahil) butun kizaklarin bolgeleri, modul id sirasinda.
+## Her biri zone_rect sozlugu + "module": kizagin id'si.
+func build_zones() -> Array:
+	var out: Array = []
+	for m in modules:
+		if m.zone_dir == "":
+			continue
+		var r := zone_rect(m.x, m.y, m.zone_dir, content.get_module(m.def_id))
+		r["module"] = m.id
+		out.append(r)
+	return out
+
+
+## Hucre hangi kizagin insaat bolgesinde? (0 = hicbirinin)
+func zone_owner_at(x: int, y: int) -> int:
+	for z in build_zones():
+		if _rect_has(z, x, y):
+			return int(z["module"])
+	return 0
+
+
+static func _rect_has(r: Dictionary, x: int, y: int) -> bool:
+	return x >= int(r["x0"]) and x <= int(r["x1"]) and y >= int(r["y0"]) and y <= int(r["y1"])
+
+
+static func _rects_overlap(a: Dictionary, b: Dictionary) -> bool:
+	return int(a["x0"]) <= int(b["x1"]) and int(b["x0"]) <= int(a["x1"]) 		and int(a["y0"]) <= int(b["y1"]) and int(b["y0"]) <= int(a["y1"])
+
+
+## Hucreye bu tip konursa baglanamayacagi ilk komsu (0 = yok). Arayuz,
+## neden konamadigini anlatirken ornek olarak kullanir.
 func incompatible_neighbor(x: int, y: int, def_id: String) -> int:
 	var d := content.get_module(def_id)
 	for nid in neighbors_of(x, y):
 		if not content.can_link(d, content.get_module(get_module(nid).def_id)):
 			return nid
 	return 0
+
+
+## Hucreye bu tip konursa BAGLANACAGI komsular. Yan yana gelen ama izinsiz
+## cift baglanmaz: aralarinda ne tunel ne kafes olur, ortak hat da oradan gecmez.
+func linked_neighbors(x: int, y: int, def_id: String) -> Array[int]:
+	var d := content.get_module(def_id)
+	var out: Array[int] = []
+	for nid in neighbors_of(x, y):
+		if content.can_link(d, content.get_module(get_module(nid).def_id)):
+			out.append(nid)
+	return out
 
 
 ## Eski bicimle uyumluluk: komsunun verilen yonundeki hucreye konabilir mi?
@@ -367,7 +458,8 @@ func remove_error(module_id: int) -> int:
 	return RemoveError.OK
 
 
-## Kokten baslayip `gone` disindaki modullere ulasilabiliyor mu?
+## Kokten baslayip `gone` disindaki modullere BAGLANTILAR uzerinden ulasilabiliyor
+## mu? Yan yana ama izinsiz komsular baglanti sayilmaz.
 ## pressurized_only: yalnizca basincli moduller uzerinden yururluk; kalan her
 ## basincli modul kokun basincli govdesine bagli kalmali.
 func _stays_connected_without(gone: StationModule, pressurized_only: bool) -> bool:
@@ -384,6 +476,8 @@ func _stays_connected_without(gone: StationModule, pressurized_only: bool) -> bo
 		var c: StationModule = queue.pop_back()
 		for nid in neighbors_of(c.x, c.y):
 			if nid == gone.id or seen.has(nid):
+				continue
+			if not content.can_link(content.get_module(c.def_id), content.get_module(get_module(nid).def_id)):
 				continue
 			if pressurized_only and not content.get_module(get_module(nid).def_id).pressurized:
 				continue
@@ -574,6 +668,11 @@ func _recalc_station() -> void:
 	store_capacity.clear()
 	battery_capacity = 0
 	heat_capacity = 0
+	var mass := 0
+	for m in modules:
+		if m.is_built():
+			mass += content.get_module(m.def_id).mass
+	station_mass = maxi(mass, 1)
 	for m in modules:
 		if not m.is_built() or not m.enabled:
 			continue
@@ -861,16 +960,29 @@ func _consume_inputs(p: ContentDb.ProcessDef) -> void:
 		store[rid] = int(store.get(rid, 0)) - int(p.inputs[rid])
 
 
+## Referans kutle icin yazilmis bir irtifa degisimini gercek kutleye olcekler
+## (yuvarlayarak). Kutle iki yonde de ayni oranda etki ettigi icin irtifayi
+## korumanin yakit bedeli kutleden bagimsiz kalir; fizikte de boyledir.
+func _mass_scaled(meters_at_reference: int) -> int:
+	var ref := content.scenario.reference_mass
+	return Fixed.div_floor(meters_at_reference * ref + station_mass / 2, station_mass)
+
+
 ## Atmosferik surukleme LEO'ya ozgudur: istasyon irtifa kaybeder ve buyudukce
 ## (panel/radyator alani arttikca) daha hizli kaybeder. Iticiler bunu yakit
 ## yakarak telafi eder — urettigin sey ayni zamanda tukettigin sey olur.
 func _step_altitude() -> void:
 	var s := content.scenario
 	var area := s.base_drag
+	var mass := 0
 	for m in modules:
 		if m.is_built():
-			area += content.get_module(m.def_id).drag_area
-	drag_per_tick = s.drag_factor * area
+			var d := content.get_module(m.def_id)
+			area += d.drag_area
+			mass += d.mass
+	station_mass = maxi(mass, 1)
+	# Surukleme kuvveti alana, ondan dogan yavaslama kutleye baglidir.
+	drag_per_tick = _mass_scaled(s.drag_factor * area)
 	altitude = maxi(0, altitude - drag_per_tick)
 
 	for m in modules:
@@ -887,7 +999,8 @@ func _step_altitude() -> void:
 			_stall(m, StallReason.NO_FUEL)
 			continue
 		store[fuel] = int(store.get(fuel, 0)) - d.thrust_propellant
-		altitude += d.thrust_altitude
+		# Ayni itki agir istasyonu daha az yukseltir.
+		altitude += _mass_scaled(d.thrust_altitude)
 		m.state = ModuleState.RUNNING
 		m.stall_reason = StallReason.NONE
 
@@ -1030,6 +1143,7 @@ func clone() -> Sim:
 		n.running = m.running
 		n.enabled = m.enabled
 		n.berth_id = m.berth_id
+		n.zone_dir = m.zone_dir
 		c.modules.append(n)
 	c._grid = _grid.duplicate()
 	c._next_id = _next_id
@@ -1062,6 +1176,7 @@ func clone() -> Sim:
 	c.heat_limited = heat_limited
 	c.altitude = altitude
 	c.drag_per_tick = drag_per_tick
+	c.station_mass = station_mass
 	c.sunlit = sunlit
 	c.won = won
 	c.win_tick = win_tick
@@ -1089,6 +1204,8 @@ func fingerprint() -> String:
 	for m in modules:
 		parts.append("m%d:%s@%d,%d:%d:%d:%d" % [
 			m.id, m.def_id, m.x, m.y, m.state, m.build_progress, m.cycle_progress])
+		if m.zone_dir != "":
+			parts.append("z%d:%s" % [m.id, m.zone_dir])
 	var keys: Array = store.keys()
 	keys.sort()
 	for k in keys:

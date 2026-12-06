@@ -2,6 +2,7 @@
   "_aciklama": [
     "Şafak İstasyonu modul tanimlari. Tum miktarlar TAMSAYIDIR.",
     "  kutle: mili-kg (1 kg = 1000)   enerji: Wh   irtifa: metre   1 tick = 1 dakika",
+    "  mass: modulun kuru kutlesi, mili-kg (1 ton = 1000000).",
     "",
     "Yerlesim (docs/05, docs/08): ussun bir modulune bitisik bos hucreye modul",
     "konabilir; bitisik moduller kendiliginden baglidir. Port butcesi yoktur.",
@@ -13,13 +14,18 @@
     "butcesi, tek madde stogu. Elle kablolama yoktur.",
     "",
     "class: yerlesim sinifi (docs/08). basincli / kafes / agir / kucuk / kanat /",
-    "platform. Yan yana gelen HER cift izinli olmali (core/content.gd",
-    "PLACEMENT_LINKS); kanat yalnizca ayni tur kanada eklenir. Basincli moduller",
+    "platform. Yalnizca izinli ciftler baglanir (core/content.gd PLACEMENT_LINKS);",
+    "izinsiz komsu yan yana durabilir ama baglanmaz. Yeni modul en az bir",
+    "komsusuna baglanmali. Kanat yalnizca ayni tur kanada baglanir. Basincli moduller",
     "tek govde olusturur: yeni basincli modul bir basinclinin yanina konur ve",
     "govdeyi ikiye bolen basincli modul sokulemez. Yan yana iki basincli modul",
     "arasina tunel acilir; digerleri kafesle baglanir.",
     "",
-    "needs_free_side: en az bir yani hep bos kalmali (dok, itici, tahliye)."
+    "needs_free_side: en az bir yani hep bos kalmali (dok, itici, tahliye).",
+    "",
+    "build_zone: insaat kizagi. Kizak tek komsuyla ussun ucuna konur; komsunun",
+    "tersi yonunde width (tek sayi, ortali) x length hucrelik insaat bolgesi",
+    "ayrilir. Bolgeye us modulu konamaz, iki kizagin bolgesi cakisamaz (docs/08 §7)."
   ],
   "modules": [
     {
@@ -32,6 +38,7 @@
       "is_root": true,
       "starts_built": true,
       "build_ticks": 0,
+      "mass": 20000000,
       "max_instances": 1,
       "power_use": 200,
       "heat_out": 200,
@@ -52,6 +59,7 @@
       "starts_built": true,
       "berths": 1,
       "build_ticks": 10,
+      "mass": 8000000,
       "max_instances": 4,
       "power_use": 50,
       "heat_out": 40,
@@ -66,6 +74,7 @@
       "category": "structure",
       "description": "Ucuz kafes eleman: üssü uzatır, sıcak ya da tehlikeli modülleri gövdeden uzak tutar.",
       "build_ticks": 4,
+      "mass": 4000000,
       "drag_area": 2,
       "cost": { "struct": 8 }
     },
@@ -77,6 +86,7 @@
       "category": "storage",
       "description": "Yapı taşı kapasitesi. Büyük parti sipariş vermek istiyorsan önce yer açman gerekir.",
       "build_ticks": 6,
+      "mass": 6000000,
       "drag_area": 2,
       "storage": { "struct": 150, "mech": 80, "elec": 80 },
       "cost": { "struct": 8, "mech": 1 }
@@ -89,6 +99,7 @@
       "category": "power",
       "description": "150 kW. Gölgede sıfır üretir — yörüngenin 35 dakikası gölgededir.",
       "build_ticks": 5,
+      "mass": 1500000,
       "power_solar": 2500,
       "drag_area": 6,
       "cost": { "struct": 6, "elec": 2 }
@@ -101,6 +112,7 @@
       "category": "power",
       "description": "Gölge dönemini karşılar. Panelsiz enerji olmaz, bataryasız süreklilik olmaz.",
       "build_ticks": 6,
+      "mass": 1000000,
       "battery_capacity": 120000,
       "battery_rate": 8000,
       "heat_out": 30,
@@ -115,6 +127,7 @@
       "category": "thermal",
       "description": "Vakumda ısı yalnızca ışımayla atılır. Yüzey yetmezse süreçler durur.",
       "build_ticks": 5,
+      "mass": 1000000,
       "heat_reject": 2000,
       "drag_area": 5,
       "cost": { "struct": 8, "mech": 1 }
@@ -126,6 +139,7 @@
       "short_name": "Su Tankı",
       "category": "storage",
       "build_ticks": 6,
+      "mass": 3000000,
       "drag_area": 2,
       "storage": { "water": 120000 },
       "cost": { "struct": 6, "mech": 1 }
@@ -138,6 +152,7 @@
       "category": "storage",
       "description": "Yüksek basınçlı O2 ve H2. Kapasite dolarsa elektrolizör geri basınçla durur.",
       "build_ticks": 6,
+      "mass": 3000000,
       "drag_area": 2,
       "storage": { "o2": 16000, "h2": 10000 },
       "cost": { "struct": 6, "mech": 2, "elec": 1 }
@@ -150,6 +165,7 @@
       "category": "storage",
       "description": "Sıvı itki yakıtı. Soğutma sürekli enerji yer.",
       "build_ticks": 8,
+      "mass": 4000000,
       "power_use": 100,
       "heat_out": 100,
       "drag_area": 2,
@@ -164,6 +180,7 @@
       "category": "process",
       "description": "9 kg su -> 1 kg H2 + 8 kg O2. ~50 kWh/kg H2 gerçek değerdir. Çok ısı üretir.",
       "build_ticks": 20,
+      "mass": 5000000,
       "heat_out": 50,
       "drag_area": 2,
       "cost": { "struct": 8, "mech": 6, "elec": 4 },
@@ -183,6 +200,7 @@
       "category": "process",
       "description": "LOX/LH2 motorları 6:1 karışım ister; elektroliz 8:1 verir. Fazla O2 KALIR.",
       "build_ticks": 20,
+      "mass": 6000000,
       "heat_out": 40,
       "drag_area": 2,
       "cost": { "struct": 8, "mech": 6, "elec": 4 },
@@ -203,6 +221,7 @@
       "category": "sink",
       "description": "Fazla O2 için geçici çözüm. İleride: satış, yaşam desteği, karbotermal girdi.",
       "build_ticks": 4,
+      "mass": 500000,
       "drag_area": 1,
       "cost": { "struct": 2, "mech": 1 },
       "process": {
@@ -221,6 +240,7 @@
       "category": "trade",
       "description": "Fazla O2'yi tahliye etmek yerine tankere satar. Geliri semboliktir — bunun icin ayri liman kurmaya degmez.",
       "build_ticks": 6,
+      "mass": 1000000,
       "power_use": 60,
       "heat_out": 40,
       "drag_area": 1,
@@ -243,6 +263,7 @@
       "category": "propulsion",
       "description": "LEO'da sürükleme vardır. İrtifayı korumak yakıt yakar — ürettiğini tüketirsin.",
       "build_ticks": 8,
+      "mass": 1500000,
       "power_use": 20,
       "drag_area": 1,
       "thrust_propellant": 100,
@@ -257,6 +278,7 @@
       "category": "trade",
       "description": "Yanaşan araca yakıt satar. Marj incedir: kâr, elektroliz zincirine yaptığın yatırımın uzun vadeli geri dönüşüdür.",
       "build_ticks": 8,
+      "mass": 6000000,
       "power_use": 40,
       "heat_out": 30,
       "drag_area": 1,
@@ -280,6 +302,7 @@
       "description": "Müşteri yükünü hedef yörüngeye taşır. Yalnızca montaj tezgâhında kurulur; her görev uzun sürer ve çok yakıt yakar.",
       "requires_module": "assembler",
       "build_ticks": 20,
+      "mass": 10000000,
       "power_use": 40,
       "heat_out": 30,
       "drag_area": 3,
@@ -302,11 +325,27 @@
       "category": "industry",
       "description": "Aynı anda yürütülebilen inşaat sayısını artırır. Römorkör yalnızca burada kurulur.",
       "build_ticks": 12,
+      "mass": 6000000,
       "power_use": 150,
       "heat_out": 100,
       "drag_area": 2,
       "build_slots": 1,
       "cost": { "struct": 10, "mech": 5, "elec": 5 }
+    },
+    {
+      "id": "slipway",
+      "class": "agir",
+      "display_name": "İnşaat Kızağı",
+      "short_name": "Kızak",
+      "category": "industry",
+      "description": "Gemi inşasının bağlantı noktası. Üssün ucuna tek komşuyla takılır; önünde 11×20 hücrelik inşaat bölgesi ayrılır ve bölgeye üs modülü konamaz.",
+      "build_ticks": 10,
+      "mass": 5000000,
+      "power_use": 20,
+      "heat_out": 10,
+      "drag_area": 2,
+      "build_zone": { "width": 11, "length": 20 },
+      "cost": { "struct": 14, "mech": 6, "elec": 2 }
     }
   ]
 }

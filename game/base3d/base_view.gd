@@ -46,10 +46,15 @@ var _grid: MeshInstance3D
 var _valid: MultiMeshInstance3D
 var _hover: MeshInstance3D
 var _marks_root: Node3D
+var _zones_root: Node3D
+var _zones: Array = []               ## Sim.build_zones() sozlukleri
 
 var _ghost_mats: Dictionary = {}
 var _cell_mats: Dictionary = {}
 var _pressurized: Dictionary = {}    ## def_id -> bool
+## (def_a, def_b) -> bool: iki tip birbirine baglanir mi? Yan yana ama
+## baglanmayan ciftlerin arasina tunel ya da kafes cizilmez.
+var _linkable: Callable = Callable()
 var _bounds := Rect2i(0, 0, 1, 1)
 
 var _daylight := 1.0
@@ -66,8 +71,9 @@ var _rotating := false
 var _pinch: Dictionary = {}
 
 
-func setup(pressurized_by_def: Dictionary) -> void:
+func setup(pressurized_by_def: Dictionary, linkable: Callable = Callable()) -> void:
 	_pressurized = pressurized_by_def
+	_linkable = linkable
 
 
 func _ready() -> void:
@@ -143,6 +149,9 @@ func _build_world() -> void:
 	add_child(_links_root)
 	_marks_root = Node3D.new()
 	add_child(_marks_root)
+	_zones_root = Node3D.new()
+	_zones_root.name = "InsaatBolgeleri"
+	add_child(_zones_root)
 
 	_grid = MeshInstance3D.new()
 	_grid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -240,6 +249,10 @@ func show_layout(entries: Array) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_mark_cell(cell, look)
 		_modules_root.add_child(mi)
+	for z in _zones:
+		var zr := Rect2i(int(z["x0"]), int(z["y0"]), int(z["x1"]) - int(z["x0"]) + 1, int(z["y1"]) - int(z["y0"]) + 1)
+		b = zr if first else b.merge(zr)
+		first = false
 	_bounds = b
 
 	# Baglantilar: her komsu cift icin bir kez (dogu ve guney komsusu).
@@ -250,6 +263,8 @@ func show_layout(entries: Array) -> void:
 			if not at.has(other):
 				continue
 			var o: Dictionary = at[other]
+			if _linkable.is_valid() and not _linkable.call(String(e["def"]), String(o["def"])):
+				continue
 			var look := _link_look(int(e["look"]), int(o["look"]))
 			if look < 0:
 				continue
@@ -318,6 +333,47 @@ func _mark_cell(cell: Vector2i, look: int) -> void:
 	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	q.position = cell_to_world(cell) + Vector3(0, 0.03, 0)
 	_marks_root.add_child(q)
+
+
+## Insaat kizaklarinin bolgeleri (docs/08 §7): zeminde yari saydam alan ve
+## kesik cerceve. Bir sonraki show_layout cagrisindan once verilir; bolgeler
+## izgara ve kamera sinirlarina da katilir.
+func set_zones(zones: Array) -> void:
+	_zones = zones
+	for c in _zones_root.get_children():
+		c.queue_free()
+	for z in zones:
+		var x0 := int(z["x0"])
+		var y0 := int(z["y0"])
+		var x1 := int(z["x1"])
+		var y1 := int(z["y1"])
+		var lo := cell_to_world(Vector2i(x0, y0)) - Vector3(CELL * 0.5, 0, CELL * 0.5)
+		var hi := cell_to_world(Vector2i(x1, y1)) + Vector3(CELL * 0.5, 0, CELL * 0.5)
+		var q := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(hi.x - lo.x, hi.z - lo.z)
+		q.mesh = pm
+		q.material_override = _flat_mat(Color(1.0, 0.62, 0.18, 0.10))
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q.position = (lo + hi) * 0.5 + Vector3(0, 0.01, 0)
+		_zones_root.add_child(q)
+		# Cerceve: kesik cizgi, 2 m dolu / 2 m bos.
+		var im := ImmediateMesh.new()
+		im.surface_begin(Mesh.PRIMITIVE_LINES, _flat_mat(Color(1.0, 0.66, 0.25, 0.75)))
+		var corners := [Vector3(lo.x, 0.04, lo.z), Vector3(hi.x, 0.04, lo.z),
+			Vector3(hi.x, 0.04, hi.z), Vector3(lo.x, 0.04, hi.z)]
+		for i in 4:
+			var a: Vector3 = corners[i]
+			var e: Vector3 = corners[(i + 1) % 4]
+			var n := int(a.distance_to(e) / 4.0)
+			for k in n:
+				im.surface_add_vertex(a.lerp(e, float(k) / n))
+				im.surface_add_vertex(a.lerp(e, (k + 0.5) / n))
+		im.surface_end()
+		var frame := MeshInstance3D.new()
+		frame.mesh = im
+		frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_zones_root.add_child(frame)
 
 
 ## Tasarim modunda taslak konabilecek hucreler (silik yesil).

@@ -240,17 +240,38 @@ Ayrı ayrı tabloya yazılmadı.
 - Satmak para getirir ama rakibi hızlandırır: stratejik bedel kendiliğinden doğar.
 - Aday: bir bilimi bilen şirket sayısı arttıkça fiyat düşer.
 
-### 5.4 İnşaat gemisi
+### 5.4 İnşaat: römorkör, montaj limanı, inşaat kızağı
 
-- Gemiler ve üs dışındaki bütün büyük yapılar (güneş uydusu düğümü, gigavat
-  santral, otel istasyonu, Dyson sürüsü) **inşaat gemisiyle** kurulur.
-- İlk inşaat gemisi Dünya'dan **kontratla** gelir (kısır döngüyü kırar).
-- Üste bir **montaj limanı** modülü olur; inşaat gemisi orada yanaşıp malzeme
-  yükler. Montaj limanının bir yanı hep boş kalır (docs/08 §3.4).
-- Üssün çevresinde birkaç **sabit inşaat alanı** vardır; yakın alan kısa sefer
-  demektir ama alan sayısı sınırlıdır. Gemi tasarımı bu alanda yapılır.
-- Simülasyonda: sefer sayısı = malzeme ÷ ambar kapasitesi, sefer süresi =
-  mesafe. İnşaat süresi inşaat gemisinin tasarımından kendiliğinden çıkar.
+- **İnşaat gemisi = römorkör.** Mevcut `tug` modülü genişletilir; ayrı bir araç
+  türü açılmaz. İlk römorkör Dünya'dan **kontratla**, standart model olarak gelir;
+  sonra oyuncu kendi römorkörünü tasarlayabilir.
+- Römorkörü tanımlayan değerler: **ambar kapasitesi**, **itki** (sefer süresi),
+  **robot kol sayısı** (montaj hızı). **Her sefer yakıt yer.**
+- **Montaj limanı:** ayrı, basınçsız bir modül. Römorkör burada yanaşır ve
+  malzemeyi üssün ortak deposundan yükler (Dünya → docking → depo → montaj limanı).
+- **İnşaat kızağı:** ayrı bir modül; üsse bağlı **bağlantı (mount) noktası**. Gemi
+  kızağın dış yanında, üsse bağlı olarak inşa edilir — böylece gemiyi yörüngede
+  tutmak için ayrı motor gerekmez.
+  - İnşaat boyunca biten her gemi modülü üssün **sürükleme alanına ve kütlesine**
+    eklenir: üs daha çok yakıt yakar (docs/08 §6).
+  - Gemi bitince kızak bağlantıyı koparır, gemi kendi motoruyla ayrılır; üsteki ek
+    yük kalkar.
+  - Römorkör malzemeyi montaj limanından kızağa taşır; sefer süresi iki modül
+    arasındaki ızgara mesafesine bağlıdır. Montaj limanını kızağa yakın koymak
+    inşaatı hızlandırır.
+  - **İnşaat bölgesi** (uygulandı, docs/08 §7): kızak üssün ucuna tek komşuyla
+    takılır; önünde 11×20 hücrelik bölge ayrılır. Bölgeye üs modülü konamaz,
+    birden çok kızak kurulabilir ama bölgeleri çakışamaz.
+- **Gemi ızgarası = üs ızgarasının yarısı.** Bir üs hücresi 2×2 gemi hücresidir
+  (Space Engineers'taki küçük/büyük ızgara gibi). Gemi parçaları (motor, tank, alet
+  bölmesi, kol) istasyon modüllerinden küçüktür; aynı ızgarada gemi ya devasa ya da
+  tek hücrelik olurdu. Tam yarı ölçek iki ızgarayı üst üste hizalar: bölge üs
+  hücreleriyle (11×20 → 22×40 gemi hücresi), gemi küçük hücrelerle tanımlanır.
+  Gemi parçalarının kendi sınıfları ve bağlantı tablosu olur; yerleşim mantığı
+  (bağlanabilirlik, bir yanı boş kalması gereken motor ağzı, sökme kuralları)
+  üstekiyle aynıdır ve kod paylaşılır. Henüz uygulanmadı.
+- Kendi itkisi olacak büyük yapılar (otel istasyonu, güneş uydusu düğümü) üs
+  dışındaki serbest inşaat alanlarında kurulur; römorkör oraya uzun seferler yapar.
 - Gidip gelme, kargo ve kaynak animasyonları yalnızca sunum katmanındadır.
 - Üs modüllerinin inşaatı şimdilik bugünkü gibi kalır.
 

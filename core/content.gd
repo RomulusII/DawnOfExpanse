@@ -48,6 +48,16 @@ class ModuleDef extends RefCounted:
 	## tahliyesi (disari puskurtur). Bu modulun son bos yanina modul konamaz.
 	var needs_free_side: bool = false
 
+	## Insaat bolgesi (docs/08 §7): kizak tek komsuyla usse takilir; komsunun
+	## TERS yonunde zone_width (tek sayi, kizaga ortali) x zone_length hucrelik
+	## alan ayrilir. Bolgeye hicbir us modulu konamaz, bolgeler cakisamaz.
+	## 0 = bolgesi yok.
+	var zone_width: int = 0
+	var zone_length: int = 0
+
+	func has_zone() -> bool:
+		return zone_length > 0
+
 	var build_ticks: int = 0
 	var max_instances: int = -1      ## -1 = sinirsiz
 	var is_root: bool = false        ## oyun bu modulle basliyor mu
@@ -83,6 +93,12 @@ class ModuleDef extends RefCounted:
 
 	var build_slots: int = 0         ## tersane kapasitesine katkisi
 	var drag_area: int = 0           ## atmosferik surukleme katkisi
+	## Kuru kutle (mili-kg). Istasyonun kutlesi kurulu modullerin toplamidir:
+	## surukleme agir istasyonu daha az yavaslatir, itici de agir istasyonu
+	## daha az yukseltir. Irtifayi korumanin yakit bedeli bu yuzden kutleye
+	## degil surukleme alanina baglidir; kutle tek seferlik manevralarda ve
+	## dusus hizinda (hata payi) hissedilir.
+	var mass: int = 0
 
 	## Itici: irtifa dusunce yakit yakip yukselttir.
 	var thrust_propellant: int = 0   ## tick basina harcanan itki yakiti
@@ -133,6 +149,9 @@ class Scenario extends RefCounted:
 	var drag_factor: int = 0         ## surukleme = drag_factor * (taban + alan)
 	var base_drag: int = 0
 	var thrust_setpoint: int = 0     ## iticiler bu irtifanin altinda calisir
+	## Surukleme ve itici degerleri bu kutledeki (mili-kg) bir istasyon icin
+	## yazilmistir; gercek kutleyle ters orantili olceklenir.
+	var reference_mass: int = 0
 	var start_store: Dictionary = {} ## kaynak_id -> baslangic miktari
 	var victory: Victory = Victory.new()
 
@@ -194,7 +213,7 @@ func get_module(id: String) -> ModuleDef:
 ## Yerlesim siniflari (docs/08 §1). Siralama yalnizca belge ve hata mesaji icin.
 const PLACEMENT_CLASSES: Array[String] = ["basincli", "kafes", "agir", "kucuk", "kanat", "platform"]
 
-## Yan yana gelebilen sinif ciftleri (docs/08 §2). Simetriktir; her cift bir
+## Birbirine baglanabilen sinif ciftleri (docs/08 §2). Simetriktir; her cift bir
 ## kez yazilir. "kanat" ile "kanat" ayrica AYNI TUR olmalidir (panel yalnizca
 ## panele, radyator yalnizca radyatore).
 const PLACEMENT_LINKS: Array = [
@@ -206,8 +225,8 @@ const PLACEMENT_LINKS: Array = [
 ]
 
 
-## Iki modul tipi yan yana gelebilir mi? Kesin komsuluk kurali: yan yana gelen
-## HER cift izinli olmali (docs/08 §3).
+## Iki modul tipi birbirine BAGLANABILIR mi? Izinsiz cift yan yana durabilir
+## ama aralarinda baglanti olmaz (docs/08 §3).
 func can_link(a: ModuleDef, b: ModuleDef) -> bool:
 	if a == null or b == null:
 		return false
@@ -243,10 +262,16 @@ func validate() -> Array[String]:
 			errors.append("%s: tanimsiz on kosul modulu '%s'" % [mid, m.requires_module])
 		if m.build_ticks < 0:
 			errors.append("%s: build_ticks negatif olamaz" % mid)
+		if m.mass <= 0:
+			errors.append("%s: kutle pozitif olmali" % mid)
 		if not PLACEMENT_CLASSES.has(m.placement_class):
 			errors.append("%s: gecersiz yerlesim sinifi '%s'" % [mid, m.placement_class])
 		if m.is_root and m.placement_class != "basincli":
 			errors.append("%s: kok modul basincli olmali (basincli govdenin koku)" % mid)
+		if m.zone_length < 0 or m.zone_width < 0 or (m.zone_length > 0) != (m.zone_width > 0):
+			errors.append("%s: insaat bolgesinin eni ve boyu birlikte pozitif olmali" % mid)
+		elif m.zone_width > 0 and m.zone_width % 2 == 0:
+			errors.append("%s: insaat bolgesinin eni tek sayi olmali (kizaga ortali)" % mid)
 		for rid in m.storage.keys():
 			if not resources.has(rid):
 				errors.append("%s: tanimsiz depo kaynagi '%s'" % [mid, rid])
@@ -267,6 +292,8 @@ func validate() -> Array[String]:
 					errors.append("%s: tanimsiz cikti kaynagi '%s'" % [mid, rid])
 	if roots != 1:
 		errors.append("tam olarak bir kok modul gerekir, %d bulundu" % roots)
+	if scenario.reference_mass <= 0:
+		errors.append("senaryo: reference_mass pozitif olmali")
 	if scenario.victory.resource != "" and not resources.has(scenario.victory.resource):
 		errors.append("senaryo: tanimsiz zafer kaynagi '%s'" % scenario.victory.resource)
 	for rid in scenario.start_store.keys():
