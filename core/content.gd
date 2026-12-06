@@ -224,12 +224,19 @@ const PLACEMENT_LINKS: Array = [
 	["kanat", "kanat"],
 ]
 
+## Sinif tablosunda izinsiz olsa da AYNI TURDEN bir komsuya baglanabilen
+## moduller (docs/08 §2). Batarya kucuk siniftadir ve kucuk-kucuk izinsizdir;
+## ama bataryalar yan yana dizilip bir batarya bankasi olusturabilir.
+const SAME_TYPE_LINKS: Array[String] = ["battery"]
+
 
 ## Iki modul tipi birbirine BAGLANABILIR mi? Izinsiz cift yan yana durabilir
 ## ama aralarinda baglanti olmaz (docs/08 §3).
 func can_link(a: ModuleDef, b: ModuleDef) -> bool:
 	if a == null or b == null:
 		return false
+	if a.id == b.id and SAME_TYPE_LINKS.has(a.id):
+		return true
 	for pair in PLACEMENT_LINKS:
 		if (pair[0] == a.placement_class and pair[1] == b.placement_class) \
 				or (pair[0] == b.placement_class and pair[1] == a.placement_class):

@@ -176,6 +176,13 @@ func _test_placement_classes() -> void:
 	# tezgaha baglanarak konur; kontrolle arasinda baglanti olmaz.
 	eq(sim.place_error(0, 1, "tank_water"), Sim.PlaceError.OK, "izinsiz komsulukla birlikte baglanabilen tank konamadi")
 	eq(sim.place_error(-1, -1, "docking"), Sim.PlaceError.OK, "basincli govdeye ikinci dok konamadi")
+	# Batarya bankasi: kucuk-kucuk izinsiz, ama batarya bataryaya baglanir.
+	# (-1,2) hucresinin tek dolu komsusu (-1,1)'deki batarya.
+	check(db.can_link(db.get_module("battery"), db.get_module("battery")), "batarya bataryaya baglanmiyor")
+	check(not db.can_link(db.get_module("battery"), db.get_module("o2_transfer")), "batarya baska kucuk module baglandi")
+	check(not db.can_link(db.get_module("o2_transfer"), db.get_module("o2_transfer")), "ayni tur kucuk istisnasi bataryadan tasti")
+	eq(sim.place_error(-1, 2, "o2_transfer"), Sim.PlaceError.INCOMPATIBLE, "O2 transferi yalnizca bataryaya bitisik kondu")
+	eq(sim.place_error(-1, 2, "battery"), Sim.PlaceError.OK, "bataryanin yanina batarya konamadi")
 	# Elektroliz ve yakit isleme artik basincsiz (agir sinif).
 	check(not db.get_module("electrolyzer").pressurized, "elektroliz hala basincli")
 	check(not db.get_module("propellant_plant").pressurized, "yakit isleme hala basincli")

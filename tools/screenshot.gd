@@ -41,12 +41,13 @@ func _initialize() -> void:
 	main = (load("res://game/main.tscn") as PackedScene).instantiate()
 	main.persist = false    # oyuncunun kayitlarini ne okur ne yazar
 	root.add_child(main)
-	if not main_menu:
-		main._on_continue_pressed()
 
 
 func _process(_delta: float) -> bool:
 	frame += 1
+	# _ready ilk karede calisir; ana menu ondan once kapatilamaz.
+	if frame == 1 and not main_menu:
+		main._on_continue_pressed()
 	if frame == 3 and populate:
 		# Referans cozumu kurup uretime kadar isletir: dolu bir istasyonun
 		# ekranda nasil gorundugunu kontrol etmek icin.

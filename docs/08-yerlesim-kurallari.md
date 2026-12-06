@@ -48,13 +48,16 @@ Birbirine bağlanabilen sınıf çiftleri (`core/content.gd` → `PLACEMENT_LINK
 | **basınçlı** | ✓ tünel | ✓ | ✗ | ✗ | ✗ | ✓ |
 | **kafes** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **ağır** | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ |
-| **küçük** | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ |
+| **küçük** | ✗ | ✓ | ✓ | yalnızca batarya–batarya | ✗ | ✗ |
 | **kanat** | ✗ | ✓ | ✗ | ✗ | aynı tür | ✗ |
 | **platform** | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ |
 
 - Omurga her şeyle bağlanır; basınçlı gövde ile dış ekipman arasındaki geçiş odur.
 - Ağır ekipman hafif ekipmana (kanatlara) bağlanmaz.
 - Panele yalnızca panel, radyatöre yalnızca radyatör eklenir.
+- Küçük ekipman birbirine bağlanmaz; tek istisna batarya: bataryalar yan yana dizilip
+  batarya bankası olur (`core/content.gd` → `SAME_TYPE_LINKS`, 2026-12). İtici, tahliye
+  ve O₂ transferi yine yalnızca kafese ya da ağır ekipmana takılır.
 - Dış platformlar basınçlı modüle doğrudan takılabilir (Kibo'nun dış platformu gibi).
 
 ---
