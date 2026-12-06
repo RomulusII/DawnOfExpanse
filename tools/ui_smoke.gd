@@ -210,7 +210,8 @@ func _drive() -> void:
 	_check(sim.amount_of("struct") > arrived_struct, "siparis transit sonunda inmedi")
 
 	# 11) Hiz: duraklat / 1x / 2x / 4x — duraklatmak tick'i (skor saatini) durdurur.
-	_check(main.TICK_RATES.size() == 4 and main.TICK_RATES[0] == 0, "hiz secenekleri duraklat/1x/2x/4x degil")
+	_check(main.TICK_RATES == [0, 2, 4, 8, 32, 128], "hiz secenekleri duraklat/1x/2x/4x/16x/64x degil")
+	_check(main._speed_buttons.size() == main.TICK_RATES.size(), "her hiz icin dugme yok")
 
 	# 12) Izleme modunda module dokunmak bilgi panelini acar.
 	main._on_cell_tapped(Vector2i(0, 0))

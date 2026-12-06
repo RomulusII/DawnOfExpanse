@@ -13,10 +13,11 @@ extends Node
 ##   "buraya takilir mi" sorusunu kurallarin tek sahibi olan core/ cevaplar.
 ##   Kabulde taslak eylemleri gercek kosuya aynen uygulanir ve insaat baslar.
 
-## Duraklat / 1x / 2x / 4x  (tick / saniye). Duraklatmak skor saatini de durdurur:
-## skor = tick sayisi ve tick yalnizca simulasyon ilerlerken artar.
-const TICK_RATES := [0, 2, 4, 8]
-const SPEED_LABELS := ["II", "1×", "2×", "4×"]
+## Duraklat / 1x / 2x / 4x / 16x / 64x  (tick / saniye). Duraklatmak skor saatini de
+## durdurur: skor = tick sayisi ve tick yalnizca simulasyon ilerlerken artar.
+## 16x ve 64x uzun kampanya icin (docs/05 B1, D3): 64x'te bir oyun gunu ~11 sn.
+const TICK_RATES := [0, 2, 4, 8, 32, 128]
+const SPEED_LABELS := ["II", "1×", "2×", "4×", "16×", "64×"]
 ## Otomatik kayit araligi (gercek saniye, 5 dk). Elle kayit yoktur; ayrica
 ## tasarim modundan cikarken, ana menuye donerken, uygulama arka plana gecince
 ## ya da kapatilirken kaydedilir: mobilde oyunu cogunlukla isletim sistemi kapatir.

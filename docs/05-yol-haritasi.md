@@ -18,6 +18,10 @@
 | D6 | Skor | **Tek skor**: oyunun başından zafere kadar geçen süre. |
 | D7 | Seed | Seed **asteroid bileşimini** değiştirir (aday; ayrıntı 2. perdede). |
 | D8 | Ay | Yatırım **tek seferlik**; fırsat penceresi açıldıktan sonra geç kalan **daha pahalı** öder. |
+| D9 | Hızlar (2026-12) | Duraklat / 1× / 2× / 4× / **16× / 64×** (saniyede 0/2/4/8/32/128 tick). Üst sınır 64×. |
+| D10 | İlk varış noktası (2026-12) | Şafak'tan sonra haritadaki ilk hedef **Ay**. |
+| D11 | Mobil geçiş (2026-12) | Haritada istasyona dokunmak ızgarasını açar; köşedeki "Harita" düğmesi geri götürür. Ekranda her an tek görünüm. |
+| D12 | Sıra (2026-12) | B1, sonra çok istasyon bloğu: B3 → B4 → B6 → B5. |
 
 ### D5'in düzelttiği şey
 
@@ -111,7 +115,7 @@ görüldüğünde.
 - [ ] **A3** docs/03 §7 denge tablosu güncel değil (ör. "tek radyatör" artık kazanıyor).
 
 ### B. Altyapı — 2. perdenin ön koşulu
-- [ ] **B1** Hız çarpanları (16x / 64x).
+- [x] **B1** Hız çarpanları (16x / 64x).
 - [x] **B2** Kayıt/yükleme (§3).
 - [ ] **B3** Sim'de birden fazla istasyon (her biri ayrı ızgara).
 - [ ] **B4** Delta-v haritası: istasyonlar arası hat, yakıt + gecikme (`SimEdge.delay` hazır).
@@ -141,5 +145,5 @@ görüldüğünde.
 
 - [x] Kayıt: saf replay mi, checkpoint melezi mi? → ikisi birden (§3)
 - [ ] Zafer eşiği: hangi 3. seviye kaynak, ne miktar, kaç tick?
-- [ ] Hız çarpanlarının üst sınırı.
+- [x] Hız çarpanlarının üst sınırı. → 64× (D9)
 - [ ] Seed asteroid bileşiminden başka neyi değiştirir?
