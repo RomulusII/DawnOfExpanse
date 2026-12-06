@@ -148,7 +148,7 @@ kredi harcar, transit süresi sonunda doka iner, oradan ortak stoğa boşalır.
 
 Üç tavan birden vardır:
 
-- **Para** — sabit bütçe. Referans koşu 130.000 ₢'nin 110.400'ünü harcar.
+- **Para** — sabit bütçe. Referans koşu 195.000 ₢'nin 110.400'ünü harcar (2026-12: bütçe 130.000'den %50 arttı).
 - **Depo** — sığmayan kargo dokta bekler ve o **liman kilitlenir**; arkadaki
   siparişler de inemez. Depo kapasitesi bir sayı değil, zamanlama problemidir.
 - **Roket** — bir sevkiyatın taşıma kapasitesi sınırlıdır (`max_payload`).
