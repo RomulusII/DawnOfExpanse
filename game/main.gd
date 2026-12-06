@@ -37,6 +37,42 @@ const C_DIM := Color(0.62, 0.68, 0.76)
 const C_WARN := Color(1.0, 0.55, 0.47)
 const C_OK := Color(0.5, 0.89, 0.66)
 
+## Tasarim paleti: moduller gruplara ayrilir, her grup kendi minik menusunde
+## listelenir. Grup, verideki `category` alanindan turetilir; yeni bir kategori
+## eklenirse buraya baglanana kadar ilk gruba duser. Semboller DejaVu Sans'ta
+## bulunmali (web'de sistem fontu yok; bkz. _ui_font).
+const PALETTE_GROUPS := [
+	{ "id": "build", "title": "Yapı", "symbol": "⌂",
+		"categories": ["structure", "logistics", "propulsion", "industry"] },
+	{ "id": "energy", "title": "Enerji", "symbol": "⚡", "categories": ["power", "thermal"] },
+	{ "id": "storage", "title": "Depo", "symbol": "⛁", "categories": ["storage"] },
+	{ "id": "process", "title": "Üretim", "symbol": "⚙", "categories": ["process", "sink"] },
+	{ "id": "trade", "title": "Ticaret", "symbol": "₢", "categories": ["trade", "service"] },
+]
+const REMOVE_SYMBOL := "⊖"
+const MODULE_SYMBOLS := {
+	"control": "◉",
+	"truss": "╬",
+	"docking": "⚓",
+	"thruster": "➤",
+	"assembler": "⚒",
+	"slipway": "⬚",
+	"solar": "☀",
+	"battery": "▮",
+	"radiator": "♨",
+	"warehouse": "▣",
+	"tank_water": "≈",
+	"tank_gas": "◌",
+	"tank_cryo": "❄",
+	"electrolyzer": "⚗",
+	"propellant_plant": "⊕",
+	"o2_vent": "☁",
+	"o2_transfer": "⇄",
+	"fuel_depot": "⇶",
+	"tug": "☄",
+}
+const MENU_WIDTH := 560
+
 var content: ContentDb
 var sim: Sim
 var replay: Replay
@@ -94,7 +130,14 @@ var _design_bill: Label
 var _undo_button: Button
 var _redo_button: Button
 var _palette: HBoxContainer
-var _palette_buttons: Dictionary = {}
+var _palette_buttons: Dictionary = {}     ## arac ("remove" ya da modul id) -> menu satiri
+var _group_buttons: Dictionary = {}       ## grup id -> palet dugmesi
+var _group_menus: Dictionary = {}         ## grup id -> minik menu paneli
+var _group_members: Dictionary = {}       ## grup id -> Array[modul id], veri sirasiyla
+var _group_choice: Dictionary = {}        ## grup id -> o grupta en son secilen modul
+var _menu_shade: Control                  ## acik menunun disina dokunusu yakalar
+var _open_group := ""
+var _menu_counts: Dictionary = {}         ## modul id -> menu satirindaki sayi etiketi
 var _speed_before_design := 0        ## tasarimdan cikinca geri gelen hiz
 
 var _confirm: Control                ## evet/hayir onayi (tasarimi at, kayit yukle)
@@ -394,19 +437,246 @@ func _build_design_bar() -> Control:
 	_design_bill = _label(FONT_SMALL, C_DIM)
 	_design_bill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	db.add_child(_design_bill)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 190)
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	db.add_child(scroll)
+	# Palet: Sok + her grup icin bir dugme. Grup dugmesi kendi minik menusunu
+	# acar; menu satirinda sembol, ad ve fatura vardir.
 	_palette = _hbox(8)
-	scroll.add_child(_palette)
-	_add_palette_button("remove", "Sök", "taslağı ya da modülü kaldır")
+	db.add_child(_palette)
+	var remove := _palette_tile(REMOVE_SYMBOL, "Sök", _set_tool.bind("remove"), Color(1.0, 0.62, 0.56))
+	(remove.get_meta("sub") as Label).text = "kaldır"
+	remove.theme_type_variation = "RemoveTool"
+	remove.tooltip_text = "Taslağı ya da modülü kaldır"
+	remove.size_flags_stretch_ratio = 0.7
+	_palette.add_child(remove)
+	_palette_buttons["remove"] = remove
+	_build_group_menus()
+	for g in PALETTE_GROUPS:
+		var gid: String = g["id"]
+		if (_group_members[gid] as Array).is_empty():
+			continue
+		var b := _palette_tile(g["symbol"], g["title"], _toggle_group_menu.bind(gid))
+		b.tooltip_text = g["title"]
+		_palette.add_child(b)
+		_group_buttons[gid] = b
+		_group_choice[gid] = _group_members[gid][0]
+		_update_group_button(gid)
+	return _design_bar
+
+
+## Palet satirindaki kare dugme: ustte iri sembol ve ad, altta soluk bir alt
+## satir (grup dugmesinde o grupta secili modul). Semboller DejaVu yedeginden
+## gelir ve yazi boyunda kucuk kalir; bu yuzden ayri, iri bir etikettedir.
+func _palette_tile(symbol: String, title: String, cb: Callable, color := Color(0.91, 0.93, 0.96)) -> Button:
+	var b := _button("", cb, Vector2(0, 124))
+	b.toggle_mode = true
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(center)
+	var col := _vbox(0)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(col)
+	var row := _hbox(8)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(row)
+	var sym := _label(FONT_TITLE, color)
+	sym.text = symbol
+	sym.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(sym)
+	var name := _label(FONT_SMALL, color)
+	name.text = title
+	name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(name)
+	var sub := _label(FONT_SMALL - 4, C_DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(sub)
+	b.set_meta("sub", sub)
+	return b
+
+
+## Modulleri gruplara dagitir ve her grubun minik menusunu kurar. Menuler
+## tam ekran bir ortunun icindedir: menu disina dokunmak menuyu kapatir ve
+## dokunus sahneye gecmez (yanlislikla modul konmasin).
+func _build_group_menus() -> void:
+	var group_of := {}
+	for g in PALETTE_GROUPS:
+		_group_members[g["id"]] = []
+		for cat in g["categories"]:
+			group_of[cat] = g["id"]
 	for mid in content.module_order:
 		var d := content.get_module(mid)
 		if d.is_root:
 			continue
-		_add_palette_button(mid, d.short_name, _cost_text(d))
-	return _design_bar
+		var gid: String = group_of.get(d.category, PALETTE_GROUPS[0]["id"])
+		(_group_members[gid] as Array).append(mid)
+
+	_menu_shade = Control.new()
+	_menu_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_menu_shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	_menu_shade.visible = false
+	_menu_shade.gui_input.connect(_on_shade_input)
+	_ui.add_child(_menu_shade)
+	for g in PALETTE_GROUPS:
+		var gid: String = g["id"]
+		if (_group_members[gid] as Array).is_empty():
+			continue
+		var menu := _panel()
+		menu.visible = false
+		menu.custom_minimum_size = Vector2(MENU_WIDTH, 0)
+		_menu_shade.add_child(menu)
+		_group_menus[gid] = menu
+		var box := _vbox(6)
+		menu.add_child(_margin(box, 12, 12))
+		var head := _label(FONT_SMALL, C_DIM)
+		head.text = "%s  %s" % [g["symbol"], g["title"]]
+		box.add_child(head)
+		for mid in _group_members[gid]:
+			box.add_child(_menu_item(mid))
+
+
+## Menu satiri: solda iri sembol, ortada ad, sagda soluk fatura.
+func _menu_item(mid: String) -> Button:
+	var d := content.get_module(mid)
+	var b := _button("", _pick_module.bind(mid))
+	b.toggle_mode = true
+	b.tooltip_text = _module_tooltip(d)
+	var row := _hbox(14)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 14
+	row.offset_right = -18
+	b.add_child(row)
+	var sym := _label(FONT_TITLE)
+	sym.text = _module_symbol(mid)
+	sym.custom_minimum_size = Vector2(52, 0)
+	sym.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sym.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	sym.size_flags_vertical = Control.SIZE_FILL
+	row.add_child(sym)
+	var name := _label(FONT_BASE)
+	name.text = d.short_name
+	name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name.size_flags_vertical = Control.SIZE_FILL
+	row.add_child(name)
+	var count := _label(FONT_SMALL)
+	count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	count.size_flags_vertical = Control.SIZE_FILL
+	count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(count)
+	_menu_counts[mid] = count
+	var cost := _label(FONT_SMALL - 2, C_DIM)
+	cost.text = _cost_text(d)
+	cost.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cost.size_flags_vertical = Control.SIZE_FILL
+	row.add_child(cost)
+	_palette_buttons[mid] = b
+	return b
+
+
+func _module_symbol(mid: String) -> String:
+	return MODULE_SYMBOLS.get(mid, "■")
+
+
+func _group_of(tool: String) -> String:
+	for gid in _group_members.keys():
+		if (_group_members[gid] as Array).has(tool):
+			return gid
+	return ""
+
+
+## Grup dugmesinin alt satiri o grupta secili modulu gosterir. Basili gorunen
+## tek grup vardir: menu aciksa acik olan, degilse secili aracin grubu.
+func _update_group_button(gid: String) -> void:
+	var mid: String = _group_choice[gid]
+	var b: Button = _group_buttons[gid]
+	(b.get_meta("sub") as Label).text = "%s %s" % [_module_symbol(mid), content.get_module(mid).short_name]
+	b.set_pressed_no_signal(_open_group == gid if _open_group != "" else _tool == mid)
+
+
+func _toggle_group_menu(gid: String) -> void:
+	if _open_group == gid:
+		_close_group_menu()
+	else:
+		_open_group_menu(gid)
+
+
+## Menuyu grup dugmesinin hemen ustunde, ekrana sigacak sekilde acar.
+func _open_group_menu(gid: String) -> void:
+	_close_group_menu()
+	_open_group = gid
+	var menu: Control = _group_menus[gid]
+	menu.visible = true
+	_menu_shade.visible = true
+	_refresh_menu_counts()
+	menu.reset_size()
+	var msize := menu.get_combined_minimum_size()
+	var btn := (_group_buttons[gid] as Control).get_global_rect()
+	var screen := _ui.get_rect().size
+	var x := clampf(btn.position.x + btn.size.x * 0.5 - msize.x * 0.5, 16.0, maxf(16.0, screen.x - msize.x - 16.0))
+	var y := maxf(16.0, btn.position.y - msize.y - 12.0)
+	menu.position = Vector2(x, y)
+	for k in _group_buttons.keys():
+		_update_group_button(k)
+
+
+func _close_group_menu() -> void:
+	if _open_group == "":
+		return
+	(_group_menus[_open_group] as Control).visible = false
+	_menu_shade.visible = false
+	_open_group = ""
+	for k in _group_buttons.keys():
+		_update_group_button(k)
+
+
+## Menu satirindaki sayi: "(2)" ussde 2 tane var; "(1 +1)" 1 var, taslakta
+## 1 daha ekleniyor; "(+1)" hic yok, ilk kez ekleniyor; "(2 −1)" biri
+## sokulecek. Ussde olan = gercek kosudaki moduller (insaati suren dahil);
+## +/− = taslagin gercek kosudan farki (_change_counts ile ayni sayim).
+func _refresh_menu_counts() -> void:
+	var have := {}
+	var added := {}
+	var removed := {}
+	for m in sim.modules:
+		have[m.def_id] = int(have.get(m.def_id, 0)) + 1
+	if _draft != null:
+		for m in _draft.modules:
+			var real := sim.get_module(m.id)
+			if real == null or real.def_id != m.def_id:
+				added[m.def_id] = int(added.get(m.def_id, 0)) + 1
+		for m in sim.modules:
+			var d := _draft.get_module(m.id)
+			if d == null or d.def_id != m.def_id:
+				removed[m.def_id] = int(removed.get(m.def_id, 0)) + 1
+	for mid in _menu_counts.keys():
+		var l: Label = _menu_counts[mid]
+		l.text = _count_text(int(have.get(mid, 0)), int(added.get(mid, 0)), int(removed.get(mid, 0)))
+		l.add_theme_color_override("font_color",
+			C_OK if added.has(mid) else (C_WARN if removed.has(mid) else C_DIM))
+
+
+func _count_text(have: int, added: int, removed: int) -> String:
+	var parts: Array[String] = []
+	if have > 0:
+		parts.append(str(have))
+	if added > 0:
+		parts.append("+%d" % added)
+	if removed > 0:
+		parts.append("−%d" % removed)
+	return "" if parts.is_empty() else "(%s)" % " ".join(parts)
+
+
+func _on_shade_input(event: InputEvent) -> void:
+	var press := (event is InputEventMouseButton and (event as InputEventMouseButton).pressed) \
+		or (event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed)
+	if press:
+		_close_group_menu()
+		_menu_shade.accept_event()
+
+
+func _pick_module(mid: String) -> void:
+	_set_tool(mid)
+	_close_group_menu()
 
 
 ## ✗ ile cikarken, degisiklik varsa sorulan onay. Tam ekran ortu: arkadaki
@@ -453,21 +723,6 @@ func _on_confirm_ok() -> void:
 	_confirm.visible = false
 	if _confirm_action.is_valid():
 		_confirm_action.call()
-
-
-func _add_palette_button(tool: String, title: String, sub: String) -> void:
-	var b := Button.new()
-	b.toggle_mode = true
-	b.text = "%s\n%s" % [title, sub]
-	b.custom_minimum_size = Vector2(200, 170)
-	b.add_theme_font_size_override("font_size", FONT_SMALL)
-	b.pressed.connect(_set_tool.bind(tool))
-	if tool != "remove":
-		b.tooltip_text = _module_tooltip(content.get_module(tool))
-	else:
-		b.theme_type_variation = "RemoveTool"
-	_palette.add_child(b)
-	_palette_buttons[tool] = b
 
 
 ## Prototipin gorunumu: yari saydam koyu paneller, yuvarlak koseler, turuncu
@@ -640,7 +895,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif design and k.ctrl_pressed and k.keycode == KEY_Y:
 		_design_redo()
 	elif design and k.keycode == KEY_ESCAPE:
-		_cancel_design()
+		if _open_group != "":
+			_close_group_menu()
+		else:
+			_cancel_design()
 
 
 ## Tek giris noktasi: her oyuncu eylemi hem simulasyona hem replay'e gider.
@@ -793,6 +1051,8 @@ func _enter_design() -> void:
 
 func _exit_design() -> void:
 	design = false
+	if _menu_shade != null:
+		_close_group_menu()
 	_draft = null
 	_ops = []
 	_undo.clear()
@@ -882,6 +1142,13 @@ func _set_tool(tool: String) -> void:
 	_tool = tool
 	for k in _palette_buttons.keys():
 		(_palette_buttons[k] as Button).set_pressed_no_signal(k == tool)
+	var gid := _group_of(tool)
+	if gid != "":
+		_group_choice[gid] = tool
+	if tool == "remove":
+		_close_group_menu()
+	for k in _group_buttons.keys():
+		_update_group_button(k)
 	_layout_key = ""
 
 

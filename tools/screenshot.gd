@@ -1,13 +1,14 @@
 extends SceneTree
 ## Arayuz ekran goruntusu araci.
 ##
-##   godot --path . --script res://tools/screenshot.gd -- <cikti.png> [dolu] [tasarim] [don] [golge] [kizak]
+##   godot --path . --script res://tools/screenshot.gd -- <cikti.png> [dolu] [tasarim] [don] [golge] [kizak] [menu]
 ##
 ## Motorun kendi framebuffer'indan okur. "dolu": referans cozumun modullerini
 ## kurup uretime kadar isletir. "tasarim": tasarim moduna girip birkac taslak
 ## ekler/soker (yesil/kirmizi hayaletler). "don": kamerayi biraz dondurur.
 ## "golge": dolu kosuyu Dunya golgesindeki bir anda yakalar. "kizak": dolu usse
 ## kuzeyde bir insaat kizagi ekler ve bolgesi gorunsun diye kamerayi uzaklastirir.
+## "menu": tasarim modunda paletin Enerji grubunun minik menusunu acik gosterir.
 ##
 ## --headless ile CALISMAZ: cizim olmadan yakalanacak bir kare de yoktur.
 ## Sunucuda: xvfb-run -a godot --rendering-driver opengl3 --path . --script ...
@@ -20,6 +21,7 @@ var design := false
 var turn := false
 var args_golge := false
 var slipway := false
+var menu := false
 
 
 func _initialize() -> void:
@@ -31,6 +33,7 @@ func _initialize() -> void:
 	turn = args.has("don")
 	args_golge = args.has("golge")
 	slipway = args.has("kizak")
+	menu = args.has("menu")
 
 	main = (load("res://game/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
@@ -63,6 +66,9 @@ func _process(_delta: float) -> bool:
 	if frame == 5 and design:
 		main._enter_design()
 		_draft_some()
+	# Menu, palet dugmeleri yerlestikten sonra acilir (konumu onlara gore).
+	if frame == 40 and design and menu:
+		main._open_group_menu("energy")
 	# Ilk kareler duzen hesaplanirken ve kamera tepeye donerken gecer.
 	if frame < 60:
 		return false

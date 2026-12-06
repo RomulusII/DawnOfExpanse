@@ -41,6 +41,36 @@ func _check_glyphs() -> void:
 	_check(missing.is_empty(), "UI fontunda olmayan karakterler: %s" % " ".join(missing.keys()))
 
 
+## Palet gruplari: kok disindaki her modul tam bir grupta ve kendi sembolu
+## var; grup menusu acilir, secim araci degistirir ve menuyu kapatir.
+func _check_palette() -> void:
+	var seen := {}
+	for gid in main._group_members.keys():
+		for mid in main._group_members[gid]:
+			_check(not seen.has(mid), "%s birden fazla grupta" % mid)
+			seen[mid] = true
+			_check(main.MODULE_SYMBOLS.has(mid), "%s icin sembol yok" % mid)
+	for mid in main.content.module_order:
+		if not main.content.get_module(mid).is_root:
+			_check(seen.has(mid), "%s hicbir grupta degil" % mid)
+	main._toggle_group_menu("energy")
+	_check(main._open_group == "energy" and main._menu_shade.visible, "enerji menusu acilmadi")
+	main._pick_module("radiator")
+	_check(main._tool == "radiator", "menuden secim araci degistirmedi")
+	_check(main._open_group == "" and not main._menu_shade.visible, "secimden sonra menu acik kaldi")
+	_check((main._group_buttons["energy"] as Button).button_pressed, "secili grubun dugmesi basili degil")
+	main._toggle_group_menu("build")
+	_check(_count("docking") == "(1)", "dok sayisi (1) degil: %s" % _count("docking"))
+	_check(_count("truss") == "", "olmayan omurga icin sayi yazildi: %s" % _count("truss"))
+	main._toggle_group_menu("storage")
+	main._set_tool("remove")
+	_check(main._open_group == "", "Sok secilince menu acik kaldi")
+
+
+func _count(mid: String) -> String:
+	return (main._menu_counts[mid] as Label).text
+
+
 func _drive() -> void:
 	var sim: Sim = main.sim
 	# 1) Oyun bos baslamaz: kontrol + en az bir dok hazir gelir.
@@ -53,6 +83,7 @@ func _drive() -> void:
 	# 2) Tasarim modu: taslak yalnizca kopyada, gercek kosu degismez.
 	main._enter_design()
 	_check(main.design, "tasarim moduna girilmedi")
+	_check_palette()
 	main._set_tool("truss")
 	var cells: Array = main._valid_cells()
 	_check(not cells.is_empty(), "omurga icin gecerli hucre yok")
@@ -62,6 +93,10 @@ func _drive() -> void:
 	_check(sim.modules.size() == 2, "taslak gercek kosuya sizdi")
 	main._on_cell_tapped(Vector2i(1, 0))
 	_check(main._draft.modules.size() == 3, "dolu hucreye ikinci taslak eklendi")
+	main._refresh_menu_counts()
+	_check(_count("truss") == "(+1)", "ilk omurga taslagi (+1) degil: %s" % _count("truss"))
+	_check(main._count_text(1, 1, 0) == "(1 +1)" and main._count_text(2, 0, 1) == "(2 −1)",
+		"sayi bicimi yanlis")
 
 	# 3) Gecersiz hucre reddedilir (usse bitisik degil).
 	main._on_cell_tapped(Vector2i(5, 5))
