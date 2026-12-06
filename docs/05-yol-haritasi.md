@@ -92,9 +92,13 @@ görüldüğünde.
 > - **Yerler:** `user://saves/` → masaüstünde `%APPDATA%\Dawn of Expanse\saves\`
 >   (`project.godot` özel kullanıcı klasörü). `manuel.json` + dönüşümlü `oto-1..3.json`.
 >   Web'de tarayıcı deposu; oradaki kayıp riski kabul edildi.
-> - **Ne zaman:** "Kaydet" düğmesi; 2 dakikada bir otomatik; uygulama arka plana geçince,
->   odak kaybedince ve kapatılırken. Değişiklik yoksa yazılmaz. Tasarım taslağı yazılmaz.
-> - **Yükle** en yeni kaydı (elle ya da otomatik) onay sorarak açar; oyun duraklatılmış gelir.
+> - **Ne zaman (2026-12, yalnızca otomatik):** elle Kaydet/Yükle yok. 5 dakikada bir;
+>   tasarım modundan çıkarken; ana menüye dönerken; yeni oyun başlarken; uygulama arka plana
+>   geçince, odak kaybedince ve kapatılırken. Değişiklik yoksa yazılmaz. Tasarım taslağı yazılmaz.
+> - **Açılış ve ana menü:** oyun açılırken en yeni kayıt hemen yüklenir (duraklatılmış);
+>   üstünde ana menü açılır: "Devam et" (kayıt varsa) ve "Yeni oyun" (koşu varken onay sorar).
+>   İzleme çubuğundaki "Ana menü" kaydedip menüye döner. Eski `manuel.json` varsa yine en
+>   yeni kayıt adayıdır.
 
 ---
 

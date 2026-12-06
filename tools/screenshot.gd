@@ -1,7 +1,7 @@
 extends SceneTree
 ## Arayuz ekran goruntusu araci.
 ##
-##   godot --path . --script res://tools/screenshot.gd -- <cikti.png> [dolu] [tasarim] [don] [golge] [kizak] [menu]
+##   godot --path . --script res://tools/screenshot.gd -- <cikti.png> [dolu] [tasarim] [don] [golge] [kizak] [menu] [anamenu]
 ##
 ## Motorun kendi framebuffer'indan okur. "dolu": referans cozumun modullerini
 ## kurup uretime kadar isletir. "tasarim": tasarim moduna girip birkac taslak
@@ -9,6 +9,7 @@ extends SceneTree
 ## "golge": dolu kosuyu Dunya golgesindeki bir anda yakalar. "kizak": dolu usse
 ## kuzeyde bir insaat kizagi ekler ve bolgesi gorunsun diye kamerayi uzaklastirir.
 ## "menu": tasarim modunda paletin Enerji grubunun minik menusunu acik gosterir.
+## "anamenu": ana menuyu acik birakir (yoksa kapatilir). Kayitlar okunmaz.
 ##
 ## --headless ile CALISMAZ: cizim olmadan yakalanacak bir kare de yoktur.
 ## Sunucuda: xvfb-run -a godot --rendering-driver opengl3 --path . --script ...
@@ -22,6 +23,7 @@ var turn := false
 var args_golge := false
 var slipway := false
 var menu := false
+var main_menu := false
 
 
 func _initialize() -> void:
@@ -34,9 +36,13 @@ func _initialize() -> void:
 	args_golge = args.has("golge")
 	slipway = args.has("kizak")
 	menu = args.has("menu")
+	main_menu = args.has("anamenu")
 
 	main = (load("res://game/main.tscn") as PackedScene).instantiate()
+	main.persist = false    # oyuncunun kayitlarini ne okur ne yazar
 	root.add_child(main)
+	if not main_menu:
+		main._on_continue_pressed()
 
 
 func _process(_delta: float) -> bool:

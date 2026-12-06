@@ -17,9 +17,10 @@ extends Node
 ## skor = tick sayisi ve tick yalnizca simulasyon ilerlerken artar.
 const TICK_RATES := [0, 2, 4, 8]
 const SPEED_LABELS := ["II", "1×", "2×", "4×"]
-## Otomatik kayit araligi (gercek saniye). Ayrica uygulama arka plana gecince
+## Otomatik kayit araligi (gercek saniye, 5 dk). Elle kayit yoktur; ayrica
+## tasarim modundan cikarken, ana menuye donerken, uygulama arka plana gecince
 ## ya da kapatilirken kaydedilir: mobilde oyunu cogunlukla isletim sistemi kapatir.
-const AUTOSAVE_SECONDS := 120.0
+const AUTOSAVE_SECONDS := 300.0
 
 ## Mantiksal cozunurluk mobil hedefe gore 1080x1920 (project.godot). Yazi
 ## boyutlari mantiksal olcege gore verilir.
@@ -83,6 +84,11 @@ var _content_hash := ""
 ## boylece acilip hic oynanmayan bir kosu eski otomatik kayitlari ezmez.
 var _saved_mark := ""
 var _autosave_left := AUTOSAVE_SECONDS
+## false: kayit ne okunur ne yazilir. Testler ve araclar sahneyi eklemeden
+## once kapatir; oyuncunun gercek kayitlari onlardan etkilenmez.
+var persist := true
+## Devam edilebilecek bir kosu var mi (kayittan yuklendi ya da yeni baslatildi).
+var _has_run := false
 
 var _speed := 0
 var _last_tick_msec := 0
@@ -140,7 +146,11 @@ var _open_group := ""
 var _menu_counts: Dictionary = {}         ## modul id -> menu satirindaki sayi etiketi
 var _speed_before_design := 0        ## tasarimdan cikinca geri gelen hiz
 
-var _confirm: Control                ## evet/hayir onayi (tasarimi at, kayit yukle)
+var _main_menu: Control
+var _continue_button: Button
+var _continue_info: Label
+
+var _confirm: Control                ## evet/hayir onayi (tasarimi at, yeni oyun)
 var _confirm_title: Label
 var _confirm_text: Label
 var _confirm_ok: Button
@@ -173,8 +183,15 @@ func _ready() -> void:
 
 	_new_run()
 	_build_ui()
+	# Acilista son kayit hemen yuklenir; ana menu onun ustunde acilir ve
+	# "Devam et" yalnizca menuyu kapatir.
+	if persist:
+		var path := SaveGame.latest()
+		if path != "":
+			_load_from(path, false)
 	_sync_view(true)
 	_refresh()
+	_open_main_menu()
 
 
 func _new_run() -> void:
@@ -260,7 +277,8 @@ func _build_ui() -> void:
 	bottom.add_child(_build_view_bar())
 	bottom.add_child(_build_design_bar())
 
-	_build_confirm()
+	_build_main_menu()
+	_build_confirm()    # en ustte: ana menudeki "Yeni oyun" onayi da bunu kullanir
 
 
 ## Sol ustteki istasyon kutusu: yalnizca karar verdiren degerler. Depolar ve
@@ -396,14 +414,48 @@ func _build_view_bar() -> Control:
 	design_b.size_flags_stretch_ratio = 2.0
 	design_b.tooltip_text = "Oyun durur, kamera tepeye geçer; modül ekle/sök, sonra ✓ ile kabul et."
 	r2.add_child(design_b)
-	r2.add_child(_button("Baştan", _on_reset_pressed))
-	var save := _button("Kaydet", _on_save_pressed)
-	save.tooltip_text = "Koşuyu kaydeder (eylem listesi + anlık durum)."
-	r2.add_child(save)
-	var load_b := _button("Yükle", _on_load_pressed)
-	load_b.tooltip_text = "En son kaydı yükler (elle ya da otomatik)."
-	r2.add_child(load_b)
+	var menu_b := _button("☰ Ana menü", _on_main_menu_pressed)
+	menu_b.tooltip_text = "Koşuyu kaydeder ve ana menüye döner."
+	r2.add_child(menu_b)
 	return _view_bar
+
+
+## Ana menu: tam ekran ortu, ortada oyunun adi, "Devam et" ve "Yeni oyun".
+## Arkada yuklenmis kosu gorunur; ortu dokunusu ona gecirmez.
+func _build_main_menu() -> void:
+	_main_menu = ColorRect.new()
+	(_main_menu as ColorRect).color = Color(0.0, 0.01, 0.03, 0.62)
+	_main_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_main_menu.mouse_filter = Control.MOUSE_FILTER_STOP
+	_main_menu.visible = false
+	_ui.add_child(_main_menu)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_main_menu.add_child(center)
+	var panel := _panel()
+	panel.custom_minimum_size = Vector2(760, 0)
+	center.add_child(panel)
+	var box := _vbox(14)
+	panel.add_child(_margin(box, 40, 40))
+	var title := _label(FONT_TITLE + 24)
+	title.text = String(ProjectSettings.get_setting("application/config/name", "Dawn of Expanse"))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var sub := _label(FONT_BASE, C_DIM)
+	sub.text = content.scenario.station_name
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(sub)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 24)
+	box.add_child(gap)
+	_continue_button = _button("Devam et", _on_continue_pressed, Vector2(0, TOUCH_HEIGHT + 16))
+	_continue_button.theme_type_variation = "PrimaryButton"
+	box.add_child(_continue_button)
+	_continue_info = _label(FONT_SMALL, C_DIM)
+	_continue_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_continue_info)
+	box.add_child(_button("Yeni oyun", _on_new_game_pressed, Vector2(0, TOUCH_HEIGHT + 16)))
 
 
 ## Tasarim modu cubugu: ↶ ↷ | ozet | ✗ ✓, altinda fatura ve modul paleti.
@@ -885,6 +937,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if k.keycode == KEY_ESCAPE:
 			_close_confirm()
 		return
+	if _main_menu.visible:
+		return
 	if k.keycode == KEY_SPACE and not design:
 		_on_speed_selected(1 if _speed == 0 else 0)
 	elif design and k.ctrl_pressed and k.keycode == KEY_Z:
@@ -1068,6 +1122,9 @@ func _exit_design() -> void:
 	_layout_key = ""
 	_on_speed_selected(_speed_before_design)
 	_speed_before_design = 0
+	# Kabul edilen tasarim hemen kayda girer. Iptalde kosu degismedigi icin
+	# _autosave yazmaz (taslak hicbir zaman kaydedilmez).
+	_autosave()
 
 
 ## ✗: degisiklik yoksa hemen cikar; varsa once sorar.
@@ -1502,27 +1559,59 @@ func _on_speed_selected(index: int) -> void:
 	_last_tick_msec = Time.get_ticks_msec()
 
 
-func _on_reset_pressed() -> void:
-	_new_run()
+# --------------------------------------------------------------- ana menu ---
+
+## Oyun durur, acik paneller kapanir. Kosu varsa "Devam et" gorunur.
+func _open_main_menu() -> void:
+	if design:
+		return
+	_on_speed_selected(0)
 	_close_inspector()
+	_continue_button.visible = _has_run
+	_continue_info.visible = _has_run
+	_continue_info.text = "Oyun saati %s" % _clock_text(sim.tick)
+	_main_menu.visible = true
+
+
+func _on_main_menu_pressed() -> void:
+	_autosave()
+	_open_main_menu()
+
+
+## Kosu zaten yuklu ve duraklatilmis; menuyu kapatmak yeter.
+func _on_continue_pressed() -> void:
+	_main_menu.visible = false
+
+
+## Devam edilebilecek bir kosu varken once sorar: ana menuden yalnizca en
+## yeni kosuya donulebilir, eskisi geri gelmez.
+func _on_new_game_pressed() -> void:
+	if not _has_run:
+		_start_new_game()
+		return
+	_ask("Yeni oyun başlasın mı?",
+		"Şu anki koşuya (oyun saati %s) geri dönülemez." % _clock_text(sim.tick),
+		"Yeni oyun", _start_new_game)
+
+
+## Yeni kosu hemen kaydedilir: boylece bir sonraki acilista o yuklenir.
+func _start_new_game() -> void:
+	_new_run()
+	_has_run = true
+	_close_inspector()
+	_sync_view(true)
+	_refresh()
+	_autosave(true)
+	_main_menu.visible = false
 
 
 # ------------------------------------------------------------------- kayit ---
 
-func _on_save_pressed() -> void:
-	var err := SaveGame.write(SaveGame.manual_path(), SaveGame.capture(sim, replay))
-	if err != "":
-		_toast_msg("Kaydedilemedi: " + err)
-		return
-	_saved_mark = _save_mark()
-	_toast_msg("Kaydedildi (%s)" % _clock_text(sim.tick))
-
-
-## Degisiklik varsa siradaki otomatik kayit yerine yazar. Tasarim taslagi
-## yazilmaz: kayit hep gercek kosudur (iptal edilen taslak kosuya girmez).
-func _autosave() -> void:
+## Degisiklik varsa siradaki otomatik kayit yerine yazar (force: her durumda).
+## Tasarim taslagi yazilmaz: kayit hep gercek kosudur.
+func _autosave(force := false) -> void:
 	_autosave_left = AUTOSAVE_SECONDS
-	if sim == null or _save_mark() == _saved_mark:
+	if not persist or sim == null or (not force and _save_mark() == _saved_mark):
 		return
 	var err := SaveGame.write(SaveGame.next_auto_path(), SaveGame.capture(sim, replay))
 	if err != "":
@@ -1541,37 +1630,24 @@ func _notification(what: int) -> void:
 			_autosave()
 
 
-func _on_load_pressed() -> void:
-	var path := SaveGame.latest()
-	if path == "":
-		_toast_msg("Henüz kayıt yok")
-		return
-	var data := SaveGame.read(path)
-	var kind := "Otomatik kayıt" if path.get_file().begins_with(SaveGame.AUTO_PREFIX) else "Elle kayıt"
-	var note := ""
-	if _save_mark() != _saved_mark:
-		note = "\nŞu anki koşunun kaydedilmemiş ilerlemesi kaybolacak."
-	_ask("Kayıt yüklensin mi?",
-		"%s · %s · oyun saati %s%s" % [kind, String(data.get("saved_at", "?")).replace("T", " "),
-			_clock_text(int(data.get("tick", 0))), note],
-		"Yükle", _load_from.bind(path))
-
-
-func _load_from(path: String) -> void:
+## Kayittan kosuyu kurar; oyun duraklatilmis gelir. announce: basari bildirimi.
+## Hata ve "veri degismis" uyarisi her durumda gosterilir.
+func _load_from(path: String, announce := true) -> void:
 	var loaded := SaveGame.restore(content, _content_hash, SaveGame.read(path))
 	if loaded.error != "":
-		_toast_msg("Yüklenemedi: " + loaded.error)
+		_toast_msg("Kayıt yüklenemedi: " + loaded.error)
 		return
 	_new_run()
 	sim = loaded.sim
 	replay = loaded.replay
+	_has_run = true
 	_saved_mark = _save_mark()
 	_close_inspector()
 	_sync_view(true)
 	_refresh()
 	if loaded.content_changed:
-		_toast_msg("Yüklendi — oyun verisi değişmiş, bu koşu skor için doğrulanamaz")
-	else:
+		_toast_msg("Oyun verisi değişmiş — bu koşu skor için doğrulanamaz")
+	elif announce:
 		_toast_msg("Yüklendi (%s)" % _clock_text(sim.tick))
 
 

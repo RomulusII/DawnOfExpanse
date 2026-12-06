@@ -15,6 +15,7 @@ var frame := 0
 
 func _initialize() -> void:
 	main = (load("res://game/main.tscn") as PackedScene).instantiate()
+	main.persist = false    # gercek kayitlari ne okur ne yazar
 	root.add_child(main)
 
 
@@ -67,11 +68,31 @@ func _check_palette() -> void:
 	_check(main._open_group == "", "Sok secilince menu acik kaldi")
 
 
+## Ana menu: acilista acik; kosu yokken yalnizca "Yeni oyun". Yeni oyun
+## menuyu kapatir; "Ana menu" oyunu durdurup geri acar ve "Devam et" sunar.
+func _check_main_menu() -> void:
+	_check(main._main_menu.visible, "acilista ana menu acik degil")
+	_check(not main._continue_button.visible, "kosu yokken Devam et gorunuyor")
+	main._on_new_game_pressed()
+	_check(not main._main_menu.visible and not main._confirm.visible, "Yeni oyun menuyu kapatmadi")
+	main._on_speed_selected(2)
+	main._on_main_menu_pressed()
+	_check(main._main_menu.visible and main._speed == 0, "Ana menu oyunu durdurup acilmadi")
+	_check(main._continue_button.visible, "kosu varken Devam et yok")
+	main._on_new_game_pressed()
+	_check(main._confirm.visible, "kosu varken Yeni oyun sormadi")
+	main._close_confirm()
+	main._on_continue_pressed()
+	_check(not main._main_menu.visible, "Devam et menuyu kapatmadi")
+
+
 func _count(mid: String) -> String:
 	return (main._menu_counts[mid] as Label).text
 
 
 func _drive() -> void:
+	# Yeni oyun kosuyu degistirir; sim ondan sonra alinir.
+	_check_main_menu()
 	var sim: Sim = main.sim
 	# 1) Oyun bos baslamaz: kontrol + en az bir dok hazir gelir.
 	_check(sim.modules.size() == 2, "kontrol + dok ile baslanmadi")
