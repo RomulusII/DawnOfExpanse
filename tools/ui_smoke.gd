@@ -33,7 +33,7 @@ func _process(_delta: float) -> bool:
 ## (yerlesik + DejaVu yedegi) bulunmali, yoksa ekranda kutu gorunur.
 func _check_glyphs() -> void:
 	var font: Font = main._ui.theme.default_font
-	var src := FileAccess.get_file_as_string("res://game/main.gd")
+	var src := FileAccess.get_file_as_string("res://game/main.gd") 		+ FileAccess.get_file_as_string("res://game/map_view.gd")
 	var missing := {}
 	for i in src.length():
 		var c := src.unicode_at(i)
@@ -86,6 +86,30 @@ func _check_main_menu() -> void:
 	_check(not main._main_menu.visible, "Devam et menuyu kapatmadi")
 
 
+## Harita (docs/09): acilir, istasyon cubugunu gizler; Ay'a dokunmak secer;
+## pencere acilinca yatirim yapilir ve su siparisi en ucuz hatta (Ay) gecer.
+func _check_map() -> void:
+	main._open_map()
+	_check(main.map_open and main._map.visible and not main._view_bar.visible, "harita acilmadi")
+	main._on_map_node("moon")
+	main._refresh()
+	_check(main._map_selected == "moon" and not main._map_action.visible, "pencere kapaliyken yatirim dugmesi var")
+	_check(main._map.node_at(main._map.node_rect("moon")[0]) == "moon", "Ay'a dokunus Ay'i bulmadi")
+	var moon: ContentDb.SupplierDef = main.content.get_supplier("moon")
+	main.sim.tick = moon.opens_tick
+	main._refresh()
+	_check(main._map_action.visible and not main._map_action.disabled, "pencere acikken yatirim dugmesi yok")
+	_check(main._map_button.text.ends_with("●"), "pencere acilinca Harita dugmesi isaretlenmedi")
+	main._on_map_action()
+	_check(main._confirm.visible, "yatirim onay sormadi")
+	main._on_confirm_ok()
+	_check(main.sim.is_supplier_open("moon"), "yatirim hatti acmadi")
+	_check(main._supplier_for(["water"]) == "moon", "su en ucuz acik hattan (Ay) alinmiyor")
+	_check(main._block_supplier() == "earth", "yapi taslari Dunya'dan alinmiyor")
+	main._on_map_node("station")
+	_check(not main.map_open and main._view_bar.visible, "istasyona dokununca harita kapanmadi")
+
+
 func _count(mid: String) -> String:
 	return (main._menu_counts[mid] as Label).text
 
@@ -93,6 +117,8 @@ func _count(mid: String) -> String:
 func _drive() -> void:
 	# Yeni oyun kosuyu degistirir; sim ondan sonra alinir.
 	_check_main_menu()
+	_check_map()
+	main._start_new_game()    # haritadaki deneme (tick, yatirim) temiz kosuya sizmasin
 	var sim: Sim = main.sim
 	# 1) Oyun bos baslamaz: kontrol + en az bir dok hazir gelir.
 	_check(sim.modules.size() == 2, "kontrol + dok ile baslanmadi")

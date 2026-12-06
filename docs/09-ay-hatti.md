@@ -41,11 +41,14 @@ Bu sayılar ilk taslaktır; denge raporuna Ay senaryosu eklenince ayarlanır.
 - Açılmamış tedarikçiye sipariş reddedilir.
 - Test: `tests/test_economy.gd` → `ay_hatti` aşaması.
 
-## 4. Harita ekranı (B6, sıradaki adım)
+## 4. Harita ekranı (B6, `game/map_view.gd`)
 
 - Düğümler: **Dünya** (yüzey, tedarikçi), **Şafak İstasyonu** (LEO, oyuncunun üssü), **Ay** (tedarikçi).
 - Hatlar Δv ve yolculuk süresiyle etiketlenir. Kapalı hat soluk, penceresi açık hat vurgulu.
 - Ay'a dokunmak bir panel açar: durum (pencereye kalan süre / yatırım bedeli / açık),
   "Yatırım yap" düğmesi, fiyatlar.
 - İstasyon görünümündeki "Su Siparişi" açık hatlardan en ucuzunu seçer ve kaynağı
-  düğmede yazar ("Su Siparişi · Ay").
+  düğmede yazar ("Su Siparişi · Ay"). Yapı taşları her zaman Dünya'dan gelir.
+- Pencere açıldığında bir kez bildirim çıkar ve düğme "Harita ●" olur.
+- Harita salt sunumdur: durumu Sim'den okur, yatırım `invest` eylemiyle kayda girer.
+- Test: `tools/ui_smoke.gd` → `_check_map`; görüntü: `tools/screenshot.gd … harita`.

@@ -118,9 +118,9 @@ görüldüğünde.
 - [x] **B1** Hız çarpanları (16x / 64x).
 - [x] **B2** Kayıt/yükleme (§3).
 - [ ] **B3** Sim'de birden fazla istasyon (her biri ayrı ızgara).
-- [ ] **B4** Delta-v haritası: istasyonlar arası hat, yakıt + gecikme (`SimEdge.delay` hazır).
-- [ ] **B5** Bileşenle açılan aşamalar: "X kuruldu → Y kurulabilir" kuralı.
-- [ ] **B6** Mobil dikey ekranda harita ↔ istasyon ızgarası geçişi.
+- [x] **B4** Delta-v haritası: Dünya, istasyon ve Ay; hatlar Δv ve yolculuk süresiyle etiketli (docs/09). Oyuncu istasyonları arası hat (`SimEdge.delay`) B3 ile gelir.
+- [~] **B5** Açılan aşamalar: Ay hattı tarih + tek seferlik yatırımla açılır (docs/09 H3). "X kuruldu → Y kurulabilir" bileşen kuralı henüz yok.
+- [x] **B6** Mobil dikey ekranda harita ↔ istasyon geçişi: "Harita" düğmesi, istasyona dokununca geri dönüş.
 
 ### C. 2. perde — kaynak çıkarımı
 - [ ] Ay tedarikçisi (pencere + tek seferlik, gecikince pahalılaşan yatırım).

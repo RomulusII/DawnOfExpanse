@@ -164,6 +164,19 @@ var _inspect_actions: HBoxContainer
 var _toast: Label
 var _toast_left := 0.0
 
+## Delta-v haritasi (docs/09 §4). Acikken istasyon cubugu ve 3D sahne gizlenir.
+var _map: MapView
+var _map_bar: Control
+var _map_title: Label
+var _map_text: Label
+var _map_action: Button
+var _map_button: Button
+var map_open := false
+var _map_selected := ""
+var _map_key := ""
+## Penceresi acildigi bildirilmis tedarikciler (bildirim bir kez gosterilir).
+var _announced: Dictionary = {}
+
 
 func _ready() -> void:
 	var loader := ContentLoader.new()
@@ -209,6 +222,8 @@ func _new_run() -> void:
 	_last_tick_usec = 0
 	_held_fraction = 0.0
 	_layout_key = ""
+	_announced.clear()
+	_map_key = ""
 
 
 # --------------------------------------------------------------------- UI ---
@@ -221,6 +236,12 @@ func _build_ui() -> void:
 	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui.theme = _make_theme()
 	layer.add_child(_ui)
+
+	_map = MapView.new()
+	_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_map.visible = false
+	_map.node_tapped.connect(_on_map_node)
+	_ui.add_child(_map)
 
 	# --- ust: solda istasyon kutusu, sagda zaman ve pusula (prototipteki duzen)
 	var top := _hbox(16)
@@ -278,6 +299,7 @@ func _build_ui() -> void:
 
 	bottom.add_child(_build_view_bar())
 	bottom.add_child(_build_design_bar())
+	bottom.add_child(_build_map_bar())
 
 	_build_main_menu()
 	_build_confirm()    # en ustte: ana menudeki "Yeni oyun" onayi da bunu kullanir
@@ -415,6 +437,9 @@ func _build_view_bar() -> Control:
 	design_b.size_flags_stretch_ratio = 2.0
 	design_b.tooltip_text = "Oyun durur, kamera tepeye geçer; modül ekle/sök, sonra ✓ ile kabul et."
 	r2.add_child(design_b)
+	_map_button = _button("Harita", _open_map)
+	_map_button.tooltip_text = "Delta-v haritası: Dünya, istasyon ve Ay hattı."
+	r2.add_child(_map_button)
 	var menu_b := _button("☰ Ana menü", _on_main_menu_pressed)
 	menu_b.tooltip_text = "Koşuyu kaydeder ve ana menüye döner."
 	r2.add_child(menu_b)
@@ -947,6 +972,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_design_undo()
 	elif design and k.ctrl_pressed and k.keycode == KEY_Y:
 		_design_redo()
+	elif map_open and k.keycode == KEY_ESCAPE:
+		_close_map()
 	elif design and k.keycode == KEY_ESCAPE:
 		if _open_group != "":
 			_close_group_menu()
@@ -1366,6 +1393,9 @@ func _refresh() -> void:
 	var text := Color(0.91, 0.93, 0.96)
 	_clock.text = "%s · LEO %d km · %s %d dk" % [_clock_text(sim.tick), sim.altitude / 1000,
 		"güneşte" if sim.sunlit else "GÖLGEDE", sim.ticks_to_orbit_change()]
+	_check_windows()
+	if map_open:
+		_refresh_map()
 	for i in _speed_buttons.size():
 		_speed_buttons[i].set_pressed_no_signal(i == _speed)
 	_credits.text = "%s ₢" % _thousands(sim.credits)
@@ -1466,7 +1496,7 @@ func _refresh_supply() -> void:
 	_bill.text = "  ·  ".join(parts)
 
 	var items := _plan_block_order()
-	var cost := content.order_cost(_supplier_id(), items) if not items.is_empty() else -1
+	var cost := content.order_cost(_block_supplier(), items) if not items.is_empty() else -1
 	if items.is_empty():
 		_order_button.text = "Sipariş Ver"
 		_order_button.disabled = true
@@ -1474,22 +1504,24 @@ func _refresh_supply() -> void:
 	else:
 		_order_button.text = "Sipariş — %s ₢" % _thousands(cost)
 		_order_button.disabled = cost > sim.credits
-		_order_button.tooltip_text = _order_tooltip(items, cost)
+		_order_button.tooltip_text = _order_tooltip(items, cost, _block_supplier())
 
 	var water := _plan_water_order()
-	var water_cost := content.order_cost(_supplier_id(), water) if not water.is_empty() else -1
+	var water_from := _supplier_for(["water"])
+	var water_cost := content.order_cost(water_from, water) if not water.is_empty() else -1
 	if water.is_empty():
 		_water_button.text = "Su Siparişi"
 		_water_button.disabled = true
 		_water_button.tooltip_text = "Su deposunda yer yok — önce su tankı kur."
 	else:
-		_water_button.text = "Su %s — %s ₢" % [
-			_fmt(int(water["water"]), "water"), _thousands(water_cost)]
+		_water_button.text = "Su %s — %s ₢%s" % [
+			_fmt(int(water["water"]), "water"), _thousands(water_cost),
+			"" if water_from == content.supplier_order[0] else " · " + content.get_supplier(water_from).display_name]
 		_water_button.disabled = water_cost > sim.credits
-		_water_button.tooltip_text = _order_tooltip(water, water_cost)
+		_water_button.tooltip_text = _order_tooltip(water, water_cost, water_from)
 
 	var fuel := _plan_fuel_order()
-	var fuel_cost := content.order_cost(_supplier_id(), fuel) if not fuel.is_empty() else -1
+	var fuel_cost := content.order_cost(_supplier_for(["propellant"]), fuel) if not fuel.is_empty() else -1
 	if fuel.is_empty():
 		_fuel_button.text = "Hazır Yakıt Siparişi"
 		_fuel_button.disabled = true
@@ -1523,21 +1555,21 @@ func _on_order_pressed() -> void:
 	var items := _plan_block_order()
 	if items.is_empty():
 		return
-	_do({ "type": "order", "supplier": _supplier_id(), "items": items })
+	_do({ "type": "order", "supplier": _block_supplier(), "items": items })
 
 
 func _on_water_pressed() -> void:
 	var items := _plan_water_order()
 	if items.is_empty():
 		return
-	_do({ "type": "order", "supplier": _supplier_id(), "items": items })
+	_do({ "type": "order", "supplier": _supplier_for(["water"]), "items": items })
 
 
 func _on_fuel_pressed() -> void:
 	var items := _plan_fuel_order()
 	if items.is_empty():
 		return
-	_do({ "type": "order", "supplier": _supplier_id(), "items": items })
+	_do({ "type": "order", "supplier": _supplier_for(["propellant"]), "items": items })
 
 
 func _on_speed_selected(index: int) -> void:
@@ -1563,12 +1595,183 @@ func _tick_fraction() -> float:
 	return clampf((Time.get_ticks_usec() - _last_tick_usec) * rate / 1000000.0, 0.0, 1.0)
 
 
+# ----------------------------------------------------------------- harita ---
+
+## Harita alt cubugu: secili dugumun bilgisi, eylem dugmesi, istasyona donus.
+func _build_map_bar() -> Control:
+	_map_bar = _panel()
+	_map_bar.visible = false
+	var vb := _vbox(8)
+	_map_bar.add_child(_margin(vb, 20, 14))
+	_map_title = _label(FONT_BASE)
+	vb.add_child(_map_title)
+	_map_text = _label(FONT_SMALL, C_DIM)
+	_map_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(_map_text)
+	var row := _hbox(10)
+	vb.add_child(row)
+	row.add_child(_button("◂ İstasyon", _close_map))
+	_map_action = _button("", _on_map_action)
+	_map_action.theme_type_variation = "PrimaryButton"
+	_map_action.size_flags_stretch_ratio = 1.6
+	row.add_child(_map_action)
+	return _map_bar
+
+
+func _open_map() -> void:
+	if design or map_open:
+		return
+	_close_inspector()
+	map_open = true
+	_map_key = ""
+	_map.visible = true
+	view.visible = false
+	_view_bar.visible = false
+	_map_bar.visible = true
+	_refresh_map()
+
+
+func _close_map() -> void:
+	if not map_open:
+		return
+	map_open = false
+	_map.visible = false
+	view.visible = true
+	_view_bar.visible = true
+	_map_bar.visible = false
+
+
+## Istasyona dokunmak onun izgarasini acar (D11); tedarikciye dokunmak secer.
+func _on_map_node(id: String) -> void:
+	if id == "station":
+		_close_map()
+		return
+	_map_selected = id
+	_map_key = ""
+	_refresh_map()
+
+
+## "open" | "window" (pencere acik, yatirim bekliyor) | "locked" (pencere kapali)
+func _supplier_state(sid: String) -> String:
+	if sim.is_supplier_open(sid):
+		return "open"
+	return "window" if sim.invest_cost(sid) >= 0 else "locked"
+
+
+func _supplier_sub(sid: String) -> String:
+	match _supplier_state(sid):
+		"open":
+			return "hat açık"
+		"window":
+			return "yatırım: %s ₢" % _thousands(sim.invest_cost(sid))
+		_:
+			var s := content.get_supplier(sid)
+			return "pencere %s sonra" % _span_text(s.opens_tick - sim.tick)
+
+
+## "2 g 05 sa", "3 sa 20 dk", "45 dk" — kalan sureyi kisa yazar.
+func _span_text(ticks: int) -> String:
+	ticks = maxi(ticks, 0)
+	if ticks >= 1440:
+		return "%d g %02d sa" % [ticks / 1440, (ticks % 1440) / 60]
+	if ticks >= 60:
+		return "%d sa %02d dk" % [ticks / 60, ticks % 60]
+	return "%d dk" % ticks
+
+
+func _km_s(m_s: int) -> String:
+	return "%d,%d km/s" % [m_s / 1000, (m_s % 1000) / 100]
+
+
+## Harita durumu ve alt cubuk. Yalnizca bir sey degistiyse yeniden cizer.
+func _refresh_map() -> void:
+	var home := content.supplier_order[0]
+	var nodes := {}
+	var edges: Array = []
+	nodes["station"] = { "label": content.scenario.station_name, "sub": "alçak yörünge", "state": "home" }
+	for sid in content.supplier_order:
+		var s := content.get_supplier(sid)
+		var key := "earth" if sid == home else sid
+		nodes[key] = { "label": s.display_name, "sub": "" if sid == home else _supplier_sub(sid),
+			"state": _supplier_state(sid) }
+		edges.append({ "a": "station", "b": key, "state": _supplier_state(sid),
+			"label": "Δv %s · %s" % [_km_s(s.delta_v), _span_text(s.transit_ticks)] })
+	var sel_key := "earth" if _map_selected == home else _map_selected
+	var key := "%s|%s|%d" % [str(nodes), sel_key, sim.credits]
+	if key == _map_key:
+		return
+	_map_key = key
+	_map.set_state(nodes, edges, sel_key)
+
+	_map_action.visible = false
+	if _map_selected == "" or content.get_supplier(_map_selected) == null:
+		_map_title.text = "Delta-v haritası"
+		_map_text.text = "İstasyona girmek için %s'na, hat bilgisi için Dünya'ya ya da Ay'a dokun." % content.scenario.station_name
+		return
+	var s := content.get_supplier(_map_selected)
+	var goods: Array[String] = []
+	for rid in s.prices.keys():
+		goods.append("%s %s ₢" % [_res_name(String(rid)), _thousands(int(s.prices[rid]))])
+	var head := "%s · Δv %s · yol %s · kargo %s ₢" % [
+		"NPC tedarikçi", _km_s(s.delta_v), _span_text(s.transit_ticks), _thousands(s.cargo_fee)]
+	_map_title.text = s.display_name
+	var status := ""
+	match _supplier_state(_map_selected):
+		"open":
+			status = "Hat açık. Siparişler istasyon ekranından, açık hatların en ucuzundan verilir."
+		"window":
+			var cost := sim.invest_cost(_map_selected)
+			status = "Pencere açık. Tek seferlik yatırım: %s ₢ — her geçen gün %s ₢ artar." % [
+				_thousands(cost), _thousands(s.late_step_credits)]
+			_map_action.visible = true
+			_map_action.text = "Yatırım yap — %s ₢" % _thousands(cost)
+			_map_action.disabled = cost > sim.credits
+		_:
+			status = "Pencere %s sonra açılır (%s). Açılınca tek seferlik yatırımla hat kurulur; geç kalan daha pahalı öder." % [
+				_span_text(s.opens_tick - sim.tick), _clock_text(s.opens_tick)]
+	_map_text.text = "%s\nSatış (birim başına): %s\n%s" % [head, ", ".join(goods), status]
+
+
+func _on_map_action() -> void:
+	var sid := _map_selected
+	var cost := sim.invest_cost(sid)
+	if cost <= 0:
+		return
+	var s := content.get_supplier(sid)
+	_ask("%s hattına yatırım yapılsın mı?" % s.display_name,
+		"Tek seferlik %s ₢. Hat açılınca %s'dan sipariş verilebilir." % [_thousands(cost), s.display_name],
+		"Yatırım yap", _invest.bind(sid))
+
+
+func _invest(sid: String) -> void:
+	if _do({ "type": "invest", "supplier": sid }):
+		_toast_msg("%s hattı açıldı" % content.get_supplier(sid).display_name)
+	else:
+		_toast_msg("Yatırım yapılamadı")
+	_map_key = ""
+
+
+## Bir tedarikcinin penceresi acilinca bir kez haber verir ve Harita dugmesini
+## isaretler; boylece oyuncu firsati kacirmaz.
+func _check_windows() -> void:
+	var pending := false
+	for sid in content.supplier_order:
+		if _supplier_state(sid) != "window":
+			continue
+		pending = true
+		if not _announced.has(sid):
+			_announced[sid] = true
+			_toast_msg("%s koridoru açıldı — haritadan yatırım yapabilirsin" % content.get_supplier(sid).display_name)
+	_map_button.text = "Harita ●" if pending else "Harita"
+
+
 # --------------------------------------------------------------- ana menu ---
 
 ## Oyun durur, acik paneller kapanir. Kosu varsa "Devam et" gorunur.
 func _open_main_menu() -> void:
 	if design:
 		return
+	_close_map()
 	_on_speed_selected(0)
 	_close_inspector()
 	_continue_button.visible = _has_run
@@ -1655,10 +1858,30 @@ func _load_from(path: String, announce := true) -> void:
 		_toast_msg("Yüklendi (%s)" % _clock_text(sim.tick))
 
 
-func _supplier_id() -> String:
-	# Bu fazda tek tedarikci var. Ay acildiginda burasi bir secime doner
-	# (konsept dokumu §8: tarih pencereyi acar, yatirim kapidan gecirir).
-	return content.supplier_order[0] if not content.supplier_order.is_empty() else ""
+## Bu kaynaklarin hepsini satan ACIK tedarikcilerden en ucuzu (birim fiyat
+## toplami). Esitlikte veri sirasi: once Dunya. Yoksa "".
+func _supplier_for(rids: Array) -> String:
+	var best := ""
+	var best_price := 0
+	for sid in content.supplier_order:
+		if not sim.is_supplier_open(sid):
+			continue
+		var s := content.get_supplier(sid)
+		var price := 0
+		var ok := true
+		for rid in rids:
+			if not s.sells(String(rid)):
+				ok = false
+				break
+			price += int(s.prices[rid])
+		if ok and (best == "" or price < best_price):
+			best = sid
+			best_price = price
+	return best
+
+
+func _block_supplier() -> String:
+	return _supplier_for(content.block_order)
 
 
 ## Eksik malzemeyi ismarlanabilir bir sevkiyata cevirir.
@@ -1667,7 +1890,7 @@ func _supplier_id() -> String:
 ## sigmayacak bir siparise birakmak, en bastaki elektroliz sasikinliginin
 ## aynisini uretirdi — kargo dokta kilitli kalir ve sebebi gorunmez.
 func _plan_block_order() -> Dictionary:
-	var s := content.get_supplier(_supplier_id())
+	var s := content.get_supplier(_block_supplier())
 	if s == null:
 		return {}
 	var want := sim.shortfall()
@@ -1683,7 +1906,7 @@ func _plan_block_order() -> Dictionary:
 
 
 func _plan_water_order() -> Dictionary:
-	var s := content.get_supplier(_supplier_id())
+	var s := content.get_supplier(_supplier_for(["water"]))
 	if s == null or not s.sells("water"):
 		return {}
 	var take := _free_space("water")
@@ -1696,7 +1919,7 @@ func _plan_water_order() -> Dictionary:
 ## hidrojen seyrektir, roketin hacmini yer. Elektroliz zinciri kurmak bu yuzden
 ## bir yatirimdir — marjinal maliyeti dusurur, ama once sermaye ister.
 func _plan_fuel_order() -> Dictionary:
-	var s := content.get_supplier(_supplier_id())
+	var s := content.get_supplier(_supplier_for(["propellant"]))
 	if s == null or not s.sells("propellant"):
 		return {}
 	var take := _free_space("propellant")
@@ -1751,9 +1974,9 @@ func _fit_payload(items: Dictionary, s: ContentDb.SupplierDef) -> Dictionary:
 
 # --------------------------------------------------------------- yardimcilar ---
 
-func _order_tooltip(items: Dictionary, cost: int) -> String:
-	var s := content.get_supplier(_supplier_id())
-	var lines: Array[String] = []
+func _order_tooltip(items: Dictionary, cost: int, supplier_id: String) -> String:
+	var s := content.get_supplier(supplier_id)
+	var lines: Array[String] = ["kaynak: " + s.display_name]
 	for rid in items.keys():
 		lines.append("%s  %s" % [_res_name(String(rid)), _fmt(int(items[rid]), String(rid))])
 	lines.append("kargo hacmi %d/%d" % [content.order_payload(items), s.max_payload])
