@@ -17,7 +17,9 @@ extends Node
 ## skor = tick sayisi ve tick yalnizca simulasyon ilerlerken artar.
 const TICK_RATES := [0, 2, 4, 8]
 const SPEED_LABELS := ["II", "1×", "2×", "4×"]
-const REPLAY_PATH := "user://son_kosu.json"
+## Otomatik kayit araligi (gercek saniye). Ayrica uygulama arka plana gecince
+## ya da kapatilirken kaydedilir: mobilde oyunu cogunlukla isletim sistemi kapatir.
+const AUTOSAVE_SECONDS := 120.0
 
 ## Mantiksal cozunurluk mobil hedefe gore 1080x1920 (project.godot). Yazi
 ## boyutlari mantiksal olcege gore verilir.
@@ -39,6 +41,12 @@ var content: ContentDb
 var sim: Sim
 var replay: Replay
 var view: BaseView
+var _content_hash := ""
+
+## Son kayittan beri bir sey degisti mi? Degismeyen kosu tekrar yazilmaz;
+## boylece acilip hic oynanmayan bir kosu eski otomatik kayitlari ezmez.
+var _saved_mark := ""
+var _autosave_left := AUTOSAVE_SECONDS
 
 var _speed := 0
 var _last_tick_msec := 0
@@ -89,8 +97,11 @@ var _palette: HBoxContainer
 var _palette_buttons: Dictionary = {}
 var _speed_before_design := 0        ## tasarimdan cikinca geri gelen hiz
 
-var _confirm: Control                ## "degisiklikler kaybolacak" onayi
+var _confirm: Control                ## evet/hayir onayi (tasarimi at, kayit yukle)
+var _confirm_title: Label
 var _confirm_text: Label
+var _confirm_ok: Button
+var _confirm_action: Callable
 
 var _inspector: PanelContainer
 var _inspect_label: Label
@@ -103,6 +114,7 @@ var _toast_left := 0.0
 func _ready() -> void:
 	var loader := ContentLoader.new()
 	content = loader.load_all()
+	_content_hash = loader.content_hash
 	if not loader.errors.is_empty():
 		push_error("Icerik yuklenemedi: %s" % str(loader.errors))
 
@@ -129,6 +141,9 @@ func _new_run() -> void:
 	replay = Replay.new()
 	replay.scenario_id = content.scenario.id
 	replay.seed_value = content.scenario.seed_value
+	replay.content_hash = _content_hash
+	_saved_mark = _save_mark()
+	_autosave_left = AUTOSAVE_SECONDS
 	_speed = 0
 	_last_tick_msec = 0
 	_layout_key = ""
@@ -340,8 +355,11 @@ func _build_view_bar() -> Control:
 	r2.add_child(design_b)
 	r2.add_child(_button("Baştan", _on_reset_pressed))
 	var save := _button("Kaydet", _on_save_pressed)
-	save.tooltip_text = "Koşuyu replay olarak yazar: " + REPLAY_PATH
+	save.tooltip_text = "Koşuyu kaydeder (eylem listesi + anlık durum)."
 	r2.add_child(save)
+	var load_b := _button("Yükle", _on_load_pressed)
+	load_b.tooltip_text = "En son kaydı yükler (elle ya da otomatik)."
+	r2.add_child(load_b)
 	return _view_bar
 
 
@@ -409,18 +427,32 @@ func _build_confirm() -> void:
 	center.add_child(panel)
 	var box := _vbox(16)
 	panel.add_child(_margin(box, 32, 28))
-	var title := _label(FONT_TITLE)
-	title.text = "Değişiklikler kaybolacak"
-	box.add_child(title)
+	_confirm_title = _label(FONT_TITLE)
+	box.add_child(_confirm_title)
 	_confirm_text = _label(FONT_BASE, C_DIM)
 	_confirm_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_confirm_text)
 	var row := _hbox(12)
 	box.add_child(row)
 	row.add_child(_button("Vazgeç", _close_confirm))
-	var discard := _button("Evet, at", _discard_design)
-	discard.theme_type_variation = "DangerButton"
-	row.add_child(discard)
+	_confirm_ok = _button("", _on_confirm_ok)
+	_confirm_ok.theme_type_variation = "DangerButton"
+	row.add_child(_confirm_ok)
+
+
+## Onay penceresini acar. Tamam'a basilinca action calisir.
+func _ask(title: String, text: String, ok_text: String, action: Callable) -> void:
+	_confirm_title.text = title
+	_confirm_text.text = text
+	_confirm_ok.text = ok_text
+	_confirm_action = action
+	_confirm.visible = true
+
+
+func _on_confirm_ok() -> void:
+	_confirm.visible = false
+	if _confirm_action.is_valid():
+		_confirm_action.call()
 
 
 func _add_palette_button(tool: String, title: String, sub: String) -> void:
@@ -581,6 +613,9 @@ func _process(delta: float) -> void:
 				break
 	_sync_view()
 	_refresh()
+	_autosave_left -= delta
+	if _autosave_left <= 0.0:
+		_autosave()
 	if _toast_left > 0.0:
 		_toast_left -= delta
 		if _toast_left <= 0.0:
@@ -723,6 +758,11 @@ func _refresh_inspector() -> void:
 	_inspect_label.text = head + "\n" + _module_status(m).replace("\n", "  ·  ")
 
 
+## Oyun saati: bir tick bir dakika. "T+ 2 g 05:17"
+func _clock_text(ticks: int) -> String:
+	return "T+ %d g %02d:%02d" % [ticks / 1440, (ticks % 1440) / 60, ticks % 60]
+
+
 func _toast_msg(text: String) -> void:
 	_toast.text = text
 	_toast.visible = true
@@ -777,8 +817,8 @@ func _cancel_design() -> void:
 	if _ops.is_empty():
 		_exit_design()
 		return
-	_confirm_text.text = "%s Tasarım modundan çıkılsın mı?" % _change_summary()
-	_confirm.visible = true
+	_ask("Değişiklikler kaybolacak",
+		"%s Tasarım modundan çıkılsın mı?" % _change_summary(), "Evet, at", _discard_design)
 
 
 func _discard_design() -> void:
@@ -1012,9 +1052,7 @@ func _refresh() -> void:
 	_goal.tooltip_text = "Hedef: saatte %s %s, %d tick kesintisiz" % [
 		_fmt(v.rate_per_hour, v.resource), _res_name(v.resource), v.sustain_ticks]
 
-	var mins := sim.tick
-	_clock.text = "T+ %d g %02d:%02d · LEO %d km · %s %d dk" % [
-		mins / 1440, (mins % 1440) / 60, mins % 60, sim.altitude / 1000,
+	_clock.text = "%s · LEO %d km · %s %d dk" % [_clock_text(sim.tick), sim.altitude / 1000,
 		"güneşte" if sim.sunlit else "GÖLGEDE", sim.ticks_to_orbit_change()]
 	for i in _speed_buttons.size():
 		_speed_buttons[i].set_pressed_no_signal(i == _speed)
@@ -1202,9 +1240,72 @@ func _on_reset_pressed() -> void:
 	_close_inspector()
 
 
+# ------------------------------------------------------------------- kayit ---
+
 func _on_save_pressed() -> void:
-	replay.save_to(REPLAY_PATH)
-	_toast_msg("Kayıt yazıldı: " + REPLAY_PATH)
+	var err := SaveGame.write(SaveGame.manual_path(), SaveGame.capture(sim, replay))
+	if err != "":
+		_toast_msg("Kaydedilemedi: " + err)
+		return
+	_saved_mark = _save_mark()
+	_toast_msg("Kaydedildi (%s)" % _clock_text(sim.tick))
+
+
+## Degisiklik varsa siradaki otomatik kayit yerine yazar. Tasarim taslagi
+## yazilmaz: kayit hep gercek kosudur (iptal edilen taslak kosuya girmez).
+func _autosave() -> void:
+	_autosave_left = AUTOSAVE_SECONDS
+	if sim == null or _save_mark() == _saved_mark:
+		return
+	var err := SaveGame.write(SaveGame.next_auto_path(), SaveGame.capture(sim, replay))
+	if err != "":
+		push_warning("Otomatik kayit yazilamadi: " + err)
+		return
+	_saved_mark = _save_mark()
+
+
+func _save_mark() -> String:
+	return "%d:%d" % [sim.tick, replay.actions.size()] if sim != null else ""
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_autosave()
+
+
+func _on_load_pressed() -> void:
+	var path := SaveGame.latest()
+	if path == "":
+		_toast_msg("Henüz kayıt yok")
+		return
+	var data := SaveGame.read(path)
+	var kind := "Otomatik kayıt" if path.get_file().begins_with(SaveGame.AUTO_PREFIX) else "Elle kayıt"
+	var note := ""
+	if _save_mark() != _saved_mark:
+		note = "\nŞu anki koşunun kaydedilmemiş ilerlemesi kaybolacak."
+	_ask("Kayıt yüklensin mi?",
+		"%s · %s · oyun saati %s%s" % [kind, String(data.get("saved_at", "?")).replace("T", " "),
+			_clock_text(int(data.get("tick", 0))), note],
+		"Yükle", _load_from.bind(path))
+
+
+func _load_from(path: String) -> void:
+	var loaded := SaveGame.restore(content, _content_hash, SaveGame.read(path))
+	if loaded.error != "":
+		_toast_msg("Yüklenemedi: " + loaded.error)
+		return
+	_new_run()
+	sim = loaded.sim
+	replay = loaded.replay
+	_saved_mark = _save_mark()
+	_close_inspector()
+	_sync_view(true)
+	_refresh()
+	if loaded.content_changed:
+		_toast_msg("Yüklendi — oyun verisi değişmiş, bu koşu skor için doğrulanamaz")
+	else:
+		_toast_msg("Yüklendi (%s)" % _clock_text(sim.tick))
 
 
 func _supplier_id() -> String:

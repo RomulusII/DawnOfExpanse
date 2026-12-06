@@ -9,6 +9,10 @@ config/name="Dawn of Expanse"
 config/description="Deterministik tedarik zinciri optimizasyon bulmacasi — 3D yorunge ussu."
 run/main_scene="res://game/main.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
+; user:// Godot\app_userdata altinda degil, dogrudan %APPDATA%\Dawn of Expanse\ olsun.
+; Kayitlar (user://saves/) burada durur. Web ve mobilde etkisi yok.
+config/use_custom_user_dir=true
+config/custom_user_dir_name="Dawn of Expanse"
 
 [display]
 

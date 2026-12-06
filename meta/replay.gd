@@ -8,6 +8,11 @@ extends RefCounted
 
 var scenario_id: String = ""
 var seed_value: int = 0
+## Kosunun basladigi icerigin ozeti (ContentLoader.content_hash).
+var content_hash: String = ""
+## Kosu bastan sona tek bir icerikle mi oynandi? Kayit baska bir icerikle
+## yuklenirse eylem listesi artik o kosuyu uretmez; skor dogrulanamaz.
+var verifiable: bool = true
 var actions: Array = []          ## [{ "tick": int, "action": Dictionary }]
 
 
@@ -19,6 +24,8 @@ func to_dict() -> Dictionary:
 	return {
 		"scenario_id": scenario_id,
 		"seed": seed_value,
+		"content_hash": content_hash,
+		"verifiable": verifiable,
 		"actions": actions,
 	}
 
@@ -27,6 +34,8 @@ static func from_dict(d: Dictionary) -> Replay:
 	var r := Replay.new()
 	r.scenario_id = String(d.get("scenario_id", ""))
 	r.seed_value = int(d.get("seed", 0))
+	r.content_hash = String(d.get("content_hash", ""))
+	r.verifiable = bool(d.get("verifiable", true))
 	for entry in d.get("actions", []):
 		r.actions.append({
 			"tick": int(entry.get("tick", 0)),

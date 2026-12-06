@@ -162,6 +162,24 @@ func _drive() -> void:
 	main._on_cell_tapped(Vector2i(9, 9))
 	_check(not main._inspector.visible, "bos hucreye dokununca bilgi paneli kapanmadi")
 
+	# 13) Kayit / yukleme. Gercek kayitlara dokunmamak icin ayri bir yol kullanilir.
+	var path := "user://test_saves/smoke.json"
+	var mark: String = sim.fingerprint()
+	var actions: int = main.replay.actions.size()
+	_check(SaveGame.write(path, SaveGame.capture(sim, main.replay)) == "", "kayit yazilamadi")
+	main._do({ "type": "order", "supplier": "earth", "items": { "struct": 5 } })
+	sim.run_ticks(30)
+	main._load_from(path)
+	_check(main.sim.fingerprint() == mark, "yuklenen durum kaydedilenden farkli")
+	_check(main.replay.actions.size() == actions, "yuklenen eylem listesi farkli")
+	_check(main.replay.verifiable, "ayni icerikle yuklenen kosu dogrulanamaz sayildi")
+	_check(main._speed == 0, "yukleme sonrasi oyun duraklatilmadi")
+	main._ask("Baslik", "metin", "Tamam", func() -> void: main._toast_msg("onaylandi"))
+	main._on_confirm_ok()
+	_check(not main._confirm.visible and main._toast.text == "onaylandi", "onay penceresi eylemi calistirmadi")
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(path.get_base_dir())
+
 
 ## Birlestirilmis istasyon aginin yuzey sayisi (malzeme basina bir yuzey).
 func _station_surfaces() -> int:

@@ -181,7 +181,7 @@ tesis, 3. perdede rafineri ve ihracat limanı olur.
 
 - [x] **Mobil mi masaüstü mü?** → telefon hedefi (30+ fps), yön açık — docs/05
 - [ ] Zafer eşiği hangi kaynak, hangi miktar? (saatte 1M kredi? 100k PGM?)
-- [ ] Kayıt: saf replay mi, checkpoint melezi mi? (§2.2)
+- [x] Kayıt: saf replay mi, checkpoint melezi mi? (§2.2) → eylem listesi + durum, bkz. `05-yol-haritasi.md` §3
 - [x] Hız çarpanları → duraklat / 1× / 2× / 4× — docs/05
 - [ ] Leaderboard uzun koşuda ne anlama geliyor? Tek skor mu, faz başına skor mu?
 - [x] Seed neyi değiştirir? → harita üretimi — docs/05

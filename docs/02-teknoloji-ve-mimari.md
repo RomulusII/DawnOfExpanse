@@ -92,6 +92,7 @@ res://
   meta/                 # [4]
     content_loader.gd   #     JSON okur, ContentDb kurar (dosya IO core/ disinda)
     replay.gd           #     kosu kaydi + yeniden kosturma
+    save_game.gd        #     oyun kaydi: eylem listesi + anlik durum (user://saves/)
   tests/                # test paketi (harici bagimlilik yok)
     test_case.gd        #     minik test tabani
     slice_solution.gd   #     dilimin referans cozumu, replay bicimde

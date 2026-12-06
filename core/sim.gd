@@ -1125,91 +1125,197 @@ func _key(x: int, y: int) -> String:
 ## bunun uzerinde dener: gercek kosuya dokunmadan "bu modul buraya takilir mi?"
 ## sorusu, kurallarin TEK sahibi olan bu siniftan cevaplanir. Kopya ayni
 ## eylemlerle ayni kimlikleri uretir; kabulde eylemler gercek kosuya aynen uygulanir.
+##
+## Kopya kayit bicimi uzerinden kurulur: durum alanlarinin listesi tek yerde
+## (to_dict) durur, kopya ile kayit birbirinden ayrisamaz.
 func clone() -> Sim:
-	var c := Sim.new(content)
-	c.rng.set_state(rng.get_state())
-	c.tick = tick
-	c.modules = []
+	return Sim.from_dict(content, to_dict())
+
+
+# ------------------------------------------------------------------- kayit ---
+
+## Durum kaydinin bicim surumu. Alan EKLEMEK surum artirmaz: from_dict eksik
+## alana yeni kosunun degerini verir. Bir alanin ANLAMI degisirse artar ve
+## eski kayitlar reddedilir.
+const STATE_VERSION := 1
+
+## Simulasyonun tam durumu, yalnizca int / bool / String / Array / Dictionary
+## ile. Anahtarlar degisken adlaridir; tests/test_save.gd her durum
+## degiskeninin burada oldugunu dogrular. Icerik (ContentDb) kayda girmez:
+## yukleyen taraf kendi icerigini verir.
+func to_dict() -> Dictionary:
+	var mods: Array = []
 	for m in modules:
-		var n := StationModule.new()
-		n.id = m.id
-		n.def_id = m.def_id
-		n.x = m.x
-		n.y = m.y
-		n.state = m.state
-		n.stall_reason = m.stall_reason
-		n.build_progress = m.build_progress
-		n.cycle_progress = m.cycle_progress
-		n.running = m.running
-		n.enabled = m.enabled
-		n.berth_id = m.berth_id
-		n.zone_dir = m.zone_dir
-		c.modules.append(n)
-	c._grid = _grid.duplicate()
-	c._next_id = _next_id
-	c._instance_count = _instance_count.duplicate()
-	c.store = store.duplicate()
-	c.store_capacity = store_capacity.duplicate()
-	c.credits = credits
-	c.orders = []
+		mods.append({
+			"id": m.id,
+			"def_id": m.def_id,
+			"x": m.x,
+			"y": m.y,
+			"state": m.state,
+			"stall_reason": m.stall_reason,
+			"build_progress": m.build_progress,
+			"cycle_progress": m.cycle_progress,
+			"running": m.running,
+			"enabled": m.enabled,
+			"berth_id": m.berth_id,
+			"zone_dir": m.zone_dir,
+		})
+	var ords: Array = []
 	for o in orders:
-		var q := Order.new()
-		q.id = o.id
-		q.supplier_id = o.supplier_id
-		q.items = o.items.duplicate()
-		q.cost = o.cost
-		q.arrive_tick = o.arrive_tick
-		q.state = o.state
-		q.berth_module = o.berth_module
-		c.orders.append(q)
-	c._next_order_id = _next_order_id
-	c.port_locked = port_locked
-	c.power_generated = power_generated
-	c.power_used = power_used
-	c.battery_charge = battery_charge
-	c.battery_capacity = battery_capacity
-	c.brownout = brownout
-	c.heat_generated = heat_generated
-	c.heat_capacity = heat_capacity
-	c.overheat = overheat
-	c.power_limited = power_limited
-	c.heat_limited = heat_limited
-	c.altitude = altitude
-	c.drag_per_tick = drag_per_tick
-	c.station_mass = station_mass
-	c.sunlit = sunlit
-	c.won = won
-	c.win_tick = win_tick
-	c._prod_window = _prod_window.duplicate()
-	c._prod_window_sum = _prod_window_sum
-	c._sustain = _sustain
-	return c
+		ords.append({
+			"id": o.id,
+			"supplier_id": o.supplier_id,
+			"items": o.items.duplicate(),
+			"cost": o.cost,
+			"arrive_tick": o.arrive_tick,
+			"state": o.state,
+			"berth_module": o.berth_module,
+		})
+	var window: Array = []
+	window.append_array(_prod_window)
+	return {
+		"version": STATE_VERSION,
+		"rng": rng.get_state(),
+		"tick": tick,
+		"modules": mods,
+		"_grid": _grid.duplicate(),
+		"_next_id": _next_id,
+		"_instance_count": _instance_count.duplicate(),
+		"store": store.duplicate(),
+		"store_capacity": store_capacity.duplicate(),
+		"credits": credits,
+		"orders": ords,
+		"_next_order_id": _next_order_id,
+		"port_locked": port_locked,
+		"power_generated": power_generated,
+		"power_used": power_used,
+		"battery_charge": battery_charge,
+		"battery_capacity": battery_capacity,
+		"brownout": brownout,
+		"heat_generated": heat_generated,
+		"heat_capacity": heat_capacity,
+		"overheat": overheat,
+		"power_limited": power_limited,
+		"heat_limited": heat_limited,
+		"altitude": altitude,
+		"drag_per_tick": drag_per_tick,
+		"station_mass": station_mass,
+		"sunlit": sunlit,
+		"won": won,
+		"win_tick": win_tick,
+		"_prod_window": window,
+		"_prod_window_sum": _prod_window_sum,
+		"_sustain": _sustain,
+	}
 
 
-## Determinizm testleri icin durumun bit-birebir parmak izi.
+## to_dict() ciktisindan durumu kurar. Deger JSON'dan gelmis olabilir (sayilar
+## orada ondalikli okunur), bu yuzden her alan acikca tamsayiya cevrilir.
+## Surum tutmuyorsa ya da kayittaki bir modul tipi icerikte yoksa null doner:
+## yarim kurulmus bir simulasyon sessizce yanlis oynar.
+static func from_dict(content_db: ContentDb, d: Dictionary) -> Sim:
+	if int(d.get("version", 0)) != STATE_VERSION:
+		return null
+	var s := Sim.new(content_db)
+	s.rng.set_state(int(d.get("rng", s.rng.get_state())))
+	s.tick = int(d.get("tick", s.tick))
+	if d.has("modules"):
+		s.modules = []
+		for e in d["modules"]:
+			var def_id := String(e.get("def_id", ""))
+			if content_db.get_module(def_id) == null:
+				return null
+			var m := StationModule.new()
+			m.id = int(e.get("id", 0))
+			m.def_id = def_id
+			m.x = int(e.get("x", 0))
+			m.y = int(e.get("y", 0))
+			m.state = int(e.get("state", ModuleState.PLANNED))
+			m.stall_reason = int(e.get("stall_reason", StallReason.NONE))
+			m.build_progress = int(e.get("build_progress", 0))
+			m.cycle_progress = int(e.get("cycle_progress", 0))
+			m.running = bool(e.get("running", false))
+			m.enabled = bool(e.get("enabled", true))
+			m.berth_id = int(e.get("berth_id", 0))
+			m.zone_dir = String(e.get("zone_dir", ""))
+			s.modules.append(m)
+	if d.has("_grid"):
+		s._grid = _int_map(d["_grid"])
+	s._next_id = int(d.get("_next_id", s._next_id))
+	if d.has("_instance_count"):
+		s._instance_count = _int_map(d["_instance_count"])
+	if d.has("store"):
+		s.store = _int_map(d["store"])
+	if d.has("store_capacity"):
+		s.store_capacity = _int_map(d["store_capacity"])
+	s.credits = int(d.get("credits", s.credits))
+	if d.has("orders"):
+		s.orders = []
+		for e in d["orders"]:
+			var o := Order.new()
+			o.id = int(e.get("id", 0))
+			o.supplier_id = String(e.get("supplier_id", ""))
+			o.items = _int_map(e.get("items", {}))
+			o.cost = int(e.get("cost", 0))
+			o.arrive_tick = int(e.get("arrive_tick", 0))
+			o.state = int(e.get("state", OrderState.TRANSIT))
+			o.berth_module = int(e.get("berth_module", 0))
+			s.orders.append(o)
+	s._next_order_id = int(d.get("_next_order_id", s._next_order_id))
+	s.port_locked = bool(d.get("port_locked", s.port_locked))
+	s.power_generated = int(d.get("power_generated", s.power_generated))
+	s.power_used = int(d.get("power_used", s.power_used))
+	s.battery_charge = int(d.get("battery_charge", s.battery_charge))
+	s.battery_capacity = int(d.get("battery_capacity", s.battery_capacity))
+	s.brownout = bool(d.get("brownout", s.brownout))
+	s.heat_generated = int(d.get("heat_generated", s.heat_generated))
+	s.heat_capacity = int(d.get("heat_capacity", s.heat_capacity))
+	s.overheat = bool(d.get("overheat", s.overheat))
+	s.power_limited = bool(d.get("power_limited", s.power_limited))
+	s.heat_limited = bool(d.get("heat_limited", s.heat_limited))
+	s.altitude = int(d.get("altitude", s.altitude))
+	s.drag_per_tick = int(d.get("drag_per_tick", s.drag_per_tick))
+	s.station_mass = int(d.get("station_mass", s.station_mass))
+	s.sunlit = bool(d.get("sunlit", s.sunlit))
+	s.won = bool(d.get("won", s.won))
+	s.win_tick = int(d.get("win_tick", s.win_tick))
+	var window: Array = d.get("_prod_window", [])
+	if window.size() == Fixed.TICKS_PER_HOUR:
+		for i in window.size():
+			s._prod_window[i] = int(window[i])
+	s._prod_window_sum = int(d.get("_prod_window_sum", s._prod_window_sum))
+	s._sustain = int(d.get("_sustain", s._sustain))
+	return s
+
+
+static func _int_map(src: Dictionary) -> Dictionary:
+	var out := {}
+	for k in src.keys():
+		out[String(k)] = int(src[k])
+	return out
+
+
+## Determinizm testleri icin durumun bit-birebir parmak izi. to_dict() uzerinden
+## kurulur: kayda giren her alan parmak izine de girer, ikisi ayrisamaz.
 func fingerprint() -> String:
-	var parts: Array[String] = []
-	parts.append("t=%d" % tick)
-	parts.append("p=%d/%d b=%d" % [power_used, power_generated, battery_charge])
-	parts.append("h=%d/%d" % [heat_generated, heat_capacity])
-	parts.append("alt=%d drag=%d" % [altitude, drag_per_tick])
-	parts.append("cr=%d lock=%d" % [credits, int(port_locked)])
-	for o in orders:
-		var okeys: Array = o.items.keys()
-		okeys.sort()
+	return _canon(to_dict())
+
+
+## Sirali anahtarlarla kararli metin. Dictionary'nin kendi str() ciktisi ekleme
+## sirasina baglidir; ayni durum farkli sirayla kurulmus olabilir.
+static func _canon(v: Variant) -> String:
+	if v is Dictionary:
+		var keys: Array = v.keys()
+		keys.sort()
+		var parts: Array[String] = []
+		for k in keys:
+			parts.append("%s=%s" % [k, _canon(v[k])])
+		return "{" + ",".join(parts) + "}"
+	if v is Array:
 		var items: Array[String] = []
-		for k in okeys:
-			items.append("%s=%d" % [k, int(o.items[k])])
-		parts.append("o%d:%s:%d:%d:%s" % [o.id, o.supplier_id, o.state, o.arrive_tick, ",".join(items)])
-	for m in modules:
-		parts.append("m%d:%s@%d,%d:%d:%d:%d" % [
-			m.id, m.def_id, m.x, m.y, m.state, m.build_progress, m.cycle_progress])
-		if m.zone_dir != "":
-			parts.append("z%d:%s" % [m.id, m.zone_dir])
-	var keys: Array = store.keys()
-	keys.sort()
-	for k in keys:
-		if int(store[k]) != 0:
-			parts.append("s.%s=%d" % [k, int(store[k])])
-	parts.append("w=%d:%d:%d:%d" % [int(won), win_tick, _prod_window_sum, _sustain])
-	return "|".join(parts)
+		for e in v:
+			items.append(_canon(e))
+		return "[" + ",".join(items) + "]"
+	if v is bool:
+		return "1" if v else "0"
+	return str(v)

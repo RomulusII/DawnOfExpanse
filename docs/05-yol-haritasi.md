@@ -48,7 +48,7 @@ içinde yaşamalıdır, `data/scenario.json` içinde değil.
 
 ---
 
-## 3. Kayıt: Saf Replay mi, Checkpoint mi? (açık)
+## 3. Kayıt: Saf Replay mi, Checkpoint mi? — KARARLAŞTI (2026-12-06)
 
 **Saf replay:** kayıt dosyası yalnızca `seed + [(tick, eylem), ...]`. Yüklemek = simülasyonu
 tick 0'dan o ana kadar headless yeniden koşturmak.
@@ -67,6 +67,34 @@ eylemler. Yükleme anında; ama durum serileştirmesinin bakımı gerekir.
 **Öneri:** Skorun kaynağı her zaman eylem listesi olsun (doğrulama için şart). Hızlı
 yükleme için yanına checkpoint eklenir — ama ancak yükleme süresi ölçülüp sorun olduğu
 görüldüğünde.
+
+> **KARAR (2026-12-06): ikisi birden, ayrı işler için.** Kayıt dosyası hem eylem listesini
+> hem kayıt anındaki durumu taşır (`meta/save_game.gd`):
+>
+> ```
+> { format, saved_unix, saved_at, tick,
+>   replay: { scenario_id, seed, content_hash, verifiable, actions: [...] },
+>   state:  Sim.to_dict() }
+> ```
+>
+> - **Yükleme durumdan yapılır**, anında. Ölçüm beklenmedi: 2–8 tick/sn ile birkaç saatlik
+>   kampanya ~40 bin tick, saf replay bugünkü küçük istasyonda bile ~30 sn sürerdi.
+> - **Skor eylem listesinden doğrulanır.** Durum yalnızca bir kısayoldur.
+> - **Durum listesi tek yerde:** `Sim.to_dict()`. `clone()` ve `fingerprint()` de bunun
+>   üzerine kurulu; kayıt, kopya ve parmak izi birbirinden ayrışamaz.
+> - **Bakım riski testle kilitli** (`tests/test_save.gd`): Sim'in her durum değişkeni kayda
+>   girmeli (yeni alan unutulursa test kırılır); JSON gidiş-dönüşü aynı parmak izini ve
+>   aynı yolu vermeli; eylem listesi tick 0'dan koşturulunca kayıttaki durumu üretmeli.
+> - **İçerik özeti:** `data/*.json` SHA-256 özeti replay'e yazılır. Kayıt farklı içerikle
+>   yüklenirse durum yine yüklenir ama koşu `verifiable = false` olur (skor tablosuna girmez).
+>   Kayıttaki bir modül tipi içerikte yoksa ya da `Sim.STATE_VERSION` tutmazsa reddedilir.
+> - **Güvenli yazma:** önce `.tmp`, sonra yerine taşıma; yazma yarıda kesilirse eski kayıt kalır.
+> - **Yerler:** `user://saves/` → masaüstünde `%APPDATA%\Dawn of Expanse\saves\`
+>   (`project.godot` özel kullanıcı klasörü). `manuel.json` + dönüşümlü `oto-1..3.json`.
+>   Web'de tarayıcı deposu; oradaki kayıp riski kabul edildi.
+> - **Ne zaman:** "Kaydet" düğmesi; 2 dakikada bir otomatik; uygulama arka plana geçince,
+>   odak kaybedince ve kapatılırken. Değişiklik yoksa yazılmaz. Tasarım taslağı yazılmaz.
+> - **Yükle** en yeni kaydı (elle ya da otomatik) onay sorarak açar; oyun duraklatılmış gelir.
 
 ---
 
@@ -106,7 +134,7 @@ görüldüğünde.
 
 ## 5. Hâlâ Açık
 
-- [ ] Kayıt: saf replay mi, checkpoint melezi mi? (§3)
+- [x] Kayıt: saf replay mi, checkpoint melezi mi? → ikisi birden (§3)
 - [ ] Zafer eşiği: hangi 3. seviye kaynak, ne miktar, kaç tick?
 - [ ] Hız çarpanlarının üst sınırı.
 - [ ] Seed asteroid bileşiminden başka neyi değiştirir?

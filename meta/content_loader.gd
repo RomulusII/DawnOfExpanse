@@ -8,15 +8,21 @@ extends RefCounted
 const DATA_DIR := "res://data/"
 
 var errors: Array[String] = []
+## Okunan JSON dosyalarinin SHA-256 ozeti. Kayit ve replay buna baglanir: icerik
+## (bir oran, bir maliyet) degisince ayni eylem listesi baska bir oyun olur.
+var content_hash: String = ""
+var _hashing := HashingContext.new()
 
 
 func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	errors.clear()
 	var db := ContentDb.new()
+	_hashing.start(HashingContext.HASH_SHA256)
 
 	var res_doc: Variant = _read_json(data_dir + "resources.json")
 	var mod_doc: Variant = _read_json(data_dir + "modules.json")
 	var scen_doc: Variant = _read_json(data_dir + "scenario.json")
+	content_hash = _hashing.finish().hex_encode()
 	if res_doc == null or mod_doc == null or scen_doc == null:
 		return db
 
@@ -136,6 +142,8 @@ func _read_json(path: String) -> Variant:
 		errors.append("bulunamadi: " + path)
 		return null
 	var text := FileAccess.get_file_as_string(path)
+	# Satir sonu farki (Windows checkout) ayni icerigi farkli ozetlemesin.
+	_hashing.update(text.replace("\r", "").to_utf8_buffer())
 	var parsed: Variant = JSON.parse_string(text)
 	if parsed == null:
 		errors.append("gecersiz JSON: " + path)
