@@ -91,7 +91,8 @@ var persist := true
 var _has_run := false
 
 var _speed := 0
-var _last_tick_msec := 0
+var _last_tick_usec := 0
+var _held_fraction := 0.0             ## duraklatilinca donan tick kesri (gorsel)
 var _layout_key := ""
 
 ## Tasarim modu durumu
@@ -205,7 +206,8 @@ func _new_run() -> void:
 	_saved_mark = _save_mark()
 	_autosave_left = AUTOSAVE_SECONDS
 	_speed = 0
-	_last_tick_msec = 0
+	_last_tick_usec = 0
+	_held_fraction = 0.0
 	_layout_key = ""
 
 
@@ -907,13 +909,13 @@ func _process(delta: float) -> void:
 	# isletilecegine karar vermek icin kullanilir (docs/02, §3.3).
 	var rate: int = TICK_RATES[_speed]
 	if rate > 0 and not sim.won:
-		var now := Time.get_ticks_msec()
-		var interval := 1000 / rate
-		if _last_tick_msec == 0:
-			_last_tick_msec = now
+		var now := Time.get_ticks_usec()
+		var interval := 1000000 / rate
+		if _last_tick_usec == 0:
+			_last_tick_usec = now
 		var guard := 0
-		while now - _last_tick_msec >= interval and guard < 64:
-			_last_tick_msec += interval
+		while now - _last_tick_usec >= interval and guard < 64:
+			_last_tick_usec += interval
 			guard += 1
 			sim.step()
 			if sim.won:
@@ -983,7 +985,7 @@ func _sync_view(force := false) -> void:
 		view.show_layout(entries)
 		view.set_valid_cells(_valid_cells() if design else [])
 	view.set_sunlit(sim.sunlit)
-	view.set_ground_track(sim.tick)
+	view.set_ground_track(sim.tick + _tick_fraction())
 
 
 func _layout_entries() -> Array:
@@ -1555,8 +1557,24 @@ func _on_fuel_pressed() -> void:
 func _on_speed_selected(index: int) -> void:
 	if design:
 		return    # tasarim modunda oyun durur; hiz cikista geri gelir
+	# Siradaki tick'e dogru yol alinmis kesir hiz degisiminde ve duraklamada
+	# korunur: yoksa ara degerlenen Dunya bir tick'lik geri sicrardi.
+	var frac := _tick_fraction()
 	_speed = index
-	_last_tick_msec = Time.get_ticks_msec()
+	var rate: int = TICK_RATES[_speed]
+	if rate > 0:
+		_last_tick_usec = maxi(1, Time.get_ticks_usec() - roundi(frac * 1000000.0 / rate))
+	else:
+		_held_fraction = frac
+
+
+## Siradaki tick'e kadar gecen surenin kesri (0..1). Yalnizca gorsel ara
+## degerleme icindir; simulasyon tick'leri bundan etkilenmez.
+func _tick_fraction() -> float:
+	var rate: int = TICK_RATES[_speed]
+	if rate == 0 or sim.won or _last_tick_usec == 0:
+		return _held_fraction
+	return clampf((Time.get_ticks_usec() - _last_tick_usec) * rate / 1000000.0, 0.0, 1.0)
 
 
 # --------------------------------------------------------------- ana menu ---

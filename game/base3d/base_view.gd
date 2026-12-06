@@ -429,7 +429,9 @@ func set_sunlit(sunlit: bool) -> void:
 
 ## Yer izi: Dunya ussun altinda dogu-bati kayar. Gorsel bir hizdir, gercek
 ## 7,6 km/s degil — gercek hizda yuzey her tick'te 450 km kayardi.
-func set_ground_track(tick: int) -> void:
+## tick kesirlidir: sunum iki tick arasini kareye gore ara degerler, yoksa
+## Dunya saniyede 2-8 kez sicrayarak kayar.
+func set_ground_track(tick: float) -> void:
 	_spin = tick * 0.0035
 
 
