@@ -125,9 +125,33 @@ class SupplierDef extends RefCounted:
 	var max_payload: int = 0
 	## kaynak_id -> GOSTERIM birimi basina kredi (su icin kg, yapi tasi icin adet).
 	var prices: Dictionary = {}
+	## Haritada gosterilen yol maliyeti (m/s). Yalnizca bilgi; NPC tedarikcinin
+	## yakit bedeli kargo ucretine ve fiyata zaten yansir.
+	var delta_v: int = 0
+	## Acilma (docs/05 D5, D8; docs/09): pencere bu tick'te acilir, oyuncu tek
+	## seferlik yatirim bedelini oder. Pencere acildiktan sonra her late_step_ticks
+	## tick'te bedel late_step_credits artar: gec kalan daha pahali oder.
+	## invest_credits = 0 ise tedarikci bastan aciktir.
+	var opens_tick: int = 0
+	var invest_credits: int = 0
+	var late_step_ticks: int = 0
+	var late_step_credits: int = 0
 
 	func sells(resource_id: String) -> bool:
 		return prices.has(resource_id)
+
+	func needs_invest() -> bool:
+		return invest_credits > 0
+
+	## Verilen tick'teki yatirim bedeli; pencere henuz acilmadiysa -1.
+	func invest_cost_at(at_tick: int) -> int:
+		if not needs_invest():
+			return 0
+		if at_tick < opens_tick:
+			return -1
+		if late_step_ticks <= 0:
+			return invest_credits
+		return invest_credits + (at_tick - opens_tick) / late_step_ticks * late_step_credits
 
 class Scenario extends RefCounted:
 	var id: String
@@ -308,6 +332,13 @@ func validate() -> Array[String]:
 		for rid in suppliers[sid].prices.keys():
 			if not resources.has(rid):
 				errors.append("%s: tanimsiz satis kaynagi '%s'" % [sid, rid])
+		var sup: SupplierDef = suppliers[sid]
+		if sup.invest_credits < 0 or sup.opens_tick < 0 or sup.late_step_ticks < 0 or sup.late_step_credits < 0:
+			errors.append("%s: acilma degerleri negatif olamaz" % sid)
+		if sup.late_step_credits > 0 and sup.late_step_ticks <= 0:
+			errors.append("%s: gecikme zammi icin late_step_ticks pozitif olmali" % sid)
+	if not supplier_order.is_empty() and suppliers[supplier_order[0]].needs_invest():
+		errors.append("ilk tedarikci (%s) bastan acik olmali" % supplier_order[0])
 	# Insa faturasinda gecen her yapi tasi bir yerden temin edilebilmeli;
 	# aksi halde o modul hicbir zaman kurulamaz ve oyun sessizce kitlenir.
 	for rid in block_order:

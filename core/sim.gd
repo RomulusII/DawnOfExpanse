@@ -128,6 +128,10 @@ var sunlit: bool = true
 ## yasiyordu; docs/05 A1 ile oyundan cikti, olcumu tests/fuel_goal.gd yapar.)
 var produced: Dictionary = {}
 
+## Yatirimla acilmis tedarikciler, tedarikci_id -> true (docs/09). Bastan acik
+## tedarikciler burada tutulmaz.
+var unlocked: Dictionary = {}
+
 
 func _init(content_db: ContentDb) -> void:
 	content = content_db
@@ -204,6 +208,8 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_return_order(int(action.get("order", 0)))
 		"purge":
 			ok = _do_purge(int(action.get("module", 0)))
+		"invest":
+			ok = _do_invest(String(action.get("supplier", "")))
 	if ok:
 		_recalc_station()
 	return ok
@@ -533,7 +539,7 @@ func _do_commit() -> bool:
 
 func _do_order(supplier_id: String, raw_items: Variant) -> bool:
 	var s := content.get_supplier(supplier_id)
-	if s == null or not (raw_items is Dictionary):
+	if s == null or not (raw_items is Dictionary) or not is_supplier_open(supplier_id):
 		return false
 	# Kalemler deterministik sirada saklanir: sozluk sirasina guvenilmez.
 	var items := {}
@@ -563,6 +569,38 @@ func _do_order(supplier_id: String, raw_items: Variant) -> bool:
 	o.state = OrderState.TRANSIT
 	orders.append(o)
 	return true
+
+
+## Tek seferlik yatirimla bir tedarik hattini acar (docs/09). Pencere acik
+## olmali, hat zaten acik olmamali, bedel karsilanabilmeli.
+func _do_invest(supplier_id: String) -> bool:
+	var s := content.get_supplier(supplier_id)
+	if s == null or is_supplier_open(supplier_id):
+		return false
+	var cost := s.invest_cost_at(tick)
+	if cost < 0 or cost > credits:
+		return false
+	credits -= cost
+	unlocked[supplier_id] = true
+	return true
+
+
+## Tedarikciye siparis verilebilir mi?
+func is_supplier_open(supplier_id: String) -> bool:
+	var s := content.get_supplier(supplier_id)
+	if s == null:
+		return false
+	return not s.needs_invest() or unlocked.has(supplier_id)
+
+
+## Su anki yatirim bedeli; pencere acilmadiysa -1, hat aciksa 0.
+func invest_cost(supplier_id: String) -> int:
+	var s := content.get_supplier(supplier_id)
+	if s == null:
+		return -1
+	if is_supplier_open(supplier_id):
+		return 0
+	return s.invest_cost_at(tick)
 
 
 ## Ortak stoktaki akiskanlari uzaya bosaltir: modulun DEPOLADIGI ya da
@@ -1156,6 +1194,7 @@ func to_dict() -> Dictionary:
 		"station_mass": station_mass,
 		"sunlit": sunlit,
 		"produced": produced.duplicate(),
+		"unlocked": _sorted_keys(unlocked),
 	}
 
 
@@ -1228,7 +1267,19 @@ static func from_dict(content_db: ContentDb, d: Dictionary) -> Sim:
 	s.station_mass = int(d.get("station_mass", s.station_mass))
 	s.sunlit = bool(d.get("sunlit", s.sunlit))
 	s.produced = _int_map(d.get("produced", {}))
+	for sid in d.get("unlocked", []):
+		if content_db.get_supplier(String(sid)) != null:
+			s.unlocked[String(sid)] = true
 	return s
+
+
+## Sozluk anahtarlari sirali dizi olarak: kayit ve parmak izi deterministik kalsin.
+static func _sorted_keys(src: Dictionary) -> Array:
+	var keys: Array = []
+	for k in src.keys():
+		keys.append(String(k))
+	keys.sort()
+	return keys
 
 
 static func _int_map(src: Dictionary) -> Dictionary:

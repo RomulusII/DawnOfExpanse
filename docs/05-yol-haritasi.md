@@ -21,7 +21,7 @@
 | D9 | Hızlar (2026-12) | Duraklat / 1× / 2× / 4× / **16× / 64×** (saniyede 0/2/4/8/32/128 tick). Üst sınır 64×. |
 | D10 | İlk varış noktası (2026-12) | Şafak'tan sonra haritadaki ilk hedef **Ay**. |
 | D11 | Mobil geçiş (2026-12) | Haritada istasyona dokunmak ızgarasını açar; köşedeki "Harita" düğmesi geri götürür. Ekranda her an tek görünüm. |
-| D12 | Sıra (2026-12) | B1, sonra çok istasyon bloğu: B3 → B4 → B6 → B5. |
+| D12 | Sıra (2026-12) | B1, sonra Ay hattı: **B4 → B5 → B6** (Ay NPC tedarikçi; B3 asteroit madenine kadar bekler). Ayrıntı: docs/09. |
 
 ### D5'in düzelttiği şey
 

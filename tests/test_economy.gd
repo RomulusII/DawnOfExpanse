@@ -9,7 +9,7 @@ const MAX_TICKS := 600
 
 func expected_stages() -> Array[String]:
 	return ["tasari_bedava", "kismi_tedarik", "sokum_iadesi", "siparis_tavanlari",
-		"liman_kilidi", "butce"]
+		"liman_kilidi", "butce", "ay_hatti"]
 
 
 func run() -> void:
@@ -19,6 +19,7 @@ func run() -> void:
 	_test_order_ceilings()
 	_test_port_locks_when_full()
 	_test_budget_is_binding()
+	_test_moon_line()
 
 
 func _test_design_is_free() -> void:
@@ -159,3 +160,52 @@ func _test_budget_is_binding() -> void:
 		"referans kosu butcenin yarisini bile harcamiyor — para kisit degil")
 	lte(spent, db.scenario.start_credits, "referans kosu butceyi asti")
 	stage_done("butce")
+
+
+## Ay tedarik hatti (docs/09): pencere tarihte acilir, tek seferlik yatirimla
+## hat acilir, gec kalan daha pahali oder; acilmamis hatta siparis verilemez.
+func _test_moon_line() -> void:
+	var db := ContentLoader.new().load_all()
+	var moon := db.get_supplier("moon")
+	check(moon != null and moon.needs_invest(), "Ay tedarikcisi yok ya da bastan acik")
+	if moon == null:
+		return
+	var earth := db.get_supplier("earth")
+	check(moon.prices.get("water", 0) < earth.prices.get("water", 0), "Ay suyu Dunya'dan ucuz degil")
+
+	var sim := Sim.new(db)
+	sim.credits = 1000000    # bedel kisiti bu asamanin konusu degil
+	var water := { "water": 100000 }
+	check(not sim.is_supplier_open("moon"), "Ay hatti bastan acik")
+	check(not sim.apply_action({ "type": "order", "supplier": "moon", "items": water }),
+		"acilmamis Ay hattina siparis verildi")
+	eq(sim.invest_cost("moon"), -1, "pencere acilmadan yatirim bedeli var")
+	check(not sim.apply_action({ "type": "invest", "supplier": "moon" }), "pencere acilmadan yatirim yapildi")
+
+	sim.tick = moon.opens_tick
+	eq(sim.invest_cost("moon"), moon.invest_credits, "pencere acilinca bedel taban degil")
+	sim.tick = moon.opens_tick + moon.late_step_ticks * 2
+	eq(sim.invest_cost("moon"), moon.invest_credits + 2 * moon.late_step_credits, "gec kalana zam binmedi")
+
+	var before := sim.credits
+	check(sim.apply_action({ "type": "invest", "supplier": "moon" }), "pencere acikken yatirim yapilamadi")
+	eq(before - sim.credits, moon.invest_credits + 2 * moon.late_step_credits, "yatirim bedeli yanlis dustu")
+	check(sim.is_supplier_open("moon"), "yatirimdan sonra hat acilmadi")
+	check(not sim.apply_action({ "type": "invest", "supplier": "moon" }), "acik hatta ikinci kez yatirim yapildi")
+
+	# Hat acikken siparis verilir; Ay'in transit suresi boyunca yolda kalir,
+	# sonunda doka varir. (Baslangic tanki dolu: inip inmemesi depo isidir.)
+	check(sim.apply_action({ "type": "order", "supplier": "moon", "items": { "water": 1000 } }), "acik Ay hattina siparis verilemedi")
+	var order: Sim.Order = sim.orders[sim.orders.size() - 1]
+	eq(order.arrive_tick, sim.tick + moon.transit_ticks, "Ay siparisinin varis suresi yanlis")
+	for _i in moon.transit_ticks - 1:
+		sim.step()
+	eq(order.state, Sim.OrderState.TRANSIT, "Ay siparisi transit bitmeden vardi")
+	sim.step()
+	sim.step()
+	check(order.state != Sim.OrderState.TRANSIT or not sim.orders.has(order), "Ay siparisi transit sonunda varmadi")
+
+	# Acik hat kayda girer.
+	var back := Sim.from_dict(db, sim.to_dict())
+	check(back.is_supplier_open("moon"), "acik Ay hatti kayittan geri gelmedi")
+	stage_done("ay_hatti")

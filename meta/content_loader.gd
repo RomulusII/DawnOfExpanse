@@ -104,6 +104,12 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		sup.cargo_fee = int(entry.get("cargo_fee", 0))
 		sup.max_payload = int(entry.get("max_payload", 0))
 		sup.prices = _int_map(entry.get("prices", {}))
+		sup.delta_v = int(entry.get("delta_v", 0))
+		var unlock: Dictionary = entry.get("unlock", {})
+		sup.opens_tick = int(unlock.get("opens_tick", 0))
+		sup.invest_credits = int(unlock.get("invest_credits", 0))
+		sup.late_step_ticks = int(unlock.get("late_step_ticks", 0))
+		sup.late_step_credits = int(unlock.get("late_step_credits", 0))
 		if sup.id == "":
 			errors.append("scenario.json: id'siz tedarikci")
 			continue

@@ -37,6 +37,7 @@
     {
       "id": "earth",
       "display_name": "Dünya",
+      "delta_v": 9400,
       "transit_ticks": 30,
       "cargo_fee": 5000,
       "_fiyat_birimi": "gosterim birimi basina kredi (su: kg, yapi tasi: adet)",
@@ -48,6 +49,29 @@
         "elec": 900
       },
       "max_payload": 300
+    },
+    {
+      "id": "moon",
+      "display_name": "Ay",
+      "_aciklama": [
+        "NPC tedarikci (docs/00 §8, docs/09): oyuncu Ay'da us kurmaz. Ay'in",
+        "yercekimi kuyusu sig oldugu icin su Dunya'dan cok ucuzdur ama yol uzundur.",
+        "Pencere 1. oyun gununde acilir; tek seferlik yatirimla hat acilir. Gec",
+        "kalan her oyun gunu icin bedel late_step_credits artar."
+      ],
+      "delta_v": 4000,
+      "transit_ticks": 90,
+      "cargo_fee": 6000,
+      "prices": {
+        "water": 60
+      },
+      "max_payload": 300,
+      "unlock": {
+        "opens_tick": 1440,
+        "invest_credits": 60000,
+        "late_step_ticks": 1440,
+        "late_step_credits": 6000
+      }
     }
   ]
 }
