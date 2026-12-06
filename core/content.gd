@@ -129,15 +129,6 @@ class SupplierDef extends RefCounted:
 	func sells(resource_id: String) -> bool:
 		return prices.has(resource_id)
 
-class Victory extends RefCounted:
-	var resource: String = ""
-	## Zafer icin gereken uretim hizi (birim / oyun-saati).
-	var rate_per_hour: int = 0
-	## Bu hizin kesintisiz surdurulmesi gereken tick sayisi.
-	var sustain_ticks: int = 0
-	## Zafer aninda istasyonun altinda olamayacagi irtifa (metre).
-	var min_altitude: int = 0
-
 class Scenario extends RefCounted:
 	var id: String
 	var display_name: String
@@ -153,7 +144,6 @@ class Scenario extends RefCounted:
 	## yazilmistir; gercek kutleyle ters orantili olceklenir.
 	var reference_mass: int = 0
 	var start_store: Dictionary = {} ## kaynak_id -> baslangic miktari
-	var victory: Victory = Victory.new()
 
 var resources: Dictionary = {}       ## id -> ResourceDef
 var modules: Dictionary = {}         ## id -> ModuleDef
@@ -204,6 +194,11 @@ func order_payload(items: Dictionary) -> int:
 			continue
 		total += Fixed.div_ceil(amount * r.payload, maxi(r.scale, 1))
 	return total
+
+
+## Iticilerin yaktigi kaynak. Ara perdelerde zafer/hedef yoktur (docs/05 D5b);
+## eskiden bu kaynak senaryonun zafer blogundan okunuyordu.
+const THRUST_RESOURCE := "propellant"
 
 
 func get_module(id: String) -> ModuleDef:
@@ -301,8 +296,9 @@ func validate() -> Array[String]:
 		errors.append("tam olarak bir kok modul gerekir, %d bulundu" % roots)
 	if scenario.reference_mass <= 0:
 		errors.append("senaryo: reference_mass pozitif olmali")
-	if scenario.victory.resource != "" and not resources.has(scenario.victory.resource):
-		errors.append("senaryo: tanimsiz zafer kaynagi '%s'" % scenario.victory.resource)
+	for mid in module_order:
+		if modules[mid].thrust_propellant > 0 and not resources.has(THRUST_RESOURCE):
+			errors.append("%s: itici yakiti '%s' kaynaklarda yok" % [mid, THRUST_RESOURCE])
 	for rid in scenario.start_store.keys():
 		if not resources.has(rid):
 			errors.append("senaryo: tanimsiz baslangic kaynagi '%s'" % rid)

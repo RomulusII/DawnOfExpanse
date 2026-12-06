@@ -116,11 +116,6 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	s.thrust_setpoint = int(scen_doc.get("thrust_setpoint", 0))
 	s.reference_mass = int(scen_doc.get("reference_mass", 0))
 	s.start_store = _int_map(scen_doc.get("start_store", {}))
-	var v_doc: Dictionary = scen_doc.get("victory", {})
-	s.victory.resource = String(v_doc.get("resource", ""))
-	s.victory.rate_per_hour = int(v_doc.get("rate_per_hour", 0))
-	s.victory.sustain_ticks = int(v_doc.get("sustain_ticks", 0))
-	s.victory.min_altitude = int(v_doc.get("min_altitude", 0))
 	db.scenario = s
 
 	errors.append_array(db.validate())

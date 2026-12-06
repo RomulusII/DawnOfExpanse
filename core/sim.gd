@@ -123,19 +123,15 @@ var drag_per_tick: int = 0
 var station_mass: int = 0
 var sunlit: bool = true
 
-## Zafer takibi
-var won: bool = false
-var win_tick: int = -1
-var _prod_window: Array[int] = []
-var _prod_window_sum: int = 0
-var _sustain: int = 0
+## Son tick'te sureclerin urettigi miktar, kaynak_id -> miktar. Yalnizca bir
+## istatistiktir; oyun kurali degildir. (Eski yakit hedefi/zafer sayaci burada
+## yasiyordu; docs/05 A1 ile oyundan cikti, olcumu tests/fuel_goal.gd yapar.)
+var produced: Dictionary = {}
 
 
 func _init(content_db: ContentDb) -> void:
 	content = content_db
 	rng = DetRng.new(content.scenario.seed_value)
-	_prod_window.resize(Fixed.TICKS_PER_HOUR)
-	_prod_window.fill(0)
 	altitude = content.scenario.start_altitude
 	credits = content.scenario.start_credits
 	_place_start_modules()
@@ -209,8 +205,6 @@ func apply_action(action: Dictionary) -> bool:
 		"purge":
 			ok = _do_purge(int(action.get("module", 0)))
 	if ok:
-		# Zafer sifir oyuncu mudahalesi gerektirir: her eylem sayaci sifirlar.
-		_sustain = 0
 		_recalc_station()
 	return ok
 
@@ -643,22 +637,17 @@ func _do_return_order(order_id: int) -> bool:
 ## Simulasyonu bir tick ilerletir. delta ALMAZ: gercek zaman yalnizca sunum
 ## katmaninda, tick arasi gorsel interpolasyon icin kullanilir.
 func step() -> void:
-	if won:
-		return
 	tick += 1
 	sunlit = Fixed.is_sunlit(tick)
 	_recalc_station()
 	_step_logistics()
 	_step_builds()
-	var produced := _step_systems()
+	_step_systems()
 	_step_altitude()
-	_step_victory(produced)
 
 
 func run_ticks(count: int) -> void:
 	for _i in count:
-		if won:
-			return
 		step()
 
 
@@ -820,8 +809,8 @@ func _find_free_berth(occupied: Dictionary) -> int:
 
 
 ## Guc, isi ve uretim tek fazda cozulur cunku birbirlerine bagimlidirlar.
-## Zafer kaynagindan bu tick uretilen miktari dondurur.
-func _step_systems() -> int:
+## Bu tick uretilenler produced sozlugune yazilir.
+func _step_systems() -> void:
 	# 1) Taban yukler ve kapasiteler
 	power_generated = 0
 	heat_generated = 0
@@ -857,8 +846,7 @@ func _step_systems() -> int:
 		heat_budget = 0
 
 	# 4) Surecler, modul id sirasinda -> deterministik tahsis
-	var victory_res := content.scenario.victory.resource
-	var produced := 0
+	produced = {}
 	power_limited = false
 	heat_limited = false
 	for m in modules:
@@ -914,8 +902,7 @@ func _step_systems() -> int:
 			for rid in p.outputs.keys():
 				var amount := int(p.outputs[rid])
 				store[rid] = int(store.get(rid, 0)) + amount
-				if rid == victory_res:
-					produced += amount
+				produced[rid] = int(produced.get(rid, 0)) + amount
 			credits += p.credits_per_cycle
 			m.running = false
 			m.cycle_progress = 0
@@ -927,7 +914,6 @@ func _step_systems() -> int:
 		battery_charge = mini(battery_capacity, battery_charge + mini(net, battery_rate))
 	else:
 		battery_charge = maxi(0, battery_charge + net)
-	return produced
 
 
 ## Sureci olmayan modullerden hangileri "calisiyor" sayilir (gosterim icin).
@@ -994,7 +980,7 @@ func _step_altitude() -> void:
 		if altitude >= s.thrust_setpoint:
 			m.state = ModuleState.IDLE
 			continue
-		var fuel := content.scenario.victory.resource
+		var fuel := ContentDb.THRUST_RESOURCE
 		if int(store.get(fuel, 0)) < d.thrust_propellant:
 			_stall(m, StallReason.NO_FUEL)
 			continue
@@ -1003,27 +989,6 @@ func _step_altitude() -> void:
 		altitude += _mass_scaled(d.thrust_altitude)
 		m.state = ModuleState.RUNNING
 		m.stall_reason = StallReason.NONE
-
-
-func _step_victory(produced: int) -> void:
-	var v := content.scenario.victory
-	if v.resource == "" or v.rate_per_hour <= 0:
-		return
-	var slot := tick % Fixed.TICKS_PER_HOUR
-	_prod_window_sum += produced - _prod_window[slot]
-	_prod_window[slot] = produced
-	# Olcum penceresi dolmadan zafer sayilmaz.
-	if tick < Fixed.TICKS_PER_HOUR:
-		_sustain = 0
-		return
-	# Yorungeden dusen bir istasyon basarili sayilmaz.
-	if _prod_window_sum >= v.rate_per_hour and altitude >= v.min_altitude:
-		_sustain += 1
-		if _sustain >= v.sustain_ticks:
-			won = true
-			win_tick = tick
-	else:
-		_sustain = 0
 
 
 # ------------------------------------------------------------- sorgulamalar ---
@@ -1100,15 +1065,6 @@ func berth_total() -> int:
 	return n
 
 
-## Son bir oyun-saatindeki zafer kaynagi uretimi (birim / saat).
-func current_rate_per_hour() -> int:
-	return _prod_window_sum
-
-
-func sustain_progress() -> int:
-	return _sustain
-
-
 ## Yorunge dongusunde bir sonraki golge/isik gecisine kalan tick.
 func ticks_to_orbit_change() -> int:
 	var phase := tick % Fixed.ORBIT_TICKS
@@ -1171,8 +1127,6 @@ func to_dict() -> Dictionary:
 			"state": o.state,
 			"berth_module": o.berth_module,
 		})
-	var window: Array = []
-	window.append_array(_prod_window)
 	return {
 		"version": STATE_VERSION,
 		"rng": rng.get_state(),
@@ -1201,11 +1155,7 @@ func to_dict() -> Dictionary:
 		"drag_per_tick": drag_per_tick,
 		"station_mass": station_mass,
 		"sunlit": sunlit,
-		"won": won,
-		"win_tick": win_tick,
-		"_prod_window": window,
-		"_prod_window_sum": _prod_window_sum,
-		"_sustain": _sustain,
+		"produced": produced.duplicate(),
 	}
 
 
@@ -1277,14 +1227,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary) -> Sim:
 	s.drag_per_tick = int(d.get("drag_per_tick", s.drag_per_tick))
 	s.station_mass = int(d.get("station_mass", s.station_mass))
 	s.sunlit = bool(d.get("sunlit", s.sunlit))
-	s.won = bool(d.get("won", s.won))
-	s.win_tick = int(d.get("win_tick", s.win_tick))
-	var window: Array = d.get("_prod_window", [])
-	if window.size() == Fixed.TICKS_PER_HOUR:
-		for i in window.size():
-			s._prod_window[i] = int(window[i])
-	s._prod_window_sum = int(d.get("_prod_window_sum", s._prod_window_sum))
-	s._sustain = int(d.get("_sustain", s._sustain))
+	s.produced = _int_map(d.get("produced", {}))
 	return s
 
 

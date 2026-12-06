@@ -20,9 +20,9 @@ func _initialize() -> void:
 
 	print("")
 	print("Dawn of Expanse — denge raporu   (%s)" % db.scenario.display_name)
-	print("hedef: %d birim/saat, %d tick surdurulmus, irtifa >= %d m" % [
-		db.scenario.victory.rate_per_hour, db.scenario.victory.sustain_ticks,
-		db.scenario.victory.min_altitude])
+	# Yakit hedefi oyun kurali degil, olcum araci (tests/fuel_goal.gd, docs/05 A1).
+	print("olcut (yakit hedefi): %d birim/saat, %d tick surdurulmus, irtifa >= %d m" % [
+		FuelGoal.RATE_PER_HOUR, FuelGoal.SUSTAIN_TICKS, FuelGoal.MIN_ALTITUDE])
 	print("=".repeat(88))
 	print("  %-30s %6s %11s %11s %8s %8s %s" % [
 		"yapilandirma", "skor", "guc", "isi", "irtifa", "kredi", "durum"])
@@ -53,8 +53,9 @@ func _initialize() -> void:
 ## kosu boyunca en cok hangi kisitin engelledigidir.
 func _report(db: ContentDb, label: String, rep: Replay) -> void:
 	var sim := Sim.new(db)
+	var goal := FuelGoal.new()
 	var idx := 0
-	var min_alt := db.scenario.victory.min_altitude
+	var min_alt := FuelGoal.MIN_ALTITUDE
 	var o2_cycle: int = int(db.get_module("electrolyzer").process.outputs["o2"])
 	# ILK ortaya cikan kisit raporlanir. Sayimlarin en buyugunu almak yaniltir:
 	# enerji yetmeyince uretim durur, duran uretim oksijeni tiкar, tikanan zincir
@@ -62,11 +63,13 @@ func _report(db: ContentDb, label: String, rep: Replay) -> void:
 	var first_cause := ""
 	var cause_tick := 0
 
-	while sim.tick < MAX_TICKS and not sim.won:
+	while sim.tick < MAX_TICKS and not goal.reached:
 		while idx < rep.actions.size() and int(rep.actions[idx]["tick"]) <= sim.tick:
-			sim.apply_action(rep.actions[idx]["action"])
+			if sim.apply_action(rep.actions[idx]["action"]):
+				goal.on_action()
 			idx += 1
 		sim.step()
+		goal.observe(sim)
 		if first_cause != "":
 			continue
 		# Insaat suresince taban yuk henuz karsilanamaz; ilk yorungeyi sayma.
@@ -87,11 +90,11 @@ func _report(db: ContentDb, label: String, rep: Replay) -> void:
 		if first_cause != "":
 			cause_tick = sim.tick
 
-	var score := str(sim.win_tick) if sim.won else "-"
-	var status := "kazandi"
-	if not sim.won:
+	var score := str(goal.reached_tick) if goal.reached else "-"
+	var status := "hedefe ulasti"
+	if not goal.reached:
 		if first_cause == "":
-			status = "hiz yetmedi (%d)" % sim.current_rate_per_hour()
+			status = "hiz yetmedi (%d)" % goal.rate
 		else:
 			status = "%s (tick %d)" % [first_cause, cause_tick]
 	print("  %-30s %6s %11s %11s %8d %8d %s" % [

@@ -149,8 +149,9 @@ func _test_port_locks_when_full() -> void:
 ## olmamali — asilirsa ekonomi anlamsiz, cok dar kalirsa oyun denenemez olur.
 func _test_budget_is_binding() -> void:
 	var db := ContentLoader.new().load_all()
-	var sim := Replay.execute(db, SliceSolution.build(true), MAX_TICKS)
-	check(sim.won, "referans kosu kazanamadi — butce testi anlamsiz olur")
+	var goal := FuelGoal.new()
+	var sim := goal.run(db, SliceSolution.build(true), MAX_TICKS)
+	check(goal.reached, "referans kosu yakit hedefine ulasamadi — butce testi anlamsiz olur")
 	gte(sim.credits, 0, "kredi negatife dustu")
 
 	var spent := db.scenario.start_credits - sim.credits

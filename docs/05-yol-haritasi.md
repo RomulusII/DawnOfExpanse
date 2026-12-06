@@ -23,14 +23,15 @@
 
 docs/04 §2.1, Şafak İstasyonu'nun yakıt hedefini (40.000/saat, 90 tick, ≥390 km) "1. faz
 kilometre taşı" ve "faz hedefleri zinciri" olarak tarif ediyordu. **Bu yanlıştı.** Perde,
-oyuncunun geçmesi gereken bir sınav değil; oyunun anlatı bölümleridir. Şu an
-`data/scenario.json` içindeki `victory` bloğu da bu yanlış modeli kodluyor — kaldırılmalı
-(bkz. §4 A1).
+oyuncunun geçmesi gereken bir sınav değil; oyunun anlatı bölümleridir. `data/scenario.json`
+içindeki `victory` bloğu bu yanlış modeli kodluyordu; 2026-12'de kaldırıldı (§4 A1).
+Sim'de zafer durumu yok; yalnızca tarafsız bir istatistik kaldı (`Sim.produced`: son tick'te
+hangi kaynaktan ne kadar üretildi).
 
 Yakıt hedefinin tek meşru kullanımı **ölçüm aracı** olarak kalmasıdır: denge raporu ve
 referans çözüm testi "bu yapılandırma ne kadar sürede şu üretime ulaşıyor?" sorusunu
-sormaya devam edebilir. Bu bir oyun kuralı değil, bir test ölçütüdür ve `tests/`/`tools/`
-içinde yaşamalıdır, `data/scenario.json` içinde değil.
+sormaya devam edebilir. Bu bir oyun kuralı değil, bir test ölçütüdür: `tests/fuel_goal.gd`
+(`FuelGoal`, eski kuralla birebir aynı hesap; denge raporu sayıları değişmedi).
 
 ---
 
@@ -105,13 +106,13 @@ görüldüğünde.
 ## 4. Yapılacaklar
 
 ### A. Hemen — yanlış modelin temizliği
-- [ ] **A1** `scenario.json` `victory` bloğunu oyun kuralından çıkar; yakıt hedefini test/denge ölçütü olarak `tests/`/`tools/` içine taşı. HUD'daki hedef göstergesi kalkar.
+- [x] **A1** `scenario.json` `victory` bloğunu oyun kuralından çıkar; yakıt hedefini test/denge ölçütü olarak `tests/`/`tools/` içine taşı. HUD'daki hedef göstergesi kalkar.
 - [ ] **A2** docs/03 §5 modül tablosu: `tug`, `fuel_depot`, `o2_transfer`, `warehouse` eksik; uç modülleri hâlâ "1 port".
 - [ ] **A3** docs/03 §7 denge tablosu güncel değil (ör. "tek radyatör" artık kazanıyor).
 
 ### B. Altyapı — 2. perdenin ön koşulu
 - [ ] **B1** Hız çarpanları (16x / 64x).
-- [ ] **B2** Kayıt/yükleme (§3).
+- [x] **B2** Kayıt/yükleme (§3).
 - [ ] **B3** Sim'de birden fazla istasyon (her biri ayrı ızgara).
 - [ ] **B4** Delta-v haritası: istasyonlar arası hat, yakıt + gecikme (`SimEdge.delay` hazır).
 - [ ] **B5** Bileşenle açılan aşamalar: "X kuruldu → Y kurulabilir" kuralı.

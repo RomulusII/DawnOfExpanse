@@ -28,16 +28,16 @@ func run() -> void:
 
 func _test_reference_solution_wins() -> void:
 	var db := ContentLoader.new().load_all()
-	var sim := Replay.execute(db, SliceSolution.build(true), MAX_TICKS)
+	var goal := FuelGoal.new()
+	var sim := goal.run(db, SliceSolution.build(true), MAX_TICKS)
 
-	check(sim.won, "referans cozum %d tick icinde kazanamadi (hiz %d/%d, sustain %d, irtifa %d)" % [
-		MAX_TICKS, sim.current_rate_per_hour(), db.scenario.victory.rate_per_hour,
-		sim.sustain_progress(), sim.altitude])
-	if sim.won:
-		gte(sim.win_tick, db.scenario.victory.sustain_ticks, "zafer suphesiz erken geldi")
-		gte(sim.altitude, db.scenario.victory.min_altitude, "zafer aninda irtifa esigin altinda")
-		check(not sim.brownout, "zafer aninda istasyon karartmada")
-		check(not sim.overheat, "zafer aninda istasyon asiri isinmis")
+	check(goal.reached, "referans cozum %d tick icinde yakit hedefine ulasamadi (hiz %d/%d, sustain %d, irtifa %d)" % [
+		MAX_TICKS, goal.rate, FuelGoal.RATE_PER_HOUR, goal.sustain, sim.altitude])
+	if goal.reached:
+		gte(goal.reached_tick, FuelGoal.SUSTAIN_TICKS, "hedef suphesiz erken geldi")
+		gte(sim.altitude, FuelGoal.MIN_ALTITUDE, "hedef aninda irtifa esigin altinda")
+		check(not sim.brownout, "hedef aninda istasyon karartmada")
+		check(not sim.overheat, "hedef aninda istasyon asiri isinmis")
 	stage_done("referans_cozum")
 
 
@@ -46,9 +46,10 @@ func _test_without_vent_it_deadlocks() -> void:
 	# yoksa gaz tanki dolar, geri basinc elektrolizoru durdurur, zincir kitlenir.
 	# Bu KAZANMAMALI — kazanirsa dilimin merkez tasarim gerilimi yok demektir.
 	var db := ContentLoader.new().load_all()
-	var sim := Replay.execute(db, SliceSolution.build(false), MAX_TICKS)
+	var goal := FuelGoal.new()
+	var sim := goal.run(db, SliceSolution.build(false), MAX_TICKS)
 
-	check(not sim.won, "tahliye olmadan da kazanildi — O2 fazlasi gerilimi baglayici degil")
+	check(not goal.reached, "tahliye olmadan da yakit hedefine ulasildi — O2 fazlasi gerilimi baglayici degil")
 
 	# Geri basincin olcusu stogun TAM dolu olmasi degildir: elektrolizor, bir
 	# sonraki cevrimin 8 kg'lik ciktisi sigmadigi anda durur. Yani tikanma
@@ -69,10 +70,7 @@ func _test_eclipse_is_real() -> void:
 	# Yorungenin 35 dakikasi golgede gecer; bu sure boyunca panel uretimi sifir
 	# olmali ve istasyon bataryadan beslenmeli.
 	var db := ContentLoader.new().load_all()
-	# Zafer kazanilmis bir simulasyonda step() no-op'tur; olcum penceresi
-	# dolmadan zafer mumkun olmadigi icin 100 tick guvenli bir baslangictir.
 	var sim := Replay.execute(db, SliceSolution.build(true), 100)
-	check(not sim.won, "olcum penceresinden once zafer geldi — test anlamsiz olur")
 
 	var sunlit_seen := false
 	var eclipse_seen := false

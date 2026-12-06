@@ -43,8 +43,6 @@ func _test_replay_reproducibility() -> void:
 	var sim2 := Replay.execute(db2, rep, MAX_TICKS)
 
 	eq(sim1.tick, sim2.tick, "iki kosu farkli tick'te bitti")
-	eq(sim1.won, sim2.won, "iki kosunun zafer durumu farkli")
-	eq(sim1.win_tick, sim2.win_tick, "iki kosunun skoru farkli")
 	eq(sim1.fingerprint(), sim2.fingerprint(), "son durum parmak izleri farkli")
 
 	# Ara noktalarda da ayrisma olmamali (sonda tesadufen ortusme ihtimaline karsi).

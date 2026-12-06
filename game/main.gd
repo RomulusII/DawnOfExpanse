@@ -112,7 +112,6 @@ var _clock: Label
 var _speed_buttons: Array[Button] = []
 var _compass: Button
 var _credits: Label
-var _goal: Label
 var _power: Label
 var _heat: Label
 var _status: Label
@@ -326,7 +325,6 @@ func _build_stats() -> Control:
 	grid.add_theme_constant_override("v_separation", 2)
 	box.add_child(grid)
 	_credits = _stat_row(grid, "Kredi")
-	_goal = _stat_row(grid, "Yakıt hedefi")
 	_power = _stat_row(grid, "Güç")
 	_heat = _stat_row(grid, "Isı")
 
@@ -908,7 +906,7 @@ func _process(delta: float) -> void:
 	# Simulasyon delta ALMAZ. Gercek zaman yalnizca burada, kac tick'in
 	# isletilecegine karar vermek icin kullanilir (docs/02, §3.3).
 	var rate: int = TICK_RATES[_speed]
-	if rate > 0 and not sim.won:
+	if rate > 0:
 		var now := Time.get_ticks_usec()
 		var interval := 1000000 / rate
 		if _last_tick_usec == 0:
@@ -918,8 +916,6 @@ func _process(delta: float) -> void:
 			_last_tick_usec += interval
 			guard += 1
 			sim.step()
-			if sim.won:
-				break
 	_sync_view()
 	_refresh()
 	_autosave_left -= delta
@@ -1367,17 +1363,6 @@ func _capacity_stats(modules: Array) -> Dictionary:
 
 func _refresh() -> void:
 	var text := Color(0.91, 0.93, 0.96)
-	var v := content.scenario.victory
-	if sim.won:
-		_goal.text = "KİLOMETRE TAŞI · %d tick" % sim.win_tick
-	else:
-		_goal.text = "%s / %s sa · %d/%d" % [
-			_fmt(sim.current_rate_per_hour(), v.resource),
-			_fmt(v.rate_per_hour, v.resource),
-			sim.sustain_progress(), v.sustain_ticks]
-	_goal.tooltip_text = "Hedef: saatte %s %s, %d tick kesintisiz" % [
-		_fmt(v.rate_per_hour, v.resource), _res_name(v.resource), v.sustain_ticks]
-
 	_clock.text = "%s · LEO %d km · %s %d dk" % [_clock_text(sim.tick), sim.altitude / 1000,
 		"güneşte" if sim.sunlit else "GÖLGEDE", sim.ticks_to_orbit_change()]
 	for i in _speed_buttons.size():
@@ -1572,7 +1557,7 @@ func _on_speed_selected(index: int) -> void:
 ## degerleme icindir; simulasyon tick'leri bundan etkilenmez.
 func _tick_fraction() -> float:
 	var rate: int = TICK_RATES[_speed]
-	if rate == 0 or sim.won or _last_tick_usec == 0:
+	if rate == 0 or _last_tick_usec == 0:
 		return _held_fraction
 	return clampf((Time.get_ticks_usec() - _last_tick_usec) * rate / 1000000.0, 0.0, 1.0)
 

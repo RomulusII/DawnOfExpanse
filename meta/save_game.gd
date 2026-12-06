@@ -166,7 +166,7 @@ static func replay_to_save_point(content: ContentDb, data: Dictionary) -> Sim:
 		while idx < rep.actions.size() and int(rep.actions[idx]["tick"]) <= sim.tick:
 			sim.apply_action(rep.actions[idx]["action"])
 			idx += 1
-		if sim.tick >= target or sim.won:
+		if sim.tick >= target:
 			break
 		sim.step()
 	return sim

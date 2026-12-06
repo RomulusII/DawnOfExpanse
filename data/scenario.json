@@ -49,11 +49,5 @@
       },
       "max_payload": 300
     }
-  ],
-  "victory": {
-    "resource": "propellant",
-    "rate_per_hour": 40000,
-    "sustain_ticks": 90,
-    "min_altitude": 390000
-  }
+  ]
 }

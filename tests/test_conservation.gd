@@ -61,10 +61,12 @@ func _test_energy_balance() -> void:
 func _run_reference() -> Sim:
 	var db := ContentLoader.new().load_all()
 	var sim := Sim.new(db)
+	var goal := FuelGoal.new()
 	for entry in SliceSolution.build().actions:
 		sim.apply_action(entry["action"])
 	for _i in MAX_TICKS:
 		sim.step()
-		if sim.won:
+		goal.observe(sim)
+		if goal.reached:
 			break
 	return sim

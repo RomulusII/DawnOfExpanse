@@ -66,7 +66,7 @@ static func load_from(path: String) -> Replay:
 static func execute(content: ContentDb, rep: Replay, max_ticks: int) -> Sim:
 	var sim := Sim.new(content)
 	var idx := 0
-	while sim.tick < max_ticks and not sim.won:
+	while sim.tick < max_ticks:
 		while idx < rep.actions.size() and int(rep.actions[idx]["tick"]) <= sim.tick:
 			sim.apply_action(rep.actions[idx]["action"])
 			idx += 1

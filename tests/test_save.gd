@@ -66,7 +66,7 @@ func _test_coverage(db: ContentDb) -> void:
 	var sim := Sim.new(db)
 	var state := sim.to_dict()
 	# Ozellik listesi bos donerse asama hicbir sey denetlemeden gecer.
-	gte(_script_vars(sim).size(), 30, "Sim degiskenleri okunamadi")
+	gte(_script_vars(sim).size(), 25, "Sim degiskenleri okunamadi")    # A1: zafer sayaclari kalkti (30 -> 28)
 	gte(_script_vars(sim.modules[0]).size(), 12, "StationModule degiskenleri okunamadi")
 	for name in _script_vars(sim):
 		if name == "content":
