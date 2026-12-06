@@ -13,6 +13,8 @@ otonom operasyona ulaşmak için geçen süredir.
 - Proje kararları ve 3D yörünge üssü: [docs/05-proje-kararlari-ve-3d-us.md](docs/05-proje-kararlari-ve-3d-us.md)
   — **önceki belgelerle çeliştiği yerde bu geçerlidir**
 - Teknoloji, bilim ve araştırma (karar taslağı): [docs/06-teknoloji-bilim-ve-arastirma.md](docs/06-teknoloji-bilim-ve-arastirma.md)
+- Bilim ağacı ve araştırma mekaniği: [docs/07-bilim-agaci.md](docs/07-bilim-agaci.md)
+- Üs yerleşim kuralları: [docs/08-yerlesim-kurallari.md](docs/08-yerlesim-kurallari.md)
 - Tarayıcı prototipleri (3D yörünge üssü, teknoloji grafiği): [prototypes/](prototypes/README.md)
 
 ## Gereksinim
@@ -91,7 +93,9 @@ Ekran görüntüsü (`dolu` referans üssü kurar, `tasarim` tasarım modunu, `g
 istasyon — 400 km aşağıda Dünya ile **3D** görünür. Kamera güneyden kuzeye bakar;
 kaydır, döndür, yakınlaş. **Tasarım modunda** kamera tepeye geçer: hücreye dokun, taslak
 silik yeşil görünür; sökülecekler silik kırmızı; geri al/yinele; Kabul et ya da İptal.
-Yan yana basınçlı modüller tünelle, diğerleri kafesle bağlanır. Her modül ortak
+Yan yana basınçlı modüller tünelle, diğerleri kafesle bağlanır. Yerleşim
+sınıflara bağlıdır: basınçlı modüller tek gövde oluşturur, dış ekipman omurgaya
+takılır, panel yalnızca panele eklenir ([docs/08](docs/08-yerlesim-kurallari.md)). Her modül ortak
 güç/ısı/madde havuzunu paylaşır — elle kablolama yoktur.
 
 Modüller **malzeme yer**: üç yapı taşı (yapı elemanı, mekanizma, elektronik). Tasarlamak

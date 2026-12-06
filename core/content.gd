@@ -35,10 +35,18 @@ class ModuleDef extends RefCounted:
 	var category: String = "core"
 	var description: String = ""
 
-	## Basincli (icinde atmosfer olan) modul mu? Iki basincli modul yan yana
-	## gelince aralarina kendiliginden basincli tunel acilir; digerleri kafes
-	## (truss) ile baglanir. Yalnizca gorunumu ve ileride insan yolunu etkiler.
+	## Yerlesim sinifi (docs/08): hangi modulun hangisinin yanina konabilecegini
+	## belirler. Gecerli degerler PLACEMENT_CLASSES icindedir.
+	var placement_class: String = ""
+
+	## Basincli (icinde atmosfer olan) modul mu? Sinifindan turetilir: yalnizca
+	## "basincli" sinifi basinclidir. Iki basincli modul yan yana gelince
+	## aralarina basincli tunel acilir; digerleri kafes (truss) ile baglanir.
 	var pressurized: bool = false
+
+	## En az bir yani hep bos kalmali mi? Dok (arac yanasir), itici ve O2
+	## tahliyesi (disari puskurtur). Bu modulun son bos yanina modul konamaz.
+	var needs_free_side: bool = false
 
 	var build_ticks: int = 0
 	var max_instances: int = -1      ## -1 = sinirsiz
@@ -183,6 +191,35 @@ func get_module(id: String) -> ModuleDef:
 	return modules.get(id, null)
 
 
+## Yerlesim siniflari (docs/08 §1). Siralama yalnizca belge ve hata mesaji icin.
+const PLACEMENT_CLASSES: Array[String] = ["basincli", "kafes", "agir", "kucuk", "kanat", "platform"]
+
+## Yan yana gelebilen sinif ciftleri (docs/08 §2). Simetriktir; her cift bir
+## kez yazilir. "kanat" ile "kanat" ayrica AYNI TUR olmalidir (panel yalnizca
+## panele, radyator yalnizca radyatore).
+const PLACEMENT_LINKS: Array = [
+	["basincli", "basincli"], ["basincli", "kafes"], ["basincli", "platform"],
+	["kafes", "kafes"], ["kafes", "agir"], ["kafes", "kucuk"], ["kafes", "kanat"],
+	["kafes", "platform"],
+	["agir", "agir"], ["agir", "kucuk"],
+	["kanat", "kanat"],
+]
+
+
+## Iki modul tipi yan yana gelebilir mi? Kesin komsuluk kurali: yan yana gelen
+## HER cift izinli olmali (docs/08 §3).
+func can_link(a: ModuleDef, b: ModuleDef) -> bool:
+	if a == null or b == null:
+		return false
+	for pair in PLACEMENT_LINKS:
+		if (pair[0] == a.placement_class and pair[1] == b.placement_class) \
+				or (pair[0] == b.placement_class and pair[1] == a.placement_class):
+			if a.placement_class == "kanat" and b.placement_class == "kanat":
+				return a.id == b.id
+			return true
+	return false
+
+
 func get_resource(id: String) -> ResourceDef:
 	return resources.get(id, null)
 
@@ -206,6 +243,10 @@ func validate() -> Array[String]:
 			errors.append("%s: tanimsiz on kosul modulu '%s'" % [mid, m.requires_module])
 		if m.build_ticks < 0:
 			errors.append("%s: build_ticks negatif olamaz" % mid)
+		if not PLACEMENT_CLASSES.has(m.placement_class):
+			errors.append("%s: gecersiz yerlesim sinifi '%s'" % [mid, m.placement_class])
+		if m.is_root and m.placement_class != "basincli":
+			errors.append("%s: kok modul basincli olmali (basincli govdenin koku)" % mid)
 		for rid in m.storage.keys():
 			if not resources.has(rid):
 				errors.append("%s: tanimsiz depo kaynagi '%s'" % [mid, rid])

@@ -3,7 +3,7 @@
     "Şafak İstasyonu modul tanimlari. Tum miktarlar TAMSAYIDIR.",
     "  kutle: mili-kg (1 kg = 1000)   enerji: Wh   irtifa: metre   1 tick = 1 dakika",
     "",
-    "Yerlesim (docs/05): ussun herhangi bir modulune bitisik her bos hucreye modul",
+    "Yerlesim (docs/05, docs/08): ussun bir modulune bitisik bos hucreye modul",
     "konabilir; bitisik moduller kendiliginden baglidir. Port butcesi yoktur.",
     "",
     "cost: insa faturasi (yapi elemani / mekanizma / elektronik). Sokulen modulun",
@@ -12,13 +12,19 @@
     "Bagli her modul ORTAK HATTI paylasir: tek guc barasi, tek isi",
     "butcesi, tek madde stogu. Elle kablolama yoktur.",
     "",
-    "pressurized: icinde atmosfer olan modul. Yan yana gelen iki basincli modul",
-    "arasina 3D gorunumde basincli tunel acilir; digerleri kafesle baglanir."
+    "class: yerlesim sinifi (docs/08). basincli / kafes / agir / kucuk / kanat /",
+    "platform. Yan yana gelen HER cift izinli olmali (core/content.gd",
+    "PLACEMENT_LINKS); kanat yalnizca ayni tur kanada eklenir. Basincli moduller",
+    "tek govde olusturur: yeni basincli modul bir basinclinin yanina konur ve",
+    "govdeyi ikiye bolen basincli modul sokulemez. Yan yana iki basincli modul",
+    "arasina tunel acilir; digerleri kafesle baglanir.",
+    "",
+    "needs_free_side: en az bir yani hep bos kalmali (dok, itici, tahliye)."
   ],
   "modules": [
     {
       "id": "control",
-      "pressurized": true,
+      "class": "basincli",
       "display_name": "Kontrol Modülü",
       "short_name": "Kontrol",
       "category": "core",
@@ -37,7 +43,8 @@
     },
     {
       "id": "docking",
-      "pressurized": true,
+      "class": "basincli",
+      "needs_free_side": true,
       "display_name": "Docking Modülü",
       "short_name": "Docking",
       "category": "logistics",
@@ -53,6 +60,7 @@
     },
     {
       "id": "truss",
+      "class": "kafes",
       "display_name": "Yapısal Omurga",
       "short_name": "Omurga",
       "category": "structure",
@@ -63,6 +71,7 @@
     },
     {
       "id": "warehouse",
+      "class": "agir",
       "display_name": "Yük Ambarı",
       "short_name": "Ambar",
       "category": "storage",
@@ -74,6 +83,7 @@
     },
     {
       "id": "solar",
+      "class": "kanat",
       "display_name": "Güneş Paneli Dizisi",
       "short_name": "Panel",
       "category": "power",
@@ -85,6 +95,7 @@
     },
     {
       "id": "battery",
+      "class": "kucuk",
       "display_name": "Batarya Modülü",
       "short_name": "Batarya",
       "category": "power",
@@ -98,6 +109,7 @@
     },
     {
       "id": "radiator",
+      "class": "kanat",
       "display_name": "Radyatör Paneli",
       "short_name": "Radyatör",
       "category": "thermal",
@@ -109,6 +121,7 @@
     },
     {
       "id": "tank_water",
+      "class": "agir",
       "display_name": "Su Tankı",
       "short_name": "Su Tankı",
       "category": "storage",
@@ -119,6 +132,7 @@
     },
     {
       "id": "tank_gas",
+      "class": "agir",
       "display_name": "Gaz Tankı",
       "short_name": "Gaz Tankı",
       "category": "storage",
@@ -130,6 +144,7 @@
     },
     {
       "id": "tank_cryo",
+      "class": "agir",
       "display_name": "Kriyojenik Tank",
       "short_name": "Kriyo Tank",
       "category": "storage",
@@ -143,7 +158,7 @@
     },
     {
       "id": "electrolyzer",
-      "pressurized": true,
+      "class": "agir",
       "display_name": "Su Elektrolizörü",
       "short_name": "Elektroliz",
       "category": "process",
@@ -162,7 +177,7 @@
     },
     {
       "id": "propellant_plant",
-      "pressurized": true,
+      "class": "agir",
       "display_name": "Yakıt İşleme Ünitesi",
       "short_name": "Yakıt İşleme",
       "category": "process",
@@ -181,6 +196,8 @@
     },
     {
       "id": "o2_vent",
+      "class": "kucuk",
+      "needs_free_side": true,
       "display_name": "Oksijen Tahliyesi",
       "short_name": "Tahliye",
       "category": "sink",
@@ -198,6 +215,7 @@
     },
     {
       "id": "o2_transfer",
+      "class": "kucuk",
       "display_name": "Oksijen Transfer Modülü",
       "short_name": "O2 Transfer",
       "category": "trade",
@@ -218,6 +236,8 @@
     },
     {
       "id": "thruster",
+      "class": "kucuk",
+      "needs_free_side": true,
       "display_name": "İtici Bloğu",
       "short_name": "İtici",
       "category": "propulsion",
@@ -231,6 +251,7 @@
     },
     {
       "id": "fuel_depot",
+      "class": "agir",
       "display_name": "Yakıt İkmal Kolu",
       "short_name": "İkmal Kolu",
       "category": "trade",
@@ -252,6 +273,7 @@
     },
     {
       "id": "tug",
+      "class": "agir",
       "display_name": "Yörünge Römorkörü",
       "short_name": "Römorkör",
       "category": "service",
@@ -274,6 +296,7 @@
     },
     {
       "id": "assembler",
+      "class": "agir",
       "display_name": "Montaj Tezgâhı",
       "short_name": "Montaj",
       "category": "industry",

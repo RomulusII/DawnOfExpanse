@@ -35,7 +35,7 @@ belgeye atıf düşülmüştür.
 |---|---|
 | Yerleşim | Tek düzlem, **2D ızgara**; kat yok, bütün bağlantılar yatay yayılır. |
 | Bağlantılar | Yan yana iki **basınçlı** modül kendiliğinden **tünelle**, diğerleri **kafesle (truss)** bağlanır. |
-| Yerleştirme kuralı | (Akin, 2026-12-04) Prototipteki gibi **bitişik = bağlı**: üsse bitişik her boş hücreye modül konur; port bütçesi, düz kol ve ağaç kuralı yok. Üs ikiye bölünmedikçe her modül (kök hariç) sökülebilir. |
+| Yerleştirme kuralı | (Akin, 2026-12-04) Prototipteki gibi **bitişik = bağlı**: üsse bitişik her boş hücreye modül konur; port bütçesi, düz kol ve ağaç kuralı yok. Üs ikiye bölünmedikçe her modül (kök hariç) sökülebilir. *(2026-12-06: sınıf kuralları ve kesin komşuluk eklendi, bkz. docs/08.)* |
 | Kamera | Üssün **güneyinde**, aşağı eğik, **kuzeye** bakar. Kaydırma + döndürme; döndürülen açı **korunur**, pusulaya dokununca yeniden güneyden kuzeye bakar. |
 | Görünüm | Olabildiğince gerçekçi: altta Dünya, gerçek donanıma benzeyen modüller. |
 | Tasarım modu | Ayrı mod; kamera **90° tepeye** geçer. Eklenen taslaklar **silik yeşil**, sökülecekler **silik açık kırmızı**. **Kabul et / İptal** ile çıkılır; **geri al / yinele** var. |
@@ -72,7 +72,7 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   Docking (yanaşık kargo aracıyla), Omurga (kafes düğüm), Ambar (dış kargo taşıyıcı),
   Panel (güneşe dönük kanatlar), Batarya (ORU dizisi), Radyatör, Su/Gaz/Kriyo tankı,
   Elektroliz, Yakıt İşleme, Tahliye, O₂ Transfer, İtici, İkmal Kolu, Römorkör, Montaj.
-  `data/modules.json` içine `pressurized` alanı eklendi (tünel mi kafes mi).
+  `data/modules.json` içine `pressurized` alanı eklendi (tünel mi kafes mi). *(2026-12-06: yerini `class` aldı; basınç sınıftan türetilir, bkz. docs/08.)*
 - **İnşaattaki modül** (malzeme bekliyor / inşa ediliyor) yarı saydam mavi hayalet
   olarak çizilir; bittiğinde gerçek görünüme geçer.
 - **Gölge evresi:** simülasyon gölgeye girince güneş ışığı yumuşakça söner, Dünya'nın

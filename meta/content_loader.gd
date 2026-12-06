@@ -42,7 +42,9 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.short_name = String(entry.get("short_name", m.display_name))
 		m.category = String(entry.get("category", "core"))
 		m.description = String(entry.get("description", ""))
-		m.pressurized = bool(entry.get("pressurized", false))
+		m.placement_class = String(entry.get("class", ""))
+		m.pressurized = m.placement_class == "basincli"
+		m.needs_free_side = bool(entry.get("needs_free_side", false))
 		m.build_ticks = int(entry.get("build_ticks", 0))
 		m.max_instances = int(entry.get("max_instances", -1))
 		m.is_root = bool(entry.get("is_root", false))

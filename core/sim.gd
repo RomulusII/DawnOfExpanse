@@ -233,18 +233,77 @@ func _do_place(x: int, y: int, def_id: String) -> bool:
 	return true
 
 
-## Bu tip bu hucreye konabilir mi? Hucre bos, usse bitisik, tip sinirlari uygun.
+## Yerlestirme reddinin sebebi. Arayuz bunu oyuncuya okunur bir mesaja cevirir;
+## cekirdek metin uretmez.
+enum PlaceError {
+	OK,
+	UNKNOWN,           ## tanimsiz tip ya da kok tipi
+	MAX_INSTANCES,     ## tip sinirina ulasildi
+	REQUIRES,          ## on kosul modulu yok
+	OCCUPIED,          ## hucre dolu
+	DETACHED,          ## usse bitisik degil
+	INCOMPATIBLE,      ## komsulardan biriyle yan yana gelemez (docs/08 §2)
+	PRESSURE_DETACHED, ## basincli modul basincli govdeye bitismiyor
+	BLOCKS_FREE_SIDE,  ## komsunun son bos yanini kapatir (dok, itici, tahliye)
+	NO_FREE_SIDE,      ## kendisi bos yan isteyen modul, hucrenin bos yani yok
+}
+
+## Sokum reddinin sebebi.
+enum RemoveError {
+	OK,
+	UNKNOWN,           ## modul yok
+	ROOT,              ## kok modul sokulemez
+	SPLITS_STATION,    ## us ikiye bolunur
+	SPLITS_PRESSURE,   ## basincli govde ikiye bolunur
+}
+
+
+## Bu tip bu hucreye konabilir mi?
 func can_place(x: int, y: int, def_id: String) -> bool:
+	return place_error(x, y, def_id) == PlaceError.OK
+
+
+## Yerlesim kurallari (docs/05 bitisiklik + docs/08 siniflar):
+## hucre bos ve usse bitisik; yan yana gelen her cift izinli; basincli modul
+## basincli govdeye bitisik; bos yan isteyen modullerin bos yani korunur.
+func place_error(x: int, y: int, def_id: String) -> int:
 	var d := content.get_module(def_id)
 	if d == null or d.is_root:
-		return false
+		return PlaceError.UNKNOWN
 	if d.max_instances >= 0 and int(_instance_count.get(def_id, 0)) >= d.max_instances:
-		return false
+		return PlaceError.MAX_INSTANCES
 	if d.requires_module != "" and not has_module_type(d.requires_module):
-		return false
+		return PlaceError.REQUIRES
 	if _grid.has(_key(x, y)):
-		return false
-	return not neighbors_of(x, y).is_empty()
+		return PlaceError.OCCUPIED
+	var near := neighbors_of(x, y)
+	if near.is_empty():
+		return PlaceError.DETACHED
+	if incompatible_neighbor(x, y, def_id) != 0:
+		return PlaceError.INCOMPATIBLE
+	if d.pressurized:
+		var touches := false
+		for nid in near:
+			if content.get_module(get_module(nid).def_id).pressurized:
+				touches = true
+		if not touches:
+			return PlaceError.PRESSURE_DETACHED
+	if d.needs_free_side and near.size() >= Fixed.DIRS.size():
+		return PlaceError.NO_FREE_SIDE
+	for nid in near:
+		var n := get_module(nid)
+		if content.get_module(n.def_id).needs_free_side and free_ports(nid).size() <= 1:
+			return PlaceError.BLOCKS_FREE_SIDE
+	return PlaceError.OK
+
+
+## Hucreye bu tip konursa yan yana gelemeyecegi ilk komsu (0 = yok).
+func incompatible_neighbor(x: int, y: int, def_id: String) -> int:
+	var d := content.get_module(def_id)
+	for nid in neighbors_of(x, y):
+		if not content.can_link(d, content.get_module(get_module(nid).def_id)):
+			return nid
+	return 0
 
 
 ## Eski bicimle uyumluluk: komsunun verilen yonundeki hucreye konabilir mi?
@@ -288,15 +347,30 @@ func free_ports(module_id: int) -> Array[String]:
 
 
 ## Kok modul sokulemez. Sokum ussu ikiye bolecekse de sokulemez: istasyon
-## hicbir zaman parcalanamaz (kopan parca yorungede suzulurdu).
+## hicbir zaman parcalanamaz (kopan parca yorungede suzulurdu). Basincli govde
+## de bolunemez: ortadaki basincli modul, uctakiler sokulmeden sokulemez.
 func can_remove(module_id: int) -> bool:
+	return remove_error(module_id) == RemoveError.OK
+
+
+func remove_error(module_id: int) -> int:
 	var m := get_module(module_id)
-	if m == null or content.get_module(m.def_id).is_root:
-		return false
-	return _stays_connected_without(m)
+	if m == null:
+		return RemoveError.UNKNOWN
+	var d := content.get_module(m.def_id)
+	if d.is_root:
+		return RemoveError.ROOT
+	if not _stays_connected_without(m, false):
+		return RemoveError.SPLITS_STATION
+	if d.pressurized and not _stays_connected_without(m, true):
+		return RemoveError.SPLITS_PRESSURE
+	return RemoveError.OK
 
 
-func _stays_connected_without(gone: StationModule) -> bool:
+## Kokten baslayip `gone` disindaki modullere ulasilabiliyor mu?
+## pressurized_only: yalnizca basincli moduller uzerinden yururluk; kalan her
+## basincli modul kokun basincli govdesine bagli kalmali.
+func _stays_connected_without(gone: StationModule, pressurized_only: bool) -> bool:
 	var root: StationModule = null
 	for m in modules:
 		if m != gone and content.get_module(m.def_id).is_root:
@@ -311,9 +385,17 @@ func _stays_connected_without(gone: StationModule) -> bool:
 		for nid in neighbors_of(c.x, c.y):
 			if nid == gone.id or seen.has(nid):
 				continue
+			if pressurized_only and not content.get_module(get_module(nid).def_id).pressurized:
+				continue
 			seen[nid] = true
 			queue.append(get_module(nid))
-	return seen.size() == modules.size() - 1
+	var expected := 0
+	for m in modules:
+		if m == gone:
+			continue
+		if not pressurized_only or content.get_module(m.def_id).pressurized:
+			expected += 1
+	return seen.size() == expected
 
 
 func _do_remove(module_id: int) -> bool:

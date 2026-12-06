@@ -896,7 +896,10 @@ func _design_tap(cell: Vector2i) -> void:
 			if d.is_root:
 				_toast_msg("%s sökülemez" % d.display_name)
 			elif not _push_change(_ops + [{ "type": "remove", "module": here.id }]):
-				_toast_msg("Sökülemez: üs ikiye bölünür")
+				if _draft.remove_error(here.id) == Sim.RemoveError.SPLITS_PRESSURE:
+					_toast_msg("Sökülemez: basınçlı gövde ikiye bölünür, önce uçtakini sök")
+				else:
+					_toast_msg("Sökülemez: üs ikiye bölünür")
 			return
 		# Kirmizi (sokulecek) module dokunmak onu geri getirir.
 		var gone := sim.module_at(cell.x, cell.y)
@@ -933,6 +936,20 @@ func _why_not(cell: Vector2i, def_id: String) -> String:
 		return "%s en fazla %d adet olabilir" % [d.display_name, d.max_instances]
 	if d.requires_module != "" and not _draft.has_module_type(d.requires_module):
 		return "%s için önce %s gerekli" % [d.display_name, content.get_module(d.requires_module).display_name]
+	match _draft.place_error(cell.x, cell.y, def_id):
+		Sim.PlaceError.INCOMPATIBLE:
+			var other := content.get_module(_draft.get_module(
+				_draft.incompatible_neighbor(cell.x, cell.y, def_id)).def_id)
+			if d.placement_class == "kanat" and other.placement_class == "kanat":
+				return "%s yalnızca omurgaya ya da başka bir %s modülüne eklenir" % [
+					d.display_name, d.short_name.to_lower()]
+			return "%s, %s yanına konamaz" % [d.display_name, other.display_name]
+		Sim.PlaceError.PRESSURE_DETACHED:
+			return "Basınçlı modül, basınçlı gövdeye bitişik konmalı"
+		Sim.PlaceError.BLOCKS_FREE_SIDE:
+			return "Docking, itici ve O₂ tahliyesinin bir yanı boş kalmalı"
+		Sim.PlaceError.NO_FREE_SIDE:
+			return "%s için en az bir yanı boş bir hücre gerekli" % d.display_name
 	return "Modül, üsse bitişik bir hücreye konmalı"
 
 

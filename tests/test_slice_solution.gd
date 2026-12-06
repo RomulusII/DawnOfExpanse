@@ -10,7 +10,7 @@ const MAX_TICKS := 600
 
 func expected_stages() -> Array[String]:
 	return ["referans_cozum", "o2_kilitlenmesi", "golge_dongusu", "bitisiklik",
-		"parcalanmaz"]
+		"parcalanmaz", "yerlesim_kurallari", "basincli_govde"]
 
 
 func run() -> void:
@@ -19,6 +19,8 @@ func run() -> void:
 	_test_eclipse_is_real()
 	_test_adjacency_placement()
 	_test_station_never_splits()
+	_test_placement_classes()
+	_test_pressurized_body()
 
 
 func _test_reference_solution_wins() -> void:
@@ -142,3 +144,61 @@ func _test_station_never_splits() -> void:
 			thruster = m.id
 	check(sim.apply_action({ "type": "remove", "module": thruster }), "uctaki itici sokulemedi")
 	stage_done("parcalanmaz")
+
+
+func _test_placement_classes() -> void:
+	# docs/08: yan yana gelen her cift izinli olmali; kanat yalnizca ayni tur
+	# kanada ya da omurgaya eklenir; dok, itici ve tahliyenin bir yani bos kalir.
+	var db := ContentLoader.new().load_all()
+	var sim := Sim.new(db)
+	for entry in SliceSolution.build().actions:
+		sim.apply_action(entry["action"])
+
+	# Referans yerlesimin kendisi kurallara uymali (her takma kabul edildi).
+	eq(sim.modules.size(), 24, "referans yerlesimin bir modulu kurallara takildi")
+	for m in sim.modules:
+		var d := db.get_module(m.def_id)
+		for nid in sim.neighbors_of(m.x, m.y):
+			check(db.can_link(d, db.get_module(sim.get_module(nid).def_id)),
+				"referans yerlesimde izinsiz komsuluk: %s" % m.def_id)
+
+	# Agir ekipmanin yanina panel konamaz (ambar 2,1 -> 2,2).
+	eq(sim.place_error(2, 2, "solar"), Sim.PlaceError.INCOMPATIBLE, "panel ambarin yanina kondu")
+	# Panel radyatore eklenemez, radyator radyatore eklenir (radyator kanadi 2,-1 / 2,-2).
+	eq(sim.place_error(1, -2, "solar"), Sim.PlaceError.INCOMPATIBLE, "panel radyatorun yanina kondu")
+	eq(sim.place_error(2, -3, "radiator"), Sim.PlaceError.OK, "radyator kanadi uzatilamadi")
+	# Basincli govdeye yalnizca basincli, omurga ya da dis platform bitisir.
+	eq(sim.place_error(0, 1, "tank_water"), Sim.PlaceError.INCOMPATIBLE, "tank kontrole bitisik kondu")
+	eq(sim.place_error(0, 1, "docking"), Sim.PlaceError.INCOMPATIBLE, "dok tezgahin yanina kondu")
+	eq(sim.place_error(-1, -1, "docking"), Sim.PlaceError.OK, "basincli govdeye ikinci dok konamadi")
+	# Elektroliz ve yakit isleme artik basincsiz (agir sinif).
+	check(not db.get_module("electrolyzer").pressurized, "elektroliz hala basincli")
+	check(not db.get_module("propellant_plant").pressurized, "yakit isleme hala basincli")
+
+	# Iticinin (-4,0) son bos yani kapatilamaz.
+	check(sim.apply_action({ "type": "place", "x": -4, "y": -1, "module": "truss" }), "itici yanina omurga konamadi")
+	check(sim.apply_action({ "type": "place", "x": -4, "y": 1, "module": "truss" }), "itici yanina ikinci omurga konamadi")
+	eq(sim.place_error(-5, 0, "truss"), Sim.PlaceError.BLOCKS_FREE_SIDE, "iticinin son bos yani kapatildi")
+	stage_done("yerlesim_kurallari")
+
+
+func _test_pressurized_body() -> void:
+	# Basincli moduller tek govde olusturur: yeni basincli modul basincli govdeye
+	# bitisik olmali, ortadaki basincli modul sokulemez.
+	var db := ContentLoader.new().load_all()
+	var sim := Sim.new(db)
+	check(sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" }), "omurga konamadi")
+	eq(sim.place_error(2, 0, "docking"), Sim.PlaceError.PRESSURE_DETACHED,
+		"yalnizca omurgaya bitisik basincli modul kondu")
+
+	# Govde: dok (0,-1) - dok2 (1,-1) - dok3 (2,-1); altinda omurga yolu.
+	check(sim.apply_action({ "type": "place", "x": 1, "y": -1, "module": "docking" }), "ikinci dok konamadi")
+	var middle := sim.module_at(1, -1).id
+	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "truss" }), "ikinci omurga konamadi")
+	check(sim.apply_action({ "type": "place", "x": 2, "y": -1, "module": "docking" }), "ucuncu dok konamadi")
+	var tip := sim.module_at(2, -1).id
+	# Us omurga uzerinden bagli kalir ama basincli govde ikiye bolunur.
+	eq(sim.remove_error(middle), Sim.RemoveError.SPLITS_PRESSURE, "ortadaki basincli modul sokulebildi")
+	check(sim.apply_action({ "type": "remove", "module": tip }), "uctaki basincli modul sokulemedi")
+	check(sim.apply_action({ "type": "remove", "module": middle }), "uc sokulunce ortadaki sokulemedi")
+	stage_done("basincli_govde")

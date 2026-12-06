@@ -5,28 +5,39 @@ extends RefCounted
 ## Hem determinizm hem denge testleri bunu kullanir. data/ icindeki sayilar
 ## bozuldugunda once bu test kirilir — denge regresyonlarinin erken uyarisi.
 ##
-## Yerlesim (kontrol merkezde; x doguya, y guneye artar):
+## Yerlesim (kontrol merkezde; x doguya, y guneye artar). docs/08 kurallarina
+## uyar: basincli govde (kontrol + dok) yalnizca omurgaya baglanir, agir
+## ekipman omurgaya ya da birbirine, paneller ve radyatorler yalnizca omurgaya
+## ya da kendi turune; dok, itici ve tahliyenin bir yani bos kalir.
 ##
-##                                  [Ambar]
-##                                  [Docking]        <- oyun bunlarla baslar
-##   [Itici][Omurga][Omurga][Omurga][KONTROL][Omurga][Omurga][Elektroliz][Yakit][Tahliye]
-##          Bat x2  Panel x2 Panel x2       [Montaj]  Rad x2  Su/Gaz tanki
-##                                          [Kriyo]
+##            x: -4     -3      -2      -1      0       1       2       3       4       5
+##   y -2:            [Panel]                                [Rad]
+##   y -1:            [Panel]                [Docking]       [Rad]
+##   y  0:   [Itici][Omurga][Omurga][Omurga][KONTROL][Omurga][Omurga][Elektr][Yakit][Tahliye]
+##   y  1:            [Panel]        [Bat]           [Montaj][Ambar] [Su]    [Gaz]   [Kriyo]
+##   y  2:            [Panel]                        [Bat]
 ##
-## Insa sirasi = oncelik sirasi (tersane sinirli). Montaj tezgahi ilk sirada:
-## bir insaat suresi harcayip kalan 21 modulu iki kanaldan yurutmek daha hizli.
+## Insa sirasi = oncelik sirasi (tersane sinirli). Montaj tezgahi omurgaya
+## asili oldugu icin once dogu omurgasi, hemen ardindan tezgah kurulur: kalan
+## modulleri iki kanaldan yurutmek daha hizli.
 ##
 ## Siparisler parti halinde verilir. Tek seferde hepsini ismarlamak ise yaramaz:
 ## kargo depoya sigmazsa dok kilitlenir ve arkadaki siparisler de bekler.
 
 const CONTROL := 1
 const DOCKING := 2
-const ASSEMBLER := 3
-const TRUSS_E1 := 4
+const TRUSS_E1 := 3
+const ASSEMBLER := 4
 const TRUSS_W1 := 5
-const TRUSS_W2 := 9
-const TRUSS_W3 := 12
-const TRUSS_E2 := 18
+const WAREHOUSE := 6
+const TRUSS_W2 := 7
+const TRUSS_W3 := 8
+const SOLAR_N := 9
+const SOLAR_S := 10
+const TRUSS_E2 := 16
+const RADIATOR := 17
+const TANK_WATER := 19
+const TANK_GAS := 20
 const ELECTROLYZER := 21
 const PLANT := 22
 const VENT := 23
@@ -38,34 +49,34 @@ static func build(with_vent: bool = true) -> Replay:
 	r.scenario_id = "vs_safak"
 	r.seed_value = 20260823
 
-	# --- tasarim: kontrolun uc bos komsusu (docking kuzeyde hazir geliyor)
-	_attach(r, CONTROL, "s", "assembler")            # 3
-	_attach(r, CONTROL, "e", "truss")                # 4
+	# --- tasarim: once tezgah (omurgaya asili), sonra ambar
+	_attach(r, CONTROL, "e", "truss")                # 3
+	_attach(r, TRUSS_E1, "s", "assembler")           # 4
 	_attach(r, CONTROL, "w", "truss")                # 5
-	_attach(r, DOCKING, "n", "warehouse")            # 6
+	_attach(r, ASSEMBLER, "e", "warehouse")          # 6
 
-	# Bati kolu: guc ve itici
-	_attach(r, TRUSS_W1, "n", "solar")               # 7
-	_attach(r, TRUSS_W1, "s", "solar")               # 8
-	_attach(r, TRUSS_W1, "w", "truss")               # 9
-	_attach(r, TRUSS_W2, "n", "solar")               # 10
-	_attach(r, TRUSS_W2, "s", "solar")               # 11
-	_attach(r, TRUSS_W2, "w", "truss")               # 12
-	_attach(r, TRUSS_W3, "n", "battery")             # 13
-	_attach(r, TRUSS_W3, "s", "battery")             # 14
+	# Bati kolu: ucta panel kanatlari ve itici, govdeye yakin batarya
+	_attach(r, TRUSS_W1, "w", "truss")               # 7
+	_attach(r, TRUSS_W2, "w", "truss")               # 8
+	_attach(r, TRUSS_W3, "n", "solar")               # 9
+	_attach(r, TRUSS_W3, "s", "solar")               # 10
+	_attach(r, SOLAR_N, "n", "solar")                # 11
+	_attach(r, SOLAR_S, "s", "solar")                # 12
+	_attach(r, TRUSS_W1, "s", "battery")             # 13
+	_attach(r, ASSEMBLER, "s", "battery")            # 14
 	_attach(r, TRUSS_W3, "w", "thruster")            # 15
 
-	# Dogu kolu: isi atimi, depolama, uretim zinciri
-	_attach(r, TRUSS_E1, "n", "radiator")            # 16
-	_attach(r, TRUSS_E1, "s", "radiator")            # 17
-	_attach(r, TRUSS_E1, "e", "truss")               # 18
-	_attach(r, TRUSS_E2, "n", "tank_water")          # 19
-	_attach(r, TRUSS_E2, "s", "tank_gas")            # 20
+	# Dogu kolu: radyator kanadi, tanklar, uretim zinciri
+	_attach(r, TRUSS_E1, "e", "truss")               # 16
+	_attach(r, TRUSS_E2, "n", "radiator")            # 17
+	_attach(r, RADIATOR, "n", "radiator")            # 18
+	_attach(r, WAREHOUSE, "e", "tank_water")         # 19
+	_attach(r, TANK_WATER, "e", "tank_gas")          # 20
 	_attach(r, TRUSS_E2, "e", "electrolyzer")        # 21
 	_attach(r, ELECTROLYZER, "e", "propellant_plant")  # 22
 	if with_vent:
 		_attach(r, PLANT, "e", "o2_vent")            # 23
-	_attach(r, ASSEMBLER, "s", "tank_cryo")          # 24
+	_attach(r, TANK_GAS, "e", "tank_cryo")           # 24 (tahliyesizde 23)
 
 	# --- tasarimi onayla: moduller malzeme kuyruguna girer
 	r.record(0, { "type": "commit" })
