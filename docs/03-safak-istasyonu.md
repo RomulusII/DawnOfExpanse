@@ -82,20 +82,31 @@ eşiğinin üstünde olmayı gerektirir: yörüngeden düşen bir istasyon başa
 
 ## 5. Modül Listesi
 
-| Modül | Rolü |
-|---|---|
-| Kontrol Modülü | Kök. Küçük iç tankları var. Oyun bununla başlar. |
-| Yapısal Omurga | Ucuz kafes eleman; üssü uzatır. |
-| Docking Modülü | Dünya sevkiyatı (su). Azami 4 adet — bootstrap bağı. |
-| Güneş Paneli | 2500 Wh/tick, yalnızca güneşte. Yüksek sürükleme. |
-| Batarya Modülü | Gölge dönemini karşılar. |
-| Radyatör Paneli | 1200 ısı/tick atar. |
-| Su / Gaz / Kriyo Tankı | Ortak envanterin kapasitesi. |
-| Su Elektrolizörü | 9 kg su → 1 kg H₂ + 8 kg O₂. Çok ısı üretir. |
-| Yakıt İşleme Ünitesi | 1 H₂ + 6 O₂ → 7 kg itki yakıtı. |
-| Oksijen Tahliyesi | Fazla O₂ için geçici çözüm. |
-| İtici Bloğu | Reboost; yakıt yakar. |
-| Montaj Tezgâhı | Eşzamanlı inşaat sayısını artırır. |
+`data/modules.json`'dan (2026-12-06). Sınıf, yerleşim kuralını belirler (docs/08):
+hangi komşuya bağlanabileceği sınıf çiftleriyle tanımlıdır; port bütçesi yoktur.
+Fatura: yapı elemanı / mekanizma / elektronik.
+
+| Modül | Sınıf | Rolü ve ana sayılar | Fatura |
+|---|---|---|---|
+| Kontrol Modülü | basınçlı | Kök, başta kurulu, tek. 200 Wh/tick yük. Küçük iç tanklar (su 5 kg, O₂ 5, H₂ 2, yakıt 5) ve yapı taşı ambarı (80/40/40). | — |
+| Docking Modülü | basınçlı | Başta bir tane kurulu; azami 4. 1 iskele: sipariş buraya iner, satış modülleri de buraya yanaşır. Bir yanı boş kalmalı. | 10/3/3 |
+| Yapısal Omurga | kafes | Üssü uzatır; kanatları, küçük ve ağır modülleri taşır. | 8/–/– |
+| Yük Ambarı | ağır | Yapı taşı deposu (150/80/80). Büyük parti siparişin ön koşulu. | 8/1/– |
+| Güneş Paneli Dizisi | kanat | 2500 Wh/tick, yalnızca güneşte. Yüksek sürükleme. Yalnızca omurgaya ya da panele bağlanır. | 6/–/2 |
+| Batarya Modülü | küçük | 120 kWh; tick başına en çok 8 kWh şarj/deşarj. Bataryaya da bağlanır (batarya bankası). | 4/–/3 |
+| Radyatör Paneli | kanat | 2000 ısı/tick atar. Yalnızca omurgaya ya da radyatöre bağlanır. | 8/1/– |
+| Su Tankı | ağır | Su 120 kg. | 6/1/– |
+| Gaz Tankı | ağır | O₂ 16 kg, H₂ 10 kg. Dolarsa elektroliz geri basınçla durur. | 6/2/1 |
+| Kriyojenik Tank | ağır | Yakıt 200 kg; soğutma sürekli 100 Wh/tick yer. | 8/3/2 |
+| Su Elektrolizörü | ağır | 9 kg su → 1 kg H₂ + 8 kg O₂ / 10 tick; 50 kWh/çevrim. Çok ısı (1200/tick). | 8/6/4 |
+| Yakıt İşleme Ünitesi | ağır | 1 H₂ + 6 O₂ → 7 kg yakıt / 10 tick. Fazla O₂ kalır. | 8/6/4 |
+| Oksijen Tahliyesi | küçük | 2 kg O₂ / 10 tick uzaya; bedava ama boşa. Bir yanı boş kalmalı. | 2/1/– |
+| Oksijen Transfer Modülü | küçük | 2 kg O₂ / 10 tick tankere satar, 70 ₢; enerji ister. Sembolik gelir. | 3/2/1 |
+| İtici Bloğu | küçük | Reboost: yakıt yakarak irtifayı korur. Bir yanı boş kalmalı. | 4/6/2 |
+| Yakıt İkmal Kolu | ağır | 3 kg yakıt / 10 tick satar, 1140 ₢. İskele ister. Asıl gelir kaynağı. | 4/3/2 |
+| Montaj Tezgâhı | ağır | +1 eşzamanlı inşaat; 150 Wh/tick. Römorkörün ön koşulu. | 10/5/5 |
+| Yörünge Römorkörü | ağır | Görev başına 15 kg yakıt, 40 tick, 10.000 ₢. Tezgâh gerekir, iskele ister. | 12/10/6 |
+| İnşaat Kızağı | ağır | Ucunda 11×20 hücrelik inşaat bölgesi ayırır (docs/08 §7). | 14/6/2 |
 
 **Henüz yok (insan yolu):** Yaşam birimi, yaşam desteği (ECLSS), airlock, radyasyon
 sığınağı. Bunlar birlikte konsept dökümü §7'deki insan/robot gerilimini oluşturacak:
@@ -162,19 +173,35 @@ roket kapasitesi bunu sınırlar. İkisi birlikte gerçek bir lojistik kararı �
 
 ## 7. Ölçülen Denge
 
-`tools/balance_report.gd` çıktısı. Her satır referans çözümden tek bir modül eksiltir:
+`tools/balance_report.gd` çıktısı (2026-12-06). Ölçüt: yakıt hedefi — 40 kg/saat,
+90 tick kesintisiz, irtifa ≥ 390 km. Bu bir oyun kuralı değil, ölçüm aracıdır
+(`tests/fuel_goal.gd`, docs/05 A1). İlk yedi satır referans çözümden bir şey eksiltir;
+sonraki üçü bir şey ekler ya da değiştirir.
 
-| Yapılandırma | Skor | İlk engel |
-|---|---|---|
-| **Referans çözüm (~23 modül)** | **265 tick** | — kazanır |
-| Tahliyesiz | — | O₂ tıkandı (tick 172) |
-| Bataryasız | — | Karartma (tick 176) |
-| Tek radyatör | — | Isı atılamadı (tick 176) |
-| İticisiz | — | İrtifa düşük (tick 262) |
-| Üç panel | — | Karartma (tick 258) |
-| Kapasite aşan sipariş | — | Sipariş reddedildi, hiçbir modül kurulamadı |
+| Yapılandırma | Skor | İlk engel | Kalan kredi |
+|---|---|---|---|
+| **Referans çözüm** | **265 tick** | — hedefe ulaşır | 94.200 |
+| Tahliyesiz | — | O₂ tıkandı (tick 172) | 94.200 |
+| Bataryasız | — | Karartma (tick 176) | 94.200 |
+| Tek radyatör | 265 tick | — hedefe ulaşır (ısı 1940/2000) | 94.200 |
+| İticisiz | — | İrtifa düşük (tick 231) | 94.200 |
+| Üç panel | — | Karartma (tick 258) | 94.200 |
+| Kapasite aşan sipariş | — | Sipariş reddedildi; taban ısısıyla aşırı ısınma (tick 90) | 195.000 |
+| O₂ satışı (tahliye yerine transfer) | — | O₂ tıkandı (tick 132) | 97.560 |
+| + Yakıt ikmal kolu | 265 tick | — hedefe ulaşır | 88.080 |
+| + Römorkör | 265 tick | — hedefe ulaşır | 78.600 |
 
-Altı kısıtın **hepsi bağlayıcı**: hiçbiri süs değil, hiçbirinin fazlası ödüllendirilmiyor.
+**Beş kısıt bağlayıcı, ısı sınırda.** Radyatör yüzeyi 4000'den 2000'e inince istasyon
+hâlâ hedefe ulaşıyor ama payı yalnızca 60 birim: yeni bir ısı kaynağı (ikmal kolu,
+römorkör) bu yerleşimi aşar. Tek radyatör böylece sıkışık ama geçerli bir alternatif;
+ikinci radyatör ancak istasyon büyüyünce gerekli hâle gelir.
+
+**O₂ satışı tahliyenin yerini tutmuyor:** aynı yerleşimde transfer modülü O₂'yi
+yetiştiremiyor ve zincir tick 132'de tıkanıyor. Nedeni (enerji, gölge) henüz
+incelenmedi.
+
+Uzun vadeli ekonomi (gelir, su faturası, Ay hattı) ayrı ölçülür: `tools/moon_report.gd`,
+docs/09 §5.
 
 Raporun ilk **ortaya çıkan** kısıtı bildirdiğine dikkat: yalnızca bitiş durumuna bakmak
 yanıltır, çünkü süreçler durunca ısı da düşer ve aşırı ısınmadan ölen bir koşu sonunda

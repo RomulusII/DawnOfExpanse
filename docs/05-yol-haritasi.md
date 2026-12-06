@@ -111,8 +111,8 @@ görüldüğünde.
 
 ### A. Hemen — yanlış modelin temizliği
 - [x] **A1** `scenario.json` `victory` bloğunu oyun kuralından çıkar; yakıt hedefini test/denge ölçütü olarak `tests/`/`tools/` içine taşı. HUD'daki hedef göstergesi kalkar.
-- [ ] **A2** docs/03 §5 modül tablosu: `tug`, `fuel_depot`, `o2_transfer`, `warehouse` eksik; uç modülleri hâlâ "1 port".
-- [ ] **A3** docs/03 §7 denge tablosu güncel değil (ör. "tek radyatör" artık kazanıyor).
+- [x] **A2** docs/03 §5 modül tablosu: 19 modülün tamamı, sınıf ve fatura sütunlarıyla; port anlatımı kalktı.
+- [x] **A3** docs/03 §7 denge tablosu güncel rapordan; tek radyatör ve O₂ satışı gözlemleri yazıldı.
 
 ### B. Altyapı — 2. perdenin ön koşulu
 - [x] **B1** Hız çarpanları (16x / 64x).
@@ -123,7 +123,7 @@ görüldüğünde.
 - [x] **B6** Mobil dikey ekranda harita ↔ istasyon geçişi: "Harita" düğmesi, istasyona dokununca geri dönüş.
 
 ### C. 2. perde — kaynak çıkarımı
-- [ ] Ay tedarikçisi (pencere + tek seferlik, gecikince pahalılaşan yatırım).
+- [x] Ay tedarikçisi (pencere + tek seferlik, gecikince pahalılaşan yatırım). docs/09.
 - [ ] C-tipi NEA: su ve uçucular. Seed asteroid bileşimini belirler.
 - [ ] Fe-Ni madenciliği ve ilk rafineri → yapı elemanının yerinde üretimi.
 - [ ] İnsan yolu: yaşam birimi, ECLSS, airlock, sığınak ↔ ARGE hızı.
