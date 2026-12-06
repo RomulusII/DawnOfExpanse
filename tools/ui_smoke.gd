@@ -110,6 +110,27 @@ func _check_map() -> void:
 	_check(not main.map_open and main._view_bar.visible, "istasyona dokununca harita kapanmadi")
 
 
+## Liman kilitlenince iade dugmesi cikar; onaylaninca kargo gider, kilit acilir.
+func _check_return() -> void:
+	main._refresh()
+	_check(not main._return_button.visible, "liman acikken iade dugmesi gorunuyor")
+	_check(main.sim.apply_action({ "type": "order", "supplier": "earth",
+		"items": { "water": 100000 } }), "kilit denemesi icin siparis verilemedi")
+	for _i in main.content.get_supplier("earth").transit_ticks + 2:
+		main.sim.step()
+	main._refresh()
+	_check(main.sim.port_locked and main._return_button.visible, "kilitli limanda iade dugmesi yok")
+	var before: int = main.sim.credits
+	var refund: int = main.sim.return_refund(main.sim.stuck_order().id)
+	main._on_return_pressed()
+	_check(main._confirm.visible, "iade onay sormadi")
+	main._on_confirm_ok()
+	_check(main.sim.credits == before + refund and main.sim.orders.is_empty(), "iade yapilmadi")
+	main.sim.step()
+	main._refresh()
+	_check(not main.sim.port_locked and not main._return_button.visible, "iadeden sonra kilit ya da dugme kaldi")
+
+
 func _count(mid: String) -> String:
 	return (main._menu_counts[mid] as Label).text
 
@@ -118,7 +139,9 @@ func _drive() -> void:
 	# Yeni oyun kosuyu degistirir; sim ondan sonra alinir.
 	_check_main_menu()
 	_check_map()
-	main._start_new_game()    # haritadaki deneme (tick, yatirim) temiz kosuya sizmasin
+	main._start_new_game()
+	_check_return()
+	main._start_new_game()    # iade denemesi (siparis, tick) temiz kosuya sizmasin    # haritadaki deneme (tick, yatirim) temiz kosuya sizmasin
 	var sim: Sim = main.sim
 	# 1) Oyun bos baslamaz: kontrol + en az bir dok hazir gelir.
 	_check(sim.modules.size() == 2, "kontrol + dok ile baslanmadi")

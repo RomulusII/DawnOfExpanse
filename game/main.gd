@@ -129,6 +129,8 @@ var _bill: Label
 var _orders_label: Label
 var _order_button: Button
 var _water_button: Button
+## Yalnizca liman kilitliyken gorunur: dokta bekleyen kargoyu iade eder.
+var _return_button: Button
 var _fuel_button: Button
 
 var _design_bar: Control
@@ -430,6 +432,9 @@ func _build_view_bar() -> Control:
 	_orders_label = _label(FONT_SMALL, C_DIM)
 	_orders_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_orders_label)
+	_return_button = _button("Kargoyu iade et", _on_return_pressed)
+	_return_button.visible = false
+	vb.add_child(_return_button)
 	var r2 := _hbox(10)
 	vb.add_child(r2)
 	var design_b := _button("Tasarım modu", _enter_design)
@@ -1548,6 +1553,13 @@ func _refresh_supply() -> void:
 		line += "  ·  %d modül malzeme bekliyor" % awaiting
 	_orders_label.text = line
 
+	var stuck := sim.stuck_order()
+	_return_button.visible = stuck != null
+	if stuck != null:
+		_return_button.text = "Kargoyu iade et — %s ₢ geri" % _thousands(sim.return_refund(stuck.id))
+		_return_button.tooltip_text = "Depoda yer yok, kargo dokta bekliyor ve iskeleyi tutuyor.
+" 			+ "İade edilirse inmemiş malın yarısı geri gelir, kargo ücreti yanar."
+
 
 # ---------------------------------------------------------------- tedarik ---
 
@@ -1556,6 +1568,31 @@ func _on_order_pressed() -> void:
 	if items.is_empty():
 		return
 	_do({ "type": "order", "supplier": _block_supplier(), "items": items })
+
+
+## Limani kilitleyen kargoyu iade eder (onayla). Inmemis malin yarisi geri
+## gelir; iskele bosalir, satis modulu yeniden yanasabilir.
+func _on_return_pressed() -> void:
+	var o := sim.stuck_order()
+	if o == null:
+		return
+	var parts: Array[String] = []
+	for rid in o.items.keys():
+		if int(o.items[rid]) > 0:
+			parts.append("%s %s" % [_fmt(int(o.items[rid]), String(rid)), _res_name(String(rid))])
+	var refund := sim.return_refund(o.id)
+	_ask("Kargo iadesi",
+		"Dokta %s bekliyor; depoda yer olmadığı için liman kilitli.
+
+" % ", ".join(parts)
+			+ "İade edilirse %s ₢ geri gelir (malın yarısı, kargo ücreti yanar).
+" % _thousands(refund)
+			+ "Alternatif: depoyu boşalt ya da yer açılmasını bekle.",
+		"İade et", _return_order.bind(o.id))
+
+
+func _return_order(order_id: int) -> void:
+	_do({ "type": "return_order", "order": order_id })
 
 
 func _on_water_pressed() -> void:

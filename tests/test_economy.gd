@@ -135,14 +135,29 @@ func _test_port_locks_when_full() -> void:
 		sim.step()
 	check(sim.port_locked, "bosaltilamayan kargo limani kilitlemedi")
 
-	# Iade bedelin yarisini geri verir ve limani serbest birakir.
+	# Iade inmemis malin yarisini verir (kargo ucreti yanar), limani bosaltir.
 	var credits := sim.credits
-	var order_cost: int = sim.orders[0].cost
-	check(sim.apply_action({ "type": "return_order", "order": sim.orders[0].id }),
+	var stuck := sim.stuck_order()
+	check(stuck != null, "kilitli limanda bekleyen siparis bulunamadi")
+	var goods: int = stuck.cost - s.cargo_fee
+	eq(sim.return_refund(stuck.id), goods / 2, "iade bedeli malin yarisi degil")
+	check(sim.apply_action({ "type": "return_order", "order": stuck.id }),
 		"siparis iade edilemedi")
-	eq(sim.credits, credits + order_cost / 2, "iade bedelin yarisini vermedi")
+	eq(sim.credits, credits + goods / 2, "iade malin yarisini vermedi")
 	sim.step()
 	check(not sim.port_locked, "iadeden sonra liman hala kilitli")
+
+	# Kismen inmis siparis: yalnizca kalan malin yarisi geri gelir.
+	var sim2 := Sim.new(db)
+	check(sim2.apply_action({ "type": "order", "supplier": "earth",
+		"items": { "water": 100000 } }), "ikinci su siparisi verilemedi")
+	check(sim2.apply_action({ "type": "purge", "module": 1 }), "kontrol modulu bosaltilamadi")
+	for _i in s.transit_ticks + 2:
+		sim2.step()
+	var left: int = int(sim2.stuck_order().items["water"])
+	eq(left, 100000 - sim2.capacity_of("water"), "bos tanka sigan kadar inmedi")
+	eq(sim2.return_refund(sim2.stuck_order().id), left * int(s.prices["water"]) / 1000 / 2,
+		"kismi iade inmis mali da odedi")
 	stage_done("liman_kilidi")
 
 

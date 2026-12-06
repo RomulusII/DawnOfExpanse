@@ -658,16 +658,41 @@ func purgeable(module_id: int) -> Array[String]:
 	return out
 
 
-## Inemeyen bir siparisi geri gonderir. Bedelin yarisi geri alinir — depo
-## kapasitesini yanlis planlamanin bedeli budur.
+## Inemeyen bir siparisi geri gonderir. Yalnizca HENUZ INMEMIS malin bedelinin
+## yarisi geri alinir, kargo ucreti hic — depo kapasitesini yanlis planlamanin
+## bedeli budur. Inmis mal sayilmaz: yoksa fazla ismarlayip neredeyse hepsini
+## indirdikten sonra iade etmek kazandirirdi.
 func _do_return_order(order_id: int) -> bool:
 	for i in orders.size():
 		if orders[i].id != order_id:
 			continue
-		credits += orders[i].cost / 2
+		credits += return_refund(order_id)
 		orders.remove_at(i)
 		return true
 	return false
+
+
+## Siparis iade edilirse geri gelecek kredi; siparis yoksa 0.
+func return_refund(order_id: int) -> int:
+	for o in orders:
+		if o.id != order_id:
+			continue
+		var s := content.get_supplier(o.supplier_id)
+		var goods := content.order_cost(o.supplier_id, o.items)
+		if s == null or goods < 0:
+			return 0
+		return maxi(goods - s.cargo_fee, 0) / 2
+	return 0
+
+
+## Dokta bosaltamadan bekleyen (limani kilitleyen) ilk siparis; yoksa null.
+func stuck_order() -> Order:
+	if not port_locked:
+		return null
+	for o in orders:
+		if o.state == OrderState.BERTHED and o.remaining() > 0:
+			return o
+	return null
 
 
 # ------------------------------------------------------------------- tick ---

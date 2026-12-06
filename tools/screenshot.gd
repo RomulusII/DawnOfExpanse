@@ -1,7 +1,7 @@
 extends SceneTree
 ## Arayuz ekran goruntusu araci.
 ##
-##   godot --path . --script res://tools/screenshot.gd -- <cikti.png> [dolu] [tasarim] [don] [golge] [kizak] [menu] [anamenu] [harita]
+##   godot --path . --script res://tools/screenshot.gd -- <cikti.png> [dolu] [tasarim] [don] [golge] [kizak] [menu] [anamenu] [harita] [kilit]
 ##
 ## Motorun kendi framebuffer'indan okur. "dolu": referans cozumun modullerini
 ## kurup uretime kadar isletir. "tasarim": tasarim moduna girip birkac taslak
@@ -11,6 +11,7 @@ extends SceneTree
 ## "menu": tasarim modunda paletin Enerji grubunun minik menusunu acik gosterir.
 ## "anamenu": ana menuyu acik birakir (yoksa kapatilir). Kayitlar okunmaz.
 ## "harita": Ay penceresi acikken haritayi acar ve Ay'i secer.
+## "kilit": sigmayan su siparisiyle limani kilitler (iade dugmesi gorunur).
 ##
 ## --headless ile CALISMAZ: cizim olmadan yakalanacak bir kare de yoktur.
 ## Sunucuda: xvfb-run -a godot --rendering-driver opengl3 --path . --script ...
@@ -26,6 +27,7 @@ var slipway := false
 var menu := false
 var main_menu := false
 var map := false
+var lock := false
 
 
 func _initialize() -> void:
@@ -40,6 +42,7 @@ func _initialize() -> void:
 	menu = args.has("menu")
 	main_menu = args.has("anamenu")
 	map = args.has("harita")
+	lock = args.has("kilit")
 
 	main = (load("res://game/main.tscn") as PackedScene).instantiate()
 	main.persist = false    # oyuncunun kayitlarini ne okur ne yazar
@@ -73,6 +76,9 @@ func _process(_delta: float) -> bool:
 		main.view.dist = 300.0
 		main.view.target = BaseView.cell_to_world(Vector2i(1, -8))
 		main.view._update_camera()
+	if frame == 5 and lock:
+		main.sim.apply_action({ "type": "order", "supplier": "earth", "items": { "water": 100000 } })
+		main.sim.run_ticks(main.content.get_supplier("earth").transit_ticks + 2)
 	if frame == 5 and map:
 		main.sim.tick = main.content.get_supplier("moon").opens_tick
 		main._open_map()

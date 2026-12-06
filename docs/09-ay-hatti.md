@@ -78,7 +78,9 @@ Ayar: Dünya suyu **200 → 160 ₢/kg**, yatırım **60.000 → 50.000 ₢**, g
   susuz bekler (kriyo tankı satışı sürdürür). İkinci su tankı bunu sıfırlar — Ay'a
   geçen oyuncu için anlamlı bir sonraki yatırım.
 
-**Bilinen tuzak:** tek dok varken tanka sığmayan bir parti iskeleyi tutar; ikmal kolu
+**Dok kilidi:** tek dok varken tanka sığmayan bir parti iskeleyi tutar; ikmal kolu
 yanaşamaz, satış durur, yakıt tankı dolar, elektroliz durur ve su hiç azalmaz. Kilit
-kendiliğinden çözülmez; oyuncu ancak su tankını "Boşalt"arak çıkabilir. Arayüzde
-sipariş iadesi (`return_order`) yoktur.
+kendiliğinden çözülmez. Çıkış: liman kilitliyken sipariş satırının altında
+**"Kargoyu iade et — X ₢ geri"** düğmesi çıkar (onay ister). İade yalnızca **inmemiş
+malın** bedelinin yarısını verir, kargo ücreti yanar (`Sim.return_refund`); inmiş mal
+sayılsaydı fazla ısmarlayıp çoğunu indirdikten sonra iade etmek kazandırırdı.
