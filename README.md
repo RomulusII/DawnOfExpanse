@@ -12,6 +12,7 @@ otonom operasyona ulaşmak için geçen süredir.
 - **Yol haritası ve kararlar (2026-10):** [docs/05-yol-haritasi.md](docs/05-yol-haritasi.md)
 - Proje kararları ve 3D yörünge üssü: [docs/05-proje-kararlari-ve-3d-us.md](docs/05-proje-kararlari-ve-3d-us.md)
   — **önceki belgelerle çeliştiği yerde bu geçerlidir**
+- Teknoloji, bilim ve araştırma (karar taslağı): [docs/06-teknoloji-bilim-ve-arastirma.md](docs/06-teknoloji-bilim-ve-arastirma.md)
 - Tarayıcı prototipleri (3D yörünge üssü, teknoloji grafiği): [prototypes/](prototypes/README.md)
 
 ## Gereksinim

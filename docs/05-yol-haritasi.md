@@ -90,7 +90,7 @@ görüldüğünde.
 - [ ] C-tipi NEA: su ve uçucular. Seed asteroid bileşimini belirler.
 - [ ] Fe-Ni madenciliği ve ilk rafineri → yapı elemanının yerinde üretimi.
 - [ ] İnsan yolu: yaşam birimi, ECLSS, airlock, sığınak ↔ ARGE hızı.
-- [ ] Basit tech tree.
+- [ ] Teknoloji ağacı + bilim ağacı, ARGE merkezleri, araştırma gemisi (bkz. docs/06).
 
 ### D. 3. perde — uç oyun
 - [ ] MRE/MSE, sıralı metal çıkarımı.
