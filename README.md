@@ -52,6 +52,12 @@ Denge raporu — farklı yapılandırmaların bitiş sürelerini karşılaştır
 "$GODOT" --headless --path . --script res://tools/balance_report.gd
 ```
 
+Ay hattı raporu — üç oyun günü boyunca su ekonomisi, Ay yatırımının geri dönüşü (docs/09):
+
+```bash
+"$GODOT" --headless --path . --script res://tools/moon_report.gd
+```
+
 Sunum katmanı duman testi:
 
 ```bash

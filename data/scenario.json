@@ -42,7 +42,7 @@
       "cargo_fee": 5000,
       "_fiyat_birimi": "gosterim birimi basina kredi (su: kg, yapi tasi: adet)",
       "prices": {
-        "water": 200,
+        "water": 160,
         "propellant": 450,
         "struct": 100,
         "mech": 400,
@@ -68,9 +68,9 @@
       "max_payload": 300,
       "unlock": {
         "opens_tick": 1440,
-        "invest_credits": 60000,
+        "invest_credits": 50000,
         "late_step_ticks": 1440,
-        "late_step_credits": 6000
+        "late_step_credits": 5000
       }
     }
   ]

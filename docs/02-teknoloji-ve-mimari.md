@@ -100,6 +100,7 @@ res://
   tools/                # headless araclar
     run_tests.gd        #     test kosucusu
     balance_report.gd   #     denge taramasi
+    moon_report.gd      #     Ay hatti: uc gunluk su ekonomisi
     ui_smoke.gd         #     sunum katmani duman testi
 docs/
 ```
