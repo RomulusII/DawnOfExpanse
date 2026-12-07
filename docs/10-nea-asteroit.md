@@ -22,7 +22,8 @@
 
 **Kapsam notu.** docs/07 §5.4'teki yarım ızgaralı **serbest gemi tasarımcısı** bu blokta
 yoktur. Gemiler veride tanımlı **sabit modellerdir** (`data/ships.json`); kızakta inşa
-edilir, inşaat boyunca üssün kütlesine ve sürüklemesine eklenir. Tasarımcı sonraki adımdır.
+edilir, inşaat boyunca üssün kütlesine ve sürüklemesine eklenir. Tasarımcı sonraki adımdır
+(docs/11).
 
 ## 2. Simülasyon modeli
 
