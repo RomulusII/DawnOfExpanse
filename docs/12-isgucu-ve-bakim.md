@@ -6,7 +6,8 @@
 > ve gemi tasarımcısından **önce** gelir.
 
 Bugün oyunda bakım yok, insan yok; bir modül dakikalar içinde kurulur. Bu belge
-insanın oyundaki **iki işini** tanımlar: **bakım** ve **kurulum**.
+insanın oyundaki **iki işini** tanımlar: **bakım** ve **kurulum**. Ağır işi **derin uzay
+iş gemisi** ve mürettebatı yapar; üslerde küçük kapasiteli robotlar çalışır.
 
 ---
 
@@ -22,6 +23,10 @@ insanın oyundaki **iki işini** tanımlar: **bakım** ve **kurulum**.
 | W6 | Başlangıç | Şafak **yalnızca robotla** başlar. Yaşam birimi pahalı ama **erken** kurulabilir: insan getirmek oyuncunun ilk büyük kararlarından biri. |
 | W7 | İnsan bedeli | Kişi başı **O₂ + su** tüketir, yaşam birimi **güç ve ısı** yükü getirir, maaş + Dünya rotasyonu **günlük kredi** olarak düşer. Asteroitte ayrıca **radyasyon sığınağı** şart. |
 | W8 | Sıra | Yol haritasında **en başa**: işgücü ve bakım → gemi tasarımcısı → lojistik → Fe-Ni (docs/11). |
+| W9 | İş gemisi | **Derin uzay iş gemisi:** kalkanlı, yaşam destekli, mürettebatlı ağır inşaat gemisi. Üsleri asıl o kurar. Oyuncu gemiyi bir üsse **gönderir** (takvim ve yakıtla, tanker gibi); yanaşıkken mürettebatı o üsün **kurulumunu ve ağır modüllerin bakımını** hızla yapar. Büyük modüller onu bekler; bakım turunu planlamak oyuncunun işidir. |
+| W10 | İlk iş gemisi | **Dünya'dan kontratla**, standart model olarak gelir (docs/07 §5.4'teki römorkör kontratı). Sonrakileri oyuncu kızakta inşa eder, gemi tasarımcısı gelince kendi tasarımıyla. |
+| W11 | Üs robotları | Üste **robot istasyonu** modülü kurulur (birkaç robot barındırır, güç yer); robotlar orada mekanizma + elektronikle inşa edilir. Her robot **küçük** kurulum ve bakım kapasitesi ekler; karmaşık işte çok yavaştır. |
+| W12 | İnsan nerede | **Her yerde:** iş gemisinin mürettebatı gezer; ayrıca herhangi bir üsse **yaşam birimi** (asteroitte + **radyasyon sığınağı**) kurulup kalıcı ekip konabilir. Kalkan gemide hazırdır; üste kalıcı ekip daha pahalıdır ama gemiyi beklemez. |
 
 ## 2. Model (taslak; sayılar ölçümle ayarlanır)
 
@@ -35,8 +40,9 @@ Her işin bir **zorluğu** vardır: **basit** ya da **karmaşık**.
 
 | İşçi | Nereden | Basit iş | Karmaşık iş | Bedeli |
 |---|---|---|---|---|
-| Bakım robotu | Küçük modül; başta kontrol modülünde birkaç tane | tam hız | **çok yavaş** (≈ 1/5) | güç |
-| İnsan | Yaşam birimi (kapasite) + ECLSS | hızlı (robotun birkaç katı) | hızlı | O₂, su, güç, ısı, günlük kredi |
+| Bakım robotu | Robot istasyonunda inşa edilir (W11); başta kontrol modülünde birkaç tane | tam hız, küçük kapasite | **çok yavaş** (≈ 1/5) | güç; inşası mekanizma + elektronik |
+| İnsan (iş gemisi) | Yanaşık iş gemisinin mürettebatı (W9) | hızlı (robotun birkaç katı) | hızlı | gemide O₂, su, güç; günlük kredi |
+| İnsan (kalıcı ekip) | Üsteki yaşam birimi (kapasite) + ECLSS (W12) | hızlı | hızlı | O₂, su, güç, ısı, günlük kredi |
 | Yüksek zekâlı robot | Oyun sonu, otonomi araştırması | tam hız | tam hız | güç (insandan çok ucuz) |
 
 Bilim ağacı gelene kadar yüksek zekâlı robot yoktur; yerine ileride bir tarih ya da
@@ -69,12 +75,18 @@ işi büyüktür: robotla kurulumu günler, insanla saatler sürer.
 
 ### 2.4 İnsan
 
+- **İş gemisi** (W9, W10): kalkan, yaşam desteği, mürettebat kabini, robot kolları ve
+  ambar taşır. Bir üsse gönderilir (Şafak üzerinden, pencereye göre); yanaşınca
+  mürettebatın işi o üsün havuzuna katılır, ayrılınca çekilir. O₂ ve suyunu yanaştığı
+  üsten ikmal eder. İlki Dünya'dan kontratla gelir; sonra kızakta inşa edilir. Çekirdek
+  gemisi (docs/10) yeni üsün kökünü kurar; büyük modülleri iş gemisi gelip kurar.
 - **Yaşam birimi** (basınçlı) kişi kapasitesi verir; **ECLSS** O₂ ve suyu kısmen geri kazanır.
 - Kişi başı günlük O₂ ve su tüketimi istasyonun deposundan düşer; yoksa insanlar
   çalışmaz (ve tahliye edilir — ayrıntı uygulamada).
 - İnsan Dünya'dan gelir (sipariş, Dünya kargosu gibi); günlük kredi gideri maaş + rotasyondur.
-- **Asteroitte** insan için ayrıca **radyasyon sığınağı** gerekir (manyetosfer dışı);
-  oraya mürettebat, gemi tasarımcısındaki **yaşam bölmeli** bir gemiyle gider (docs/11).
+- **Asteroitte** kalıcı ekip için ayrıca **radyasyon sığınağı** gerekir (manyetosfer dışı);
+  iş gemisinin kalkanı kendindedir. Gemi tasarımcısı (docs/11) kalkan, yaşam bölmesi ve
+  robot kolu parçalarını içerir: oyuncu kendi iş gemisini de tasarlar.
 
 ### 2.5 Kızak ve gemiler
 
