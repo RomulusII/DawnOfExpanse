@@ -85,6 +85,9 @@ static func _build_materials() -> void:
 	_mats["red"] = _glow(Color(1.0, 0.23, 0.19))
 	_mats["green"] = _glow(Color(0.2, 1.0, 0.42))
 	_mats["lamp"] = _glow(Color(1.0, 0.95, 0.78))
+	# Gemi motor alevi ve RCS puskurmesi: isiksiz, ayni glow shader'i.
+	_mats["flame"] = _glow(Color(0.62, 0.8, 1.0))
+	_mats["puff"] = _glow(Color(0.92, 0.95, 1.0))
 	for k in ["solar", "rad", "dish", "bell"]:
 		(_mats[k] as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
 
@@ -351,23 +354,63 @@ static func _control(k: Kit) -> void:
 
 
 static func _docking(k: Kit) -> void:
-	# Kenetlenme limani: govde + yanasik bekleyen kargo kapsulu.
+	# Kenetlenme limani: govde + yan kapilar + kuzeye bakan kenetlenme agzi.
+	# Kargo araci artik modelin parcasi degil: siparis gelince ShipTraffic
+	# gemiyi getirir, yanastirir, bekletir ve geri gonderir.
 	k.add(_cyl(1.6, 3.2, 24), "hull", Vector3(0, AXIS, 0.6), _HZ)
 	k.add(_sphere(1.6, 24, true), "hull", Vector3(0, AXIS, 2.2), Vector3(PI / 2, 0, 0))
 	for s in [-1.0, 1.0]:
 		k.add(_cyl(1.0, 1.2, 20), "hull", Vector3(s * 2.0, AXIS, 0.6), _HX)
 	k.add(_torus(1.05, 0.16), "steel", Vector3(0, AXIS, -1.05), Vector3(PI / 2, 0, 0))
 	k.add(_cyl(0.95, 0.8, 20), "hull", Vector3(0, AXIS, -1.4), _HZ)
-	# Kargo araci (Dragon/Cygnus benzeri)
-	k.add(_cyl(1.35, 1.6, 24, 0.0), "hull", Vector3(0, AXIS, -2.3), Vector3(-PI / 2, 0, 0))
-	k.add(_cyl(1.35, 2.2, 24), "hull", Vector3(0, AXIS, -4.2), _HZ)
-	k.add(_capsule(1.25, 3.9, 20), "orange", Vector3(0, AXIS, -6.0), _HZ)
-	k.add(_cyl(0.3, 1.3, 20, 0.9), "bell", Vector3(0, AXIS, -8.1), _HZ)
-	for s in [-1.0, 1.0]:
-		k.add(_box(Vector3(2.8, 0.05, 1.3)), "solar", Vector3(s * 2.85, AXIS, -4.2))
-		k.beam(Vector3(s * 1.35, AXIS, -4.2), Vector3(s * 1.5, AXIS, -4.2), 0.1, "steel")
-	k.add(_sphere(0.07, 8), "red", Vector3(-1.4, AXIS + 0.5, -4.9))
-	k.add(_sphere(0.07, 8), "green", Vector3(1.4, AXIS + 0.5, -4.9))
+	k.add(_torus(0.82, 0.09), "dark", Vector3(0, AXIS, -1.8), Vector3(PI / 2, 0, 0))
+	# Yanasma isiklari: agzin iki yaninda, gelen gemiye hizayi gosterir.
+	k.add(_sphere(0.09, 8), "red", Vector3(-1.15, AXIS + 0.9, -1.4))
+	k.add(_sphere(0.09, 8), "green", Vector3(1.15, AXIS + 0.9, -1.4))
+
+
+## Burnun gemi merkezine uzakligi (m). Gemi agi merkezde durur, burun -Z'dedir.
+const SHIP_NOSE := 3.7
+## Ana motor canının arka ucu (gemi yerel +Z).
+const SHIP_TAIL := 4.4
+
+
+## Siparis getiren gemi (Cygnus/Dragon benzeri). kind: "cargo" (kuru yuk,
+## turuncu basincli kargo bolumu) ya da "tanker" (su / yakit: gumus tank).
+## Yerel eksen: burun -Z'de (Godot'nun ileri yonu), orijin govdenin ortasinda.
+static func ship_mesh(kind: String) -> ArrayMesh:
+	var key := "ship:" + kind
+	if not _meshes.has(key):
+		var k := Kit.new()
+		# Kenetlenme adaptoru ve konik on govde
+		k.add(_cyl(0.75, 0.5, 20), "steel", Vector3(0, 0, -3.45), _HZ)
+		k.add(_torus(0.78, 0.08), "dark", Vector3(0, 0, -3.68), Vector3(PI / 2, 0, 0))
+		k.add(_cyl(1.35, 1.0, 24, 0.8), "hull", Vector3(0, 0, -2.7), Vector3(-PI / 2, 0, 0))
+		# Servis govdesi
+		k.add(_cyl(1.35, 2.6, 24), "hull", Vector3(0, 0, -0.9), _HZ)
+		k.add(_torus(1.37, 0.07), "steel", Vector3(0, 0, 0.4), Vector3(PI / 2, 0, 0))
+		if kind == "tanker":
+			k.add(_capsule(1.2, 2.8, 20), "silver", Vector3(0, 0, 1.6), _HZ)
+			for z in [1.0, 2.2]:
+				k.add(_torus(1.22, 0.1), "blue", Vector3(0, 0, z), Vector3(PI / 2, 0, 0))
+		else:
+			k.add(_cyl(1.3, 2.4, 24), "orange", Vector3(0, 0, 1.6), _HZ)
+			k.add(_torus(1.32, 0.07), "steel", Vector3(0, 0, 2.8), Vector3(PI / 2, 0, 0))
+		# Kic ve ana motor
+		k.add(_cyl(1.0, 0.6, 20, 1.3), "dark", Vector3(0, 0, 3.1), _HZ)
+		k.add(_cyl(0.3, 1.0, 16, 0.75), "bell", Vector3(0, 0, 3.9), _HZ)
+		# Gunes kanatlari
+		for s in [-1.0, 1.0]:
+			k.add(_box(Vector3(3.0, 0.05, 1.4)), "solar", Vector3(s * 2.95, 0, -0.9))
+			k.beam(Vector3(s * 1.35, 0, -0.9), Vector3(s * 1.5, 0, -0.9), 0.1, "steel")
+		# Yon kontrol iticileri (RCS) bloklari
+		for c in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+			k.add(_box(Vector3(0.3, 0.3, 0.4)), "dark", Vector3(c.x * 1.42, c.y * 1.42, -1.9))
+		k.add(_cyl(0.45, 0.08, 16, 0.15), "dish", Vector3(0.6, 1.45, 0.0))
+		k.add(_sphere(0.07, 8), "red", Vector3(-1.4, 0.5, -1.6))
+		k.add(_sphere(0.07, 8), "green", Vector3(1.4, 0.5, -1.6))
+		_meshes[key] = k.commit()
+	return _meshes[key]
 
 
 static func _truss_node(k: Kit) -> void:

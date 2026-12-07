@@ -48,6 +48,7 @@ var _hover: MeshInstance3D
 var _marks_root: Node3D
 var _zones_root: Node3D
 var _zones: Array = []               ## Sim.build_zones() sozlukleri
+var _traffic: ShipTraffic
 
 var _ghost_mats: Dictionary = {}
 var _cell_mats: Dictionary = {}
@@ -152,6 +153,9 @@ func _build_world() -> void:
 	_zones_root = Node3D.new()
 	_zones_root.name = "InsaatBolgeleri"
 	add_child(_zones_root)
+	_traffic = ShipTraffic.new()
+	_traffic.name = "GemiTrafigi"
+	add_child(_traffic)
 
 	_grid = MeshInstance3D.new()
 	_grid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -213,6 +217,8 @@ func _flat_mat(c: Color) -> StandardMaterial3D:
 # ------------------------------------------------------------- yerlesim ---
 
 ## Yerlesimi bastan cizer. entries: [{ "def": String, "x": int, "y": int, "look": Look }]
+## Istege bagli: "yaw" (modulun dikey eksende donusu, radyan) ve "port": true +
+## "id" (gemi yanasabilen dok; agzi yerel -Z'dedir).
 ## Agler onbellekte oldugu icin bu ucuzdur: yalnizca MeshInstance3D yaratir.
 func show_layout(entries: Array) -> void:
 	for c in _modules_root.get_children():
@@ -229,8 +235,10 @@ func show_layout(entries: Array) -> void:
 	# 25 modullu us ~15 cizim cagrisi olur, ~200 degil. Yerlesim seyrek degistigi
 	# icin bu birlestirme yalnizca degisiklikte yapilir.
 	var solid: Array = []
+	var ports: Dictionary = {}
 	for e in entries:
 		var cell := Vector2i(int(e["x"]), int(e["y"]))
+		var turn := Basis(Vector3.UP, float(e.get("yaw", 0.0)))
 		at[cell] = e
 		if first:
 			b = Rect2i(cell, Vector2i(1, 1))
@@ -239,12 +247,15 @@ func show_layout(entries: Array) -> void:
 			b = b.expand(cell).expand(cell + Vector2i(1, 1))
 		var mesh := ModuleArt.mesh_for(String(e["def"]))
 		var look: int = e["look"]
+		# Insaattaki ya da taslaktaki dok henuz gemi alamaz; sokulecek olan alir.
+		if e.get("port", false) and (look == Look.OK or look == Look.REMOVE):
+			ports[int(e["id"])] = Transform3D(turn, cell_to_world(cell))
 		if look == Look.OK:
-			solid.append([mesh, Transform3D(Basis(), cell_to_world(cell))])
+			solid.append([mesh, Transform3D(turn, cell_to_world(cell))])
 			continue
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
-		mi.position = cell_to_world(cell)
+		mi.transform = Transform3D(turn, cell_to_world(cell))
 		mi.material_override = _ghost_mats[look]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_mark_cell(cell, look)
@@ -285,6 +296,34 @@ func show_layout(entries: Array) -> void:
 	merged.mesh = _merge(solid)
 	_modules_root.add_child(merged)
 	_rebuild_grid()
+	_traffic.set_ports(ports)
+
+
+# ----------------------------------------------------------------- gemiler ---
+
+## Siparis indi: gemi gelir, kenetlenir, bekler, gider. berth = dok modul id'si
+## (0 = bilinmiyor, en bos dok). kind: "cargo" ya da "tanker".
+func ship_arrive(berth: int, kind: String) -> void:
+	_traffic.arrive(berth, kind)
+
+
+## Acilista / yuklemede zaten dokta olan kargo: gemi kenetli durur.
+func ship_docked(berth: int, kind: String) -> void:
+	_traffic.dock_now(berth, kind)
+
+
+## Kargosu hala dokta (bosaltilamamis) olan doklar; gemileri ayrilmaz.
+func set_busy_berths(ids: Dictionary) -> void:
+	_traffic.set_busy(ids)
+
+
+## Gemi animasyonunun hizi (oyun hizina bagli). 0 = durur.
+func set_ship_time_scale(s: float) -> void:
+	_traffic.time_scale = s
+
+
+func clear_ships() -> void:
+	_traffic.clear()
 
 
 ## [mesh, transform] ciftlerini malzeme basina birlestirir.
