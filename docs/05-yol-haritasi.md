@@ -125,7 +125,7 @@ görüldüğünde.
 ### C. 2. perde — kaynak çıkarımı
 - [x] Ay tedarikçisi (pencere + tek seferlik, gecikince pahalılaşan yatırım). docs/09.
 - [x] C-tipi NEA: seed 3 aday üretir (bileşim, Δv takvimi); kızakta çekirdek gemisi, asteroitte regolit → su + karbon, tanker hattı, metan yakıtı, kompozit yapı elemanı (docs/10). Serbest gemi tasarımcısı (docs/07 §5.4) sonraki adım.
-- [ ] **İşgücü ve bakım** (docs/12): kurulum ve bakım iş ister; robot yavaş ve karmaşık işte zayıf, insan hızlı ama O₂/su/güç/kredi yer; bakımsız modül önce yarı verime düşer, sonra arızalanır. Şafak robotla başlar, yaşam birimi erken alınabilir. Ağır işi kalkanlı, mürettebatlı **derin uzay iş gemisi** yapar (ilki Dünya'dan kontratla); üslerde robot istasyonu küçük kapasite verir.
+- [x] **İşgücü ve bakım** (docs/12, uygulandı 2026-12-07): kurulum ve bakım iş ister; robot yavaş ve karmaşık işte zayıf, insan hızlı ama O₂/su/güç/kredi yer; bakımsız modül önce yarı verime düşer, sonra arızalanır. Şafak robotla başlar, yaşam birimi erken alınabilir. Ağır işi kalkanlı, mürettebatlı **derin uzay iş gemisi** yapar (ilki Dünya'dan kontratla); üslerde robot istasyonu küçük kapasite verir.
 - [ ] **Gemi tasarımcısı** (docs/11 adım 1): kızak bölgesinde yarım ızgara; sıvı/gaz/kriyo tankı ve ambar kargo sınıfını belirler; hazır tasarımlar bugünkü modeller.
 - [ ] **Lojistik ekranı + danışman** (docs/11 adım 2): istasyon kuralları, gemi tahsisi (birden çok üs, hep Şafak üzerinden), sabit manifesto; danışman önerir, oyuncu onaylar.
 - [ ] **Fe-Ni / M-tipi NEA** (docs/11 adım 3): ilk asteroit istasyonundan sonra açılır; manyetik ayırıcı → karbotermal fırın (+ karbon, O₂ yan ürünü) → dökümhane (yapı elemanı) ve makine atölyesi (mekanizma); metal ucuza satılır.

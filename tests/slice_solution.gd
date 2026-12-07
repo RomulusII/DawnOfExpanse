@@ -80,6 +80,10 @@ static func build(with_vent: bool = true) -> Replay:
 
 	# --- tasarimi onayla: moduller malzeme kuyruguna girer
 	r.record(0, { "type": "commit" })
+	# Is gemisi (docs/12 W10): robotlar tek basina karmasik modulleri gunlerce
+	# kurar ve istasyon o arada yorungeden duser. Kontratli murettebat ayni usu
+	# birkac saatte kurar.
+	r.record(0, { "type": "contract_ship", "ship": "work_ship" })
 
 	# --- tedarik takvimi
 	#

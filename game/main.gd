@@ -45,7 +45,7 @@ const C_OK := Color(0.5, 0.89, 0.66)
 ## bulunmali (web'de sistem fontu yok; bkz. _ui_font).
 const PALETTE_GROUPS := [
 	{ "id": "build", "title": "Yapı", "symbol": "⌂",
-		"categories": ["structure", "logistics", "propulsion", "industry"] },
+		"categories": ["structure", "logistics", "propulsion", "industry", "crew"] },
 	{ "id": "energy", "title": "Enerji", "symbol": "⚡", "categories": ["power", "thermal"] },
 	{ "id": "storage", "title": "Depo", "symbol": "⛁", "categories": ["storage"] },
 	{ "id": "process", "title": "Üretim", "symbol": "⚙", "categories": ["process", "sink", "mining", "refining", "manufacture"] },
@@ -82,6 +82,9 @@ const MODULE_SYMBOLS := {
 	"methalox_tank": "⬢",
 	"composite_shop": "⬡",
 	"carbon_export": "◆",
+	"robot_station": "⚙",
+	"habitat": "⌂",
+	"shelter": "◘",
 }
 ## Cekirdek gemisinin yanina aldigi baslangic kiti: kazici + rafineri +
 ## bir radyator cikacak kadar yapi tasi (stokta olan kadari yuklenir).
@@ -132,6 +135,7 @@ var _compass: Button
 var _credits: Label
 var _power: Label
 var _heat: Label
+var _work: Label
 var _status: Label
 var _details: Control                ## istatistik kutusunun acilir kismi
 var _details_button: Button
@@ -393,6 +397,7 @@ func _build_stats() -> Control:
 	_credits = _stat_row(grid, "Kredi")
 	_power = _stat_row(grid, "Güç")
 	_heat = _stat_row(grid, "Isı")
+	_work = _stat_row(grid, "İşgücü")
 
 	_status = _label(FONT_SMALL, C_WARN)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1251,8 +1256,10 @@ func _open_inspector(module_id: int) -> void:
 		_inspect_actions.add_child(_flow_button("Durdur" if m.enabled else "Çalıştır", _on_toggle.bind(module_id)))
 	if m != null and m.is_built() and d.has_zone():
 		_slipway_actions(module_id)
+	if m != null and m.is_built():
+		_work_actions(m, d)
 	_inspect_actions.add_child(_flow_button("Kapat ×", _close_inspector))
-	_inspect_key = _slipway_key(module_id)
+	_inspect_key = _inspector_key(module_id)
 	_refresh_inspector()
 
 
@@ -1280,13 +1287,20 @@ func _refresh_inspector() -> void:
 		_close_inspector()
 		return
 	var d := content.get_module(m.def_id)
-	if _slipway_key(m.id) != _inspect_key:
+	if _inspector_key(m.id) != _inspect_key:
 		_open_inspector(m.id)
 		return
 	var head := "%s%s" % [d.display_name, "" if m.enabled else "  (durduruldu)"]
 	var text := head + "\n" + _module_status(m).replace("\n", "  ·  ")
 	if d.has_zone() and m.is_built():
 		text += "\n" + _slipway_text(m.id)
+	if m.is_built() and d.maint_interval > 0:
+		text += "\n" + _maint_line(m, d)
+	if m.is_built() and (d.robot_slots > 0 or d.robots > 0):
+		text += "\nRobotlar: %d çalışıyor · üretilen %d / %d yuva" % [
+			st().robot_count(), st().robots_built, st().robot_slots()]
+	if m.is_built() and d.crew_capacity > 0:
+		text += "\n" + _crew_line()
 	_inspect_label.text = text
 
 
@@ -1631,6 +1645,8 @@ func _refresh() -> void:
 		_kw(here.heat_generated), _kw(here.heat_capacity),
 		"" if heat_ok else " · tam kapasitede %s eksik" % _kw(cap["heat"] - cap["reject"])]
 
+	_work.text = _work_line(here)
+	_work.tooltip_text = "çalışan robot · çalışan insan · bekleyen iş"
 	var flags: Array[String] = []
 	if here.brownout: flags.append("KARARTMA")
 	if here.overheat: flags.append("AŞIRI ISINMA")
@@ -1644,6 +1660,18 @@ func _refresh() -> void:
 			stalled += 1
 	if stalled > 0:
 		flags.append("%d modül durdu" % stalled)
+	var due := 0
+	var broken := 0
+	for m in here.modules:
+		match here.condition(m):
+			Sim.Condition.DUE, Sim.Condition.DEGRADED: due += 1
+			Sim.Condition.BROKEN: broken += 1
+	if broken > 0:
+		flags.append("%d modül ARIZALI" % broken)
+	if due > 0:
+		flags.append("%d modül bakım bekliyor" % due)
+	if here.crew > 0 and not here.crew_supplied:
+		flags.append("EKİBE O₂/SU YETMİYOR")
 	_status.text = " · ".join(flags)
 	_status.visible = not flags.is_empty()
 
@@ -2004,6 +2032,8 @@ func _refresh_map() -> void:
 		_map_text.text = "İstasyona girmek için %s'na; hat, asteroit ve gemi bilgisi için düğümlere dokun." % content.scenario.station_name
 	else:
 		_map_supplier()
+		if _map_selected == home:
+			_map_contract(acts)
 	_set_map_actions(acts)
 
 
@@ -2031,6 +2061,50 @@ func _map_supplier() -> void:
 			status = "Pencere %s sonra açılır (%s). Açılınca tek seferlik yatırımla hat kurulur; geç kalan daha pahalı öder." % [
 				_span_text(s.opens_tick - sim.tick), _clock_text(s.opens_tick)]
 	_map_text.text = "%s\nSatış (birim başına): %s\n%s" % [head, ", ".join(goods), status]
+
+
+## Dunya: murettebatli is gemisi kontrati (docs/12 W10). Yalnizca ilki.
+func _map_contract(acts: Array) -> void:
+	for sid in content.ship_order:
+		var sd := content.get_ship(sid)
+		if sd.contract_credits <= 0:
+			continue
+		var has_crew_ship := false
+		for sh in sim.ships:
+			if content.get_ship(sh.def_id).crew > 0:
+				has_crew_ship = true
+		var line := "\n%s: %d kişilik mürettebat; yanaştığı üssü kurar ve ağır modüllerin bakımını yapar. Kontrat %s ₢, maaş günde %s ₢." % [
+			sd.display_name, sd.crew, _thousands(sd.contract_credits),
+			_thousands(sd.crew * content.scenario.crew_daily_credits)]
+		if has_crew_ship:
+			line += " (Filoda zaten mürettebatlı gemi var; sonrakiler kızakta inşa edilir.)"
+		_map_text.text += line
+		if not has_crew_ship:
+			acts.append({ "text": "%s kirala — %s ₢" % [sd.short_name, _thousands(sd.contract_credits)],
+				"call": _contract_ship.bind(sid), "primary": true })
+
+
+func _contract_ship(def_id: String) -> void:
+	var sd := content.get_ship(def_id)
+	if sd.contract_credits > sim.credits:
+		_toast_msg("Kredi yetmiyor")
+		return
+	_ask("%s kiralansın mı?" % sd.display_name,
+		"Kontrat %s ₢. Gemi Dünya roketiyle %s içinde Şafak'a gelir ve orada çalışmaya başlar. Mürettebatın maaşı her gün %s ₢." % [
+			_thousands(sd.contract_credits), _span_text(content.get_supplier(content.supplier_order[0]).transit_ticks),
+			_thousands(sd.crew * content.scenario.crew_daily_credits)],
+		"Kirala", func() -> void:
+			if _do({ "type": "contract_ship", "ship": def_id }):
+				_toast_msg("%s yolda" % sd.short_name)
+			_map_key = "")
+
+
+func _dismiss_ship(ship_id: int) -> void:
+	_ask("Gemi görevden alınsın mı?", "Mürettebat Dünya'ya döner, maaş durur. Kontrat bedeli geri gelmez.",
+		"Görevden al", func() -> void:
+			_do({ "type": "dismiss_ship", "ship": ship_id })
+			_map_selected = ""
+			_map_key = "")
 
 
 ## Secili aday: bilesim, Δv, yolculuk, takvim seridi; cekirdek gemisini gonder.
@@ -2094,6 +2168,23 @@ func _map_ship(ship_id: int, acts: Array) -> void:
 			lines.append("hedef: %s · kit: %s" % [content.get_target(sh.target).name, _items_text(sh.deliver)])
 		elif sh.state == Sim.ShipState.READY:
 			lines.append("Haritada bir adaya dokun ve gemiyi oraya gönder.")
+	elif sd.crew > 0:
+		var here := sim.get_station(sh.at)
+		if here != null and here.ship_works_at(sh, sh.at):
+			lines.append("%d kişilik mürettebat %s'da çalışıyor: kurulum ve ağır bakım." % [sd.crew, _station_name(sh.at)])
+		else:
+			lines.append("%d kişilik mürettebat · varınca çalışmaya başlar." % sd.crew)
+		lines.append("Görev yeri: %s (asteroitler arasında Şafak üzerinden gider)." % _station_name(sh.route))
+		if sh.state >= Sim.ShipState.READY:
+			acts.append({ "text": "Görev: %s" % _station_name(0), "call": _send_worker.bind(sh.id, 0),
+				"toggled": sh.route == 0 })
+			for o in sim.outposts:
+				acts.append({ "text": "Görev: %s" % _station_name(o.station_id),
+					"call": _send_worker.bind(sh.id, o.station_id), "toggled": sh.route == o.station_id })
+			acts.append({ "text": "Götür: yapı taşı", "call": _toggle_deliver.bind(sh.id),
+				"toggled": not sh.deliver.is_empty() })
+			if sh.at == 0 and sh.slipway == 0 and sh.state != Sim.ShipState.TRANSIT:
+				acts.append({ "text": "Görevden al", "call": _dismiss_ship.bind(sh.id) })
 	elif sh.state >= Sim.ShipState.READY:
 		lines.append(_route_text(sh))
 		if sim.outposts.is_empty():
@@ -2188,6 +2279,82 @@ func _filter_palette() -> void:
 		_tool = fallback
 
 
+## Denetcinin dugmeleri bu anahtar degisince yeniden kurulur: kizaktaki gemi,
+## robot ve ekip sayilari, oncelik.
+func _inspector_key(module_id: int) -> String:
+	var here := st()
+	return "%s|%d|%d|%d|%d|%s|%d" % [_slipway_key(module_id), here.robots_built, here.robot_slots(),
+		here.crew, here.crew_on_way(), here.build_first, sim.credits / 1000]
+
+
+## Istasyonun is gucu satiri: "2 robot · 6 kişi · 3 iş".
+func _work_line(here: Sim) -> String:
+	var tasks := here._work_tasks().size()
+	return "%d robot · %d kişi%s" % [here.work_robots, here.work_crew,
+		"" if tasks == 0 else " · %d iş" % tasks]
+
+
+func _maint_line(m: Sim.StationModule, d: ContentDb.ModuleDef) -> String:
+	var cond := st().condition(m)
+	if cond == Sim.Condition.OK:
+		return "Bakım: iyi · sıradaki %s sonra" % _span_text(d.maint_interval - m.wear)
+	var left := st().maint_need(m) - m.maint_progress
+	return "%s · kalan %s iş (%s)" % [_condition_text(m), _thousands(left), _eta_text(left, d.complex)]
+
+
+func _crew_line() -> String:
+	var here := st()
+	var line := "Kalıcı ekip: %d / %d kişi" % [here.crew, here.crew_capacity()]
+	if here.crew_on_way() > 0:
+		line += " · %d yolda" % here.crew_on_way()
+	if here.crew > 0 and not here.crew_supplied:
+		line += " · O₂/su yetmiyor, çalışmıyor"
+	var s := content.scenario
+	line += "\nKişi başı saatte %s O₂ + %s su · günde %s ₢" % [
+		_fmt(s.crew_o2_per_hour, "o2"), _fmt(s.crew_water_per_hour, "water"), _thousands(s.crew_daily_credits)]
+	return line
+
+
+## Robot istasyonu ve yasam birimi dugmeleri; her is modulunde oncelik anahtari.
+func _work_actions(m: Sim.StationModule, d: ContentDb.ModuleDef) -> void:
+	var here := st()
+	if d.robot_slots > 0:
+		var b := _flow_button("Robot üret (%s)" % _items_text(content.scenario.robot_cost), _build_robot)
+		b.disabled = here.robots_built >= here.robot_slots()
+		for rid in content.scenario.robot_cost.keys():
+			if here.amount_of(rid) < int(content.scenario.robot_cost[rid]):
+				b.disabled = true
+		_inspect_actions.add_child(b)
+	if d.crew_capacity > 0:
+		var cost := content.scenario.crew_hire_credits
+		var hire := _flow_button("Ekip getir +1 (%s ₢)" % _thousands(cost), _hire_crew)
+		hire.disabled = here.crew + here.crew_on_way() >= here.crew_capacity() or sim.credits < cost
+		_inspect_actions.add_child(hire)
+		if here.crew > 0:
+			_inspect_actions.add_child(_flow_button("Ekip gönder −1", _dismiss_crew))
+	if d.robots > 0 or d.robot_slots > 0 or d.crew_capacity > 0:
+		_inspect_actions.add_child(_flow_button(
+			"Öncelik: kurulum" if here.build_first else "Öncelik: bakım", _toggle_priority))
+
+
+func _build_robot() -> void:
+	if _do(_at({ "type": "build_robot" })):
+		_toast_msg("Robot üretildi")
+
+
+func _hire_crew() -> void:
+	if _do(_at({ "type": "hire_crew", "count": 1 })):
+		_toast_msg("Ekip yolda — Dünya roketiyle gelir")
+
+
+func _dismiss_crew() -> void:
+	_do(_at({ "type": "dismiss_crew", "count": 1 }))
+
+
+func _toggle_priority() -> void:
+	_do(_at({ "type": "work_priority", "build_first": not st().build_first }))
+
+
 ## Kizak denetcisi, gemisinin durumu degisince dugmelerini yeniden kurar.
 func _slipway_key(module_id: int) -> String:
 	var sh := st().slipway_ship(module_id)
@@ -2209,7 +2376,7 @@ func _slipway_actions(module_id: int) -> void:
 			var sd := content.get_ship(sid)
 			var b := _flow_button(sd.short_name, _build_ship.bind(module_id, sid))
 			b.tooltip_text = "%s\n%s\nfatura: %s · %s inşa" % [
-				sd.display_name, sd.description, _items_text(sd.cost), _span_text(sd.build_ticks)]
+				sd.display_name, sd.description, _items_text(sd.cost), _work_text(sd.build_work, true)]
 			if sd.requires_anywhere != "" and not sim.has_built_anywhere(sd.requires_anywhere):
 				b.disabled = true
 				b.tooltip_text += "\nönce bir %s kurulmalı" % content.get_module(sd.requires_anywhere).display_name
@@ -2281,6 +2448,13 @@ func _route_to(ship_id: int, station_id: int) -> void:
 	if bring.is_empty():
 		bring = ["water"]
 	_set_route(sh, route, sh.deliver.duplicate(), bring, sh.fast)
+
+
+## Is gemisini bir istasyona gonderir; orada kalip calisir.
+func _send_worker(ship_id: int, station_id: int) -> void:
+	var sh := sim.get_ship(ship_id)
+	if sh != null:
+		_set_route(sh, station_id, sh.deliver.duplicate(), sh.bring.duplicate(), sh.fast)
 
 
 func _toggle_bring(ship_id: int, rid: String) -> void:
@@ -2383,7 +2557,8 @@ func _ship_status(sh: Sim.Ship) -> String:
 		Sim.ShipState.AWAITING:
 			return "%s: malzeme bekliyor (%s)" % [sd.short_name, _items_text(sd.cost)]
 		Sim.ShipState.BUILDING:
-			return "%s: inşa %d/%d" % [sd.short_name, sh.progress, sd.build_ticks]
+			return "%s: inşa %%%d · %s" % [sd.short_name, _pct(sh.progress, sd.build_work),
+				_eta_text(sd.build_work - sh.progress, true)]
 		Sim.ShipState.READY:
 			return "%s hazır — %s" % [sd.short_name,
 				"haritada bir aday seç" if sd.founds != "" else "haritadan rota ver"]
@@ -2743,11 +2918,15 @@ func _module_status(m: Sim.StationModule) -> String:
 				missing.append("%s %d" % [_res_name(String(rid)), lack])
 		return "BEKLİYOR\n" + ("eksik: " + ", ".join(missing) if not missing.is_empty() else _cost_text(d))
 	if m.state == Sim.ModuleState.BUILDING:
-		return "inşa %d/%d" % [m.build_progress, d.build_ticks]
+		return "inşa %%%d\n%s" % [_pct(m.build_progress, d.build_work),
+			_eta_text(d.build_work - m.build_progress, d.complex)]
 
 	# Durum satiri yalnizca bir sey ANLATIYORSA yazilir. Bir tankin "boşta"
 	# olmasi haber degil; hucrede yer kaplamasin.
 	var lines: Array[String] = []
+	var cond := st().condition(m)
+	if cond != Sim.Condition.OK and m.state != Sim.ModuleState.STALLED:
+		lines.append(_condition_text(m))
 	if m.state == Sim.ModuleState.STALLED:
 		lines.append("DURDU · " + _stall_text(m.stall_reason))
 	elif d.has_process():
@@ -2794,6 +2973,7 @@ func _stall_text(reason: int) -> String:
 		Sim.StallReason.OVERHEAT: return "aşırı ısınma"
 		Sim.StallReason.NO_FUEL: return "yakıt yok"
 		Sim.StallReason.NO_BERTH: return "iskele dolu"
+		Sim.StallReason.BROKEN: return "ARIZA, onarım bekliyor"
 		_: return "bilinmiyor"
 
 
@@ -2802,7 +2982,15 @@ func _module_tooltip(d: ContentDb.ModuleDef) -> String:
 	lines.append(d.display_name)
 	if d.description != "":
 		lines.append(d.description)
-	lines.append("%d tick inşa%s" % [d.build_ticks, " · basınçlı" if d.pressurized else ""])
+	lines.append("kurulum %s%s" % [_work_text(d.build_work, d.complex), " · basınçlı" if d.pressurized else ""])
+	if d.maint_interval > 0:
+		lines.append("bakım her %s · %s iş" % [_span_text(d.maint_interval), _thousands(d.maint_work)])
+	if d.robots > 0:
+		lines.append("%d yerleşik robot" % d.robots)
+	if d.robot_slots > 0:
+		lines.append("%d robot yuvası" % d.robot_slots)
+	if d.crew_capacity > 0:
+		lines.append("%d kişilik kalıcı ekip" % d.crew_capacity)
 	if d.has_process():
 		var p := d.process
 		for rid in p.inputs.keys():
@@ -2824,6 +3012,38 @@ func _module_tooltip(d: ContentDb.ModuleDef) -> String:
 	if d.drag_area > 0:
 		lines.append("sürükleme alanı %d" % d.drag_area)
 	return "\n".join(lines)
+
+
+## Is miktari: "12.000 iş (karmaşık)".
+func _work_text(work: int, complex: bool) -> String:
+	if work <= 0:
+		return "anında"
+	return "%s iş%s" % [_thousands(work), " (karmaşık)" if complex else ""]
+
+
+func _pct(done: int, total: int) -> int:
+	return 100 if total <= 0 else clampi(done * 100 / total, 0, 100)
+
+
+## Kalan isin bu istasyonun su anki is gucuyle tahmini suresi.
+func _eta_text(work: int, complex: bool) -> String:
+	var s := content.scenario
+	var rate := st().work_crew * s.crew_rate
+	rate += st().work_robots * (s.robot_complex_rate if complex else s.robot_rate)
+	if rate <= 0:
+		return "işçi yok"
+	return "≈ " + _span_text(maxi(work, 0) / rate + 1)
+
+
+## Bakim durumunun kisa metni (hucre ve denetci).
+func _condition_text(m: Sim.StationModule) -> String:
+	var need := st().maint_need(m)
+	var done := "" if m.maint_progress <= 0 else " %%%d" % _pct(m.maint_progress, need)
+	match st().condition(m):
+		Sim.Condition.DUE: return "BAKIM GEREKLİ" + done
+		Sim.Condition.DEGRADED: return "VERİM %50 · bakım" + done
+		Sim.Condition.BROKEN: return "ARIZA · onarım" + done
+	return ""
 
 
 func _res_name(rid: String) -> String:

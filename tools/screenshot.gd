@@ -95,7 +95,7 @@ func _process(_delta: float) -> bool:
 	if frame == 6 and nea:
 		main._open_map()
 		if OS.get_cmdline_user_args().has("gemi"):
-			main._on_map_node("ship:%d" % main.sim.ships[0].id)
+			main._on_map_node("ship:%d" % main.sim.ships[main.sim.ships.size() - 1].id)
 		else:
 			main._on_map_node(main.content.nea_targets()[1].id)
 	if frame == 6 and asteroid:
@@ -151,19 +151,25 @@ func _nea_world() -> void:
 	for a in [{ "type": "place", "x": 1, "y": 0, "module": "truss" },
 			{ "type": "place", "x": 2, "y": 0, "module": "slipway" }, { "type": "commit" }]:
 		sim.apply_action(a)
-	var fill := func() -> void:
-		for rid in ["struct", "mech", "elec"]:
-			sim.store[rid] = sim.capacity_of(rid)
-	fill.call()
-	sim.run_ticks(60)
+	# Kurulum is ister (docs/12): is gemisi kiralanir.
+	sim.apply_action({ "type": "contract_ship", "ship": "work_ship" })
+	var worker: Sim.Ship = sim.ships[0]
+	var fill_until := func(cond: Callable) -> void:
+		var guard := 0
+		while not cond.call() and guard < 20000:
+			for rid in ["struct", "mech", "elec"]:
+				sim.store[rid] = sim.capacity_of(rid)
+			sim.step()
+			guard += 1
 	var slip := sim.module_at(2, 0)
+	fill_until.call(func() -> bool: return slip.is_built())
 	sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "core_ship" })
-	fill.call()
-	sim.run_ticks(main.content.get_ship("core_ship").build_ticks + 2)
+	var core: Sim.Ship = sim.ships[sim.ships.size() - 1]
+	fill_until.call(func() -> bool: return core.state == Sim.ShipState.READY)
 	var t: ContentDb.NeaTarget = main.content.nea_targets()[0]
-	sim.apply_action({ "type": "launch", "ship": sim.ships[0].id, "target": t.id,
+	sim.apply_action({ "type": "launch", "ship": core.id, "target": t.id,
 		"deliver": { "struct": 30, "mech": 16, "elec": 8 }, "fast": true })
-	sim.ships[0].fuel = main.content.get_ship("core_ship").fuel_capacity
+	core.fuel = main.content.get_ship("core_ship").fuel_capacity
 	while sim.outposts.is_empty():
 		sim.step()
 	var o: Sim = sim.outposts[0]
@@ -174,10 +180,12 @@ func _nea_world() -> void:
 		sim.apply_action(a)
 	for rid in ["struct", "mech", "elec"]:
 		o.store[rid] = o.capacity_of(rid)
-	fill.call()
 	sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker" })
-	sim.run_ticks(main.content.get_ship("tanker").build_ticks + 2)
-	var tk: Sim.Ship = sim.ships[0]
+	var tk: Sim.Ship = sim.ships[sim.ships.size() - 1]
+	fill_until.call(func() -> bool: return tk.state == Sim.ShipState.READY)
+	# Is gemisi asteroide gider, oradaki modulleri kurar.
+	sim.apply_action({ "type": "set_route", "ship": worker.id, "route": 1,
+		"deliver": {}, "bring": [], "fast": true })
 	sim.apply_action({ "type": "set_route", "ship": tk.id, "route": 1,
 		"deliver": { "struct": 10 }, "bring": ["water", "carbon"], "fast": true })
 	tk.fuel = main.content.get_ship("tanker").fuel_capacity

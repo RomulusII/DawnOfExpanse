@@ -225,7 +225,7 @@ func _test_mass_scales_altitude() -> void:
 	# kuruldugunda kutle tam o degerdir ve surukleme olceklenmeden uygulanir;
 	# yarim kurulu (hafif) us ayni alanla daha hizli duser.
 	var db := ContentLoader.new().load_all()
-	var sim := Replay.execute(db, SliceSolution.build(true), 200)
+	var sim := Replay.execute(db, SliceSolution.build(true), 400)
 	eq(sim.station_mass, db.scenario.reference_mass, "referans usun kutlesi referans kutle degil")
 	var area := db.scenario.base_drag
 	for m in sim.modules:

@@ -335,6 +335,11 @@ static func mesh_for(def_id: String) -> ArrayMesh:
 			"methane_plant": _propellant_plant(k)
 			"composite_shop": _assembler(k)
 			"carbon_export": _o2_transfer(k)
+			# Isgucu (docs/12): basincli govdeler kontrol/dok agini, robot
+			# istasyonu montaj tezgahini kullanir.
+			"habitat": _control(k)
+			"shelter": _docking(k)
+			"robot_station": _assembler(k)
 			_: _generic(k)
 		_meshes[def_id] = k.commit()
 	return _meshes[def_id]

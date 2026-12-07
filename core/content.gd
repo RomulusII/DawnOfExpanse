@@ -61,7 +61,19 @@ class ModuleDef extends RefCounted:
 	func has_zone() -> bool:
 		return zone_length > 0
 
-	var build_ticks: int = 0
+	## Isgucu ve bakim (docs/12). Kurulum ve bakim IS ister; istasyonun is
+	## havuzu (robotlar + insan) onu tick tick oder.
+	var build_work: int = 0          ## kurulum isi (0 = aninda kurulur)
+	## Karmasik is: robot cok yavas calisir, insan ayni hizda (work_tier).
+	var complex: bool = false
+	var maint_interval: int = 0      ## bu kadar tick'te bir bakim (0 = bakim yok)
+	var maint_work: int = 0          ## bir bakimin isi
+	var robots: int = 0              ## modulle gelen yerlesik robotlar
+	var robot_slots: int = 0         ## uretilen robotlarin yuvasi
+	var crew_capacity: int = 0       ## kalici ekip yeri (yasam birimi)
+	## Yer -> o yerde kurulabilmesi icin istasyonda BULUNMASI gereken modul
+	## (asteroitte yasam birimi siginak ister).
+	var site_requires: Dictionary = {}
 	var max_instances: int = -1      ## -1 = sinirsiz
 	var is_root: bool = false        ## oyun bu modulle basliyor mu
 	var starts_built: bool = false   ## oyun basinda kurulu gelir mi
@@ -104,7 +116,6 @@ class ModuleDef extends RefCounted:
 	## Depolama: istasyon genelindeki ortak stogun kapasitesine eklenir.
 	var storage: Dictionary = {}     ## kaynak_id -> kapasite
 
-	var build_slots: int = 0         ## tersane kapasitesine katkisi
 	var drag_area: int = 0           ## atmosferik surukleme katkisi
 	## Kuru kutle (mili-kg). Istasyonun kutlesi kurulu modullerin toplamidir:
 	## surukleme agir istasyonu daha az yavaslatir, itici de agir istasyonu
@@ -172,10 +183,15 @@ class ShipDef extends RefCounted:
 	var display_name: String
 	var short_name: String
 	var description: String = ""
-	var build_ticks: int = 0
+	var build_work: int = 0          ## kizaktaki insaat isi (gemiler karmasik istir)
 	var mass: int = 0
 	var drag_area: int = 0
 	var cost: Dictionary = {}
+	## Murettebat (is gemisi, docs/12 W9): gemi bir istasyondayken insanlari
+	## o istasyonun is havuzuna katilir.
+	var crew: int = 0
+	## Dunya'dan kontrat bedeli (0 = kontratla gelmez; docs/12 W10).
+	var contract_credits: int = 0
 	var fuel: String = ""            ## yaktigi kaynak
 	var fuel_capacity: int = 0       ## mili-kg
 	var fuel_per_kms: int = 0        ## 1 km/s icin mili-kg
@@ -256,7 +272,6 @@ class Scenario extends RefCounted:
 	var station_name: String = ""
 	var seed_value: int = 0
 	var start_credits: int = 0
-	var base_build_slots: int = 1    ## kontrol modulunun sagladigi taban kapasite
 	var start_altitude: int = 0      ## metre
 	var drag_factor: int = 0         ## surukleme = drag_factor * (taban + alan)
 	var base_drag: int = 0
@@ -265,6 +280,16 @@ class Scenario extends RefCounted:
 	## yazilmistir; gercek kutleyle ters orantili olceklenir.
 	var reference_mass: int = 0
 	var start_store: Dictionary = {} ## kaynak_id -> baslangic miktari
+	## Isgucu (docs/12): hizlar is/tick.
+	var robot_rate: int = 10          ## robot basina, basit iste
+	var robot_complex_rate: int = 2   ## robot basina, karmasik iste
+	var crew_rate: int = 30           ## kisi basina, her iste
+	var robot_cost: Dictionary = {}   ## bir robotun faturasi
+	var crew_hire_credits: int = 0    ## kisi basina Dunya'dan getirme bedeli
+	var crew_daily_credits: int = 0   ## kisi basina gunluk maas + rotasyon
+	var crew_o2_per_hour: int = 0     ## kalici ekip, kisi basina (mili-kg)
+	var crew_water_per_hour: int = 0
+	var repair_factor: int = 3        ## ariza onarimi = bakim x bu
 
 var resources: Dictionary = {}       ## id -> ResourceDef
 var modules: Dictionary = {}         ## id -> ModuleDef
@@ -439,8 +464,13 @@ func validate() -> Array[String]:
 				errors.append("%s: gecersiz yer '%s'" % [mid, site])
 		if m.outpost_root and (m.is_root or not m.allowed_at("nea")):
 			errors.append("%s: asteroit koku asteroitte kurulmali ve Safak'in koku olmamali" % mid)
-		if m.build_ticks < 0:
-			errors.append("%s: build_ticks negatif olamaz" % mid)
+		if m.build_work < 0 or m.maint_interval < 0 or m.maint_work < 0:
+			errors.append("%s: is ve bakim degerleri negatif olamaz" % mid)
+		if m.maint_interval > 0 and m.maint_work <= 0:
+			errors.append("%s: bakim araligi olan modulun bakim isi pozitif olmali" % mid)
+		for site in m.site_requires.keys():
+			if not modules.has(String(m.site_requires[site])):
+				errors.append("%s: tanimsiz yer kosulu modulu '%s'" % [mid, m.site_requires[site]])
 		if m.mass <= 0:
 			errors.append("%s: kutle pozitif olmali" % mid)
 		if not PLACEMENT_CLASSES.has(m.placement_class):
@@ -495,6 +525,15 @@ func validate() -> Array[String]:
 		for rid in sh.cost.keys():
 			if not block_order.has(rid):
 				errors.append("gemi %s: '%s' yapi tasi degil" % [sid, rid])
+		if sh.build_work < 0 or sh.crew < 0 or sh.contract_credits < 0:
+			errors.append("gemi %s: is, murettebat ve kontrat negatif olamaz" % sid)
+		if sh.contract_credits > 0 and sh.crew <= 0:
+			errors.append("gemi %s: kontratla gelen gemi murettebatli olmali" % sid)
+	for rid in scenario.robot_cost.keys():
+		if not block_order.has(rid):
+			errors.append("senaryo: robot faturasinda '%s' yapi tasi degil" % rid)
+	if scenario.robot_rate <= 0 or scenario.robot_complex_rate <= 0 or scenario.crew_rate <= 0:
+		errors.append("senaryo: isgucu hizlari pozitif olmali")
 	if nea.count > 0:
 		for pair in [nea.dv_min, nea.dv_span, nea.period, nea.transit_eco, nea.water_permille, nea.carbon_permille]:
 			if pair.size() != 2 or pair[0] > pair[1] or pair[0] < 0:

@@ -23,7 +23,7 @@ func run() -> void:
 	eq(db.root_module_id(), "control", "kok modul 'control' olmali")
 	check(db.get_resource(ContentDb.THRUST_RESOURCE) != null, "itici yakiti kaynaklarda yok")
 	check(db.get_resource(FuelGoal.RESOURCE) != null, "yakit hedefinin kaynagi kaynaklarda yok")
-	gte(db.scenario.base_build_slots, 1, "tersane kapasitesi en az 1 olmali")
+	gte(db.scenario.robot_rate, 1, "robot hizi en az 1 olmali")
 
 	# Uretilen her kaynagi depolayabilen bir modul olmali; yoksa cevrim hicbir
 	# zaman baslayamaz ve oyun sessizce kilitlenir.

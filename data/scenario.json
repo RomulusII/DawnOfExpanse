@@ -20,7 +20,23 @@
   "station_name": "Şafak İstasyonu",
   "seed": 20260823,
   "start_credits": 195000,
-  "base_build_slots": 1,
+  "workforce": {
+    "_aciklama": [
+      "Isgucu (docs/12). Hizlar is/tick: robot basit iste robot_rate, karmasik",
+      "iste robot_complex_rate; insan her iste crew_rate. Kalici ekip saatte",
+      "kisi basi O2 ve su (mili-kg) tuketir; her oyun gunu kisi basi maas duser",
+      "(is gemisinin murettebati dahil). Ariza onarimi bakimin repair_factor kati."
+    ],
+    "robot_rate": 10,
+    "robot_complex_rate": 2,
+    "crew_rate": 30,
+    "robot_cost": { "mech": 2, "elec": 2 },
+    "crew_hire_credits": 4000,
+    "crew_daily_credits": 1000,
+    "crew_o2_per_hour": 35,
+    "crew_water_per_hour": 100,
+    "repair_factor": 3
+  },
   "start_altitude": 420000,
   "drag_factor": 3,
   "base_drag": 10,

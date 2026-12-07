@@ -12,6 +12,7 @@ const KWH := 1000
 
 ## Zaman: 1 tick = 1 oyun-dakikasi.
 const TICKS_PER_HOUR := 60
+const TICKS_PER_DAY := 1440
 
 ## Yorunge: LEO'da tam tur ~90 dakika, bunun ~35 dakikasi Dunya golgesinde.
 ## Tick olcegimiz dakika oldugu icin bu dogrudan 90 tick'lik bir dongu.

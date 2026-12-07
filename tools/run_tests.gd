@@ -15,6 +15,7 @@ const SUITES := [
 	"res://tests/test_clone.gd",
 	"res://tests/test_save.gd",
 	"res://tests/test_nea.gd",
+	"res://tests/test_work.gd",
 ]
 
 

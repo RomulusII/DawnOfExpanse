@@ -3,7 +3,7 @@ extends TestCase
 ## kizakta gemi insasi, cekirdek gemisinin yeni istasyon kurmasi, asteroitte
 ## regolit -> su + karbon, tanker seferi, B5 kilidi ve kaydin gidis-donusu.
 
-const LIMIT := 20000
+const LIMIT := 40000
 
 
 func expected_stages() -> Array[String]:
@@ -52,6 +52,14 @@ func _test_targets(db: ContentDb) -> void:
 	stage_done("adaylar")
 
 
+## Kosul saglanana dek (en cok LIMIT tick) ilerletir: kurulum is ister.
+func _run_until(sim: Sim, cond: Callable) -> void:
+	var guard := 0
+	while not cond.call() and guard < LIMIT:
+		sim.step()
+		guard += 1
+
+
 ## Safak'a kizak kurar ve cekirdek gemisini insa eder.
 func _test_ship_build(db: ContentDb) -> Sim:
 	var sim := Sim.new(db)
@@ -67,7 +75,8 @@ func _test_ship_build(db: ContentDb) -> Sim:
 	sim.store["struct"] = sim.capacity_of("struct")
 	sim.store["mech"] = sim.capacity_of("mech")
 	sim.store["elec"] = sim.capacity_of("elec")
-	sim.run_ticks(40)
+	# Robotlar kurar (docs/12): kizak karmasik is, saatler surer.
+	_run_until(sim, func() -> bool: return sim.module_at(2, 0).is_built())
 	var slip := sim.module_at(2, 0)
 	check(slip != null and slip.is_built(), "kizak kurulmadi")
 	if slip == null:
@@ -91,8 +100,9 @@ func _test_ship_build(db: ContentDb) -> Sim:
 		"gemi faturasi odenmedi")
 	gte(sim.drag_per_tick * sim.station_mass, drag_before + 1, "kizaktaki gemi surukleme alani eklemedi")
 	gte(sim.station_mass, db.get_ship("core_ship").mass, "kizaktaki gemi kutle eklemedi")
-	sim.run_ticks(db.get_ship("core_ship").build_ticks - 1)
+	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.READY)
 	eq(sh.state, Sim.ShipState.READY, "gemi insaati bitmedi")
+	eq(sh.progress >= db.get_ship("core_ship").build_work, true, "gemi isi tamamlanmadan hazir oldu")
 	stage_done("gemi_insasi")
 	return sim
 
@@ -156,7 +166,7 @@ func _test_outpost(db: ContentDb, sim: Sim) -> void:
 	check(sim.apply_action({ "type": "commit", "station": 1 }), "asteroit tasarisi onaylanamadi")
 	eq(sim.planned_count(), 0, "Safak'ta tasari olustu (eylem yanlis istasyona gitti)")
 	var credits := sim.credits
-	sim.run_ticks(200)
+	_run_until(sim, func() -> bool: return o.amount_of("water") > 0 and o.amount_of("carbon") > 0)
 	gte(o.module_at(1, 0).state, Sim.ModuleState.IDLE, "kazici kurulmadi")
 	gte(o.amount_of("water"), 1, "rafineri su vermedi")
 	gte(o.amount_of("carbon"), 1, "rafineri karbon vermedi")
@@ -187,7 +197,7 @@ func _test_tanker(db: ContentDb, sim: Sim) -> void:
 	check(sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker" }),
 		"tanker insasi baslamadi")
 	var tk: Sim.Ship = sim.ships[0]
-	sim.run_ticks(db.get_ship("tanker").build_ticks + 2)
+	_run_until(sim, func() -> bool: return tk.state == Sim.ShipState.READY)
 	eq(tk.state, Sim.ShipState.READY, "tanker bitmedi")
 	check(not sim.apply_action({ "type": "set_route", "ship": tk.id, "route": 7 }), "olmayan istasyona rota verildi")
 	check(sim.apply_action({ "type": "set_route", "ship": tk.id, "route": o.station_id,
@@ -273,7 +283,7 @@ func _test_rules(db: ContentDb) -> void:
 	sim.apply_action({ "type": "commit", "station": 1 })
 	for rid in ["struct", "mech", "elec"]:
 		o.store[rid] = o.capacity_of(rid)
-	sim.run_ticks(40)
+	_run_until(sim, func() -> bool: return o.module_at(1, 0).is_built())
 	o.store["carbon"] = o.capacity_of("carbon")
 	o.store["regolith"] = o.capacity_of("regolith")
 	o.grade_water = t.water_permille

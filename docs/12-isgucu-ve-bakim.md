@@ -107,3 +107,41 @@ Gemi bakımı ilk sürümde yok.
   çelişir; otonomi araştırmaları **yüksek zekâlı robot** ve karmaşık iş hızı olarak
   yeniden yazılacak.
 - **Zafer** (D5b): tam otonom üretim = insansız çalışan, bakımını kendi yapan üretim zinciri.
+
+## 4. Uygulama (2026-12-07)
+
+Durum: **uygulandı** (kayıt sürümü 2; eski kayıtlar açılmaz). Sayılar
+`data/scenario.json` → `workforce`, `data/modules.json` ve `data/ships.json` içindedir.
+
+| Değer | Sayı |
+|---|---|
+| Robot hızı (basit / karmaşık iş) | 10 / 2 iş/tick |
+| İnsan hızı (kişi başı) | 30 iş/tick |
+| Robot üretimi | 2 mech + 2 elec; robot istasyonu başına 4 yuva |
+| Hazır robotlar | kontrol 2, montaj 3, maden çekirdeği 2 |
+| Ekip | getirme 4.000 ₢/kişi, maaş 1.000 ₢/gün, saatte 35 O₂ + 100 su |
+| Bakım aralığı | karmaşık 10.080 tick (iş = kurulum/2), basit 14.400 (iş = kurulum/4), kafes yok |
+| Arıza onarımı | bakım işi × 3 |
+| İş gemisi | 6 kişi, kontrat 40.000 ₢, kızakta 90.000 iş |
+
+- **İş havuzu** her tick: önce bakım (en gecikmiş önce), sonra kurulum (modüller, sonra
+  kızaktaki gemiler); "Öncelik: kurulum" sırayı çevirir. Robotlar basit işi, insanlar
+  karmaşık işi önce alır. Robotların kendi bataryası var; karartmada da çalışırlar.
+- **Durum:** bakım vakti (aşınma ≥ aralık) → verim yarıda (≥ 2×: güneş/radyatör yarı,
+  süreç iki tickte bir) → arıza (≥ 3×: modül durur, onarım pahalı).
+- **İş gemisi:** filoda mürettebatlı gemi yoksa Dünya'dan kiralanır, 30 tickte gelir.
+  Görev istasyonunda kalır, kurulum ve bakım yapar. Asteroitler arasında Şafak üzerinden
+  gider. Görevden alma yalnızca Şafak'ta, boş ambarla olur.
+- **Yaşam birimi** 4 kişilik; asteroitte sığınak ister. İlk basınçlı modül her yere
+  bağlanabilir.
+
+**Denge ölçümü** (referans yerleşim, dilim çözümü):
+
+- Yalnızca robotla her şey ~5.200 tickte kurulur; bu sürede itici yoksa istasyon
+  yörüngeden düşer.
+- İş gemisi kiralanınca her şey 262. tickte biter, yakıt hedefi 459. tickte gelir.
+
+İlk büyük karar budur: önce itici mi, yoksa iş gemisi mi?
+
+Testler: `tests/test_work.gd` (robot hızı, iş gemisi, bakım, robot üretimi, kalıcı ekip,
+maaş, Şafak üzerinden rota, sığınak, kayıt).

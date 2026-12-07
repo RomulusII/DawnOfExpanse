@@ -141,10 +141,10 @@ func _check_nea() -> void:
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
 	sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" })
 	sim.apply_action({ "type": "commit" })
-	for rid in ["struct", "mech", "elec"]:
-		sim.store[rid] = sim.capacity_of(rid)
-	sim.run_ticks(60)
+	# Kurulum is ister (docs/12): is gemisi kiralanir, gelince kizagi kurar.
+	_check(sim.apply_action({ "type": "contract_ship", "ship": "work_ship" }), "is gemisi kiralanamadi")
 	var slip := sim.module_at(2, 0)
+	_fill_until(func() -> bool: return slip != null and slip.is_built())
 	_check(slip != null and slip.is_built(), "kizak kurulmadi")
 	if slip == null:
 		return
@@ -154,11 +154,15 @@ func _check_nea() -> void:
 		names.append((b as Button).text)
 	_check(names.has("Çekirdek Gemisi") and names.has("Tanker"), "bos kizakta gemi dugmeleri yok: %s" % str(names))
 	main._build_ship(slip.id, "core_ship")
-	_check(sim.ships.size() == 1, "kizak dugmesi gemi baslatmadi")
-	var sh: Sim.Ship = sim.ships[0]
-	for rid in ["struct", "mech", "elec"]:
-		sim.store[rid] = sim.capacity_of(rid)
-	sim.run_ticks(main.content.get_ship("core_ship").build_ticks + 2)
+	_check(sim.ships.any(func(s: Sim.Ship) -> bool: return s.def_id == "core_ship"), "kizak dugmesi gemi baslatmadi")
+	var sh: Sim.Ship = null
+	for s in sim.ships:
+		if s.def_id == "core_ship":
+			sh = s
+	_check(sh != null, "cekirdek gemisi listede yok")
+	if sh == null:
+		return
+	_fill_until(func() -> bool: return sh.state == Sim.ShipState.READY)
 	main._refresh()
 	_check(sh.state == Sim.ShipState.READY, "cekirdek gemisi bitmedi")
 	_check(main._inspect_label.text.contains("hazır"), "denetci hazir gemiyi soylemiyor")
@@ -209,6 +213,17 @@ func _check_nea() -> void:
 	main._enter_design()
 	_check(not (main._palette_buttons["regolith_digger"] as Control).visible, "Safak'ta kazici palette")
 	main._cancel_design()
+
+
+## Depolari doldurarak kosul saglanana kadar ilerler (ust sinirli).
+func _fill_until(cond: Callable) -> void:
+	var sim: Sim = main.sim
+	var guard := 0
+	while not cond.call() and guard < 20000:
+		for rid in ["struct", "mech", "elec"]:
+			sim.store[rid] = sim.capacity_of(rid)
+		sim.step()
+		guard += 1
 
 
 func _count(mid: String) -> String:
