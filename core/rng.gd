@@ -20,11 +20,13 @@ func next() -> int:
 	_state = (_state * _MULT + _INCR) & _MASK
 	return _state
 
-## [lo, hi] arasinda kapali aralikta deterministik tamsayi.
+## [lo, hi] arasinda kapali aralikta deterministik tamsayi. LCG'nin dusuk
+## bitlerinin periyodu kisadir (en dusuk bit her adimda doner); bu yuzden ust
+## 24 bit kullanilir, yoksa ardisik cekilisler birbirine benzer.
 func next_range(lo: int, hi: int) -> int:
 	if hi <= lo:
 		return lo
-	return lo + (next() % (hi - lo + 1))
+	return lo + ((next() >> 8) % (hi - lo + 1))
 
 ## Kaydedilebilir durum (replay ve testler icin).
 func get_state() -> int:

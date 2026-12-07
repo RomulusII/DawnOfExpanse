@@ -1,0 +1,234 @@
+extends TestCase
+## C-tipi asteroit blogu (docs/10): adaylar ve takvim, istasyon yer kurallari,
+## kizakta gemi insasi, cekirdek gemisinin yeni istasyon kurmasi, asteroitte
+## regolit -> su + karbon, tanker seferi, B5 kilidi ve kaydin gidis-donusu.
+
+const LIMIT := 20000
+
+
+func expected_stages() -> Array[String]:
+	return ["adaylar", "yer_kurallari", "gemi_insasi", "cekirdek", "asteroit_uretim",
+		"b5_kilidi", "tanker", "kayit"]
+
+
+func run() -> void:
+	var db := ContentLoader.new().load_all()
+	_test_targets(db)
+	var sim := _test_ship_build(db)
+	if sim == null:
+		return
+	_test_core_flight(db, sim)
+	if sim.outposts.is_empty():
+		return
+	_test_outpost(db, sim)
+	_test_b5(db, sim)
+	_test_tanker(db, sim)
+	_test_save(db, sim)
+
+
+func _test_targets(db: ContentDb) -> void:
+	var targets := db.nea_targets()
+	eq(targets.size(), db.nea.count, "aday sayisi tutmuyor")
+	var again := ContentLoader.new().load_all().nea_targets()
+	for i in targets.size():
+		var a: ContentDb.NeaTarget = targets[i]
+		var b: ContentDb.NeaTarget = again[i]
+		check(a.name == b.name and a.dv_min == b.dv_min and a.phase == b.phase,
+			"ayni seed farkli aday uretti")
+		gte(a.water_permille, db.nea.water_permille[0], "su orani araligin altinda")
+		lte(a.water_permille, db.nea.water_permille[1], "su orani araligin ustunde")
+		# Takvim: pencere merkezinde dv_min, yarim periyotta dv_min + span.
+		var center := (a.period - a.phase) % a.period
+		eq(a.dv_at(center), a.dv_min, "pencere merkezinde dv en dusuk degil")
+		eq(a.dv_at(center + a.period / 2), a.dv_min + a.dv_span, "yarim periyotta dv en yuksek degil")
+		check(a.is_green(center) and not a.is_green(center + a.period / 2), "yesil pencere yanlis")
+		var wait := a.ticks_to_green(center + a.period / 2)
+		check(wait > 0 and a.is_green(center + a.period / 2 + wait), "yesile kalan sure yanlis")
+		check(not a.is_green(center + a.period / 2 + wait - 1), "yesile kalan sure bir tick gec")
+		gte(a.green_left(center), 1, "pencere icinde kalan sure sifir")
+	check(targets[0].name != targets[1].name or targets[0].dv_min != targets[1].dv_min,
+		"adaylar birbirinin aynisi")
+	stage_done("adaylar")
+
+
+## Safak'a kizak kurar ve cekirdek gemisini insa eder.
+func _test_ship_build(db: ContentDb) -> Sim:
+	var sim := Sim.new(db)
+	sim.credits = 10000000
+	# Yer kurallari: kazici asteroitte, itici Safak'ta.
+	eq(sim.place_error(1, 0, "regolith_digger"), Sim.PlaceError.SITE, "kazici Safak'a konabildi")
+	eq(sim.place_error(1, 0, "mining_core"), Sim.PlaceError.UNKNOWN, "asteroit koku elle konabildi")
+	stage_done("yer_kurallari")
+
+	check(sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" }), "omurga konamadi")
+	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" }), "kizak konamadi")
+	check(sim.apply_action({ "type": "commit" }), "tasari onaylanamadi")
+	sim.store["struct"] = sim.capacity_of("struct")
+	sim.store["mech"] = sim.capacity_of("mech")
+	sim.store["elec"] = sim.capacity_of("elec")
+	sim.run_ticks(40)
+	var slip := sim.module_at(2, 0)
+	check(slip != null and slip.is_built(), "kizak kurulmadi")
+	if slip == null:
+		return null
+	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": 1, "ship": "core_ship" }),
+		"kizak olmayan modulde gemi insa edildi")
+	check(sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "core_ship" }),
+		"cekirdek gemisi insasi baslamadi")
+	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker" }),
+		"dolu kizakta ikinci gemi baslatildi")
+	eq(sim.remove_error(slip.id), Sim.RemoveError.SHIP_ON_SLIPWAY, "uzerinde gemi olan kizak sokulebilir")
+	# Surukleme yavaslamasi kutleyle ters orantili; yakit bedeli ise ALANLA
+	# orantili (kutle iki yonde sadelesir). Alanin etkisi: dusus x kutle.
+	var drag_before := sim.drag_per_tick * sim.station_mass
+	var struct_before := sim.amount_of("struct")
+	sim.step()
+	var sh: Sim.Ship = sim.ships[0]
+	sim.step()    # irtifa adimi gemi adimindan once kosar: etki bir tick sonra
+	eq(sh.state, Sim.ShipState.BUILDING, "malzeme varken gemi insaati baslamadi")
+	eq(sim.amount_of("struct"), struct_before - int(db.get_ship("core_ship").cost["struct"]),
+		"gemi faturasi odenmedi")
+	gte(sim.drag_per_tick * sim.station_mass, drag_before + 1, "kizaktaki gemi surukleme alani eklemedi")
+	gte(sim.station_mass, db.get_ship("core_ship").mass, "kizaktaki gemi kutle eklemedi")
+	sim.run_ticks(db.get_ship("core_ship").build_ticks - 1)
+	eq(sh.state, Sim.ShipState.READY, "gemi insaati bitmedi")
+	stage_done("gemi_insasi")
+	return sim
+
+
+func _test_core_flight(db: ContentDb, sim: Sim) -> void:
+	var sh: Sim.Ship = sim.ships[0]
+	var target: ContentDb.NeaTarget = db.nea_targets()[0]
+	# Kit: Safak'in deposundan; yakit dogrudan verilir (Safak'ta kriyo tank yok).
+	sim.store["struct"] = sim.capacity_of("struct")
+	sim.store["mech"] = sim.capacity_of("mech")
+	sim.store["elec"] = sim.capacity_of("elec")
+	check(not sim.apply_action({ "type": "launch", "ship": sh.id, "target": "yok" }), "tanimsiz adaya fırlatildi")
+	check(sim.apply_action({ "type": "launch", "ship": sh.id, "target": target.id,
+		"deliver": { "struct": 30, "mech": 20, "elec": 12 } }), "cekirdek gemisi fırlatilamadi")
+	sh.fuel = db.get_ship("core_ship").fuel_capacity
+	sim.step()
+	# Ayni tick'te yanasir, yukler, yakit alir; sonra iskeleyi birakip pencereyi bekler.
+	eq(int(sh.cargo.get("mech", 0)), 20, "kit yuklenmedi")
+	check(sh.state == Sim.ShipState.WAITING or sh.state == Sim.ShipState.TRANSIT,
+		"yuklenen gemi iskeleyi birakmadi")
+	eq(sh.berth, 0, "bekleyen gemi iskeleyi tutuyor")
+	# Ekonomik kalkis: yalnizca yesil pencerede.
+	var guard := 0
+	while sh.state != Sim.ShipState.TRANSIT and guard < LIMIT:
+		sim.step()
+		guard += 1
+		if sh.state != Sim.ShipState.TRANSIT and target.is_green(sim.tick):
+			break
+	if sh.state != Sim.ShipState.TRANSIT:
+		sim.step()
+	eq(sh.state, Sim.ShipState.TRANSIT, "gemi pencerede kalkmadi")
+	check(target.is_green(sh.depart_tick), "gemi pencere disinda ekonomik kalkti")
+	eq(sh.arrive_tick - sh.depart_tick, target.transit_eco, "ekonomik yolculuk suresi yanlis")
+	while sim.outposts.is_empty() and sim.tick <= sh.arrive_tick:
+		sim.step()
+	eq(sim.outposts.size(), 1, "varista asteroit istasyonu kurulmadi")
+	eq(sim.ships.size(), 0, "cekirdek gemisi varista kaybolmadi")
+	if sim.outposts.is_empty():
+		return
+	var o: Sim = sim.outposts[0]
+	eq(o.site, target.id, "istasyon yanlis adaya kuruldu")
+	eq(o.station_id, 1, "ilk asteroit istasyonu 1 numara olmali")
+	eq(o.tick, sim.tick, "asteroit istasyonunun saati dunyayla ayni degil")
+	eq(o.modules[0].def_id, "mining_core", "kok modul cekirdek degil")
+	eq(o.amount_of("mech"), 20, "kit istasyona inmedi")
+	check(o.sunlit and o.altitude == 0, "asteroitte golge ya da irtifa var")
+	check(not sim.apply_action({ "type": "launch", "ship": 99, "target": target.id }), "olmayan gemi fırlatildi")
+	stage_done("cekirdek")
+
+
+func _test_outpost(db: ContentDb, sim: Sim) -> void:
+	var o: Sim = sim.outposts[0]
+	var target := db.get_target(o.site)
+	eq(o.place_error(0, 1, "thruster"), Sim.PlaceError.SITE, "itici asteroite konabildi")
+	check(not sim.apply_action({ "type": "order", "station": 1, "supplier": "earth",
+		"items": { "struct": 1 } }), "asteroite Dunya'dan siparis verildi")
+	check(sim.apply_action({ "type": "place", "station": 1, "x": 1, "y": 0, "module": "regolith_digger" }),
+		"kazici asteroite konamadi")
+	check(sim.apply_action({ "type": "place", "station": 1, "x": -1, "y": 0, "module": "refinery" }),
+		"rafineri konamadi")
+	check(sim.apply_action({ "type": "commit", "station": 1 }), "asteroit tasarisi onaylanamadi")
+	eq(sim.planned_count(), 0, "Safak'ta tasari olustu (eylem yanlis istasyona gitti)")
+	var credits := sim.credits
+	sim.run_ticks(200)
+	gte(o.module_at(1, 0).state, Sim.ModuleState.IDLE, "kazici kurulmadi")
+	gte(o.amount_of("water"), 1, "rafineri su vermedi")
+	gte(o.amount_of("carbon"), 1, "rafineri karbon vermedi")
+	eq(o.grade_water, target.water_permille, "regolit tenoru adayin bileşimi degil")
+	eq(sim.credits, credits, "asteroit uretimi krediye dokundu")
+	stage_done("asteroit_uretim")
+
+
+func _test_b5(db: ContentDb, sim: Sim) -> void:
+	# Kompozit atolyesi: rafineri KURULU olunca (herhangi bir istasyonda) acilir.
+	var fresh := Sim.new(db)
+	fresh.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
+	eq(fresh.place_error(1, 1, "composite_shop"), Sim.PlaceError.REQUIRES,
+		"rafinerisiz dunyada kompozit atolyesi konabildi")
+	eq(sim.place_error(3, 1, "composite_shop") == Sim.PlaceError.REQUIRES, false,
+		"asteroitteki rafineri Safak'taki atolyeyi acmadi")
+	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": sim.module_at(2, 0).id,
+		"ship": "methane_tanker" }), "metan unitesi olmadan metan tankeri baslatildi")
+	stage_done("b5_kilidi")
+
+
+func _test_tanker(db: ContentDb, sim: Sim) -> void:
+	var slip := sim.module_at(2, 0)
+	var o: Sim = sim.outposts[0]
+	sim.store["struct"] = sim.capacity_of("struct")
+	sim.store["mech"] = sim.capacity_of("mech")
+	sim.store["elec"] = sim.capacity_of("elec")
+	check(sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker" }),
+		"tanker insasi baslamadi")
+	var tk: Sim.Ship = sim.ships[0]
+	sim.run_ticks(db.get_ship("tanker").build_ticks + 2)
+	eq(tk.state, Sim.ShipState.READY, "tanker bitmedi")
+	check(not sim.apply_action({ "type": "set_route", "ship": tk.id, "route": 7 }), "olmayan istasyona rota verildi")
+	check(sim.apply_action({ "type": "set_route", "ship": tk.id, "route": o.station_id,
+		"deliver": { "struct": 10 }, "bring": ["water", "carbon"], "fast": true }), "rota verilemedi")
+	tk.fuel = db.get_ship("tanker").fuel_capacity
+	var guard := 0
+	while tk.state != Sim.ShipState.TRANSIT and guard < 50:
+		sim.step()
+		guard += 1
+	eq(tk.state, Sim.ShipState.TRANSIT, "hizli rotadaki tanker kalkmadi")
+	eq(int(tk.cargo.get("struct", 0)), 10, "goturulecek yapi elemani yuklenmedi")
+	var t := db.get_target(o.site)
+	eq(tk.arrive_tick - tk.depart_tick, t.transit_fast(), "hizli yolculuk suresi yanlis")
+	var struct_there := o.amount_of("struct")
+	while tk.at != 0 or tk.state == Sim.ShipState.TRANSIT:
+		sim.step()
+		guard += 1
+		if guard > LIMIT:
+			break
+	gte(o.amount_of("struct"), mini(struct_there + 10, o.capacity_of("struct")), "yapi elemani asteroite inmedi")
+	# Donus bacagi: su ve karbon kargoda.
+	gte(int(tk.cargo.get("water", 0)) + sim.amount_of("water"), 1, "tanker su getirmedi")
+	var arrive := tk.arrive_tick
+	while sim.tick <= arrive + 2:
+		sim.step()
+	eq(sim.amount_of("water"), sim.capacity_of("water"), "Safak'a su inmedi")
+	stage_done("tanker")
+
+
+func _test_save(db: ContentDb, sim: Sim) -> void:
+	var data: Variant = JSON.parse_string(JSON.stringify(sim.to_dict()))
+	var loaded := Sim.from_dict(db, data)
+	check(loaded != null, "asteroitli kayit yuklenemedi")
+	if loaded == null:
+		return
+	eq(loaded.fingerprint(), sim.fingerprint(), "yuklenen dunya kaydedilenden farkli")
+	eq(loaded.outposts[0].world(), loaded, "alt istasyonun dunyasi kurulmadi")
+	for _i in 300:
+		sim.step()
+		loaded.step()
+	eq(loaded.fingerprint(), sim.fingerprint(), "yuklenen dunya 300 tick sonra ayristi")
+	var copy := sim.clone()
+	copy.step()
+	check(copy.fingerprint() != sim.fingerprint(), "kopya asliyla ayni nesne")
+	stage_done("kayit")

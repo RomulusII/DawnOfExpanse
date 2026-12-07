@@ -234,6 +234,7 @@
     },
     {
       "id": "o2_transfer",
+      "sites": ["leo"],
       "class": "kucuk",
       "display_name": "Oksijen Transfer Modülü",
       "short_name": "O2 Transfer",
@@ -256,6 +257,7 @@
     },
     {
       "id": "thruster",
+      "sites": ["leo"],
       "class": "kucuk",
       "needs_free_side": true,
       "display_name": "İtici Bloğu",
@@ -272,6 +274,7 @@
     },
     {
       "id": "fuel_depot",
+      "sites": ["leo"],
       "class": "agir",
       "display_name": "Yakıt İkmal Kolu",
       "short_name": "İkmal Kolu",
@@ -295,6 +298,7 @@
     },
     {
       "id": "tug",
+      "sites": ["leo"],
       "class": "agir",
       "display_name": "Yörünge Römorkörü",
       "short_name": "Römorkör",
@@ -346,6 +350,176 @@
       "drag_area": 2,
       "build_zone": { "width": 11, "length": 20 },
       "cost": { "struct": 14, "mech": 6, "elec": 2 }
+    },
+    {
+      "id": "mining_core",
+      "class": "agir",
+      "sites": ["nea"],
+      "display_name": "Madencilik Çekirdeği",
+      "short_name": "Çekirdek",
+      "category": "core",
+      "description": "Asteroit istasyonunun kökü. Kızakta gemi olarak inşa edilir, kendi yakıtıyla uçar ve varınca buraya kenetlenir. Küçük paneli, radyatörü, depoları ve bir iskelesi vardır.",
+      "outpost_root": true,
+      "max_instances": 1,
+      "build_ticks": 0,
+      "mass": 15000000,
+      "power_use": 150,
+      "power_solar": 2400,
+      "heat_out": 150,
+      "heat_reject": 1500,
+      "berths": 1,
+      "drag_area": 0,
+      "storage": {
+        "water": 30000, "carbon": 30000, "regolith": 60000, "propellant": 30000,
+        "methalox": 30000, "struct": 60, "mech": 30, "elec": 30
+      }
+    },
+    {
+      "id": "regolith_digger",
+      "class": "agir",
+      "sites": ["nea"],
+      "display_name": "Regolit Kazıcı",
+      "short_name": "Kazıcı",
+      "category": "mining",
+      "description": "Yerçekimsiz yüzeyden gevşek regolit toplar. Kuyu olmadığı için kazmak ucuz, tutunmak zordur.",
+      "build_ticks": 12,
+      "mass": 6000000,
+      "power_use": 30,
+      "heat_out": 30,
+      "drag_area": 1,
+      "cost": { "struct": 8, "mech": 8, "elec": 3 },
+      "process": {
+        "inputs": {},
+        "outputs": { "regolith": 20000 },
+        "cycle_ticks": 10,
+        "energy_per_cycle": 6000,
+        "heat_per_tick": 300
+      }
+    },
+    {
+      "id": "refinery",
+      "class": "agir",
+      "display_name": "Regolit Rafinerisi",
+      "short_name": "Rafineri",
+      "category": "refining",
+      "description": "Regoliti ısıtıp ayrıştırır: su ve karbon ayrı depolara, kalan cüruf uzaya. Verim regolitin tenörüne bağlıdır.",
+      "build_ticks": 16,
+      "mass": 8000000,
+      "power_use": 40,
+      "heat_out": 40,
+      "drag_area": 2,
+      "cost": { "struct": 10, "mech": 6, "elec": 4 },
+      "process": {
+        "inputs": { "regolith": 20000 },
+        "outputs": {},
+        "refines": "regolith",
+        "cycle_ticks": 10,
+        "energy_per_cycle": 12000,
+        "heat_per_tick": 500
+      }
+    },
+    {
+      "id": "regolith_silo",
+      "class": "agir",
+      "display_name": "Regolit Silosu",
+      "short_name": "Regolit Silo",
+      "category": "storage",
+      "build_ticks": 6,
+      "mass": 3000000,
+      "drag_area": 2,
+      "storage": { "regolith": 400000 },
+      "cost": { "struct": 6, "mech": 1 }
+    },
+    {
+      "id": "carbon_silo",
+      "class": "agir",
+      "display_name": "Karbon Silosu",
+      "short_name": "Karbon Silo",
+      "category": "storage",
+      "build_ticks": 6,
+      "mass": 3000000,
+      "drag_area": 2,
+      "storage": { "carbon": 300000 },
+      "cost": { "struct": 6, "mech": 1 }
+    },
+    {
+      "id": "methane_plant",
+      "class": "agir",
+      "display_name": "Metan Ünitesi",
+      "short_name": "Metan",
+      "category": "process",
+      "description": "Karbon + H₂ → metan, bol oksijenle sıvı yakıt. Metan motoru O₂'yi 3,6:1 ister: elektrolizin fazla oksijeni burada iş bulur.",
+      "build_ticks": 18,
+      "mass": 6000000,
+      "heat_out": 40,
+      "drag_area": 2,
+      "cost": { "struct": 8, "mech": 6, "elec": 4 },
+      "process": {
+        "inputs": { "carbon": 750, "h2": 250, "o2": 3600 },
+        "outputs": { "methalox": 4600 },
+        "cycle_ticks": 10,
+        "energy_per_cycle": 6000,
+        "heat_per_tick": 250
+      }
+    },
+    {
+      "id": "methalox_tank",
+      "class": "agir",
+      "display_name": "Metan Yakıt Tankı",
+      "short_name": "Metan Tankı",
+      "category": "storage",
+      "description": "Metan ve sıvı oksijen. Hidrojenden daha sıcak tutulur; soğutması daha ucuzdur.",
+      "build_ticks": 8,
+      "mass": 4000000,
+      "power_use": 60,
+      "heat_out": 60,
+      "drag_area": 2,
+      "storage": { "methalox": 200000 },
+      "cost": { "struct": 8, "mech": 2, "elec": 1 }
+    },
+    {
+      "id": "composite_shop",
+      "class": "agir",
+      "requires_anywhere": "refinery",
+      "display_name": "Kompozit Atölyesi",
+      "short_name": "Kompozit",
+      "category": "manufacture",
+      "description": "Karbondan kompozit kafes ve panel: yapı elemanını yerinde üretir. Mekanizma ve elektronik hâlâ metal ister. Bir rafineri kurulunca açılır.",
+      "build_ticks": 16,
+      "mass": 6000000,
+      "power_use": 50,
+      "heat_out": 50,
+      "drag_area": 2,
+      "cost": { "struct": 8, "mech": 6, "elec": 6 },
+      "process": {
+        "inputs": { "carbon": 4000 },
+        "outputs": { "struct": 1 },
+        "cycle_ticks": 20,
+        "energy_per_cycle": 10000,
+        "heat_per_tick": 300
+      }
+    },
+    {
+      "id": "carbon_export",
+      "class": "kucuk",
+      "display_name": "Karbon Satış Modülü",
+      "short_name": "Karbon Satış",
+      "category": "trade",
+      "description": "Fazla karbonu yanaşan alıcıya satar. Karbon bol, fiyatı düşüktür.",
+      "build_ticks": 6,
+      "mass": 1000000,
+      "power_use": 30,
+      "heat_out": 20,
+      "drag_area": 1,
+      "cost": { "struct": 3, "mech": 2, "elec": 1 },
+      "process": {
+        "inputs": { "carbon": 2000 },
+        "outputs": {},
+        "cycle_ticks": 10,
+        "energy_per_cycle": 600,
+        "heat_per_tick": 30,
+        "credits_per_cycle": 70
+      }
     }
   ]
 }

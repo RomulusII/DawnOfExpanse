@@ -1,0 +1,57 @@
+{
+  "_aciklama": [
+    "Gemi modelleri (docs/10 §2.4). Gemiler kizakta insa edilir; serbest gemi",
+    "tasarimcisi henuz yok (docs/07 §5.4), modeller sabittir.",
+    "  fuel: yaktigi kaynak. fuel_capacity: yakit tanki (mili-kg).",
+    "  fuel_per_kms: 1 km/s delta-v icin harcanan yakit (mili-kg).",
+    "  cargo_capacity: kargo hacmi (kaynaklarin payload birimi).",
+    "  founds: varinca kurdugu istasyonun kok modulu (tek yonlu gemi).",
+    "  requires_anywhere: dunyada kurulu olmasi gereken modul (B5)."
+  ],
+  "ships": [
+    {
+      "id": "core_ship",
+      "display_name": "Madencilik Çekirdeği Gemisi",
+      "short_name": "Çekirdek Gemisi",
+      "description": "Tek yönlü. Bir adaya uçar ve orada asteroit istasyonunun kökü olur. Yanında küçük bir başlangıç kiti götürür.",
+      "build_ticks": 240,
+      "mass": 25000000,
+      "drag_area": 4,
+      "cost": { "struct": 30, "mech": 16, "elec": 12 },
+      "fuel": "propellant",
+      "fuel_capacity": 1500000,
+      "fuel_per_kms": 150000,
+      "cargo_capacity": 300,
+      "founds": "mining_core"
+    },
+    {
+      "id": "tanker",
+      "display_name": "Tanker",
+      "short_name": "Tanker",
+      "description": "İki istasyon arasında gidip gelir: asteroitten su ve karbon getirir, Şafak'tan yapı taşı götürür. İtki yakıtı (H₂/O₂) yakar.",
+      "build_ticks": 180,
+      "mass": 18000000,
+      "drag_area": 4,
+      "cost": { "struct": 24, "mech": 10, "elec": 6 },
+      "fuel": "propellant",
+      "fuel_capacity": 1500000,
+      "fuel_per_kms": 120000,
+      "cargo_capacity": 4000
+    },
+    {
+      "id": "methane_tanker",
+      "display_name": "Metan Tankeri",
+      "short_name": "Metan Tankeri",
+      "description": "Metan yakıtı yakar: asteroitte karbon ve sudan yakıt üretilip dönüş yerinde doldurulabilir. Bir metan ünitesi kurulunca açılır.",
+      "requires_anywhere": "methane_plant",
+      "build_ticks": 180,
+      "mass": 18000000,
+      "drag_area": 4,
+      "cost": { "struct": 22, "mech": 9, "elec": 5 },
+      "fuel": "methalox",
+      "fuel_capacity": 1500000,
+      "fuel_per_kms": 140000,
+      "cargo_capacity": 4000
+    }
+  ]
+}

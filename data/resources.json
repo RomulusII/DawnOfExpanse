@@ -44,6 +44,27 @@
       "payload": 3
     },
     {
+      "id": "methalox",
+      "display_name": "Metan Yakıtı",
+      "unit": "kg",
+      "scale": 1000,
+      "payload": 3
+    },
+    {
+      "id": "regolith",
+      "display_name": "Regolit",
+      "unit": "kg",
+      "scale": 1000,
+      "payload": 1
+    },
+    {
+      "id": "carbon",
+      "display_name": "Karbon",
+      "unit": "kg",
+      "scale": 1000,
+      "payload": 1
+    },
+    {
       "id": "struct",
       "display_name": "Yapı Elemanı",
       "unit": "adet",

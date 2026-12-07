@@ -33,6 +33,24 @@
     "mech": 8,
     "elec": 8
   },
+  "nea": {
+    "_aciklama": [
+      "C-tipi yakin asteroit adaylari (docs/10 §2.2). Adaylar seed'den bu",
+      "araliklarda turetilir. Delta-v m/s, sureler tick, oranlar binde.",
+      "Yesil pencere: dv <= dv_min + dv_span / green_div. Hizli kalkis her an,",
+      "fast_dv_extra fazla delta-v ile ve yarim surede."
+    ],
+    "count": 3,
+    "dv_min": [3800, 5000],
+    "dv_span": [2000, 3500],
+    "period": [5760, 10080],
+    "transit_eco": [2160, 4320],
+    "water_permille": [60, 180],
+    "carbon_permille": [30, 120],
+    "green_div": 5,
+    "fast_dv_extra": 2000,
+    "home_name": "Şafak"
+  },
   "suppliers": [
     {
       "id": "earth",

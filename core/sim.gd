@@ -76,6 +76,49 @@ class Order extends RefCounted:
 			total += int(items[rid])
 		return total
 
+## Gemi durumu (docs/10 §2.4).
+enum ShipState {
+	AWAITING,   ## kizakta, malzeme bekliyor
+	BUILDING,   ## kizakta insa ediliyor
+	READY,      ## kizakta hazir, gorev bekliyor
+	DOCKING,    ## istasyonda, iskele bekliyor
+	BERTHED,    ## iskelede: bosaltiyor, yukluyor, yakit aliyor
+	WAITING,    ## istasyonun yorungesinde: pencere ya da gorev bekliyor
+	TRANSIT,    ## yolda
+}
+
+## Gemi neden bekliyor?
+enum ShipStall { NONE, NO_ROUTE, NO_BERTH, NO_SPACE, NO_FUEL, WINDOW }
+
+## Durakta hangi evrede: varista bosaltir, sonra yukler; Safak'ta yukleme bitince
+## iskeleyi birakip pencereyi bekler (READY).
+enum ShipPhase { UNLOAD, LOAD, READY }
+
+class Ship extends RefCounted:
+	var id: int
+	var def_id: String
+	var state: int = ShipState.AWAITING
+	var stall: int = ShipStall.NONE
+	var phase: int = ShipPhase.LOAD
+	## Bulundugu istasyon. Yoldayken HEDEF istasyon; -1 = varinca yeni istasyon kurulur.
+	var at: int = 0
+	var slipway: int = 0          ## kizaktaysa kizagin modul id'si
+	var progress: int = 0         ## insaat ilerlemesi (tick)
+	var target: String = ""       ## cekirdek gemisinin adayi
+	var route: int = 0            ## tankerin asteroit istasyonu (0 = rota yok)
+	var deliver: Dictionary = {}  ## Safak'tan her sefer goturulecek: kaynak -> miktar
+	var bring: Array = []         ## asteroitten getirilecek kaynaklar (sirali)
+	var fast: bool = false        ## rota hep hizli kalksin mi
+	var hurry: bool = false       ## siradaki kalkis hemen ve hizli
+	var from_station: int = 0
+	var depart_tick: int = 0
+	var arrive_tick: int = 0
+	var cargo: Dictionary = {}
+	var grade_water: int = 0      ## kargodaki regolitin tenoru (binde)
+	var grade_carbon: int = 0
+	var fuel: int = 0
+	var berth: int = 0            ## yanastigi iskele modulu
+
 var content: ContentDb
 var rng: DetRng
 
@@ -132,10 +175,41 @@ var produced: Dictionary = {}
 ## tedarikciler burada tutulmaz.
 var unlocked: Dictionary = {}
 
+## --- Cok istasyon (docs/10 §2.1) ---
+## Sim dunyanin kendisidir ve Safak'i (istasyon 0) dogrudan tasir. Asteroit
+## istasyonlari outposts icinde alt simulasyonlardir: kendi izgarasi, deposu,
+## gucu, isisi ve iskelesi vardir; kredi, tick ve gemiler dunyanindir.
+var station_id: int = 0
+## Bulundugu aday ("" = Safak, alcak Dunya yorungesi).
+var site: String = ""
+## Alt istasyonun dunyasi; Safak'ta null. Kayda girmez: yukleyen kurar.
+## Zayif referans: dunya alt istasyonu tutar; alt istasyon da dunyayi guclu
+## tutsaydi RefCounted dongusu ikisini de hic serbest birakmazdi.
+var _world: WeakRef = null
+var outposts: Array = []             ## Sim, station_id sirasinda
+var _next_station_id: int = 1
+var ships: Array = []                ## Ship, id sirasinda
+var _next_ship_id: int = 1
+## Depodaki regolitin tenoru, binde (docs/10 §2.3). Gelen regolit agirlikli
+## ortalamayla karisir; rafineri cikisini buna gore verir.
+var grade_water: int = 0
+var grade_carbon: int = 0
 
-func _init(content_db: ContentDb) -> void:
+
+func _init(content_db: ContentDb, outpost_site: String = "", world: Sim = null) -> void:
 	content = content_db
 	rng = DetRng.new(content.scenario.seed_value)
+	site = outpost_site
+	_world = weakref(world) if world != null else null
+	if site != "":
+		# Asteroit istasyonu: koku gemiyle gelir. Surukleme, golge, baslangic
+		# stogu ve Dunya siparisi yoktur.
+		var root_id := content.outpost_root_id()
+		if root_id != "":
+			_spawn_built(root_id, 0, 0)
+		sunlit = true
+		_recalc_station()
+		return
 	altitude = content.scenario.start_altitude
 	credits = content.scenario.start_credits
 	_place_start_modules()
@@ -183,6 +257,15 @@ func _spawn_built(def_id: String, x: int, y: int) -> void:
 
 ## Bir oyuncu eylemini uygular. Basarisizsa false doner ve durum degismez.
 func apply_action(action: Dictionary) -> bool:
+	# Istasyona ozgu eylem baska bir istasyona gidiyorsa oraya yonlenir.
+	var sid := int(action.get("station", 0))
+	if sid != station_id:
+		if _world != null:
+			return false
+		var st := get_station(sid)
+		if st == null:
+			return false
+		return st.apply_action(action)
 	var ok := false
 	match String(action.get("type", "")):
 		"place":
@@ -210,6 +293,19 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_purge(int(action.get("module", 0)))
 		"invest":
 			ok = _do_invest(String(action.get("supplier", "")))
+		"build_ship":
+			ok = _do_build_ship(int(action.get("at", 0)), int(action.get("slipway", 0)),
+				String(action.get("ship", "")))
+		"cancel_ship":
+			ok = _do_cancel_ship(int(action.get("ship", 0)))
+		"launch":
+			ok = _do_launch(int(action.get("ship", 0)), String(action.get("target", "")),
+				action.get("deliver", {}), bool(action.get("fast", false)))
+		"set_route":
+			ok = _do_set_route(int(action.get("ship", 0)), int(action.get("route", 0)),
+				action.get("deliver", {}), action.get("bring", []), bool(action.get("fast", false)))
+		"hurry":
+			ok = _do_hurry(int(action.get("ship", 0)))
 	if ok:
 		_recalc_station()
 	return ok
@@ -256,6 +352,7 @@ enum PlaceError {
 	SLIPWAY_EDGE,      ## kizak tam bir komsuyla, ussun ucuna konur
 	ZONE_BLOCKED,      ## kizagin bolgesine bir modul dusuyor
 	ZONE_OVERLAP,      ## kizagin bolgesi baska bir kizagin bolgesiyle cakisiyor
+	SITE,              ## bu modul bu istasyonda kurulamaz (docs/10 §2.1 sites)
 }
 
 ## Sokum reddinin sebebi.
@@ -265,6 +362,7 @@ enum RemoveError {
 	ROOT,              ## kok modul sokulemez
 	SPLITS_STATION,    ## us ikiye bolunur
 	SPLITS_PRESSURE,   ## basincli govde ikiye bolunur
+	SHIP_ON_SLIPWAY,   ## kizakta gemi var
 }
 
 
@@ -279,11 +377,15 @@ func can_place(x: int, y: int, def_id: String) -> bool:
 ## modullerin bos yani korunur.
 func place_error(x: int, y: int, def_id: String) -> int:
 	var d := content.get_module(def_id)
-	if d == null or d.is_root:
+	if d == null or d.is_root or d.outpost_root:
 		return PlaceError.UNKNOWN
+	if not d.allowed_at(site_kind()):
+		return PlaceError.SITE
 	if d.max_instances >= 0 and int(_instance_count.get(def_id, 0)) >= d.max_instances:
 		return PlaceError.MAX_INSTANCES
 	if d.requires_module != "" and not has_module_type(d.requires_module):
+		return PlaceError.REQUIRES
+	if d.requires_anywhere != "" and not world().has_built_anywhere(d.requires_anywhere):
 		return PlaceError.REQUIRES
 	if _grid.has(_key(x, y)):
 		return PlaceError.OCCUPIED
@@ -449,8 +551,10 @@ func remove_error(module_id: int) -> int:
 	if m == null:
 		return RemoveError.UNKNOWN
 	var d := content.get_module(m.def_id)
-	if d.is_root:
+	if d.is_root or d.outpost_root:
 		return RemoveError.ROOT
+	if d.has_zone() and slipway_ship(module_id) != null:
+		return RemoveError.SHIP_ON_SLIPWAY
 	if not _stays_connected_without(m, false):
 		return RemoveError.SPLITS_STATION
 	if d.pressurized and not _stays_connected_without(m, true):
@@ -465,7 +569,7 @@ func remove_error(module_id: int) -> int:
 func _stays_connected_without(gone: StationModule, pressurized_only: bool) -> bool:
 	var root: StationModule = null
 	for m in modules:
-		if m != gone and content.get_module(m.def_id).is_root:
+		if m != gone and (content.get_module(m.def_id).is_root or content.get_module(m.def_id).outpost_root):
 			root = m
 			break
 	if root == null:
@@ -539,7 +643,8 @@ func _do_commit() -> bool:
 
 func _do_order(supplier_id: String, raw_items: Variant) -> bool:
 	var s := content.get_supplier(supplier_id)
-	if s == null or not (raw_items is Dictionary) or not is_supplier_open(supplier_id):
+	# Asteroit istasyonuna Dunya'dan siparis gelmez: malzeme ancak gemiyle gelir.
+	if s == null or _world != null or not (raw_items is Dictionary) or not is_supplier_open(supplier_id):
 		return false
 	# Kalemler deterministik sirada saklanir: sozluk sirasina guvenilmez.
 	var items := {}
@@ -575,7 +680,7 @@ func _do_order(supplier_id: String, raw_items: Variant) -> bool:
 ## olmali, hat zaten acik olmamali, bedel karsilanabilmeli.
 func _do_invest(supplier_id: String) -> bool:
 	var s := content.get_supplier(supplier_id)
-	if s == null or is_supplier_open(supplier_id):
+	if s == null or _world != null or is_supplier_open(supplier_id):
 		return false
 	var cost := s.invest_cost_at(tick)
 	if cost < 0 or cost > credits:
@@ -695,18 +800,366 @@ func stuck_order() -> Order:
 	return null
 
 
+# ------------------------------------------------------------------ gemiler ---
+
+## Kizakta gemi insasi baslatir (docs/10 §2.4). Fatura kizagin istasyonunun
+## deposundan, malzeme tamamlaninca odenir; kizak basina bir gemi.
+func _do_build_ship(at: int, slipway_id: int, def_id: String) -> bool:
+	var sd := content.get_ship(def_id)
+	var st := get_station(at)
+	if _world != null or sd == null or st == null:
+		return false
+	var m := st.get_module(slipway_id)
+	if m == null or not m.is_built() or not content.get_module(m.def_id).has_zone():
+		return false
+	if st.slipway_ship(slipway_id) != null:
+		return false
+	if sd.requires_anywhere != "" and not has_built_anywhere(sd.requires_anywhere):
+		return false
+	var sh := Ship.new()
+	sh.id = _next_ship_id
+	_next_ship_id += 1
+	sh.def_id = def_id
+	sh.at = at
+	sh.slipway = slipway_id
+	sh.state = ShipState.AWAITING
+	ships.append(sh)
+	return true
+
+
+## Kizaktaki gemiyi soker. Odenmis fatura TAM iade edilir (modul sokumu gibi).
+func _do_cancel_ship(ship_id: int) -> bool:
+	var sh := get_ship(ship_id)
+	if _world != null or sh == null or sh.slipway == 0:
+		return false
+	if sh.state != ShipState.AWAITING:
+		var st := get_station(sh.at)
+		var sd := content.get_ship(sh.def_id)
+		for rid in sd.cost.keys():
+			st.store[rid] = st.amount_of(rid) + int(sd.cost[rid])
+	ships.erase(sh)
+	return true
+
+
+## Cekirdek gemisini bir adaya yollar. Gemi once istasyonunda yanasip yakit ve
+## baslangic kiti alir, sonra pencerede (ya da fast ise hemen) kalkar.
+func _do_launch(ship_id: int, target_id: String, raw_deliver: Variant, fast: bool) -> bool:
+	var sh := get_ship(ship_id)
+	if _world != null or sh == null or sh.state != ShipState.READY:
+		return false
+	if content.get_ship(sh.def_id).founds == "":
+		return false
+	if content.get_target(target_id) == null or outpost_at(target_id) != null \
+			or ship_heading_to(target_id) != null:
+		return false
+	sh.target = target_id
+	sh.deliver = _clean_items(raw_deliver)
+	sh.fast = fast
+	_leave_slipway(sh)
+	return true
+
+
+## Tankerin rotasi: bir asteroit istasyonu, her sefer goturulecekler ve
+## getirilecek kaynaklar. Her an degistirilebilir; siradaki bacaktan gecerlidir.
+func _do_set_route(ship_id: int, route: int, raw_deliver: Variant, raw_bring: Variant, fast: bool) -> bool:
+	var sh := get_ship(ship_id)
+	if _world != null or sh == null or sh.state < ShipState.READY:
+		return false
+	if content.get_ship(sh.def_id).founds != "":
+		return false
+	if route != 0 and (route < 0 or get_station(route) == null):
+		return false
+	sh.route = route
+	sh.deliver = _clean_items(raw_deliver)
+	var bring: Array = []
+	if raw_bring is Array:
+		for rid in raw_bring:
+			if content.get_resource(String(rid)) != null and not bring.has(String(rid)):
+				bring.append(String(rid))
+	bring.sort()
+	sh.bring = bring
+	sh.fast = fast
+	if sh.state == ShipState.READY:
+		_leave_slipway(sh)
+	return true
+
+
+## Siradaki kalkis pencere beklemeden, hizli ve pahali olur.
+func _do_hurry(ship_id: int) -> bool:
+	var sh := get_ship(ship_id)
+	if _world != null or sh == null or sh.state < ShipState.DOCKING or sh.state == ShipState.TRANSIT:
+		return false
+	sh.hurry = true
+	return true
+
+
+func _leave_slipway(sh: Ship) -> void:
+	sh.slipway = 0
+	sh.state = ShipState.DOCKING
+	sh.phase = ShipPhase.LOAD
+
+
+func _clean_items(raw: Variant) -> Dictionary:
+	var out := {}
+	if not (raw is Dictionary):
+		return out
+	var keys: Array = (raw as Dictionary).keys()
+	keys.sort()
+	for k in keys:
+		var amount := int((raw as Dictionary)[k])
+		if amount > 0 and content.get_resource(String(k)) != null:
+			out[String(k)] = amount
+	return out
+
+
+## Gemilerin bir tick'i: insaat, yolculuk, duraktaki isler. Istasyonlar
+## adimlarini attiktan sonra, gemi id sirasinda.
+func _step_ships() -> void:
+	var gone: Array = []
+	for sh in ships:
+		match sh.state:
+			ShipState.AWAITING, ShipState.BUILDING:
+				_ship_build(sh)
+			ShipState.READY:
+				sh.stall = ShipStall.NO_ROUTE
+			ShipState.TRANSIT:
+				if tick < sh.arrive_tick:
+					continue
+				if sh.at < 0:
+					_found_outpost(sh)
+					gone.append(sh)
+				else:
+					sh.state = ShipState.DOCKING
+					sh.phase = ShipPhase.UNLOAD
+			_:
+				_ship_at_station(sh)
+	for sh in gone:
+		ships.erase(sh)
+
+
+func _ship_build(sh: Ship) -> void:
+	var st := get_station(sh.at)
+	var sd := content.get_ship(sh.def_id)
+	if sh.state == ShipState.AWAITING:
+		for rid in sd.cost.keys():
+			if st.amount_of(rid) < int(sd.cost[rid]):
+				return
+		for rid in sd.cost.keys():
+			st.store[rid] = st.amount_of(rid) - int(sd.cost[rid])
+		sh.state = ShipState.BUILDING
+	sh.progress += 1
+	if sh.progress >= sd.build_ticks:
+		sh.state = ShipState.READY
+
+
+## Geminin siradaki hedefi: istasyon id'si; -1 = yeni istasyon (cekirdek
+## gemisi); -2 = rota yok.
+func ship_dest(sh: Ship) -> int:
+	if content.get_ship(sh.def_id).founds != "":
+		return -1 if sh.target != "" else -2
+	if sh.route == 0 or get_station(sh.route) == null:
+		return -2
+	return sh.route if sh.at != sh.route else 0
+
+
+## Bacagin takvimi: asteroit ucunun adayi.
+func ship_leg_target(sh: Ship) -> ContentDb.NeaTarget:
+	if content.get_ship(sh.def_id).founds != "":
+		return content.get_target(sh.target)
+	var dest := ship_dest(sh)
+	if dest == -2:
+		return null
+	var far := get_station(sh.at if dest == 0 else dest)
+	return null if far == null else content.get_target(far.site)
+
+
+## Safak'tan kalkmadan once tankta olmasi gereken yakit: yesil penceredeki
+## bacak (tanker icin gidis-donus; asteroitte yakit uretimi olmayabilir).
+func ship_reserve(sh: Ship) -> int:
+	var t := ship_leg_target(sh)
+	var sd := content.get_ship(sh.def_id)
+	if t == null:
+		return 0
+	var dv := t.fast_dv_at(tick) if (sh.fast or sh.hurry) else \
+		t.dv_min + t.dv_span * t.green_half() * 2 / t.period
+	var legs := 1 if sd.founds != "" else 2
+	return mini(sd.fuel_for(dv) * legs, sd.fuel_capacity)
+
+
+## Bu tick kalkilirsa gereken yakit.
+func ship_leg_fuel(sh: Ship, fast: bool) -> int:
+	var t := ship_leg_target(sh)
+	if t == null:
+		return 0
+	return content.get_ship(sh.def_id).fuel_for(t.fast_dv_at(tick) if fast else t.dv_at(tick))
+
+
+func _ship_at_station(sh: Ship) -> void:
+	var st := get_station(sh.at)
+	if st == null:
+		return
+	var sd := content.get_ship(sh.def_id)
+	var dest := ship_dest(sh)
+	var home := sh.at == 0
+	if dest == -2 and sh.phase != ShipPhase.UNLOAD:
+		sh.stall = ShipStall.NO_ROUTE
+		_ship_undock(sh)
+		return
+	# Safak'ta yukleme bitince yakit eksikse yeniden yanasilir.
+	if home and sh.phase == ShipPhase.READY and sh.fuel < ship_reserve(sh) \
+			and sh.fuel < sd.fuel_capacity and st.amount_of(sd.fuel) > 0:
+		sh.phase = ShipPhase.LOAD
+	var wants_berth := sh.phase != ShipPhase.READY
+	if wants_berth and sh.state != ShipState.BERTHED:
+		var b := st._find_free_berth(st._occupied_berths())
+		if b == 0:
+			sh.state = ShipState.DOCKING
+			sh.stall = ShipStall.NO_BERTH
+			return
+		sh.berth = b
+		sh.state = ShipState.BERTHED
+	if sh.state == ShipState.BERTHED:
+		if sh.phase == ShipPhase.UNLOAD:
+			# Safak'ta kargo tamamen inmeden kalkilmaz: tanker yuzen depo gibi
+			# yer acildikca bosaltir. Asteroitte sigmayan kalir, geri doner.
+			if _ship_unload(sh, st) and home:
+				sh.stall = ShipStall.NO_SPACE
+				return
+			sh.phase = ShipPhase.LOAD
+			if dest == -2:
+				return
+		_ship_load(sh, st, dest)
+		_ship_refuel(sh, st)
+		if home:
+			if sh.fuel < ship_reserve(sh) and sh.fuel < sd.fuel_capacity:
+				sh.stall = ShipStall.NO_FUEL
+				return
+			sh.phase = ShipPhase.READY
+			_ship_undock(sh)
+	_ship_try_depart(sh, dest)
+
+
+func _ship_try_depart(sh: Ship, dest: int) -> void:
+	var t := ship_leg_target(sh)
+	if t == null:
+		sh.stall = ShipStall.NO_ROUTE
+		return
+	var go_fast := sh.hurry or sh.fast
+	if not go_fast and not t.is_green(tick):
+		sh.stall = ShipStall.WINDOW
+		return
+	var need := ship_leg_fuel(sh, go_fast)
+	if sh.fuel < need:
+		sh.stall = ShipStall.NO_FUEL
+		if sh.state != ShipState.BERTHED:
+			sh.phase = ShipPhase.LOAD
+		return
+	sh.fuel -= need
+	_ship_undock(sh)
+	sh.from_station = sh.at
+	sh.at = dest
+	sh.depart_tick = tick
+	sh.arrive_tick = tick + (t.transit_fast() if go_fast else t.transit_eco)
+	sh.state = ShipState.TRANSIT
+	sh.stall = ShipStall.NONE
+	sh.hurry = false
+	sh.phase = ShipPhase.UNLOAD
+
+
+func _ship_undock(sh: Ship) -> void:
+	sh.berth = 0
+	if sh.state == ShipState.BERTHED or sh.state == ShipState.DOCKING:
+		sh.state = ShipState.WAITING
+
+
+## Kargoyu istasyona indirir; sigmayan kalir. Kalan varsa true.
+func _ship_unload(sh: Ship, st: Sim) -> bool:
+	var keys: Array = sh.cargo.keys()
+	keys.sort()
+	for rid in keys:
+		var amount := int(sh.cargo[rid])
+		var n := mini(amount, maxi(st.capacity_of(rid) - st.amount_of(rid), 0))
+		if n <= 0:
+			continue
+		if rid == "regolith":
+			st._mix_grade(n, sh.grade_water, sh.grade_carbon)
+		st.store[rid] = st.amount_of(rid) + n
+		sh.cargo[rid] = amount - n
+	for rid in keys:
+		if int(sh.cargo[rid]) <= 0:
+			sh.cargo.erase(rid)
+	return not sh.cargo.is_empty()
+
+
+## Yukleme: disari giderken "goturulecekler" (sefer basina tavan), eve donerken
+## "getirilecekler" (yer oldukca). Kargo hacmi payload birimiyle sinirlidir.
+func _ship_load(sh: Ship, st: Sim, dest: int) -> void:
+	var sd := content.get_ship(sh.def_id)
+	var list: Array = sh.deliver.keys() if dest != 0 else sh.bring
+	list = list.duplicate()
+	list.sort()
+	for rid in list:
+		var r := content.get_resource(String(rid))
+		var free := sd.cargo_capacity - content.order_payload(sh.cargo)
+		if r == null or free <= 0:
+			continue
+		var by_space := free * maxi(r.scale, 1) / maxi(r.payload, 1)
+		var want := by_space
+		if dest != 0:
+			want = int(sh.deliver[rid]) - int(sh.cargo.get(rid, 0))
+		var n := mini(mini(want, st.amount_of(rid)), by_space)
+		if n <= 0:
+			continue
+		if rid == "regolith":
+			var have := int(sh.cargo.get("regolith", 0))
+			sh.grade_water = (have * sh.grade_water + n * st.grade_water) / (have + n)
+			sh.grade_carbon = (have * sh.grade_carbon + n * st.grade_carbon) / (have + n)
+		st.store[rid] = st.amount_of(rid) - n
+		sh.cargo[rid] = int(sh.cargo.get(rid, 0)) + n
+
+
+func _ship_refuel(sh: Ship, st: Sim) -> void:
+	var sd := content.get_ship(sh.def_id)
+	var n := mini(sd.fuel_capacity - sh.fuel, st.amount_of(sd.fuel))
+	if n <= 0:
+		return
+	st.store[sd.fuel] = st.amount_of(sd.fuel) - n
+	sh.fuel += n
+
+
+## Cekirdek gemisi vardi: adayda yeni istasyon kurulur, gemi onun koku olur.
+## Kit ve artan yakit sigdigi kadar depoya iner.
+func _found_outpost(sh: Ship) -> void:
+	var o := Sim.new(content, sh.target, self)
+	o.station_id = _next_station_id
+	_next_station_id += 1
+	o.tick = tick
+	outposts.append(o)
+	_ship_unload(sh, o)
+	var sd := content.get_ship(sh.def_id)
+	var n := mini(sh.fuel, o.capacity_of(sd.fuel) - o.amount_of(sd.fuel))
+	if n > 0:
+		o.store[sd.fuel] = o.amount_of(sd.fuel) + n
+
+
 # ------------------------------------------------------------------- tick ---
 
 ## Simulasyonu bir tick ilerletir. delta ALMAZ: gercek zaman yalnizca sunum
 ## katmaninda, tick arasi gorsel interpolasyon icin kullanilir.
 func step() -> void:
 	tick += 1
-	sunlit = Fixed.is_sunlit(tick)
+	# Asteroit istasyonunda yorunge golgesi yok: Gunes surekli gorunur.
+	sunlit = true if site != "" else Fixed.is_sunlit(tick)
 	_recalc_station()
 	_step_logistics()
 	_step_builds()
 	_step_systems()
-	_step_altitude()
+	if site == "":
+		_step_altitude()
+	if _world == null:
+		for o in outposts:
+			o.step()
+		_step_ships()
 
 
 func run_ticks(count: int) -> void:
@@ -857,6 +1310,9 @@ func _occupied_berths() -> Dictionary:
 	for m in modules:
 		if m.berth_id != 0:
 			occupied[m.berth_id] = true
+	for sh in world().ships:
+		if sh.at == station_id and sh.state == ShipState.BERTHED and sh.berth != 0:
+			occupied[sh.berth] = true
 	return occupied
 
 
@@ -962,11 +1418,17 @@ func _step_systems() -> void:
 		m.cycle_progress += 1
 		m.state = ModuleState.RUNNING
 		if m.cycle_progress >= p.cycle_ticks:
-			for rid in p.outputs.keys():
-				var amount := int(p.outputs[rid])
+			var outs := _outputs_of(p)
+			for rid in outs.keys():
+				var amount := int(outs[rid])
+				if rid == "regolith":
+					# Kazilan regolit bulundugu adayin tenorunu tasir.
+					var t := content.get_target(site)
+					if t != null:
+						_mix_grade(amount, t.water_permille, t.carbon_permille)
 				store[rid] = int(store.get(rid, 0)) + amount
 				produced[rid] = int(produced.get(rid, 0)) + amount
-			credits += p.credits_per_cycle
+			world().credits += p.credits_per_cycle
 			m.running = false
 			m.cycle_progress = 0
 			_release_berth(m)
@@ -998,10 +1460,29 @@ func _start_blocker(p: ContentDb.ProcessDef) -> int:
 			return StallReason.INPUT
 	# Ortak stokta yer yoksa cevrim baslamaz -> geri basinc (backpressure).
 	# Oksijen fazlasi gerilimi buradan dogar.
-	for rid in p.outputs.keys():
-		if int(store.get(rid, 0)) + int(p.outputs[rid]) > capacity_of(rid):
+	var outs := _outputs_of(p)
+	for rid in outs.keys():
+		if int(store.get(rid, 0)) + int(outs[rid]) > capacity_of(rid):
 			return StallReason.OUTPUT_FULL
 	return StallReason.NONE
+
+
+## Surecin cevrim ciktisi. Rafineri (docs/10 §2.3) girdisini depodaki regolitin
+## tenorune gore su ve karbona ayirir; kalani curuftur.
+func _outputs_of(p: ContentDb.ProcessDef) -> Dictionary:
+	if p.refines == "":
+		return p.outputs
+	var amount := int(p.inputs[p.refines])
+	return { "water": amount * grade_water / 1000, "carbon": amount * grade_carbon / 1000 }
+
+
+## Depoya gelen regolit tenoru agirlikli ortalamayla karistirir.
+func _mix_grade(amount: int, water: int, carbon: int) -> void:
+	if amount <= 0:
+		return
+	var have := maxi(amount_of("regolith"), 0)
+	grade_water = (have * grade_water + amount * water) / (have + amount)
+	grade_carbon = (have * grade_carbon + amount * carbon) / (have + amount)
 
 
 func _consume_inputs(p: ContentDb.ProcessDef) -> void:
@@ -1029,6 +1510,13 @@ func _step_altitude() -> void:
 			var d := content.get_module(m.def_id)
 			area += d.drag_area
 			mass += d.mass
+	# Kizaktaki gemi usse bagli insa edilir: kutlesi ve surukleme alani usse
+	# eklenir, istasyon daha cok yakit yakar (docs/07 §5.4).
+	for sh in world().ships:
+		if sh.at == station_id and sh.slipway != 0 and sh.state != ShipState.AWAITING:
+			var sd := content.get_ship(sh.def_id)
+			area += sd.drag_area
+			mass += sd.mass
 	station_mass = maxi(mass, 1)
 	# Surukleme kuvveti alana, ondan dogan yavaslama kutleye baglidir.
 	drag_per_tick = _mass_scaled(s.drag_factor * area)
@@ -1056,6 +1544,75 @@ func _step_altitude() -> void:
 
 # ------------------------------------------------------------- sorgulamalar ---
 
+## Dunya (Safak). Alt istasyonda dunyasi, Safak'ta kendisi.
+func world() -> Sim:
+	return self if _world == null else _world.get_ref()
+
+
+## Istasyonun bulundugu yer turu: "leo" (Safak) ya da "nea" (asteroit).
+func site_kind() -> String:
+	return "leo" if site == "" else "nea"
+
+
+## Istasyon id'sinden istasyon: 0 = Safak.
+func get_station(id: int) -> Sim:
+	var w := world()
+	if id == 0:
+		return w
+	for o in w.outposts:
+		if o.station_id == id:
+			return o
+	return null
+
+
+## Butun istasyonlar, id sirasinda.
+func all_stations() -> Array:
+	var w := world()
+	var out: Array = [w]
+	out.append_array(w.outposts)
+	return out
+
+
+## Adaydaki asteroit istasyonu (yoksa null).
+func outpost_at(target_id: String) -> Sim:
+	for o in world().outposts:
+		if o.site == target_id:
+			return o
+	return null
+
+
+## B5: dunyadaki herhangi bir istasyonda KURULU (tasari degil) bu tipte modul var mi?
+func has_built_anywhere(def_id: String) -> bool:
+	for st in all_stations():
+		for m in st.modules:
+			if m.def_id == def_id and m.is_built():
+				return true
+	return false
+
+
+func get_ship(ship_id: int) -> Ship:
+	for sh in world().ships:
+		if sh.id == ship_id:
+			return sh
+	return null
+
+
+## Bu istasyonun kizagindaki gemi (yoksa null).
+func slipway_ship(slipway_id: int) -> Ship:
+	for sh in world().ships:
+		if sh.at == station_id and sh.slipway == slipway_id:
+			return sh
+	return null
+
+
+## Bu adaya giden (ya da gitmek uzere ayarlanmis) cekirdek gemisi.
+func ship_heading_to(target_id: String) -> Ship:
+	for sh in world().ships:
+		if sh.target == target_id:
+			return sh
+	return null
+
+
 func get_module(module_id: int) -> StationModule:
 	for m in modules:
 		if m.id == module_id:
@@ -1076,7 +1633,8 @@ func amount_of(resource_id: String) -> int:
 	return int(store.get(resource_id, 0))
 
 
-## Onaylanmis ama henuz malzemesi gelmemis modullerin toplam faturasi.
+## Onaylanmis ama henuz malzemesi gelmemis modullerin (ve bu istasyonun
+## kizaginda malzeme bekleyen gemilerin) toplam faturasi.
 func pending_bill() -> Dictionary:
 	var bill := {}
 	for m in modules:
@@ -1085,6 +1643,11 @@ func pending_bill() -> Dictionary:
 		var d := content.get_module(m.def_id)
 		for rid in d.cost.keys():
 			bill[rid] = int(bill.get(rid, 0)) + int(d.cost[rid])
+	for sh in world().ships:
+		if sh.state == ShipState.AWAITING and sh.at == station_id:
+			var sd := content.get_ship(sh.def_id)
+			for rid in sd.cost.keys():
+				bill[rid] = int(bill.get(rid, 0)) + int(sd.cost[rid])
 	return bill
 
 
@@ -1190,6 +1753,35 @@ func to_dict() -> Dictionary:
 			"state": o.state,
 			"berth_module": o.berth_module,
 		})
+	var outs: Array = []
+	for o in outposts:
+		outs.append(o.to_dict())
+	var shs: Array = []
+	for sh in ships:
+		shs.append({
+			"id": sh.id,
+			"def_id": sh.def_id,
+			"state": sh.state,
+			"stall": sh.stall,
+			"phase": sh.phase,
+			"at": sh.at,
+			"slipway": sh.slipway,
+			"progress": sh.progress,
+			"target": sh.target,
+			"route": sh.route,
+			"deliver": sh.deliver.duplicate(),
+			"bring": sh.bring.duplicate(),
+			"fast": sh.fast,
+			"hurry": sh.hurry,
+			"from_station": sh.from_station,
+			"depart_tick": sh.depart_tick,
+			"arrive_tick": sh.arrive_tick,
+			"cargo": sh.cargo.duplicate(),
+			"grade_water": sh.grade_water,
+			"grade_carbon": sh.grade_carbon,
+			"fuel": sh.fuel,
+			"berth": sh.berth,
+		})
 	return {
 		"version": STATE_VERSION,
 		"rng": rng.get_state(),
@@ -1220,6 +1812,14 @@ func to_dict() -> Dictionary:
 		"sunlit": sunlit,
 		"produced": produced.duplicate(),
 		"unlocked": _sorted_keys(unlocked),
+		"station_id": station_id,
+		"site": site,
+		"outposts": outs,
+		"_next_station_id": _next_station_id,
+		"ships": shs,
+		"_next_ship_id": _next_ship_id,
+		"grade_water": grade_water,
+		"grade_carbon": grade_carbon,
 	}
 
 
@@ -1227,10 +1827,13 @@ func to_dict() -> Dictionary:
 ## orada ondalikli okunur), bu yuzden her alan acikca tamsayiya cevrilir.
 ## Surum tutmuyorsa ya da kayittaki bir modul tipi icerikte yoksa null doner:
 ## yarim kurulmus bir simulasyon sessizce yanlis oynar.
-static func from_dict(content_db: ContentDb, d: Dictionary) -> Sim:
+static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -> Sim:
 	if int(d.get("version", 0)) != STATE_VERSION:
 		return null
-	var s := Sim.new(content_db)
+	var site_id := String(d.get("site", ""))
+	if site_id != "" and (world == null or content_db.get_target(site_id) == null):
+		return null
+	var s := Sim.new(content_db, site_id, world)
 	s.rng.set_state(int(d.get("rng", s.rng.get_state())))
 	s.tick = int(d.get("tick", s.tick))
 	if d.has("modules"):
@@ -1295,6 +1898,45 @@ static func from_dict(content_db: ContentDb, d: Dictionary) -> Sim:
 	for sid in d.get("unlocked", []):
 		if content_db.get_supplier(String(sid)) != null:
 			s.unlocked[String(sid)] = true
+	s.station_id = int(d.get("station_id", s.station_id))
+	s.grade_water = int(d.get("grade_water", 0))
+	s.grade_carbon = int(d.get("grade_carbon", 0))
+	s._next_station_id = int(d.get("_next_station_id", s._next_station_id))
+	s._next_ship_id = int(d.get("_next_ship_id", s._next_ship_id))
+	for e in d.get("outposts", []):
+		var o := Sim.from_dict(content_db, e, s)
+		if o == null:
+			return null
+		s.outposts.append(o)
+	for e in d.get("ships", []):
+		var def_id := String(e.get("def_id", ""))
+		if content_db.get_ship(def_id) == null:
+			return null
+		var sh := Ship.new()
+		sh.id = int(e.get("id", 0))
+		sh.def_id = def_id
+		sh.state = int(e.get("state", ShipState.AWAITING))
+		sh.stall = int(e.get("stall", ShipStall.NONE))
+		sh.phase = int(e.get("phase", ShipPhase.LOAD))
+		sh.at = int(e.get("at", 0))
+		sh.slipway = int(e.get("slipway", 0))
+		sh.progress = int(e.get("progress", 0))
+		sh.target = String(e.get("target", ""))
+		sh.route = int(e.get("route", 0))
+		sh.deliver = _int_map(e.get("deliver", {}))
+		for rid in e.get("bring", []):
+			sh.bring.append(String(rid))
+		sh.fast = bool(e.get("fast", false))
+		sh.hurry = bool(e.get("hurry", false))
+		sh.from_station = int(e.get("from_station", 0))
+		sh.depart_tick = int(e.get("depart_tick", 0))
+		sh.arrive_tick = int(e.get("arrive_tick", 0))
+		sh.cargo = _int_map(e.get("cargo", {}))
+		sh.grade_water = int(e.get("grade_water", 0))
+		sh.grade_carbon = int(e.get("grade_carbon", 0))
+		sh.fuel = int(e.get("fuel", 0))
+		sh.berth = int(e.get("berth", 0))
+		s.ships.append(sh)
 	return s
 
 

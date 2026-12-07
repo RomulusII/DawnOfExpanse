@@ -23,6 +23,9 @@ class ProcessDef extends RefCounted:
 	## Cevrim tamamlaninca kasaya giren kredi. Yorungede uretileni yerinde
 	## satmanin karsiligi: kaynak stoktan cikar, para stoga girmez.
 	var credits_per_cycle: int = 0
+	## Rafineri (docs/10 §2.3): bu kaynagi girdiden alir ve TENORUNE gore su ile
+	## karbona ayirir; outputs bos kalir, cikti istasyonun tenorunden hesaplanir.
+	var refines: String = ""
 
 	func energy_per_tick() -> int:
 		return Fixed.div_ceil(energy_per_cycle, cycle_ticks)
@@ -77,6 +80,16 @@ class ModuleDef extends RefCounted:
 	## Romorkor bir arac, modul degil: tezgahta imal edilir. Tezgaha bitisik
 	## olmasi gerekmez — tezgahin var olmasi yeter, arac sonra yanasir.
 	var requires_module: String = ""
+	## B5 (docs/10 §2.1): kurulabilmesi icin DUNYADAKI herhangi bir istasyonda
+	## kurulu olmasi gereken modul. "X kurulunca Y kurulabilir".
+	var requires_anywhere: String = ""
+	## Kurulabildigi yerler: "leo" (Dunya yorungesi), "nea" (asteroit).
+	var sites: Array[String] = ["leo", "nea"]
+	## Asteroit istasyonunun koku (gemiyle gelir; Sim.outposts).
+	var outpost_root: bool = false
+
+	func allowed_at(site: String) -> bool:
+		return sites.has(site)
 
 	## Guc: surekli tuketim, gunes gorurken uretim, batarya.
 	var power_use: int = 0           ## Wh / tick (kurulu ve acikken daima)
@@ -153,6 +166,90 @@ class SupplierDef extends RefCounted:
 			return invest_credits
 		return invest_credits + (at_tick - opens_tick) / late_step_ticks * late_step_credits
 
+## Gemi modeli (data/ships.json, docs/10 §2.4). Serbest tasarimci yok; sabit modeller.
+class ShipDef extends RefCounted:
+	var id: String
+	var display_name: String
+	var short_name: String
+	var description: String = ""
+	var build_ticks: int = 0
+	var mass: int = 0
+	var drag_area: int = 0
+	var cost: Dictionary = {}
+	var fuel: String = ""            ## yaktigi kaynak
+	var fuel_capacity: int = 0       ## mili-kg
+	var fuel_per_kms: int = 0        ## 1 km/s icin mili-kg
+	var cargo_capacity: int = 0      ## payload birimi
+	var founds: String = ""          ## varinca kurdugu istasyonun kok modulu
+	var requires_anywhere: String = ""
+
+	## Verilen delta-v (m/s) icin gereken yakit.
+	func fuel_for(dv: int) -> int:
+		return Fixed.div_ceil(fuel_per_kms * dv, 1000)
+
+## Asteroit aday araliklari (scenario.json "nea").
+class NeaConfig extends RefCounted:
+	var count: int = 0
+	var dv_min: Array[int] = [0, 0]
+	var dv_span: Array[int] = [0, 0]
+	var period: Array[int] = [1, 1]
+	var transit_eco: Array[int] = [1, 1]
+	var water_permille: Array[int] = [0, 0]
+	var carbon_permille: Array[int] = [0, 0]
+	var green_div: int = 5
+	var fast_dv_extra: int = 0
+	var home_name: String = ""
+
+## Seed'den turetilen C-tipi aday (docs/10 §2.2). Takvim saf bir tick fonksiyonu.
+class NeaTarget extends RefCounted:
+	var id: String
+	var name: String
+	var water_permille: int = 0
+	var carbon_permille: int = 0
+	var dv_min: int = 0
+	var dv_span: int = 0
+	var period: int = 1
+	var phase: int = 0
+	var transit_eco: int = 0
+	var green_div: int = 5
+	var fast_dv_extra: int = 0
+
+	## Pencere merkezinden uzaklik (tick).
+	func _offset(at_tick: int) -> int:
+		var x := (at_tick + phase) % period
+		return mini(x, period - x)
+
+	## Ekonomik kalkisin delta-v'si (m/s): ucgen dalga.
+	func dv_at(at_tick: int) -> int:
+		return dv_min + dv_span * _offset(at_tick) * 2 / period
+
+	func fast_dv_at(at_tick: int) -> int:
+		return dv_at(at_tick) + fast_dv_extra
+
+	## Yesil pencerenin yari genisligi (tick).
+	func green_half() -> int:
+		return period / (2 * maxi(green_div, 1))
+
+	func is_green(at_tick: int) -> bool:
+		return _offset(at_tick) <= green_half()
+
+	## Yesil pencereye kalan tick (icindeyse 0).
+	func ticks_to_green(at_tick: int) -> int:
+		if is_green(at_tick):
+			return 0
+		var x := (at_tick + phase) % period
+		return period - green_half() - x
+
+	## Icindeyse pencerenin kapanmasina kalan tick; disindaysa 0.
+	func green_left(at_tick: int) -> int:
+		if not is_green(at_tick):
+			return 0
+		var x := (at_tick + phase) % period
+		return (green_half() - x) if x <= green_half() else (period - x + green_half())
+
+	func transit_fast() -> int:
+		return maxi(transit_eco / 2, 1)
+
 class Scenario extends RefCounted:
 	var id: String
 	var display_name: String
@@ -179,6 +276,55 @@ var supplier_order: Array[String] = []
 ## Insa faturalarinda kullanilan yapi tasi kaynaklari, gosterim sirasinda.
 var block_order: Array[String] = []
 var scenario: Scenario = Scenario.new()
+var ships: Dictionary = {}           ## id -> ShipDef
+var ship_order: Array[String] = []
+var nea: NeaConfig = NeaConfig.new()
+var _nea_targets: Array = []
+
+
+func get_ship(id: String) -> ShipDef:
+	return ships.get(id, null)
+
+
+## Asteroit istasyonunun kok modulu.
+func outpost_root_id() -> String:
+	for mid in module_order:
+		if modules[mid].outpost_root:
+			return mid
+	return ""
+
+
+## Seed'den turetilen adaylar (docs/10 §2.2). Turetilmis veridir, kayda girmez:
+## ayni seed hep ayni adaylari verir. Sim'in RNG akisina dokunmamak icin ayri
+## bir DetRng kullanilir.
+func nea_targets() -> Array:
+	if not _nea_targets.is_empty() or nea.count <= 0:
+		return _nea_targets
+	var rng := DetRng.new(scenario.seed_value * 31 + 7)
+	const LETTERS := "ABCDEFGHJKLMNOPQRSTUVWXY"
+	for i in nea.count:
+		var t := NeaTarget.new()
+		t.id = "nea%d" % (i + 1)
+		t.name = "2026 %s%s%d" % [LETTERS[rng.next_range(0, LETTERS.length() - 1)],
+			LETTERS[rng.next_range(0, LETTERS.length() - 1)], rng.next_range(1, 99)]
+		t.dv_min = rng.next_range(nea.dv_min[0], nea.dv_min[1]) / 100 * 100
+		t.dv_span = rng.next_range(nea.dv_span[0], nea.dv_span[1]) / 100 * 100
+		t.period = rng.next_range(nea.period[0], nea.period[1]) / 60 * 60
+		t.phase = rng.next_range(0, t.period - 1)
+		t.transit_eco = rng.next_range(nea.transit_eco[0], nea.transit_eco[1]) / 60 * 60
+		t.water_permille = rng.next_range(nea.water_permille[0], nea.water_permille[1])
+		t.carbon_permille = rng.next_range(nea.carbon_permille[0], nea.carbon_permille[1])
+		t.green_div = nea.green_div
+		t.fast_dv_extra = nea.fast_dv_extra
+		_nea_targets.append(t)
+	return _nea_targets
+
+
+func get_target(id: String) -> NeaTarget:
+	for t in nea_targets():
+		if t.id == id:
+			return t
+	return null
 
 
 func get_supplier(id: String) -> SupplierDef:
@@ -286,6 +432,13 @@ func validate() -> Array[String]:
 			roots += 1
 		if m.requires_module != "" and not modules.has(m.requires_module):
 			errors.append("%s: tanimsiz on kosul modulu '%s'" % [mid, m.requires_module])
+		if m.requires_anywhere != "" and not modules.has(m.requires_anywhere):
+			errors.append("%s: tanimsiz on kosul modulu '%s'" % [mid, m.requires_anywhere])
+		for site in m.sites:
+			if site != "leo" and site != "nea":
+				errors.append("%s: gecersiz yer '%s'" % [mid, site])
+		if m.outpost_root and (m.is_root or not m.allowed_at("nea")):
+			errors.append("%s: asteroit koku asteroitte kurulmali ve Safak'in koku olmamali" % mid)
 		if m.build_ticks < 0:
 			errors.append("%s: build_ticks negatif olamaz" % mid)
 		if m.mass <= 0:
@@ -316,6 +469,9 @@ func validate() -> Array[String]:
 			for rid in p.outputs.keys():
 				if not resources.has(rid):
 					errors.append("%s: tanimsiz cikti kaynagi '%s'" % [mid, rid])
+			if p.refines != "" and (not p.inputs.has(p.refines) or not resources.has("water") \
+					or not resources.has("carbon")):
+				errors.append("%s: rafineri girdisi '%s' tanimsiz" % [mid, p.refines])
 	if roots != 1:
 		errors.append("tam olarak bir kok modul gerekir, %d bulundu" % roots)
 	if scenario.reference_mass <= 0:
@@ -326,6 +482,27 @@ func validate() -> Array[String]:
 	for rid in scenario.start_store.keys():
 		if not resources.has(rid):
 			errors.append("senaryo: tanimsiz baslangic kaynagi '%s'" % rid)
+	for sid in ship_order:
+		var sh: ShipDef = ships[sid]
+		if not resources.has(sh.fuel):
+			errors.append("gemi %s: tanimsiz yakit '%s'" % [sid, sh.fuel])
+		if sh.fuel_capacity <= 0 or sh.fuel_per_kms <= 0 or sh.mass <= 0:
+			errors.append("gemi %s: yakit, tuketim ve kutle pozitif olmali" % sid)
+		if sh.founds != "" and (not modules.has(sh.founds) or not modules[sh.founds].outpost_root):
+			errors.append("gemi %s: '%s' bir asteroit koku degil" % [sid, sh.founds])
+		if sh.requires_anywhere != "" and not modules.has(sh.requires_anywhere):
+			errors.append("gemi %s: tanimsiz on kosul '%s'" % [sid, sh.requires_anywhere])
+		for rid in sh.cost.keys():
+			if not block_order.has(rid):
+				errors.append("gemi %s: '%s' yapi tasi degil" % [sid, rid])
+	if nea.count > 0:
+		for pair in [nea.dv_min, nea.dv_span, nea.period, nea.transit_eco, nea.water_permille, nea.carbon_permille]:
+			if pair.size() != 2 or pair[0] > pair[1] or pair[0] < 0:
+				errors.append("senaryo nea: aralik [alt, ust] olmali: %s" % str(pair))
+		if nea.period[0] < 60:
+			errors.append("senaryo nea: periyot en az 60 tick olmali")
+		if nea.water_permille[1] + nea.carbon_permille[1] > 1000:
+			errors.append("senaryo nea: su + karbon binde 1000'i asamaz")
 	if supplier_order.is_empty():
 		errors.append("en az bir tedarikci gerekir")
 	for sid in supplier_order:

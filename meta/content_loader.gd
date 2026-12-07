@@ -22,8 +22,9 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	var res_doc: Variant = _read_json(data_dir + "resources.json")
 	var mod_doc: Variant = _read_json(data_dir + "modules.json")
 	var scen_doc: Variant = _read_json(data_dir + "scenario.json")
+	var ship_doc: Variant = _read_json(data_dir + "ships.json")
 	content_hash = _hashing.finish().hex_encode()
-	if res_doc == null or mod_doc == null or scen_doc == null:
+	if res_doc == null or mod_doc == null or scen_doc == null or ship_doc == null:
 		return db
 
 	for entry in res_doc.get("resources", []):
@@ -62,6 +63,12 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.berths = int(entry.get("berths", 0))
 		m.needs_berth = bool(entry.get("needs_berth", false))
 		m.requires_module = String(entry.get("requires_module", ""))
+		m.requires_anywhere = String(entry.get("requires_anywhere", ""))
+		if entry.has("sites"):
+			m.sites.clear()
+			for site in entry["sites"]:
+				m.sites.append(String(site))
+		m.outpost_root = bool(entry.get("outpost_root", false))
 		m.power_use = int(entry.get("power_use", 0))
 		m.power_solar = int(entry.get("power_solar", 0))
 		m.battery_capacity = int(entry.get("battery_capacity", 0))
@@ -83,6 +90,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 			p.energy_per_cycle = int(p_doc.get("energy_per_cycle", 0))
 			p.heat_per_tick = int(p_doc.get("heat_per_tick", 0))
 			p.credits_per_cycle = int(p_doc.get("credits_per_cycle", 0))
+			p.refines = String(p_doc.get("refines", ""))
 			m.process = p
 		if m.id == "":
 			errors.append("modules.json: id'siz kayit")
@@ -124,6 +132,42 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	s.start_store = _int_map(scen_doc.get("start_store", {}))
 	db.scenario = s
 
+	var nea_doc: Dictionary = scen_doc.get("nea", {})
+	var nc := ContentDb.NeaConfig.new()
+	nc.count = int(nea_doc.get("count", 0))
+	nc.dv_min = _int_pair(nea_doc.get("dv_min", [0, 0]))
+	nc.dv_span = _int_pair(nea_doc.get("dv_span", [0, 0]))
+	nc.period = _int_pair(nea_doc.get("period", [60, 60]))
+	nc.transit_eco = _int_pair(nea_doc.get("transit_eco", [1, 1]))
+	nc.water_permille = _int_pair(nea_doc.get("water_permille", [0, 0]))
+	nc.carbon_permille = _int_pair(nea_doc.get("carbon_permille", [0, 0]))
+	nc.green_div = int(nea_doc.get("green_div", 5))
+	nc.fast_dv_extra = int(nea_doc.get("fast_dv_extra", 0))
+	nc.home_name = String(nea_doc.get("home_name", s.station_name))
+	db.nea = nc
+
+	for entry in ship_doc.get("ships", []):
+		var sh := ContentDb.ShipDef.new()
+		sh.id = String(entry.get("id", ""))
+		sh.display_name = String(entry.get("display_name", sh.id))
+		sh.short_name = String(entry.get("short_name", sh.display_name))
+		sh.description = String(entry.get("description", ""))
+		sh.build_ticks = int(entry.get("build_ticks", 0))
+		sh.mass = int(entry.get("mass", 0))
+		sh.drag_area = int(entry.get("drag_area", 0))
+		sh.cost = _int_map(entry.get("cost", {}))
+		sh.fuel = String(entry.get("fuel", ""))
+		sh.fuel_capacity = int(entry.get("fuel_capacity", 0))
+		sh.fuel_per_kms = int(entry.get("fuel_per_kms", 0))
+		sh.cargo_capacity = int(entry.get("cargo_capacity", 0))
+		sh.founds = String(entry.get("founds", ""))
+		sh.requires_anywhere = String(entry.get("requires_anywhere", ""))
+		if sh.id == "":
+			errors.append("ships.json: id'siz kayit")
+			continue
+		db.ships[sh.id] = sh
+		db.ship_order.append(sh.id)
+
 	errors.append_array(db.validate())
 	return db
 
@@ -135,6 +179,14 @@ func _int_map(raw: Variant) -> Dictionary:
 	if raw is Dictionary:
 		for k in raw.keys():
 			out[String(k)] = int(raw[k])
+	return out
+
+
+func _int_pair(raw: Variant) -> Array[int]:
+	var out: Array[int] = []
+	if raw is Array:
+		for v in raw:
+			out.append(int(v))
 	return out
 
 

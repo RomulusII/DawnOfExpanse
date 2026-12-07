@@ -69,8 +69,8 @@ func _test_coverage(db: ContentDb) -> void:
 	gte(_script_vars(sim).size(), 25, "Sim degiskenleri okunamadi")    # A1: zafer sayaclari kalkti (30 -> 28)
 	gte(_script_vars(sim.modules[0]).size(), 12, "StationModule degiskenleri okunamadi")
 	for name in _script_vars(sim):
-		if name == "content":
-			continue    # icerik kayda girmez, yukleyen verir
+		if name == "content" or name == "_world":
+			continue    # icerik ve alt istasyonun dunyasi kayda girmez, yukleyen verir
 		check(state.has(name), "Sim.%s kayda (to_dict) girmiyor" % name)
 
 	# Ic siniflar: bir modul ve bir siparis kayitta temsil edilmeli.
@@ -82,6 +82,13 @@ func _test_coverage(db: ContentDb) -> void:
 			check(with_order["orders"][0].has(name), "Order.%s kayda girmiyor" % name)
 	for name in _script_vars(sim.modules[0]):
 		check(state["modules"][0].has(name), "StationModule.%s kayda girmiyor" % name)
+	# Gemi (docs/10): kizakta bir gemi kayitta temsil edilmeli.
+	var sh := Sim.Ship.new()
+	sh.def_id = db.ship_order[0]
+	sim.ships.append(sh)
+	var with_ship := sim.to_dict()
+	for name in _script_vars(sh):
+		check(with_ship["ships"][0].has(name), "Ship.%s kayda girmiyor" % name)
 	stage_done("kapsam")
 
 
