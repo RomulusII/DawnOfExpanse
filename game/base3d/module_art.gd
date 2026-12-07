@@ -82,6 +82,8 @@ static func _build_materials() -> void:
 	_mats["bell"] = _std(Color(0.29, 0.27, 0.27), 0.35, 0.9)
 	_mats["dish"] = _std(Color(0.94, 0.94, 0.92), 0.45, 0.1)
 	_mats["blue"] = _std(Color(0.18, 0.44, 0.84), 0.5, 0.0)
+	# Siginagin regolit torbalari: mat, toz rengi, dokuma dokulu.
+	_mats["regolith"] = _std(Color(0.5, 0.45, 0.4), 0.97, 0.0, _fabric_tex(), Vector3(6, 3, 1))
 	_mats["red"] = _glow(Color(1.0, 0.23, 0.19))
 	_mats["green"] = _glow(Color(0.2, 1.0, 0.42))
 	_mats["lamp"] = _glow(Color(1.0, 0.95, 0.78))
@@ -335,11 +337,10 @@ static func mesh_for(def_id: String) -> ArrayMesh:
 			"methane_plant": _propellant_plant(k)
 			"composite_shop": _assembler(k)
 			"carbon_export": _o2_transfer(k)
-			# Isgucu (docs/12): basincli govdeler kontrol/dok agini, robot
-			# istasyonu montaj tezgahini kullanir.
-			"habitat": _control(k)
-			"shelter": _docking(k)
-			"robot_station": _assembler(k)
+			# Isgucu (docs/12)
+			"habitat": _habitat(k)
+			"shelter": _shelter(k)
+			"robot_station": _robot_station(k)
 			_: _generic(k)
 		_meshes[def_id] = k.commit()
 	return _meshes[def_id]
@@ -666,6 +667,104 @@ static func _assembler(k: Kit) -> void:
 	k.add(_cyl(0.25, 0.5, 12), "dark", wr)
 	for c in cs:
 		k.add(_box(Vector3(0.3, 0.2, 0.3)), "lamp", Vector3(c.x, y1 + 0.2, c.y))
+
+
+## Yasam birimi: sisirilebilir kumas govde (BEAM/B330 benzeri), celik perde
+## halkalari, yanlarda kapaklar. Pencerelerden sicak isik: icerde insan var.
+static func _habitat(k: Kit) -> void:
+	k.add(_cyl(2.4, 4.0, 32), "fabric", Vector3(0, AXIS, 0), _HZ)
+	for s in [-1.0, 1.0]:
+		k.add(_sphere(2.4, 28, true), "fabric", Vector3(0, AXIS, s * 2.0), Vector3(s * PI / 2, 0, 0))
+		k.add(_torus(2.42, 0.13, 32), "steel", Vector3(0, AXIS, s * 2.0), Vector3(PI / 2, 0, 0))
+		k.add(_cyl(1.0, 1.4, 20), "hull", Vector3(s * 2.8, AXIS, 0), _HX)
+		k.add(_torus(1.05, 0.12), "steel", Vector3(s * 3.45, AXIS, 0), Vector3(0, 0, PI / 2))
+		# Uc kapaklari: dok/baglanti tuneli buraya oturur.
+		k.add(_cyl(0.9, 0.5, 20), "hull", Vector3(0, AXIS, s * 4.3), _HZ)
+		k.add(_torus(1.0, 0.11), "steel", Vector3(0, AXIS, s * 4.55), Vector3(PI / 2, 0, 0))
+	# MMOD kayislari: kumasi saran ince seritler.
+	for z in [-1.0, 0.0, 1.0]:
+		k.add(_torus(2.41, 0.04, 32), "back", Vector3(0, AXIS, z), Vector3(PI / 2, 0, 0))
+	# Pencere sirasi: koyu cam, ortasinda yasam isigi.
+	for z in [-1.3, 0.0, 1.3]:
+		var pos := Vector3(0.9, AXIS + 2.2, z)
+		var tilt := Vector3(0, 0, -0.4)
+		k.add(_cyl(0.34, 0.12, 16), "win", pos, tilt)
+		k.add(_cyl(0.2, 0.14, 12), "lamp", pos, tilt)
+	# Yasam destek radyatoru ve durum lambasi.
+	k.truss(Vector3(-1.4, AXIS + 1.9, 0), Vector3(-1.4, AXIS + 3.6, 0), 0.4, 0.05)
+	k.add(_box(Vector3(0.05, 1.4, 3.2)), "rad", Vector3(-1.4, AXIS + 4.1, 0))
+	k.add(_sphere(0.09, 8), "green", Vector3(2.0, AXIS + 1.4, 0))
+
+
+## Radyasyon siginagi: kalin regolit torbalariyla ortulu alcak kubbe; dort yone
+## kapakli giris tuneli. Kubbe asteroitten kazilan toprakla kaplanir (docs/12 W12).
+static func _shelter(k: Kit) -> void:
+	k.add(_cyl(3.3, 0.9, 32), "regolith", Vector3(0, AXIS - 1.55, 0))
+	k.add(_sphere(3.2, 28, true), "regolith", Vector3(0, AXIS - 1.1, 0))
+	# Torba siralari: kubbeyi kademe kademe saran kalin halkalar.
+	k.add(_torus(3.15, 0.42, 32), "regolith", Vector3(0, AXIS - 0.95, 0))
+	k.add(_torus(2.5, 0.34, 28), "regolith", Vector3(0, AXIS + 0.95, 0))
+	for i in 4:
+		var dir := Vector3(1, 0, 0).rotated(Vector3.UP, i * PI / 2)
+		var basis := Basis(Vector3.UP, i * PI / 2) * Basis.from_euler(_HX)
+		# Giris tuneli de torbayla ortulu; yalnizca kapak ucu acikta.
+		k.add(_cyl(1.35, 1.6, 20), "regolith", Vector3(0, AXIS, 0) + dir * 3.3, Vector3.ZERO, basis)
+		k.add(_cyl(1.0, 0.6, 20), "hull", Vector3(0, AXIS, 0) + dir * 4.3, Vector3.ZERO, basis)
+		k.add(_torus(1.05, 0.12), "steel", Vector3(0, AXIS, 0) + dir * 4.55, Vector3.ZERO,
+			Basis(Vector3.UP, i * PI / 2) * Basis.from_euler(Vector3(0, 0, PI / 2)))
+		k.add(_sphere(0.08, 8), "lamp", Vector3(0, AXIS + 1.25, 0) + dir * 4.2)
+	# Dozimetre diregi ve uyari lambasi.
+	k.add(_cyl(0.08, 1.6, 8), "steel", Vector3(0, AXIS + 2.9, 0))
+	k.add(_box(Vector3(0.5, 0.35, 0.5)), "dark", Vector3(0, AXIS + 3.8, 0))
+	k.add(_sphere(0.1, 8), "red", Vector3(0, AXIS + 4.1, 0))
+
+
+## Kucuk bakim robotu: govde, gorus lambasi, sirtinda batarya, dort bacak.
+static func _mini_robot(k: Kit, at: Vector3, yaw: float) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	k.add(_sphere(0.45, 14), "hull", at + Vector3(0, 0.75, 0))
+	k.add(_box(Vector3(0.5, 0.32, 0.36)), "gold", at + b * Vector3(0, 1.05, 0.3), Vector3.ZERO, b)
+	k.add(_sphere(0.1, 8), "lamp", at + b * Vector3(0, 0.85, -0.42))
+	for i in 4:
+		var d := b * Vector3(1, 0, 0).rotated(Vector3.UP, PI / 4 + i * PI / 2)
+		var knee := at + d * 0.65 + Vector3(0, 0.95, 0)
+		k.beam(at + Vector3(0, 0.7, 0) + d * 0.3, knee, 0.08, "steel")
+		k.beam(knee, at + d * 0.85 + Vector3(0, 0.1, 0), 0.07, "steel")
+
+
+## Robot istasyonu: palet uzerinde imalat blogu ve kolu, koselerde sarj
+## besikleri; uc besikte robot bekler, biri bos (robot gorevde).
+static func _robot_station(k: Kit) -> void:
+	var y0 := AXIS - 1.6
+	k.add(_box(Vector3(7.6, 0.3, 7.6)), "truss", Vector3(0, y0, 0))
+	k.add(_box(Vector3(3.2, 2.6, 3.2)), "hull", Vector3(0, y0 + 1.45, 0))
+	k.add(_box(Vector3(3.3, 0.25, 3.3)), "steel", Vector3(0, y0 + 2.8, 0))
+	# On yuzdeki cikis kapisi ve isigi.
+	k.add(_box(Vector3(1.6, 1.4, 0.1)), "dark", Vector3(0, y0 + 1.0, 1.62))
+	k.add(_box(Vector3(1.6, 0.08, 0.12)), "lamp", Vector3(0, y0 + 1.8, 1.64))
+	# Imalat kolu.
+	var sh := Vector3(-0.8, y0 + 3.1, -0.8)
+	var el := Vector3(-0.2, y0 + 4.6, 0.6)
+	var wr := Vector3(0.9, y0 + 3.7, 1.2)
+	k.add(_sphere(0.3, 12), "steel", sh)
+	k.beam(sh, el, 0.24, "hull")
+	k.add(_sphere(0.26, 12), "steel", el)
+	k.beam(el, wr, 0.2, "hull")
+	k.add(_cyl(0.2, 0.4, 12), "dark", wr)
+	var corners := [Vector2(-2.7, -2.7), Vector2(2.7, -2.7), Vector2(2.7, 2.7), Vector2(-2.7, 2.7)]
+	for i in 4:
+		var c: Vector2 = corners[i]
+		var base := Vector3(c.x, y0 + 0.15, c.y)
+		k.add(_cyl(0.85, 0.25, 20), "dark", base + Vector3(0, 0.12, 0))
+		k.add(_torus(0.85, 0.05, 20), "green" if i == 1 else "steel", base + Vector3(0, 0.26, 0))
+		# Sarj diregi.
+		var post := base + Vector3(c.x, 0, c.y).normalized() * 0.95
+		k.add(_cyl(0.1, 1.6, 8), "steel", post + Vector3(0, 0.8, 0))
+		k.add(_box(Vector3(0.3, 0.3, 0.3)), "dark", post + Vector3(0, 1.6, 0))
+		if i != 1:
+			_mini_robot(k, base + Vector3(0, 0.25, 0), atan2(c.x, c.y))
+	k.add(_cyl(0.07, 2.0, 8), "steel", Vector3(1.2, y0 + 3.9, -1.2))
+	k.add(_cyl(0.55, 0.08, 16, 0.2), "dish", Vector3(1.2, y0 + 5.0, -1.2), Vector3(0.5, 0, 0))
 
 
 ## Insaat kizagi: alcak bir taban cercevesi, dort koseden yukselen kenetleme
