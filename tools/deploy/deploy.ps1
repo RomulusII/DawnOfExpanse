@@ -59,7 +59,11 @@ $commit = (git rev-parse --short HEAD).Trim()
 $subject = (git log -1 --format=%s).Trim()
 if ($subject.Length -gt 70) { $subject = $subject.Substring(0, 70) + '...' }
 if ($dirty) { $commit = "$commit+dirty" }
+# Surum elle (project.godot), build numarasi commit sayisi (meta/build_info.gd).
+$version = (Select-String -Path "$root\project.godot" -Pattern '^config/version="(.+)"').Matches[0].Groups[1].Value
+$build = [int](git rev-list --count HEAD)
 Write-Host "$branch $commit $subject"
+Write-Host "surum $version build $build"
 
 # --- tests
 if ($Test) {
@@ -77,14 +81,19 @@ $out = Join-Path $root 'build\web'
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item -ItemType Directory $out | Out-Null
 $exportStart = Get-Date
+# Oyun build kimligini res://build_info.json'dan okur; yalnizca export icin yazilir.
+$buildInfo = Join-Path $root 'build_info.json'
+Set-Content $buildInfo ('{"build": ' + $build + ', "commit": "' + $commit + '", "date": "' + (Get-Date -Format 'yyyy-MM-dd') + '"}') -Encoding ASCII
 & $godot --headless --path $root --export-release 'Web' "$out\index.html" | Out-Host
-Check 'godot export'
+$exportCode = $LASTEXITCODE
+Remove-Item $buildInfo -ErrorAction SilentlyContinue
+if ($exportCode -ne 0) { Fail "godot export (cikis kodu $exportCode)" }
 # Godot can report an error and still return 0; the export must have written these just now.
 foreach ($f in 'index.html', 'index.js', 'index.wasm', 'index.pck') {
   $item = Get-Item "$out\$f" -ErrorAction SilentlyContinue
   if (-not $item -or $item.LastWriteTime -lt $exportStart.AddSeconds(-2)) { Fail "export $f yazmadi (eski build dagitilmaz)" }
 }
-Set-Content "$out\version.txt" "commit=$commit`r`nsubject=$subject`r`nbuilt=$(Get-Date -Format s)" -Encoding ASCII
+Set-Content "$out\version.txt" "version=$version`r`nbuild=$build`r`ncommit=$commit`r`nsubject=$subject`r`nbuilt=$(Get-Date -Format s)" -Encoding ASCII
 
 # --- package
 Step 'Paketleniyor'

@@ -72,6 +72,18 @@ GODOT="$GODOT" tools/build_web.sh
 python -m http.server 8060 --directory build/web   # yerelde dene: http://localhost:8060
 ```
 
+### Sürüm ve build numarası
+
+Ana menünün altında görünür, ör. `Sürüm 0.1.0 · build 35 (81b7538) · 2026-12-07`.
+
+- **Sürüm** `MAJOR.MINOR.PATCH`, `project.godot` içinde `config/version`, **elle**
+  artırılır. 1.0'a kadar MAJOR 0 kalır. MINOR: oyuncunun göreceği yeni özellik ya da
+  yol haritası adımı. PATCH: yalnızca düzeltme ve denge.
+- **Build** = `git rev-list --count HEAD` (main'deki commit sayısı) + kısa commit kimliği.
+  Kendiliğinden artar. `deploy.bat` ve `tools/build_web.sh` bunu export'tan hemen önce
+  `build_info.json`'a yazar (git'e girmez); geliştirme ortamında doğrudan git'ten
+  okunur ve satırın sonunda `geliştirme` yazar. Ayrıntı: `meta/build_info.gd`.
+
 Ekran görüntüsü (`dolu` referans üssü kurar, `tasarim` tasarım modunu, `golge` gölge evresini gösterir):
 
 ```bash

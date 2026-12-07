@@ -5,6 +5,8 @@ export.cfg
 *.translation
 
 # Derlenmis / disa aktarilmis
+# export oncesi yazilan build kimligi (meta/build_info.gd)
+build_info.json
 build/
 dist/
 *.tmp

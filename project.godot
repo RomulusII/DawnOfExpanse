@@ -6,6 +6,8 @@ config_version=5
 [application]
 
 config/name="Dawn of Expanse"
+; Surum: MAJOR.MINOR.PATCH, elle artirilir. Build numarasi git'ten gelir (meta/build_info.gd).
+config/version="0.1.0"
 config/description="Deterministik tedarik zinciri optimizasyon bulmacasi — 3D yorunge ussu."
 run/main_scene="res://game/main.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")

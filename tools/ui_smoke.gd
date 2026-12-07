@@ -73,6 +73,9 @@ func _check_palette() -> void:
 func _check_main_menu() -> void:
 	_check(main._main_menu.visible, "acilista ana menu acik degil")
 	_check(not main._continue_button.visible, "kosu yokken Devam et gorunuyor")
+	var version := String(ProjectSettings.get_setting("application/config/version", ""))
+	_check(version != "" and main._version_label.text.begins_with("Sürüm " + version),
+		"ana menude surum yazmiyor: '%s'" % main._version_label.text)
 	main._on_new_game_pressed()
 	_check(not main._main_menu.visible and not main._confirm.visible, "Yeni oyun menuyu kapatmadi")
 	main._on_speed_selected(2)
