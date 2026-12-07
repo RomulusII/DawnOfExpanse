@@ -208,6 +208,10 @@ var _order_row: Control
 ## istasyondan okunur, istasyona ozgu eylemler "station" anahtari alir.
 var _focus := 0
 var _inspect_key := ""
+## Gemi animasyonu icin izlenen siparisler: id -> { "kind", "shown" }.
+## "shown": gemisi gosterildi mi. Ilk esitleme sessizdir (yukleme/acilis).
+var _ship_watch: Dictionary = {}
+var _ship_watch_ready := false
 
 
 func _ready() -> void:
@@ -255,6 +259,7 @@ func _new_run() -> void:
 	_held_fraction = 0.0
 	_layout_key = ""
 	_announced.clear()
+	_reset_ship_watch()
 	_map_key = ""
 	_map_extra_sig = ""
 	_focus = 0
@@ -1073,6 +1078,7 @@ func _set_focus(id: int) -> void:
 		return
 	_focus = id
 	_close_inspector()
+	_reset_ship_watch()
 	view.set_site(st().site_kind())
 	view.focus_on(Vector2i.ZERO)
 	_title.text = _station_name(id)
@@ -1098,7 +1104,7 @@ func _sync_view(force := false) -> void:
 	var entries := _layout_entries()
 	var parts: Array[String] = []
 	for e in entries:
-		parts.append("%s@%d,%d:%d" % [e["def"], e["x"], e["y"], e["look"]])
+		parts.append("%s@%d,%d:%d:%.2f" % [e["def"], e["x"], e["y"], e["look"], float(e.get("yaw", 0.0))])
 	var key := str(_focus) + "/" + "|".join(parts) + ("#d" if design else "")
 	if design:
 		key += "#" + _tool + "#" + str(_ops.size()) + "#" + str(_undo.size())
@@ -1109,6 +1115,57 @@ func _sync_view(force := false) -> void:
 		view.set_valid_cells(_valid_cells() if design else [])
 	view.set_sunlit(st().sunlit)
 	view.set_ground_track(sim.tick + _tick_fraction())
+	_sync_ships()
+
+
+## Siparis gemileri (yalnizca gorsel). Sim kargoyu cogu zaman ayni tick'te
+## yanastirip bosaltir ve siler; bu yuzden "yolda iken gorulup sonra kaybolan"
+## siparis de inmis sayilir. Dokta bekleyen (kilitli) kargonun gemisi kalkmaz.
+## Ekrandaki istasyonun siparisleri izlenir; odak degisince izleme sifirlanir.
+func _sync_ships() -> void:
+	var now := {}
+	var busy := {}
+	for o in st().orders:
+		var w: Dictionary = _ship_watch.get(o.id, {})
+		if w.is_empty():
+			w = { "kind": _ship_kind(o), "shown": false }
+		if o.state == Sim.OrderState.BERTHED:
+			busy[o.berth_module] = true
+			if not w["shown"]:
+				w["shown"] = true
+				if _ship_watch_ready:
+					view.ship_arrive(o.berth_module, w["kind"])
+				else:
+					view.ship_docked(o.berth_module, w["kind"])
+		now[o.id] = w
+	if _ship_watch_ready:
+		for id in _ship_watch.keys():
+			var gone: Dictionary = _ship_watch[id]
+			if not now.has(id) and not gone["shown"]:
+				view.ship_arrive(0, gone["kind"])
+	_ship_watch = now
+	_ship_watch_ready = true
+	view.set_busy_berths(busy)
+	# Gemiler oyun hizina gore hizlanir ama asiri degil; duraklatinca durur.
+	var rate: int = TICK_RATES[_speed]
+	view.set_ship_time_scale(0.0 if rate == 0 else minf(sqrt(float(rate) / TICK_RATES[1]), 4.0))
+
+
+## Siparis gemisi izlemesini bastan alir (yeni kosu, yukleme, istasyon degisimi):
+## siradaki esitleme sessizdir, zaten dokta olan kargo animasyonsuz gosterilir.
+func _reset_ship_watch() -> void:
+	_ship_watch.clear()
+	_ship_watch_ready = false
+	if view != null:
+		view.clear_ships()
+
+
+## Yalnizca su / yakit tasiyan siparis tankerle, digerleri kargo gemisiyle gelir.
+func _ship_kind(o: Sim.Order) -> String:
+	for rid in o.items.keys():
+		if rid != "water" and rid != "propellant":
+			return "cargo"
+	return "tanker"
 
 
 func _layout_entries() -> Array:
@@ -1131,7 +1188,27 @@ func _layout_entries() -> Array:
 
 
 func _entry(m: Sim.StationModule, look: int) -> Dictionary:
-	return { "id": m.id, "def": m.def_id, "x": m.x, "y": m.y, "look": look }
+	var e := { "id": m.id, "def": m.def_id, "x": m.x, "y": m.y, "look": look }
+	if content.get_module(m.def_id).berths > 0:
+		# Dokun agzi bos bir yana bakar: gemi oradan yanasir.
+		e["port"] = true
+		e["yaw"] = _port_yaw(m)
+	return e
+
+
+const _PORT_YAW := { "n": 0.0, "e": -PI / 2, "w": PI / 2, "s": PI }
+
+## Dokun agzinin donusu: once kuzey (varsayilan gorunum), sonra dogu, bati,
+## guney. Tasarimda taslagin, izlemede kurulu usun bos yanlarina bakilir.
+func _port_yaw(m: Sim.StationModule) -> float:
+	var src: Sim = st()
+	if design and _draft != null and _dst().get_module(m.id) != null:
+		src = _dst()
+	var free := src.free_ports(m.id)
+	for dir in ["n", "e", "w", "s"]:
+		if free.has(dir):
+			return _PORT_YAW[dir]
+	return 0.0
 
 
 func _on_camera_turned(yaw: float) -> void:

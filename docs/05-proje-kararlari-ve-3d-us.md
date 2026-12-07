@@ -55,6 +55,7 @@ denemek için `Sim.clone()`, ve port kuralları yerine bitişiklik kuralı (`pla
 game/main.gd                  sahne kökü: sim döngüsü, HUD, tedarik, tasarım modu
 game/base3d/base_view.gd      Dünya, ışık, kamera, girdi, modül/bağlantı çizimi
 game/base3d/module_art.gd     prosedürel modül ağları + malzemeler (önbellekli)
+game/base3d/ship_traffic.gd   sipariş gemileri: geliş, yanaşma, bekleme, ayrılış (yalnızca görsel)
 game/base3d/earth_backdrop.gdshader   400 km aşağıda Dünya, atmosfer, yıldızlar
 game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
 ```
@@ -69,10 +70,21 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   replay'e hiçbir şey yazmaz. Simülasyon tasarım modunda da işler (oyuncu isterse
   duraklatır).
 - **Modül görünümleri.** Sim modülü → donanım karşılığı: Kontrol (bağlantı düğümü),
-  Docking (yanaşık kargo aracıyla), Omurga (kafes düğüm), Ambar (dış kargo taşıyıcı),
+  Docking (boş kenetlenme ağzı; gemiyi `ship_traffic.gd` getirir), Omurga (kafes düğüm), Ambar (dış kargo taşıyıcı),
   Panel (güneşe dönük kanatlar), Batarya (ORU dizisi), Radyatör, Su/Gaz/Kriyo tankı,
   Elektroliz, Yakıt İşleme, Tahliye, O₂ Transfer, İtici, İkmal Kolu, Römorkör, Montaj.
   `data/modules.json` içine `pressurized` alanı eklendi (tünel mi kafes mi). *(2026-12-06: yerini `class` aldı; basınç sınıftan türetilir, bkz. docs/08.)*
+- **Sipariş gemileri** (2026-12-07). Sipariş indiğinde dokta bir gemi belirir: uzaktan,
+  yandan ve yukarıdan gelir, yavaşlayarak dok ekseni üzerindeki bekleme noktasına
+  oturur, RCS ile hizalanır, son yaklaşmada hızı neredeyse sıfıra inerek kenetlenir,
+  en az 4 sn bekler, geri çekilir, döner ve ana motorla uzaklaşır. Su/yakıt siparişi
+  gümüş **tanker**, diğerleri turuncu **kargo** gemisiyle gelir. Tamamen görseldir:
+  sim kargoyu çoğu zaman tek tick'te yanaştırıp boşaltır; `main.gd` yolda gördüğü
+  siparişin inişini yakalayıp gemiyi başlatır. **Liman kilitliyken** (kargo dokta
+  bekliyor) gemi ayrılmaz; iade ya da boşaltma sonrası kalkar. Bir dokta en fazla iki
+  gemi sıra bekler (hızlı oyunda yığılmasın). Gemi hızı oyun hızıyla (√, en çok 4×)
+  ölçeklenir, duraklatınca durur. Dok modülü ağzını **boş bir yana** çevirir (önce
+  kuzey). Kare kare kontrol: `tools/ship_shots.gd`.
 - **İnşaattaki modül** (malzeme bekliyor / inşa ediliyor) yarı saydam mavi hayalet
   olarak çizilir; bittiğinde gerçek görünüme geçer.
 - **Gölge evresi:** simülasyon gölgeye girince güneş ışığı yumuşakça söner, Dünya'nın
