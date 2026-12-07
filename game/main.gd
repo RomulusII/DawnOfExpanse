@@ -167,6 +167,7 @@ var _menu_counts: Dictionary = {}         ## modul id -> menu satirindaki sayi e
 var _speed_before_design := 0        ## tasarimdan cikinca geri gelen hiz
 
 var _main_menu: Control
+var _version_label: Label            ## ana menude surum + build (meta/build_info.gd)
 var _continue_button: Button
 var _continue_info: Label
 
@@ -528,6 +529,13 @@ func _build_main_menu() -> void:
 	_continue_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_continue_info)
 	box.add_child(_button("Yeni oyun", _on_new_game_pressed, Vector2(0, TOUCH_HEIGHT + 16)))
+	var gap2 := Control.new()
+	gap2.custom_minimum_size = Vector2(0, 12)
+	box.add_child(gap2)
+	_version_label = _label(FONT_SMALL, C_DIM)
+	_version_label.text = BuildInfo.label()
+	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_version_label)
 
 
 ## Tasarim modu cubugu: ↶ ↷ | ozet | ✗ ✓, altinda fatura ve modul paleti.

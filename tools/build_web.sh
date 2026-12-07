@@ -15,11 +15,20 @@ OUT=build/web
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
+# Surum elle (project.godot), build numarasi commit sayisi (meta/build_info.gd).
+VERSION=$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)
+BUILD=$(git rev-list --count HEAD)
+COMMIT="$(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo '-dirty')"
+# Oyun build kimligini res://build_info.json'dan okur; yalnizca export icin yazilir.
+printf '{"build": %s, "commit": "%s", "date": "%s"}\n' "$BUILD" "$COMMIT" "$(date -u +%Y-%m-%d)" > build_info.json
+trap 'rm -f build_info.json' EXIT
 "$GODOT" --headless --path . --export-release "Web" "$OUT/index.html"
 
 # Hangi surumun yayinda oldugu belli olsun.
 {
-  echo "commit=$(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo '-dirty')"
+  echo "version=$VERSION"
+  echo "build=$BUILD"
+  echo "commit=$COMMIT"
   echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 } > "$OUT/version.txt"
 
