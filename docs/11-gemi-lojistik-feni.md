@@ -22,7 +22,7 @@
 | F8 | Lojistik | **Lojistik ekranı, iki katman:** istasyon başına **kurallar** ("Şafak'ta karbon 500 kg altına düşmesin", "M-tipinden Fe-Ni'yi topla") ve **gemi tahsisi**; gemiler yükü ve kalkışı kurallara göre kendisi seçer. Bir gemiye **sabit manifesto** verilirse kuralları geçersiz kılar. İşleme yeri kısıtsızdır: hangi malzemenin nereye gideceğine oyuncu karar verir. |
 | F9 | Danışman | Oyunun **kural tabanlı, deterministik** danışmanı **önerir, oyuncu onaylar**: hat başına uygun gemi, gereken sefer sıklığı, "bu tahsis yetmez, X günde depo dolar" uyarısı, bir yük için hangi parçalarla gemi tasarlanacağı. "Uygula" ile öneri tahsise dönüşür. Dış yapay zekâ yok. |
 | F10 | Rotalar | Gemiler **hep Şafak üzerinden** uçar; asteroitler arası doğrudan hat yok. Birden çok üsse tahsisli gemi Şafak → A → Şafak → B → … döner. |
-| F11 | Teslim | **Üç adımda**, her biri test edilip yayınlanır: (1) gemi tasarımcısı, (2) lojistik ekranı + danışman, (3) M-tipi adaylar ve Fe-Ni süreçleri. |
+| F11 | Teslim | **Üç adımda**, her biri test edilip yayınlanır: (1) gemi tasarımcısı, (2) lojistik ekranı + danışman, (3) M-tipi adaylar ve Fe-Ni süreçleri. Bu üç adımdan **önce** işgücü ve bakım gelir (docs/12 W8); tasarımcıya yaşam bölmesi parçası eklenir. |
 
 ## 2. Adım 1 — Gemi tasarımcısı (ilk taslak)
 
