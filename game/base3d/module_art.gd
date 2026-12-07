@@ -323,6 +323,15 @@ static func mesh_for(def_id: String) -> ArrayMesh:
 			"tug": _tug(k)
 			"assembler": _assembler(k)
 			"slipway": _slipway(k)
+			# Asteroit hatti (docs/10): kendi agi gelene kadar yakin akrabasinin agi.
+			"mining_core": _control(k)
+			"tank_water_large": _water_tank(k)
+			"regolith_silo", "carbon_silo": _warehouse(k)
+			"methalox_tank": _cryo_tank(k)
+			"refinery": _electrolyzer(k)
+			"methane_plant": _propellant_plant(k)
+			"composite_shop": _assembler(k)
+			"carbon_export": _o2_transfer(k)
 			_: _generic(k)
 		_meshes[def_id] = k.commit()
 	return _meshes[def_id]

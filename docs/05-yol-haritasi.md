@@ -117,14 +117,14 @@ görüldüğünde.
 ### B. Altyapı — 2. perdenin ön koşulu
 - [x] **B1** Hız çarpanları (16x / 64x).
 - [x] **B2** Kayıt/yükleme (§3).
-- [ ] **B3** Sim'de birden fazla istasyon (her biri ayrı ızgara).
+- [x] **B3** Sim'de birden fazla istasyon (her biri ayrı ızgara): Şafak + asteroit istasyonları, aralarında inşa edilmiş gemiler (docs/10).
 - [x] **B4** Delta-v haritası: Dünya, istasyon ve Ay; hatlar Δv ve yolculuk süresiyle etiketli (docs/09). Oyuncu istasyonları arası hat (`SimEdge.delay`) B3 ile gelir.
-- [~] **B5** Açılan aşamalar: Ay hattı tarih + tek seferlik yatırımla açılır (docs/09 H3). "X kuruldu → Y kurulabilir" bileşen kuralı henüz yok.
+- [x] **B5** Açılan aşamalar: Ay hattı tarih + tek seferlik yatırımla açılır (docs/09 H3). "X kuruldu → Y kurulabilir": `requires_anywhere` (rafineri → kompozit atölyesi, metan ünitesi → metan tankeri; docs/10).
 - [x] **B6** Mobil dikey ekranda harita ↔ istasyon geçişi: "Harita" düğmesi, istasyona dokununca geri dönüş.
 
 ### C. 2. perde — kaynak çıkarımı
 - [x] Ay tedarikçisi (pencere + tek seferlik, gecikince pahalılaşan yatırım). docs/09.
-- [ ] C-tipi NEA: su ve uçucular. Seed asteroid bileşimini belirler.
+- [x] C-tipi NEA: seed 3 aday üretir (bileşim, Δv takvimi); kızakta çekirdek gemisi, asteroitte regolit → su + karbon, tanker hattı, metan yakıtı, kompozit yapı elemanı (docs/10). Serbest gemi tasarımcısı (docs/07 §5.4) sonraki adım.
 - [ ] Fe-Ni madenciliği ve ilk rafineri → yapı elemanının yerinde üretimi.
 - [ ] İnsan yolu: yaşam birimi, ECLSS, airlock, sığınak ↔ ARGE hızı.
 - [ ] Teknoloji ağacı + bilim ağacı, ARGE merkezleri, araştırma gemisi (bkz. docs/06).

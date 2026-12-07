@@ -35,7 +35,7 @@
       "cost": { "struct": 24, "mech": 10, "elec": 6 },
       "fuel": "propellant",
       "fuel_capacity": 1500000,
-      "fuel_per_kms": 120000,
+      "fuel_per_kms": 80000,
       "cargo_capacity": 4000
     },
     {
@@ -50,7 +50,7 @@
       "cost": { "struct": 22, "mech": 9, "elec": 5 },
       "fuel": "methalox",
       "fuel_capacity": 1500000,
-      "fuel_per_kms": 140000,
+      "fuel_per_kms": 90000,
       "cargo_capacity": 4000
     }
   ]

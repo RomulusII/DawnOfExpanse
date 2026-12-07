@@ -101,6 +101,7 @@ res://
     run_tests.gd        #     test kosucusu
     balance_report.gd   #     denge taramasi
     moon_report.gd      #     Ay hatti: uc gunluk su ekonomisi
+    nea_report.gd       #     asteroit hatti: adaylar, tanker seferi, net su
     ui_smoke.gd         #     sunum katmani duman testi
 docs/
 ```

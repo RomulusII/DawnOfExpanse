@@ -4,7 +4,9 @@ extends Control
 ## bildirir; durum main.gd'den gelir (set_state). Simulasyona dokunmaz.
 ##
 ## Dugumler: Dunya (yuzey, tedarikci), oyuncunun istasyonu (alcak yorunge),
-## Ay (tedarikci). Hatlar Δv ve yolculuk suresiyle etiketlenir.
+## Ay (tedarikci), C-tipi asteroit adaylari (docs/10; "kind": "nea") ve
+## gemiler ("kind": "ship"; istasyonun yaninda ya da hattin uzerinde).
+## Hatlar Δv ve yolculuk suresiyle etiketlenir.
 
 signal node_tapped(id: String)
 
@@ -18,6 +20,8 @@ const FONT_NODE := 30
 const FONT_EDGE := 24
 ## Dokunma payi: parmak kucuk dugumu de rahat secebilsin.
 const TOUCH_PAD := 40.0
+## Asteroit adaylarinin yeri (ekran orani): sag ustte, hiz dugmelerinin solunda.
+const NEA_POS := [Vector2(0.7, 0.13), Vector2(0.79, 0.285), Vector2(0.79, 0.42)]
 
 ## id -> { label, sub, state }   state: "open" | "window" | "locked" | "home"
 var _nodes: Dictionary = {}
@@ -51,6 +55,14 @@ func node_rect(id: String) -> Array:
 	var h := size.y
 	var earth := Vector2(w * 0.5, h * 0.66)
 	var r_earth := w * 0.2
+	var n: Dictionary = _nodes.get(id, {})
+	match String(n.get("kind", "")):
+		"nea":
+			var slot := clampi(int(n.get("slot", 0)), 0, NEA_POS.size() - 1)
+			var f: Vector2 = NEA_POS[slot]
+			return [Vector2(w * f.x, h * f.y), w * 0.032]
+		"ship":
+			return [_ship_pos(n), w * 0.016]
 	match id:
 		"earth":
 			return [earth, r_earth]
@@ -61,6 +73,17 @@ func node_rect(id: String) -> Array:
 			# Sol ustteki istasyon panelinin altinda kalmasin.
 			return [Vector2(w * 0.36, h * 0.31), w * 0.075]
 	return [Vector2(w * 0.8, h * 0.2), w * 0.05]
+
+
+## Gemi: yoldaysa iki dugum arasinda (t), duraktaysa dugumun solunda sirayla.
+func _ship_pos(n: Dictionary) -> Vector2:
+	var a: Array = node_rect(String(n.get("at", "station")))
+	if n.has("to"):
+		var b: Array = node_rect(String(n["to"]))
+		var dir: Vector2 = (b[0] - a[0]).normalized()
+		return (a[0] as Vector2).lerp(b[0], float(n.get("t", 0.0))) + Vector2(dir.y, -dir.x) * 22.0
+	var slot := int(n.get("slot", 0))
+	return (a[0] as Vector2) + Vector2(-(float(a[1]) + 34.0 + slot * 44.0), 0.0)
 
 
 func _draw() -> void:
@@ -78,7 +101,11 @@ func _draw() -> void:
 	for edge in _edges:
 		_draw_edge(font, edge)
 	for id in _nodes.keys():
-		_draw_node(font, String(id))
+		if String(_nodes[id].get("kind", "")) != "ship":
+			_draw_node(font, String(id))
+	for id in _nodes.keys():
+		if String(_nodes[id].get("kind", "")) == "ship":
+			_draw_ship(font, String(id))
 
 
 func _draw_edge(font: Font, edge: Dictionary) -> void:
@@ -100,6 +127,8 @@ func _draw_edge(font: Font, edge: Dictionary) -> void:
 		perp = -perp
 	var mid := (p0 + p1) * 0.5 + perp * 18.0
 	var text := String(edge["label"])
+	if text == "":
+		return
 	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_EDGE).x
 	draw_string(font, mid + Vector2(-tw, 8.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_EDGE,
 		C_DIM if state != "window" else C_ACCENT)
@@ -120,6 +149,8 @@ func _draw_node(font: Font, id: String) -> void:
 			var pts := PackedVector2Array([c + Vector2(0, -rad), c + Vector2(rad, 0),
 				c + Vector2(0, rad), c + Vector2(-rad, 0)])
 			draw_colored_polygon(pts, C_ACCENT)
+		_ when String(n.get("kind", "")) == "nea":
+			_draw_rock(c, rad, String(n["state"]))
 		"moon":
 			var dim := String(n["state"]) == "locked"
 			draw_circle(c, rad, Color(0.55, 0.56, 0.58) if not dim else Color(0.3, 0.31, 0.33))
@@ -145,6 +176,44 @@ func _draw_node(font: Font, id: String) -> void:
 	_centered(font, label, Vector2(c.x, y), FONT_NODE, C_TEXT)
 	if sub != "":
 		_centered(font, sub, Vector2(c.x, y + 34.0), FONT_EDGE, col)
+
+
+## Duzensiz kahverengi kaya; istasyon kuruluysa ustunde turuncu bir elmas.
+func _draw_rock(c: Vector2, rad: float, state: String) -> void:
+	var pts := PackedVector2Array()
+	var bumps := [1.0, 0.82, 0.95, 0.74, 1.05, 0.86, 0.98, 0.78, 0.92]
+	for i in bumps.size():
+		var a := TAU * i / bumps.size()
+		pts.append(c + Vector2(cos(a), sin(a)) * rad * float(bumps[i]))
+	var dim := state == "locked"
+	draw_colored_polygon(pts, Color(0.36, 0.29, 0.22) if not dim else Color(0.26, 0.22, 0.18))
+	draw_circle(c + Vector2(-rad * 0.25, -rad * 0.2), rad * 0.18, Color(0.27, 0.22, 0.17))
+	draw_circle(c + Vector2(rad * 0.3, rad * 0.25), rad * 0.13, Color(0.29, 0.24, 0.18))
+	if state == "home":
+		var d := rad * 0.45
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -d), c + Vector2(d, 0),
+			c + Vector2(0, d), c + Vector2(-d, 0)]), C_ACCENT)
+
+
+## Gemi: kucuk ucgen, yoldaysa gidis yonune bakar. Adi yalnizca seciliyken.
+func _draw_ship(font: Font, id: String) -> void:
+	var n: Dictionary = _nodes[id]
+	var r: Array = node_rect(id)
+	var c: Vector2 = r[0]
+	var rad := float(r[1])
+	var dir := Vector2.UP
+	if n.has("to"):
+		var a: Array = node_rect(String(n["at"]))
+		var b: Array = node_rect(String(n["to"]))
+		dir = ((b[0] as Vector2) - (a[0] as Vector2)).normalized()
+	var side := Vector2(-dir.y, dir.x)
+	var pts := PackedVector2Array([c + dir * rad * 1.4, c - dir * rad + side * rad, c - dir * rad - side * rad])
+	draw_colored_polygon(pts, C_TEXT if id != selected else C_ACCENT)
+	if id == selected:
+		draw_arc(c, rad + 12.0, 0.0, TAU, 48, C_ACCENT, 3.0, true)
+		var label := String(n["label"])
+		var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_EDGE).x
+		draw_string(font, c + Vector2(-tw * 0.5, -rad - 22.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_EDGE, C_ACCENT)
 
 
 func _centered(font: Font, text: String, at: Vector2, font_size: int, col: Color) -> void:

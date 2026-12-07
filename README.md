@@ -58,6 +58,12 @@ Ay hattı raporu — üç oyun günü boyunca su ekonomisi, Ay yatırımının g
 "$GODOT" --headless --path . --script res://tools/moon_report.gd
 ```
 
+Asteroit hattı raporu — adayların takvimi ve 30 günlük tanker seferi, net su (docs/10):
+
+```bash
+"$GODOT" --headless --path . --script res://tools/nea_report.gd
+```
+
 Sunum katmanı duman testi:
 
 ```bash
@@ -72,7 +78,7 @@ GODOT="$GODOT" tools/build_web.sh
 python -m http.server 8060 --directory build/web   # yerelde dene: http://localhost:8060
 ```
 
-Ekran görüntüsü (`dolu` referans üssü kurar, `tasarim` tasarım modunu, `golge` gölge evresini gösterir):
+Ekran görüntüsü (`dolu` referans üssü kurar, `tasarim` tasarım modunu, `golge` gölge evresini, `nea` asteroit haritasını, `asteroit` asteroit istasyonunu gösterir):
 
 ```bash
 "$GODOT" --path . --script res://tools/screenshot.gd -- ui.png dolu tasarim

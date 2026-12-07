@@ -48,7 +48,7 @@ const PALETTE_GROUPS := [
 		"categories": ["structure", "logistics", "propulsion", "industry"] },
 	{ "id": "energy", "title": "Enerji", "symbol": "⚡", "categories": ["power", "thermal"] },
 	{ "id": "storage", "title": "Depo", "symbol": "⛁", "categories": ["storage"] },
-	{ "id": "process", "title": "Üretim", "symbol": "⚙", "categories": ["process", "sink"] },
+	{ "id": "process", "title": "Üretim", "symbol": "⚙", "categories": ["process", "sink", "mining", "refining", "manufacture"] },
 	{ "id": "trade", "title": "Ticaret", "symbol": "₢", "categories": ["trade", "service"] },
 ]
 const REMOVE_SYMBOL := "⊖"
@@ -72,7 +72,24 @@ const MODULE_SYMBOLS := {
 	"o2_transfer": "⇄",
 	"fuel_depot": "⇶",
 	"tug": "☄",
+	"tank_water_large": "≋",
+	"mining_core": "◈",
+	"regolith_digger": "⇣",
+	"refinery": "⊛",
+	"regolith_silo": "▤",
+	"carbon_silo": "▦",
+	"methane_plant": "✱",
+	"methalox_tank": "⬢",
+	"composite_shop": "⬡",
+	"carbon_export": "◆",
 }
+## Cekirdek gemisinin yanina aldigi baslangic kiti: kazici + rafineri +
+## bir radyator cikacak kadar yapi tasi (stokta olan kadari yuklenir).
+const CORE_KIT := { "struct": 30, "mech": 16, "elec": 8 }
+## Tankerin "yapi tasi gotur" secenegi: her sefer en fazla bu kadar.
+const TANKER_DELIVER := { "struct": 30, "mech": 15, "elec": 10 }
+## Tankerin getirebilecegi kaynaklar (sirali).
+const BRING_CHOICES := ["water", "carbon", "regolith"]
 const MENU_WIDTH := 560
 
 var content: ContentDb
@@ -161,7 +178,7 @@ var _confirm_action: Callable
 
 var _inspector: PanelContainer
 var _inspect_label: Label
-var _inspect_actions: HBoxContainer
+var _inspect_actions: HFlowContainer
 
 var _toast: Label
 var _toast_left := 0.0
@@ -178,6 +195,19 @@ var _map_selected := ""
 var _map_key := ""
 ## Penceresi acildigi bildirilmis tedarikciler (bildirim bir kez gosterilir).
 var _announced: Dictionary = {}
+## Harita alt cubugunun secime gore kurulan dugmeleri; imza degismedikce
+## yeniden kurulmaz (basili dugme kare ortasinda yok olmasin).
+var _map_extra: HFlowContainer
+var _map_extra_sig := ""
+var _strip: Control                  ## secili adayin takvim seridi
+var _strip_target := ""
+var _order_row: Control
+
+## Ekrandaki istasyon (0 = Safak, docs/10 §2.1). Dunya eylemleri (gemi,
+## yatirim, siparis) `sim` uzerinden; izgara, depo ve gostergeler bu
+## istasyondan okunur, istasyona ozgu eylemler "station" anahtari alir.
+var _focus := 0
+var _inspect_key := ""
 
 
 func _ready() -> void:
@@ -226,6 +256,11 @@ func _new_run() -> void:
 	_layout_key = ""
 	_announced.clear()
 	_map_key = ""
+	_map_extra_sig = ""
+	_focus = 0
+	view.set_site("leo")
+	if _title != null:
+		_title.text = content.scenario.station_name
 
 
 # --------------------------------------------------------------------- UI ---
@@ -296,7 +331,7 @@ func _build_ui() -> void:
 	_inspect_label = _label(FONT_SMALL)
 	_inspect_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ib.add_child(_inspect_label)
-	_inspect_actions = _hbox(10)
+	_inspect_actions = _flow()
 	ib.add_child(_inspect_actions)
 
 	bottom.add_child(_build_view_bar())
@@ -423,6 +458,7 @@ func _build_view_bar() -> Control:
 	vb.add_child(_bill)
 	var r1 := _hbox(10)
 	vb.add_child(r1)
+	_order_row = r1
 	_order_button = _button("Sipariş Ver", _on_order_pressed)
 	r1.add_child(_order_button)
 	_water_button = _button("Su Siparişi", _on_water_pressed)
@@ -588,7 +624,7 @@ func _build_group_menus() -> void:
 			group_of[cat] = g["id"]
 	for mid in content.module_order:
 		var d := content.get_module(mid)
-		if d.is_root:
+		if d.is_root or d.outpost_root:
 			continue
 		var gid: String = group_of.get(d.category, PALETTE_GROUPS[0]["id"])
 		(_group_members[gid] as Array).append(mid)
@@ -720,15 +756,15 @@ func _refresh_menu_counts() -> void:
 	var have := {}
 	var added := {}
 	var removed := {}
-	for m in sim.modules:
+	for m in st().modules:
 		have[m.def_id] = int(have.get(m.def_id, 0)) + 1
 	if _draft != null:
-		for m in _draft.modules:
-			var real := sim.get_module(m.id)
+		for m in _dst().modules:
+			var real := st().get_module(m.id)
 			if real == null or real.def_id != m.def_id:
 				added[m.def_id] = int(added.get(m.def_id, 0)) + 1
-		for m in sim.modules:
-			var d := _draft.get_module(m.id)
+		for m in st().modules:
+			var d := _dst().get_module(m.id)
 			if d == null or d.def_id != m.def_id:
 				removed[m.def_id] = int(removed.get(m.def_id, 0)) + 1
 	for mid in _menu_counts.keys():
@@ -920,6 +956,21 @@ func _label(size: int, color := Color(0.91, 0.93, 0.96)) -> Label:
 	return l
 
 
+## Sarilan dugme satiri (denetci, harita cubugu): dugme sayisi degisken.
+func _flow() -> HFlowContainer:
+	var f := HFlowContainer.new()
+	f.add_theme_constant_override("h_separation", 10)
+	f.add_theme_constant_override("v_separation", 10)
+	return f
+
+
+## Sarilan satirdaki dugme: metni kirpilmaz, satira yayilir.
+func _flow_button(text: String, cb: Callable) -> Button:
+	var b := _button(text, cb)
+	b.clip_text = false
+	return b
+
+
 func _button(text: String, cb: Callable, min_size := Vector2(0, TOUCH_HEIGHT)) -> Button:
 	var b := Button.new()
 	b.text = text
@@ -986,6 +1037,49 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_cancel_design()
 
 
+## Ekrandaki istasyon. Kaybolursa (yeni kosu, kayit) Safak'a duser.
+func st() -> Sim:
+	var s := sim.get_station(_focus)
+	return s if s != null else sim
+
+
+## Taslak dunyasinda ekrandaki istasyon.
+func _dst() -> Sim:
+	var s := _draft.get_station(_focus)
+	return s if s != null else _draft
+
+
+## Istasyona ozgu eyleme ekrandaki istasyonu yazar (Safak'ta anahtar yok:
+## eski replay'lerle ayni bicim).
+func _at(action: Dictionary) -> Dictionary:
+	if _focus != 0:
+		action["station"] = _focus
+	return action
+
+
+func _station_name(id: int) -> String:
+	if id == 0:
+		return content.scenario.station_name
+	var o := sim.get_station(id)
+	if o == null:
+		return "?"
+	var t := content.get_target(o.site)
+	return o.site if t == null else t.name
+
+
+## Istasyon degistirir: izgara, 3D zemin, ust panel. Tasarimda degismez.
+func _set_focus(id: int) -> void:
+	if design or sim.get_station(id) == null:
+		return
+	_focus = id
+	_close_inspector()
+	view.set_site(st().site_kind())
+	view.focus_on(Vector2i.ZERO)
+	_title.text = _station_name(id)
+	_layout_key = ""
+	_sync_view(true)
+
+
 ## Tek giris noktasi: her oyuncu eylemi hem simulasyona hem replay'e gider.
 ## Kayit ile oynanan kosunun ayrisamamasi bu tekillige bagli.
 func _do(action: Dictionary) -> bool:
@@ -1005,32 +1099,32 @@ func _sync_view(force := false) -> void:
 	var parts: Array[String] = []
 	for e in entries:
 		parts.append("%s@%d,%d:%d" % [e["def"], e["x"], e["y"], e["look"]])
-	var key := "|".join(parts) + ("#d" if design else "")
+	var key := str(_focus) + "/" + "|".join(parts) + ("#d" if design else "")
 	if design:
 		key += "#" + _tool + "#" + str(_ops.size()) + "#" + str(_undo.size())
 	if key != _layout_key or force:
 		_layout_key = key
-		view.set_zones((_draft if design else sim).build_zones())
+		view.set_zones((_dst() if design else st()).build_zones())
 		view.show_layout(entries)
 		view.set_valid_cells(_valid_cells() if design else [])
-	view.set_sunlit(sim.sunlit)
+	view.set_sunlit(st().sunlit)
 	view.set_ground_track(sim.tick + _tick_fraction())
 
 
 func _layout_entries() -> Array:
 	var out: Array = []
 	if not design:
-		for m in sim.modules:
+		for m in st().modules:
 			out.append(_entry(m, BaseView.Look.OK if m.is_built() else BaseView.Look.BUILD))
 		return out
-	for m in _draft.modules:
-		var real := sim.get_module(m.id)
+	for m in _dst().modules:
+		var real := st().get_module(m.id)
 		if real == null or real.def_id != m.def_id:
 			out.append(_entry(m, BaseView.Look.ADD))
 		else:
 			out.append(_entry(real, BaseView.Look.OK if real.is_built() else BaseView.Look.BUILD))
-	for m in sim.modules:
-		var d := _draft.get_module(m.id)
+	for m in st().modules:
+		var d := _dst().get_module(m.id)
 		if d == null or d.def_id != m.def_id:
 			out.append(_entry(m, BaseView.Look.REMOVE))
 	return out
@@ -1051,7 +1145,7 @@ func _on_cell_tapped(cell: Vector2i) -> void:
 	if design:
 		_design_tap(cell)
 		return
-	var m := sim.module_at(cell.x, cell.y)
+	var m := st().module_at(cell.x, cell.y)
 	if m == null:
 		_close_inspector()
 		return
@@ -1063,24 +1157,28 @@ func _open_inspector(module_id: int) -> void:
 	_inspector.visible = true
 	for c in _inspect_actions.get_children():
 		c.queue_free()
-	var fluids := sim.purgeable(module_id)
+	var fluids := st().purgeable(module_id)
 	if not fluids.is_empty():
-		_inspect_actions.add_child(_button("Boşalt", _on_purge.bind(module_id)))
-	var m := sim.get_module(module_id)
-	if m != null and m.is_built() and not content.get_module(m.def_id).is_root:
-		_inspect_actions.add_child(_button("Durdur" if m.enabled else "Çalıştır", _on_toggle.bind(module_id)))
-	_inspect_actions.add_child(_button("Kapat ×", _close_inspector))
+		_inspect_actions.add_child(_flow_button("Boşalt", _on_purge.bind(module_id)))
+	var m := st().get_module(module_id)
+	var d: ContentDb.ModuleDef = null if m == null else content.get_module(m.def_id)
+	if m != null and m.is_built() and not d.is_root and not d.outpost_root:
+		_inspect_actions.add_child(_flow_button("Durdur" if m.enabled else "Çalıştır", _on_toggle.bind(module_id)))
+	if m != null and m.is_built() and d.has_zone():
+		_slipway_actions(module_id)
+	_inspect_actions.add_child(_flow_button("Kapat ×", _close_inspector))
+	_inspect_key = _slipway_key(module_id)
 	_refresh_inspector()
 
 
 func _on_purge(module_id: int) -> void:
-	_do({ "type": "purge", "module": module_id })
+	_do(_at({ "type": "purge", "module": module_id }))
 
 
 func _on_toggle(module_id: int) -> void:
-	var m := sim.get_module(module_id)
+	var m := st().get_module(module_id)
 	if m != null:
-		_do({ "type": "toggle", "module": module_id, "enabled": not m.enabled })
+		_do(_at({ "type": "toggle", "module": module_id, "enabled": not m.enabled }))
 		_open_inspector(module_id)
 
 
@@ -1092,13 +1190,19 @@ func _close_inspector() -> void:
 func _refresh_inspector() -> void:
 	if _selected_module == 0:
 		return
-	var m := sim.get_module(_selected_module)
+	var m := st().get_module(_selected_module)
 	if m == null:
 		_close_inspector()
 		return
 	var d := content.get_module(m.def_id)
+	if _slipway_key(m.id) != _inspect_key:
+		_open_inspector(m.id)
+		return
 	var head := "%s%s" % [d.display_name, "" if m.enabled else "  (durduruldu)"]
-	_inspect_label.text = head + "\n" + _module_status(m).replace("\n", "  ·  ")
+	var text := head + "\n" + _module_status(m).replace("\n", "  ·  ")
+	if d.has_zone() and m.is_built():
+		text += "\n" + _slipway_text(m.id)
+	_inspect_label.text = text
 
 
 ## Oyun saati: bir tick bir dakika. "T+ 2 g 05:17"
@@ -1131,6 +1235,7 @@ func _enter_design() -> void:
 	_mode_tag.visible = true
 	for b in _speed_buttons:
 		b.disabled = true
+	_filter_palette()
 	_set_tool(_tool)
 
 
@@ -1195,12 +1300,12 @@ func _change_summary() -> String:
 func _change_counts() -> Vector2i:
 	var added := 0
 	var removed := 0
-	for m in _draft.modules:
-		var real := sim.get_module(m.id)
+	for m in _dst().modules:
+		var real := st().get_module(m.id)
 		if real == null or real.def_id != m.def_id:
 			added += 1
-	for m in sim.modules:
-		var d := _draft.get_module(m.id)
+	for m in st().modules:
+		var d := _dst().get_module(m.id)
 		if d == null or d.def_id != m.def_id:
 			removed += 1
 	return Vector2i(added, removed)
@@ -1217,8 +1322,8 @@ func _accept_design() -> void:
 		else:
 			failed = true
 			break
-	if sim.planned_count() > 0:
-		_do({ "type": "commit" })
+	if st().planned_count() > 0:
+		_do(_at({ "type": "commit" }))
 	_exit_design()
 	if failed:
 		_toast_msg("Bazı değişiklikler uygulanamadı (üs bu arada değişti)")
@@ -1286,20 +1391,23 @@ func _design_redo() -> void:
 
 
 func _design_tap(cell: Vector2i) -> void:
-	var here := _draft.module_at(cell.x, cell.y)
+	var here := _dst().module_at(cell.x, cell.y)
 	if _tool == "remove":
 		if here != null:
 			var d := content.get_module(here.def_id)
-			if d.is_root:
+			if d.is_root or d.outpost_root:
 				_toast_msg("%s sökülemez" % d.display_name)
-			elif not _push_change(_ops + [{ "type": "remove", "module": here.id }]):
-				if _draft.remove_error(here.id) == Sim.RemoveError.SPLITS_PRESSURE:
+			elif not _push_change(_ops + [_at({ "type": "remove", "module": here.id })]):
+				var why := _dst().remove_error(here.id)
+				if why == Sim.RemoveError.SHIP_ON_SLIPWAY:
+					_toast_msg("Sökülemez: kızakta gemi var")
+				elif why == Sim.RemoveError.SPLITS_PRESSURE:
 					_toast_msg("Sökülemez: basınçlı gövde ikiye bölünür, önce uçtakini sök")
 				else:
 					_toast_msg("Sökülemez: üs ikiye bölünür")
 			return
 		# Kirmizi (sokulecek) module dokunmak onu geri getirir.
-		var gone := sim.module_at(cell.x, cell.y)
+		var gone := st().module_at(cell.x, cell.y)
 		if gone != null:
 			var trimmed: Array = []
 			for op in _ops:
@@ -1322,21 +1430,27 @@ func _design_tap(cell: Vector2i) -> void:
 ## Hucreye bu tipi koymak icin gecerli bir "place" eylemi (yoksa bos).
 ## Kural (docs/05): usse bitisik her bos hucre; bitisik moduller kendiliginden bagli.
 func _attach_action_for(cell: Vector2i, def_id: String) -> Dictionary:
-	if not _draft.can_place(cell.x, cell.y, def_id):
+	if not _dst().can_place(cell.x, cell.y, def_id):
 		return {}
-	return { "type": "place", "x": cell.x, "y": cell.y, "module": def_id }
+	return _at({ "type": "place", "x": cell.x, "y": cell.y, "module": def_id })
 
 
 func _why_not(cell: Vector2i, def_id: String) -> String:
 	var d := content.get_module(def_id)
-	if d.max_instances >= 0 and _draft.instance_count(def_id) >= d.max_instances:
+	if d.max_instances >= 0 and _dst().instance_count(def_id) >= d.max_instances:
 		return "%s en fazla %d adet olabilir" % [d.display_name, d.max_instances]
-	if d.requires_module != "" and not _draft.has_module_type(d.requires_module):
+	if d.requires_module != "" and not _dst().has_module_type(d.requires_module):
 		return "%s için önce %s gerekli" % [d.display_name, content.get_module(d.requires_module).display_name]
-	match _draft.place_error(cell.x, cell.y, def_id):
+	if not d.allowed_at(_dst().site_kind()):
+		return "%s burada kurulamaz: yalnızca %s" % [d.display_name,
+			"asteroitte" if d.allowed_at("nea") else "alçak yörüngede"]
+	if d.requires_anywhere != "" and not _dst().has_built_anywhere(d.requires_anywhere):
+		return "%s için önce herhangi bir istasyonda %s kurulmalı" % [
+			d.display_name, content.get_module(d.requires_anywhere).display_name]
+	match _dst().place_error(cell.x, cell.y, def_id):
 		Sim.PlaceError.INCOMPATIBLE:
-			var other := content.get_module(_draft.get_module(
-				_draft.incompatible_neighbor(cell.x, cell.y, def_id)).def_id)
+			var other := content.get_module(_dst().get_module(
+				_dst().incompatible_neighbor(cell.x, cell.y, def_id)).def_id)
 			if d.placement_class == "kanat":
 				return "%s yalnızca omurgaya ya da başka bir %s modülüne bağlanır" % [
 					d.display_name, d.short_name.to_lower()]
@@ -1364,10 +1478,11 @@ func _valid_cells() -> Array:
 	if _draft == null or _tool == "remove":
 		return out
 	var seen := {}
-	for m in _draft.modules:
+	var here := _dst()
+	for m in here.modules:
 		for dir in Fixed.DIRS:
 			var c := Vector2i(m.x + Fixed.dir_delta_x(dir), m.y + Fixed.dir_delta_y(dir))
-			if seen.has(c) or _draft.module_at(c.x, c.y) != null:
+			if seen.has(c) or here.module_at(c.x, c.y) != null:
 				continue
 			seen[c] = true
 			if not _attach_action_for(c, _tool).is_empty():
@@ -1396,8 +1511,12 @@ func _capacity_stats(modules: Array) -> Dictionary:
 
 func _refresh() -> void:
 	var text := Color(0.91, 0.93, 0.96)
-	_clock.text = "%s · LEO %d km · %s %d dk" % [_clock_text(sim.tick), sim.altitude / 1000,
-		"güneşte" if sim.sunlit else "GÖLGEDE", sim.ticks_to_orbit_change()]
+	var here := st()
+	if here.site_kind() == "nea":
+		_clock.text = "%s · asteroit · sürekli güneş" % _clock_text(sim.tick)
+	else:
+		_clock.text = "%s · LEO %d km · %s %d dk" % [_clock_text(sim.tick), sim.altitude / 1000,
+			"güneşte" if sim.sunlit else "GÖLGEDE", sim.ticks_to_orbit_change()]
 	_check_windows()
 	if map_open:
 		_refresh_map()
@@ -1406,14 +1525,15 @@ func _refresh() -> void:
 	_credits.text = "%s ₢" % _thousands(sim.credits)
 
 	# Tasarim modunda taslagin, izleme modunda kurulu usun tam kapasite dengesi.
-	var shown: Array = _draft.modules if design else sim.modules
+	var shown: Array = _dst().modules if design else here.modules
 	var cap := _capacity_stats(shown)
 	var battery_pct := 0
-	if sim.battery_capacity > 0:
-		battery_pct = sim.battery_charge * 100 / sim.battery_capacity
-	var orbit_avg: int = cap["solar"] * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
+	if here.battery_capacity > 0:
+		battery_pct = here.battery_charge * 100 / here.battery_capacity
+	# Asteroitte golge yok: yorunge ortalamasi gunes uretiminin kendisi.
+	var orbit_avg: int = cap["solar"] if here.site_kind() == "nea" 		else cap["solar"] * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
 	var power_short: bool = cap["use"] > orbit_avg
-	_power.text = "%s / %s · %%%d" % [_kw(sim.power_used), _kw(sim.power_generated), battery_pct]
+	_power.text = "%s / %s · %%%d" % [_kw(here.power_used), _kw(here.power_generated), battery_pct]
 	_power.tooltip_text = "şimdi tüketim / üretim · batarya"
 	_power.add_theme_color_override("font_color", C_WARN if power_short else text)
 	_power_detail.text = "Güç, tam kapasite: tüketim %s · üretim %s · yörünge ort. %s" % [
@@ -1423,18 +1543,18 @@ func _refresh() -> void:
 	_heat.tooltip_text = "tam kapasitede üretim / atım"
 	_heat.add_theme_color_override("font_color", C_OK if heat_ok else C_WARN)
 	_heat_detail.text = "Isı, şimdi: %s / %s%s" % [
-		_kw(sim.heat_generated), _kw(sim.heat_capacity),
+		_kw(here.heat_generated), _kw(here.heat_capacity),
 		"" if heat_ok else " · tam kapasitede %s eksik" % _kw(cap["heat"] - cap["reject"])]
 
 	var flags: Array[String] = []
-	if sim.brownout: flags.append("KARARTMA")
-	if sim.overheat: flags.append("AŞIRI ISINMA")
-	if sim.power_limited: flags.append("ENERJİ YETERSİZ")
-	if sim.heat_limited: flags.append("RADYATÖR YETERSİZ")
-	if power_short and not sim.power_limited: flags.append("tam kapasitede enerji yetmez")
-	if not heat_ok and not sim.heat_limited: flags.append("tam kapasitede ısı atılamaz")
+	if here.brownout: flags.append("KARARTMA")
+	if here.overheat: flags.append("AŞIRI ISINMA")
+	if here.power_limited: flags.append("ENERJİ YETERSİZ")
+	if here.heat_limited: flags.append("RADYATÖR YETERSİZ")
+	if power_short and not here.power_limited: flags.append("tam kapasitede enerji yetmez")
+	if not heat_ok and not here.heat_limited: flags.append("tam kapasitede ısı atılamaz")
 	var stalled := 0
-	for m in sim.modules:
+	for m in here.modules:
 		if m.state == Sim.ModuleState.STALLED:
 			stalled += 1
 	if stalled > 0:
@@ -1445,9 +1565,9 @@ func _refresh() -> void:
 	# Depolama: stok / kapasite. Tasarimda yeni kapasite okla gosterilir.
 	for rid in _bar_rows.keys():
 		var row: Array = _bar_rows[rid]
-		var now_cap := sim.capacity_of(rid)
+		var now_cap := here.capacity_of(rid)
 		var new_cap := int(cap["storage"].get(rid, 0))
-		var amount := sim.amount_of(rid)
+		var amount := here.amount_of(rid)
 		var pb := row[1] as ProgressBar
 		pb.max_value = maxi(now_cap, 1)
 		pb.value = amount
@@ -1455,8 +1575,11 @@ func _refresh() -> void:
 		if design and new_cap != now_cap:
 			txt += " → " + _fmt_short(new_cap, rid)
 		(row[0] as Label).text = txt
+		# Hic deposu olmayan kaynak (Safak'ta regolit, asteroitte itki yakiti...)
+		# yer kaplamasin.
+		(row[0] as Label).get_parent().visible = now_cap > 0 or new_cap > 0 or amount > 0
 
-	_fps.text = "%d fps · %d modül" % [Engine.get_frames_per_second(), sim.modules.size()]
+	_fps.text = "%d fps · %d modül" % [Engine.get_frames_per_second(), here.modules.size()]
 	if design:
 		_refresh_design_bar()
 	else:
@@ -1467,8 +1590,8 @@ func _refresh() -> void:
 func _refresh_design_bar() -> void:
 	var c := _change_counts()
 	var bill := {}
-	for m in _draft.modules:
-		var real := sim.get_module(m.id)
+	for m in _dst().modules:
+		var real := st().get_module(m.id)
 		if real != null and real.def_id == m.def_id:
 			continue
 		var d := content.get_module(m.def_id)
@@ -1489,17 +1612,24 @@ func _refresh_design_bar() -> void:
 func _refresh_supply() -> void:
 	# Fatura ve eksik yan yana durur: oyuncunun neyi neden ismarladigini
 	# gormek icin baska bir ekrana gitmesi gerekmez.
-	var bill := sim.pending_bill()
-	var short := sim.shortfall()
+	var outpost := _focus != 0
+	_order_row.visible = not outpost
+	_fuel_button.visible = not outpost
+	var bill := st().pending_bill()
+	var short := st().shortfall()
 	var parts: Array[String] = []
 	for rid in content.block_order:
 		var r := content.get_resource(rid)
 		var missing := int(short.get(rid, 0))
 		parts.append("%s %d/%d%s" % [
-			r.display_name, sim.amount_of(rid), int(bill.get(rid, 0)),
+			r.display_name, st().amount_of(rid), int(bill.get(rid, 0)),
 			"" if missing <= 0 else " (eksik %d)" % missing])
 	_bill.text = "  ·  ".join(parts)
 
+	if outpost:
+		_return_button.visible = false
+		_orders_label.text = _outpost_line()
+		return
 	var items := _plan_block_order()
 	var cost := content.order_cost(_block_supplier(), items) if not items.is_empty() else -1
 	if items.is_empty():
@@ -1539,24 +1669,24 @@ func _refresh_supply() -> void:
 
 	var in_transit := 0
 	var berthed := 0
-	for o in sim.orders:
+	for o in st().orders:
 		if o.state == Sim.OrderState.BERTHED:
 			berthed += 1
 		else:
 			in_transit += 1
 	var line := "sipariş: %d yolda · %d dokta  ·  iskele %d" % [
-		in_transit, berthed, sim.berth_total()]
-	if sim.port_locked:
+		in_transit, berthed, st().berth_total()]
+	if st().port_locked:
 		line += "  ·  LİMAN KİLİTLİ (depo dolu)"
-	var awaiting := sim.awaiting_count()
+	var awaiting := st().awaiting_count()
 	if awaiting > 0:
 		line += "  ·  %d modül malzeme bekliyor" % awaiting
 	_orders_label.text = line
 
-	var stuck := sim.stuck_order()
+	var stuck := st().stuck_order()
 	_return_button.visible = stuck != null
 	if stuck != null:
-		_return_button.text = "Kargoyu iade et — %s ₢ geri" % _thousands(sim.return_refund(stuck.id))
+		_return_button.text = "Kargoyu iade et — %s ₢ geri" % _thousands(st().return_refund(stuck.id))
 		_return_button.tooltip_text = "Depoda yer yok, kargo dokta bekliyor ve iskeleyi tutuyor.
 " 			+ "İade edilirse inmemiş malın yarısı geri gelir, kargo ücreti yanar."
 
@@ -1645,6 +1775,14 @@ func _build_map_bar() -> Control:
 	_map_text = _label(FONT_SMALL, C_DIM)
 	_map_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_map_text)
+	_strip = Control.new()
+	_strip.custom_minimum_size = Vector2(0, 74)
+	_strip.visible = false
+	_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_strip.draw.connect(_draw_strip)
+	vb.add_child(_strip)
+	_map_extra = _flow()
+	vb.add_child(_map_extra)
 	var row := _hbox(10)
 	vb.add_child(row)
 	row.add_child(_button("◂ İstasyon", _close_map))
@@ -1653,7 +1791,6 @@ func _build_map_bar() -> Control:
 	_map_action.size_flags_stretch_ratio = 1.6
 	row.add_child(_map_action)
 	return _map_bar
-
 
 func _open_map() -> void:
 	if design or map_open:
@@ -1681,6 +1818,13 @@ func _close_map() -> void:
 ## Istasyona dokunmak onun izgarasini acar (D11); tedarikciye dokunmak secer.
 func _on_map_node(id: String) -> void:
 	if id == "station":
+		_set_focus(0)
+		_close_map()
+		return
+	# Asteroit istasyonu: ilk dokunus secer (takvim, bilgi), ikincisi girer.
+	var o := sim.outpost_at(id)
+	if o != null and _map_selected == id:
+		_set_focus(o.station_id)
 		_close_map()
 		return
 	_map_selected = id
@@ -1733,7 +1877,30 @@ func _refresh_map() -> void:
 			"state": _supplier_state(sid) }
 		edges.append({ "a": "station", "b": key, "state": _supplier_state(sid),
 			"label": "Δv %s · %s" % [_km_s(s.delta_v), _span_text(s.transit_ticks)] })
+	var slot := 0
+	for t in content.nea_targets():
+		var target: ContentDb.NeaTarget = t
+		var o := sim.outpost_at(target.id)
+		var green := target.is_green(sim.tick)
+		var sub := ""
+		if o != null:
+			sub = "asteroit istasyonu"
+		elif green:
+			sub = "pencere açık · %s" % _span_text(target.green_left(sim.tick))
+		else:
+			sub = "pencereye %s" % _span_text(target.ticks_to_green(sim.tick))
+		nodes[target.id] = { "label": target.name, "sub": sub, "kind": "nea", "slot": slot,
+			"state": "home" if o != null else ("open" if green else "locked") }
+		slot += 1
+		edges.append({ "a": "station", "b": target.id, "label": "",
+			"state": "open" if o != null else ("window" if green else "locked") })
+	var slots := {}
+	for sh in sim.ships:
+		nodes["ship:%d" % sh.id] = _ship_node(sh, slots)
 	var sel_key := "earth" if _map_selected == home else _map_selected
+	if sel_key != "" and not nodes.has(sel_key):
+		_map_selected = ""
+		sel_key = ""
 	var key := "%s|%s|%d" % [str(nodes), sel_key, sim.credits]
 	if key == _map_key:
 		return
@@ -1741,10 +1908,22 @@ func _refresh_map() -> void:
 	_map.set_state(nodes, edges, sel_key)
 
 	_map_action.visible = false
-	if _map_selected == "" or content.get_supplier(_map_selected) == null:
+	_strip.visible = false
+	var acts: Array = []
+	if _map_selected.begins_with("ship:"):
+		_map_ship(int(_map_selected.substr(5)), acts)
+	elif content.get_target(_map_selected) != null:
+		_map_target(content.get_target(_map_selected), acts)
+	elif _map_selected == "" or content.get_supplier(_map_selected) == null:
 		_map_title.text = "Delta-v haritası"
-		_map_text.text = "İstasyona girmek için %s'na, hat bilgisi için Dünya'ya ya da Ay'a dokun." % content.scenario.station_name
-		return
+		_map_text.text = "İstasyona girmek için %s'na; hat, asteroit ve gemi bilgisi için düğümlere dokun." % content.scenario.station_name
+	else:
+		_map_supplier()
+	_set_map_actions(acts)
+
+
+## Secili tedarikcinin bilgisi ve yatirim dugmesi.
+func _map_supplier() -> void:
 	var s := content.get_supplier(_map_selected)
 	var goods: Array[String] = []
 	for rid in s.prices.keys():
@@ -1768,6 +1947,91 @@ func _refresh_map() -> void:
 				_span_text(s.opens_tick - sim.tick), _clock_text(s.opens_tick)]
 	_map_text.text = "%s\nSatış (birim başına): %s\n%s" % [head, ", ".join(goods), status]
 
+
+## Secili aday: bilesim, Δv, yolculuk, takvim seridi; cekirdek gemisini gonder.
+func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
+	var now := sim.tick
+	var o := sim.outpost_at(t.id)
+	_map_title.text = "%s · C-tipi asteroit" % t.name
+	var window := ""
+	if t.is_green(now):
+		window = "Yeşil pencere AÇIK — %s sonra kapanır." % _span_text(t.green_left(now))
+	else:
+		window = "Sonraki yeşil pencere %s sonra (%s)." % [
+			_span_text(t.ticks_to_green(now)), _clock_text(now + t.ticks_to_green(now))]
+	var lines: Array[String] = [
+		"Regolit: su %s · karbon %s (gerisi cüruf)" % [_permille(t.water_permille), _permille(t.carbon_permille)],
+		"Δv şimdi: ekonomik %s · hızlı %s (en düşük %s)" % [
+			_km_s(t.dv_at(now)), _km_s(t.fast_dv_at(now)), _km_s(t.dv_min)],
+		"Yol: ekonomik %s · hızlı %s · pencere her %s (dönüşte yarım periyot kayık)" % [
+			_span_text(t.transit_eco), _span_text(t.transit_fast()), _span_text(t.period)],
+		window,
+	]
+	var core := content.get_ship("core_ship")
+	if core != null and o == null:
+		lines.append("Çekirdek gemisi yakıtı şimdi: ekonomik %s · hızlı %s (tank %s)" % [
+			_fmt(core.fuel_for(t.dv_at(now)), core.fuel), _fmt(core.fuel_for(t.fast_dv_at(now)), core.fuel),
+			_fmt(core.fuel_capacity, core.fuel)])
+	_strip_target = t.id
+	_strip.visible = true
+	_strip.queue_redraw()
+	if o != null:
+		lines.append("Burada %d modüllü bir asteroit istasyonu var. Girmek için yeniden dokun." % o.modules.size())
+		acts.append({ "text": "İstasyona git ▸", "call": _goto_station.bind(o.station_id), "primary": true })
+	else:
+		var going := sim.ship_heading_to(t.id)
+		var ready := _ready_core_ship()
+		if going != null:
+			lines.append("Çekirdek gemisi bu adaya gidiyor: " + _ship_status(going))
+		elif ready == null:
+			lines.append("İstasyon kurmak için inşaat kızağında bir Çekirdek Gemisi inşa et.")
+		else:
+			acts.append({ "text": "Gönder (yeşil pencerede)", "call": _launch.bind(ready.id, t.id, false),
+				"primary": true })
+			acts.append({ "text": "Hemen kalk (hızlı)", "call": _launch.bind(ready.id, t.id, true) })
+	_map_text.text = "\n".join(lines)
+
+
+## Secili gemi: durum, yakit, kargo; tankerde rota ve yuk secimi.
+func _map_ship(ship_id: int, acts: Array) -> void:
+	var sh := sim.get_ship(ship_id)
+	if sh == null:
+		_map_title.text = "Gemi"
+		_map_text.text = "Bu gemi artık yok."
+		return
+	var sd := content.get_ship(sh.def_id)
+	_map_title.text = "%s #%d" % [sd.display_name, sh.id]
+	var lines: Array[String] = [_ship_status(sh)]
+	lines.append("yakıt %s / %s (%s) · kargo %s" % [_fmt(sh.fuel, sd.fuel), _fmt(sd.fuel_capacity, sd.fuel),
+		_res_name(sd.fuel), _cargo_text(sh)])
+	if sd.founds != "":
+		if sh.target != "":
+			lines.append("hedef: %s · kit: %s" % [content.get_target(sh.target).name, _items_text(sh.deliver)])
+		elif sh.state == Sim.ShipState.READY:
+			lines.append("Haritada bir adaya dokun ve gemiyi oraya gönder.")
+	elif sh.state >= Sim.ShipState.READY:
+		lines.append(_route_text(sh))
+		if sim.outposts.is_empty():
+			lines.append("Rota için önce bir asteroit istasyonu kur (Çekirdek Gemisi).")
+		for o in sim.outposts:
+			acts.append({ "text": "Rota: %s" % _station_name(o.station_id),
+				"call": _route_to.bind(sh.id, o.station_id), "toggled": sh.route == o.station_id })
+		if sh.route != 0:
+			for rid in BRING_CHOICES:
+				acts.append({ "text": "Getir: %s" % _res_name(rid), "call": _toggle_bring.bind(sh.id, rid),
+					"toggled": sh.bring.has(rid) })
+			acts.append({ "text": "Götür: yapı taşı", "call": _toggle_deliver.bind(sh.id),
+				"toggled": not sh.deliver.is_empty() })
+			acts.append({ "text": "Hep hızlı", "call": _toggle_fast.bind(sh.id), "toggled": sh.fast })
+	var dest := sim.ship_dest(sh)
+	if sh.state >= Sim.ShipState.DOCKING and sh.state != Sim.ShipState.TRANSIT and dest != -2:
+		lines.append("Hemen kalkış: %s yakıt, yol %s" % [_fmt(sim.ship_leg_fuel(sh, true), sd.fuel),
+			_span_text(sim.ship_leg_target(sh).transit_fast())])
+		if not sh.hurry:
+			acts.append({ "text": "Hemen kalk", "call": _hurry.bind(sh.id) })
+	if sh.slipway != 0:
+		acts.append({ "text": "Sök", "call": _cancel_ship.bind(sh.id) })
+	_map_text.text = "\n".join(lines)
 
 func _on_map_action() -> void:
 	var sid := _map_selected
@@ -1799,7 +2063,353 @@ func _check_windows() -> void:
 		if not _announced.has(sid):
 			_announced[sid] = true
 			_toast_msg("%s koridoru açıldı — haritadan yatırım yapabilirsin" % content.get_supplier(sid).display_name)
+	for sh in sim.ships:
+		if sh.state != Sim.ShipState.READY:
+			continue
+		pending = true
+		var k := "ship:%d" % sh.id
+		if not _announced.has(k):
+			_announced[k] = true
+			_toast_msg("%s hazır — haritadan görev ver" % content.get_ship(sh.def_id).display_name)
+	for o in sim.outposts:
+		var k := "outpost:%d" % o.station_id
+		if not _announced.has(k):
+			_announced[k] = true
+			_toast_msg("%s'da asteroit istasyonu kuruldu — haritadan geç" % _station_name(o.station_id))
 	_map_button.text = "Harita ●" if pending else "Harita"
+
+
+# ----------------------------------------------------------------- gemiler ---
+
+## Tasarim paleti yalnizca bu istasyonda kurulabilen modulleri gosterir
+## (sites: leo / nea). Grubu bosalan dugme gizlenir.
+func _filter_palette() -> void:
+	var kind := st().site_kind()
+	var fallback := ""
+	for gid in _group_members.keys():
+		var first := ""
+		for mid in _group_members[gid]:
+			var ok := content.get_module(mid).allowed_at(kind)
+			(_palette_buttons[mid] as Control).visible = ok
+			if ok and first == "":
+				first = mid
+		if _group_buttons.has(gid):
+			(_group_buttons[gid] as Control).visible = first != ""
+			if first != "" and not content.get_module(_group_choice[gid]).allowed_at(kind):
+				_group_choice[gid] = first
+		if fallback == "":
+			fallback = first
+	if _tool != "remove" and not content.get_module(_tool).allowed_at(kind):
+		_tool = fallback
+
+
+## Kizak denetcisi, gemisinin durumu degisince dugmelerini yeniden kurar.
+func _slipway_key(module_id: int) -> String:
+	var sh := st().slipway_ship(module_id)
+	return "" if sh == null else "%d:%d" % [sh.id, sh.state]
+
+
+func _slipway_text(module_id: int) -> String:
+	var sh := st().slipway_ship(module_id)
+	if sh == null:
+		return "Kızak boş — gemi inşa et (fatura bu istasyonun deposundan)."
+	return _ship_status(sh)
+
+
+## Bos kizak: gemi modelleri. Dolu kizak: hazirsa gorev, her durumda sokum.
+func _slipway_actions(module_id: int) -> void:
+	var sh := st().slipway_ship(module_id)
+	if sh == null:
+		for sid in content.ship_order:
+			var sd := content.get_ship(sid)
+			var b := _flow_button(sd.short_name, _build_ship.bind(module_id, sid))
+			b.tooltip_text = "%s\n%s\nfatura: %s · %s inşa" % [
+				sd.display_name, sd.description, _items_text(sd.cost), _span_text(sd.build_ticks)]
+			if sd.requires_anywhere != "" and not sim.has_built_anywhere(sd.requires_anywhere):
+				b.disabled = true
+				b.tooltip_text += "\nönce bir %s kurulmalı" % content.get_module(sd.requires_anywhere).display_name
+			_inspect_actions.add_child(b)
+		return
+	if sh.state == Sim.ShipState.READY:
+		var go := _flow_button("Görev ver ▸", _show_ship.bind(sh.id))
+		go.theme_type_variation = "PrimaryButton"
+		_inspect_actions.add_child(go)
+	_inspect_actions.add_child(_flow_button("Gemiyi sök", _cancel_ship.bind(sh.id)))
+
+
+func _build_ship(slipway_id: int, ship_def: String) -> void:
+	if _do({ "type": "build_ship", "at": _focus, "slipway": slipway_id, "ship": ship_def }):
+		_toast_msg("%s kızakta — malzeme depoya gelince inşa başlar" % content.get_ship(ship_def).short_name)
+	else:
+		_toast_msg("Gemi inşası başlatılamadı")
+
+
+func _cancel_ship(ship_id: int) -> void:
+	var sh := sim.get_ship(ship_id)
+	if sh == null:
+		return
+	_ask("Gemi sökülsün mü?",
+		"%s kızaktan kaldırılır. Ödenmiş malzeme depoya tam olarak geri döner." % content.get_ship(sh.def_id).display_name,
+		"Sök", func() -> void:
+			_do({ "type": "cancel_ship", "ship": ship_id })
+			_map_key = "")
+
+
+## Haritayi gemi secili acar.
+func _show_ship(ship_id: int) -> void:
+	_open_map()
+	_map_selected = "ship:%d" % ship_id
+	_map_key = ""
+	_refresh_map()
+
+
+func _goto_station(id: int) -> void:
+	_set_focus(id)
+	_close_map()
+
+
+func _ready_core_ship() -> Sim.Ship:
+	for sh in sim.ships:
+		if sh.state == Sim.ShipState.READY and content.get_ship(sh.def_id).founds != "":
+			return sh
+	return null
+
+
+func _launch(ship_id: int, target_id: String, fast: bool) -> void:
+	var t := content.get_target(target_id)
+	if _do({ "type": "launch", "ship": ship_id, "target": target_id, "deliver": CORE_KIT.duplicate(), "fast": fast }):
+		_toast_msg("Çekirdek gemisi %s için yola hazırlanıyor%s" % [
+			t.name, " — hemen kalkacak" if fast else " — yeşil pencerede kalkar"])
+		_map_selected = "ship:%d" % ship_id
+	else:
+		_toast_msg("Gemi gönderilemedi")
+	_map_key = ""
+
+
+## Tankerin rotasi: bir dokunusla acilir/kapanir. Ilk rotada su getirilir.
+func _route_to(ship_id: int, station_id: int) -> void:
+	var sh := sim.get_ship(ship_id)
+	if sh == null:
+		return
+	var route := 0 if sh.route == station_id else station_id
+	var bring: Array = sh.bring.duplicate()
+	if bring.is_empty():
+		bring = ["water"]
+	_set_route(sh, route, sh.deliver.duplicate(), bring, sh.fast)
+
+
+func _toggle_bring(ship_id: int, rid: String) -> void:
+	var sh := sim.get_ship(ship_id)
+	if sh == null:
+		return
+	var bring: Array = sh.bring.duplicate()
+	if bring.has(rid):
+		bring.erase(rid)
+	else:
+		bring.append(rid)
+	_set_route(sh, sh.route, sh.deliver.duplicate(), bring, sh.fast)
+
+
+func _toggle_deliver(ship_id: int) -> void:
+	var sh := sim.get_ship(ship_id)
+	if sh == null:
+		return
+	var deliver := {} if not sh.deliver.is_empty() else TANKER_DELIVER.duplicate()
+	_set_route(sh, sh.route, deliver, sh.bring.duplicate(), sh.fast)
+
+
+func _toggle_fast(ship_id: int) -> void:
+	var sh := sim.get_ship(ship_id)
+	if sh != null:
+		_set_route(sh, sh.route, sh.deliver.duplicate(), sh.bring.duplicate(), not sh.fast)
+
+
+func _set_route(sh: Sim.Ship, route: int, deliver: Dictionary, bring: Array, fast: bool) -> void:
+	if not _do({ "type": "set_route", "ship": sh.id, "route": route, "deliver": deliver,
+			"bring": bring, "fast": fast }):
+		_toast_msg("Rota değiştirilemedi")
+	_map_key = ""
+
+
+func _hurry(ship_id: int) -> void:
+	if _do({ "type": "hurry", "ship": ship_id }):
+		_toast_msg("Sıradaki kalkış pencere beklemeden, hızlı ve pahalı")
+	_map_key = ""
+
+
+## Harita cubugunun dugmeleri. Imza ayniysa dokunulmaz.
+func _set_map_actions(acts: Array) -> void:
+	var parts: Array[String] = []
+	for a in acts:
+		parts.append("%s/%s" % [a["text"], str(a.get("toggled", ""))])
+	var sig := _map_selected + "#" + "|".join(parts)
+	if sig == _map_extra_sig:
+		return
+	_map_extra_sig = sig
+	for c in _map_extra.get_children():
+		c.queue_free()
+	for a in acts:
+		var b := _flow_button(String(a["text"]), a["call"])
+		if a.has("toggled"):
+			b.toggle_mode = true
+			b.set_pressed_no_signal(bool(a["toggled"]))
+		if bool(a.get("primary", false)):
+			b.theme_type_variation = "PrimaryButton"
+		_map_extra.add_child(b)
+	_map_extra.visible = not acts.is_empty()
+
+
+## Gemi dugumu: istasyondaysa onun yaninda, yoldaysa hattin uzerinde.
+func _ship_node(sh: Sim.Ship, slots: Dictionary) -> Dictionary:
+	var sd := content.get_ship(sh.def_id)
+	var n := { "label": "%s #%d" % [sd.short_name, sh.id], "sub": "", "state": "open", "kind": "ship" }
+	if sh.state == Sim.ShipState.TRANSIT:
+		n["at"] = _station_node(sh.from_station)
+		n["to"] = sh.target if sh.at < 0 else _station_node(sh.at)
+		var span := maxi(sh.arrive_tick - sh.depart_tick, 1)
+		n["t"] = clampf(float(sim.tick - sh.depart_tick) / span, 0.0, 1.0)
+		n["slot"] = 0
+	else:
+		var at := _station_node(sh.at)
+		n["at"] = at
+		n["slot"] = int(slots.get(at, 0))
+		slots[at] = int(n["slot"]) + 1
+	return n
+
+
+func _station_node(id: int) -> String:
+	if id == 0:
+		return "station"
+	var o := sim.get_station(id)
+	return "station" if o == null else o.site
+
+
+func _dest_name(sh: Sim.Ship) -> String:
+	if sh.at < 0:
+		var t := content.get_target(sh.target)
+		return sh.target if t == null else t.name
+	return _station_name(sh.at)
+
+
+## Geminin tek satirlik durumu (denetci ve harita).
+func _ship_status(sh: Sim.Ship) -> String:
+	var sd := content.get_ship(sh.def_id)
+	match sh.state:
+		Sim.ShipState.AWAITING:
+			return "%s: malzeme bekliyor (%s)" % [sd.short_name, _items_text(sd.cost)]
+		Sim.ShipState.BUILDING:
+			return "%s: inşa %d/%d" % [sd.short_name, sh.progress, sd.build_ticks]
+		Sim.ShipState.READY:
+			return "%s hazır — %s" % [sd.short_name,
+				"haritada bir aday seç" if sd.founds != "" else "haritadan rota ver"]
+		Sim.ShipState.TRANSIT:
+			return "yolda → %s · varış %s sonra" % [_dest_name(sh), _span_text(sh.arrive_tick - sim.tick)]
+	var where := _station_name(sh.at)
+	var line := "%s yörüngesinde bekliyor" % where
+	if sh.state == Sim.ShipState.DOCKING:
+		line = "%s: iskele bekliyor" % where
+	elif sh.state == Sim.ShipState.BERTHED:
+		line = "%s: yanaşık, %s" % [where, "boşaltıyor" if sh.phase == Sim.ShipPhase.UNLOAD else "yüklüyor"]
+	var why := _ship_stall_text(sh)
+	return line if why == "" else line + " · " + why
+
+
+func _ship_stall_text(sh: Sim.Ship) -> String:
+	var sd := content.get_ship(sh.def_id)
+	match sh.stall:
+		Sim.ShipStall.NO_ROUTE:
+			return "rota yok"
+		Sim.ShipStall.NO_BERTH:
+			return "iskele dolu"
+		Sim.ShipStall.NO_SPACE:
+			return "depoda yer yok, kargo gemide bekliyor"
+		Sim.ShipStall.NO_FUEL:
+			var need := maxi(sim.ship_reserve(sh), sim.ship_leg_fuel(sh, sh.fast or sh.hurry))
+			return "yakıt yetmiyor (%s / %s %s)" % [_fmt(sh.fuel, sd.fuel), _fmt(need, sd.fuel), _res_name(sd.fuel)]
+		Sim.ShipStall.WINDOW:
+			var t := sim.ship_leg_target(sh)
+			if t != null:
+				return "yeşil pencere bekliyor (%s sonra)" % _span_text(t.ticks_to_green(sim.ship_leg_tick(sh)))
+			return "pencere bekliyor"
+	return ""
+
+
+func _route_text(sh: Sim.Ship) -> String:
+	if sh.route == 0:
+		return "Rota yok."
+	var bring: Array[String] = []
+	for rid in sh.bring:
+		bring.append(_res_name(String(rid)))
+	return "rota: %s ⇄ %s · götür: %s · getir: %s%s" % [
+		content.scenario.station_name, _station_name(sh.route), _items_text(sh.deliver),
+		"—" if bring.is_empty() else ", ".join(bring), " · hep hızlı" if sh.fast else ""]
+
+
+func _cargo_text(sh: Sim.Ship) -> String:
+	var sd := content.get_ship(sh.def_id)
+	return "%s (%d/%d)" % [_items_text(sh.cargo), content.order_payload(sh.cargo), sd.cargo_capacity]
+
+
+## "Yapı Elemanı 30, Su 120.0 kg" — bos ise "—".
+func _items_text(items: Dictionary) -> String:
+	var parts: Array[String] = []
+	for rid in items.keys():
+		if int(items[rid]) > 0:
+			parts.append("%s %s" % [_res_name(String(rid)), _fmt(int(items[rid]), String(rid))])
+	return "—" if parts.is_empty() else ", ".join(parts)
+
+
+## Binde deger yuzde olarak: 86 -> "%8,6".
+func _permille(p: int) -> String:
+	return "%%%d,%d" % [p / 10, p % 10]
+
+
+## Asteroit istasyonunun siparis satiri yerine: tanker trafigi.
+func _outpost_line() -> String:
+	var docked := 0
+	var coming := 0
+	for sh in sim.ships:
+		if sh.route != _focus and sh.at != _focus:
+			continue
+		if sh.state == Sim.ShipState.TRANSIT:
+			coming += 1
+		elif sh.at == _focus:
+			docked += 1
+	var line := "Malzeme yalnızca gemiyle gelir · iskele %d · burada %d gemi · %d gemi yolda" % [
+		st().berth_total(), docked, coming]
+	var awaiting := st().awaiting_count()
+	if awaiting > 0:
+		line += "  ·  %d modül malzeme bekliyor" % awaiting
+	return line
+
+
+## Takvim seridi: onumuzdeki iki periyot. Yesil = ucuz pencere; kirmizi
+## koyulastikca Δv artar. Sol uc "simdi".
+func _draw_strip() -> void:
+	var t := content.get_target(_strip_target)
+	if t == null:
+		return
+	var font := _strip.get_theme_default_font()
+	var fs := FONT_SMALL - 5
+	var w := _strip.size.x
+	var bar_h := _strip.size.y - 30.0
+	var n := 120
+	var horizon := t.period * 2
+	var cw := w / n
+	for i in n:
+		var at := sim.tick + horizon * i / n
+		var col := Color(0.3, 0.82, 0.5)
+		if not t.is_green(at):
+			var f := clampf(float(t.dv_at(at) - t.dv_min) / maxf(float(t.dv_span), 1.0), 0.0, 1.0)
+			col = Color(0.62, 0.5, 0.22).lerp(Color(0.85, 0.24, 0.2), f)
+		_strip.draw_rect(Rect2(i * cw, 0.0, cw + 1.0, bar_h), col)
+	_strip.draw_rect(Rect2(0.0, 0.0, 4.0, bar_h + 6.0), Color.WHITE)
+	_strip.draw_string(font, Vector2(0.0, bar_h + 26.0), "şimdi", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, C_DIM)
+	var mid := "+" + _span_text(horizon / 2)
+	_strip.draw_string(font, Vector2(w * 0.5 - 50.0, bar_h + 26.0), mid, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, C_DIM)
+	var end := "+" + _span_text(horizon)
+	var ew := font.get_string_size(end, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	_strip.draw_string(font, Vector2(w - ew, bar_h + 26.0), end, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, C_DIM)
 
 
 # --------------------------------------------------------------- ana menu ---
@@ -1884,6 +2494,10 @@ func _load_from(path: String, announce := true) -> void:
 	_new_run()
 	sim = loaded.sim
 	replay = loaded.replay
+	for sh in sim.ships:
+		_announced["ship:%d" % sh.id] = true
+	for o in sim.outposts:
+		_announced["outpost:%d" % o.station_id] = true
 	_has_run = true
 	_saved_mark = _save_mark()
 	_close_inspector()
@@ -1930,7 +2544,7 @@ func _plan_block_order() -> Dictionary:
 	var s := content.get_supplier(_block_supplier())
 	if s == null:
 		return {}
-	var want := sim.shortfall()
+	var want := st().shortfall()
 	var items := {}
 	for rid in content.block_order:
 		var need := int(want.get(rid, 0))
@@ -1968,9 +2582,9 @@ func _plan_fuel_order() -> Dictionary:
 ## Depoda su an bos olan yer: kapasite - stok - yoldaki siparisler.
 func _free_space(rid: String) -> int:
 	var incoming := 0
-	for o in sim.orders:
+	for o in st().orders:
 		incoming += int(o.items.get(rid, 0))
-	return maxi(sim.capacity_of(rid) - sim.amount_of(rid) - incoming, 0)
+	return maxi(st().capacity_of(rid) - st().amount_of(rid) - incoming, 0)
 
 
 ## Sevkiyati roketin tasima kapasitesine sigdirir: once orantili kucultur,
@@ -2039,7 +2653,7 @@ func _module_status(m: Sim.StationModule) -> String:
 		# neyi ismarlayacagini tahmin etmeye birakir.
 		var missing: Array[String] = []
 		for rid in d.cost.keys():
-			var lack := int(d.cost[rid]) - sim.amount_of(String(rid))
+			var lack := int(d.cost[rid]) - st().amount_of(String(rid))
 			if lack > 0:
 				missing.append("%s %d" % [_res_name(String(rid)), lack])
 		return "BEKLİYOR\n" + ("eksik: " + ", ".join(missing) if not missing.is_empty() else _cost_text(d))
@@ -2058,13 +2672,13 @@ func _module_status(m: Sim.StationModule) -> String:
 			lines.append("boşta")
 
 	if d.power_solar > 0:
-		lines.append("+%d Wh" % (d.power_solar if sim.sunlit else 0))
-	if d.battery_capacity > 0 and sim.battery_capacity > 0:
-		lines.append("şarj %d%%" % (sim.battery_charge * 100 / sim.battery_capacity))
+		lines.append("+%d Wh" % (d.power_solar if st().sunlit else 0))
+	if d.battery_capacity > 0 and st().battery_capacity > 0:
+		lines.append("şarj %d%%" % (st().battery_charge * 100 / st().battery_capacity))
 	if d.heat_reject > 0:
 		lines.append("-%d ısı" % d.heat_reject)
 	for rid in d.storage.keys():
-		lines.append("%s %s" % [_res_name(String(rid)), _fmt(sim.amount_of(String(rid)), String(rid))])
+		lines.append("%s %s" % [_res_name(String(rid)), _fmt(st().amount_of(String(rid)), String(rid))])
 
 	# Hucre sabit boyutludur; tasan metin kirpilir. Kirpilmadan once kesmek
 	# yarim satir gostermekten iyidir — ayrinti zaten arac ipucunda.

@@ -40,6 +40,8 @@ var _env: Environment
 var _sky_mat: ShaderMaterial
 var _earth_mat: ShaderMaterial
 var _backdrop: MeshInstance3D
+var _rock: MeshInstance3D               ## asteroit yuzeyi (yalnizca asteroit istasyonunda)
+var _site := "leo"
 var _modules_root: Node3D
 var _links_root: Node3D
 var _grid: MeshInstance3D
@@ -142,6 +144,23 @@ func _build_world() -> void:
 	_backdrop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_backdrop.extra_cull_margin = 16384.0
 	_camera.add_child(_backdrop)
+
+	# Asteroit yuzeyi: ussun altinda koyu, kraterli bir zemin. Dunya levhasi
+	# yerine gorunur (set_site).
+	_rock = MeshInstance3D.new()
+	var ground := PlaneMesh.new()
+	ground.size = Vector2(900, 900)
+	_rock.mesh = ground
+	var rock_mat := StandardMaterial3D.new()
+	rock_mat.albedo_color = Color(0.2, 0.18, 0.16)
+	rock_mat.albedo_texture = _noise_tex(41, 9.0, 6)
+	rock_mat.uv1_scale = Vector3(6, 6, 6)
+	rock_mat.roughness = 0.95
+	_rock.material_override = rock_mat
+	_rock.position = Vector3(0, -7.0, 0)
+	_rock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rock.visible = false
+	add_child(_rock)
 
 	_modules_root = Node3D.new()
 	add_child(_modules_root)
@@ -414,6 +433,16 @@ static func world_to_cell(p: Vector3) -> Vector2i:
 
 
 # ------------------------------------------------------------ mod / isik ---
+
+## Istasyonun bulundugu yer: "leo" altta Dunya, "nea" asteroit yuzeyi.
+## Asteroitte golge yok, Dunya isigi da yok.
+func set_site(kind: String) -> void:
+	_site = kind
+	var nea := kind == "nea"
+	_backdrop.visible = not nea
+	_rock.visible = nea
+	_earthshine.visible = not nea
+
 
 func set_design(on: bool) -> void:
 	design = on

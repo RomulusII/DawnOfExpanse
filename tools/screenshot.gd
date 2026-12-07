@@ -1,7 +1,7 @@
 extends SceneTree
 ## Arayuz ekran goruntusu araci.
 ##
-##   godot --path . --script res://tools/screenshot.gd -- <cikti.png> [dolu] [tasarim] [don] [golge] [kizak] [menu] [anamenu] [harita] [kilit]
+##   godot --path . --script res://tools/screenshot.gd -- <cikti.png> [dolu] [tasarim] [don] [golge] [kizak] [menu] [anamenu] [harita] [kilit] [nea] [asteroit]
 ##
 ## Motorun kendi framebuffer'indan okur. "dolu": referans cozumun modullerini
 ## kurup uretime kadar isletir. "tasarim": tasarim moduna girip birkac taslak
@@ -12,6 +12,9 @@ extends SceneTree
 ## "anamenu": ana menuyu acik birakir (yoksa kapatilir). Kayitlar okunmaz.
 ## "harita": Ay penceresi acikken haritayi acar ve Ay'i secer.
 ## "kilit": sigmayan su siparisiyle limani kilitler (iade dugmesi gorunur).
+## "nea": cekirdek gemisiyle bir asteroit istasyonu kurar, tankeri yola cikarir,
+## haritada baska bir adayi (takvim seridi) secili gosterir; "gemi" ile tankeri.
+## "asteroit": ayni dunyada asteroit istasyonuna gecer (kazici, rafineri, silo).
 ##
 ## --headless ile CALISMAZ: cizim olmadan yakalanacak bir kare de yoktur.
 ## Sunucuda: xvfb-run -a godot --rendering-driver opengl3 --path . --script ...
@@ -28,6 +31,8 @@ var menu := false
 var main_menu := false
 var map := false
 var lock := false
+var nea := false
+var asteroid := false
 
 
 func _initialize() -> void:
@@ -43,6 +48,8 @@ func _initialize() -> void:
 	main_menu = args.has("anamenu")
 	map = args.has("harita")
 	lock = args.has("kilit")
+	nea = args.has("nea")
+	asteroid = args.has("asteroit")
 
 	main = (load("res://game/main.tscn") as PackedScene).instantiate()
 	main.persist = false    # oyuncunun kayitlarini ne okur ne yazar
@@ -83,6 +90,18 @@ func _process(_delta: float) -> bool:
 		main.sim.tick = main.content.get_supplier("moon").opens_tick
 		main._open_map()
 		main._on_map_node("moon")
+	if frame == 5 and (nea or asteroid):
+		_nea_world()
+	if frame == 6 and nea:
+		main._open_map()
+		if OS.get_cmdline_user_args().has("gemi"):
+			main._on_map_node("ship:%d" % main.sim.ships[0].id)
+		else:
+			main._on_map_node(main.content.nea_targets()[1].id)
+	if frame == 6 and asteroid:
+		main._set_focus(1)
+		main.view.dist = 70.0
+		main.view._update_camera()
 	if frame == 5 and design:
 		main._enter_design()
 		_draft_some()
@@ -124,3 +143,44 @@ func _draft_some() -> void:
 			main._on_cell_tapped(Vector2i(m.x, m.y))
 			break
 	main._set_tool("solar")
+
+
+## Kizak -> cekirdek gemisi -> ilk adayda istasyon -> tanker yolda.
+func _nea_world() -> void:
+	var sim: Sim = main.sim
+	for a in [{ "type": "place", "x": 1, "y": 0, "module": "truss" },
+			{ "type": "place", "x": 2, "y": 0, "module": "slipway" }, { "type": "commit" }]:
+		sim.apply_action(a)
+	var fill := func() -> void:
+		for rid in ["struct", "mech", "elec"]:
+			sim.store[rid] = sim.capacity_of(rid)
+	fill.call()
+	sim.run_ticks(60)
+	var slip := sim.module_at(2, 0)
+	sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "core_ship" })
+	fill.call()
+	sim.run_ticks(main.content.get_ship("core_ship").build_ticks + 2)
+	var t: ContentDb.NeaTarget = main.content.nea_targets()[0]
+	sim.apply_action({ "type": "launch", "ship": sim.ships[0].id, "target": t.id,
+		"deliver": { "struct": 30, "mech": 16, "elec": 8 }, "fast": true })
+	sim.ships[0].fuel = main.content.get_ship("core_ship").fuel_capacity
+	while sim.outposts.is_empty():
+		sim.step()
+	var o: Sim = sim.outposts[0]
+	for a in [{ "type": "place", "station": 1, "x": 1, "y": 0, "module": "regolith_digger" },
+			{ "type": "place", "station": 1, "x": -1, "y": 0, "module": "refinery" },
+			{ "type": "place", "station": 1, "x": 0, "y": 1, "module": "regolith_silo" },
+			{ "type": "commit", "station": 1 }]:
+		sim.apply_action(a)
+	for rid in ["struct", "mech", "elec"]:
+		o.store[rid] = o.capacity_of(rid)
+	fill.call()
+	sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker" })
+	sim.run_ticks(main.content.get_ship("tanker").build_ticks + 2)
+	var tk: Sim.Ship = sim.ships[0]
+	sim.apply_action({ "type": "set_route", "ship": tk.id, "route": 1,
+		"deliver": { "struct": 10 }, "bring": ["water", "carbon"], "fast": true })
+	tk.fuel = main.content.get_ship("tanker").fuel_capacity
+	for _i in 300:
+		sim.step()
+	main._refresh()

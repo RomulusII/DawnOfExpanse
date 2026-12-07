@@ -8,7 +8,7 @@ const LIMIT := 20000
 
 func expected_stages() -> Array[String]:
 	return ["adaylar", "yer_kurallari", "gemi_insasi", "cekirdek", "asteroit_uretim",
-		"b5_kilidi", "tanker", "kayit"]
+		"b5_kilidi", "tanker", "kayit", "kurallar"]
 
 
 func run() -> void:
@@ -24,6 +24,7 @@ func run() -> void:
 	_test_b5(db, sim)
 	_test_tanker(db, sim)
 	_test_save(db, sim)
+	_test_rules(db)
 
 
 func _test_targets(db: ContentDb) -> void:
@@ -232,3 +233,71 @@ func _test_save(db: ContentDb, sim: Sim) -> void:
 	copy.step()
 	check(copy.fingerprint() != sim.fingerprint(), "kopya asliyla ayni nesne")
 	stage_done("kayit")
+
+
+## Dengeyi kuran kurallar (docs/10 §5): donus penceresi yarim periyot kayik;
+## deposu olmayan kargo gemiyi tutmaz; dolu karbon silosu suyu kesmez;
+## "hep hizli" rota yakit yetmezse yesilde ekonomik kalkar.
+func _test_rules(db: ContentDb) -> void:
+	var sim := Sim.new(db)
+	var t: ContentDb.NeaTarget = db.nea_targets()[0]
+	var o := Sim.new(db, t.id, sim)
+	o.station_id = 1
+	sim._next_station_id = 2
+	sim.outposts.append(o)
+	var sh := Sim.Ship.new()
+	sh.id = 1
+	sim._next_ship_id = 2
+	sh.def_id = "tanker"
+	sh.state = Sim.ShipState.READY
+	sim.ships.append(sh)
+	check(sim.apply_action({ "type": "set_route", "ship": 1, "route": 1, "bring": ["water"] }), "rota verilemedi")
+	eq(sim.ship_leg_tick(sh), sim.tick, "gidis bacagi takvimi kaymis")
+	sh.at = 1
+	eq(sim.ship_leg_tick(sh), sim.tick + t.period / 2, "donus penceresi yarim periyot kaymiyor")
+
+	# Safak'ta karbon deposu yok: karbon gemide kalir, gemi bosaltmayi bitirir.
+	sim.store["water"] = 0
+	sh.cargo = { "carbon": 50000, "water": 1000 }
+	check(not sim._ship_unload(sh, sim), "deposu olmayan karbon gemiyi tutuyor")
+	eq(int(sh.cargo.get("carbon", 0)), 50000, "deposu olmayan karbon indi")
+	eq(int(sh.cargo.get("water", 0)), 0, "su inmedi")
+
+	# Dolu karbon silosu: rafineri yine de su verir, karbonu atar. (Tanker
+	# disarida: yoksa asteroitte yanasip suyu alirdi.)
+	sim.ships.erase(sh)
+	for a in [{ "x": 1, "y": 0, "module": "refinery" }]:
+		a["type"] = "place"
+		a["station"] = 1
+		check(sim.apply_action(a), "rafineri konamadi")
+	sim.apply_action({ "type": "commit", "station": 1 })
+	for rid in ["struct", "mech", "elec"]:
+		o.store[rid] = o.capacity_of(rid)
+	sim.run_ticks(40)
+	o.store["carbon"] = o.capacity_of("carbon")
+	o.store["regolith"] = o.capacity_of("regolith")
+	o.grade_water = t.water_permille
+	o.grade_carbon = t.carbon_permille
+	var water := o.amount_of("water")
+	sim.run_ticks(20)
+	var rf := o.module_at(1, 0)
+	gte(o.amount_of("water"), water + 1, "dolu karbon silosu rafineriyi durdurdu (durum %d/%d)" % [
+		rf.state, rf.stall_reason])
+	eq(o.amount_of("carbon"), o.capacity_of("carbon"), "karbon kapasiteyi asti")
+
+	# Hep hizli rota, hizliya yetmeyen yakit: yesilde ekonomik kalkar.
+	sim.ships.append(sh)
+	sh.at = 0
+	sh.cargo = {}
+	sh.fast = true
+	sh.state = Sim.ShipState.WAITING
+	sh.phase = Sim.ShipPhase.READY
+	sh.fuel = db.get_ship("tanker").fuel_for(t.dv_min + t.dv_span / 5) + 1
+	sim.tick = t.period - t.phase % t.period + t.period * 3    # pencere merkezi
+	check(t.is_green(sim.tick), "deneme ani yesil degil")
+	var fast_need := sim.ship_leg_fuel(sh, true)
+	check(sh.fuel < fast_need, "deneme yakiti hizliya yetiyor")
+	sim._ship_try_depart(sh, 1)
+	eq(sh.state, Sim.ShipState.TRANSIT, "yakiti hizliya yetmeyen hizli rota ekonomik kalkmadi")
+	eq(sh.arrive_tick - sh.depart_tick, t.transit_eco, "geri dusulen kalkis ekonomik degil")
+	stage_done("kurallar")

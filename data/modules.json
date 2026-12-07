@@ -145,6 +145,19 @@
       "cost": { "struct": 6, "mech": 1 }
     },
     {
+      "id": "tank_water_large",
+      "class": "agir",
+      "display_name": "Büyük Su Tankı",
+      "short_name": "Büyük Su",
+      "category": "storage",
+      "description": "Tankerin getirdiği tonlarca suyu karşılar. Ağır ve geniş: LEO'da sürüklemeyi artırır.",
+      "build_ticks": 20,
+      "mass": 8000000,
+      "drag_area": 4,
+      "storage": { "water": 1000000 },
+      "cost": { "struct": 14, "mech": 3 }
+    },
+    {
       "id": "tank_gas",
       "class": "agir",
       "display_name": "Gaz Tankı",
@@ -505,7 +518,8 @@
       "display_name": "Karbon Satış Modülü",
       "short_name": "Karbon Satış",
       "category": "trade",
-      "description": "Fazla karbonu yanaşan alıcıya satar. Karbon bol, fiyatı düşüktür.",
+      "sites": ["leo"],
+      "description": "Fazla karbonu Dünya pazarına satar; yalnızca Şafak'ta kurulur (karbon tankerle gelir). Karbon bol, fiyatı düşüktür.",
       "build_ticks": 6,
       "mass": 1000000,
       "power_use": 30,

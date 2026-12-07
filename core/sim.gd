@@ -980,10 +980,20 @@ func ship_reserve(sh: Ship) -> int:
 	var sd := content.get_ship(sh.def_id)
 	if t == null:
 		return 0
-	var dv := t.fast_dv_at(tick) if (sh.fast or sh.hurry) else \
+	var dv := t.fast_dv_at(ship_leg_tick(sh)) if (sh.fast or sh.hurry) else \
 		t.dv_min + t.dv_span * t.green_half() * 2 / t.period
 	var legs := 1 if sd.founds != "" else 2
 	return mini(sd.fuel_for(dv) * legs, sd.fuel_capacity)
+
+
+## Bacagin takvimdeki ani. Donus bacaginin (asteroitten Safak'a) penceresi
+## gidisinkinden yarim periyot kaymistir: yesilde kalkan gemi varinca az
+## bekler ve bir sonraki gidis penceresine Safak'ta olur (docs/10 §2.2).
+func ship_leg_tick(sh: Ship) -> int:
+	var t := ship_leg_target(sh)
+	if t == null or ship_dest(sh) != 0:
+		return tick
+	return tick + t.period / 2
 
 
 ## Bu tick kalkilirsa gereken yakit.
@@ -991,7 +1001,8 @@ func ship_leg_fuel(sh: Ship, fast: bool) -> int:
 	var t := ship_leg_target(sh)
 	if t == null:
 		return 0
-	return content.get_ship(sh.def_id).fuel_for(t.fast_dv_at(tick) if fast else t.dv_at(tick))
+	var at := ship_leg_tick(sh)
+	return content.get_ship(sh.def_id).fuel_for(t.fast_dv_at(at) if fast else t.dv_at(at))
 
 
 func _ship_at_station(sh: Ship) -> void:
@@ -1045,7 +1056,11 @@ func _ship_try_depart(sh: Ship, dest: int) -> void:
 		sh.stall = ShipStall.NO_ROUTE
 		return
 	var go_fast := sh.hurry or sh.fast
-	if not go_fast and not t.is_green(tick):
+	# "Hep hizli" rota yakit hizliya yetmiyorsa takilmaz: yesil pencerede
+	# ekonomik kalkar. "Hemen kalk" (hurry) ise yakit gelene kadar bekler.
+	if go_fast and not sh.hurry and sh.fuel < ship_leg_fuel(sh, true):
+		go_fast = false
+	if not go_fast and not t.is_green(ship_leg_tick(sh)):
 		sh.stall = ShipStall.WINDOW
 		return
 	var need := ship_leg_fuel(sh, go_fast)
@@ -1072,7 +1087,9 @@ func _ship_undock(sh: Ship) -> void:
 		sh.state = ShipState.WAITING
 
 
-## Kargoyu istasyona indirir; sigmayan kalir. Kalan varsa true.
+## Kargoyu istasyona indirir; sigmayan kalir. Yer acilmasi beklenebilecek
+## (istasyonda deposu olan) kargo kaldiysa true. Deposu hic olmayan kaynak
+## gemide kalir ve gemiyi tutmaz: yoksa gemi sonsuza dek bekler.
 func _ship_unload(sh: Ship, st: Sim) -> bool:
 	var keys: Array = sh.cargo.keys()
 	keys.sort()
@@ -1085,10 +1102,13 @@ func _ship_unload(sh: Ship, st: Sim) -> bool:
 			st._mix_grade(n, sh.grade_water, sh.grade_carbon)
 		st.store[rid] = st.amount_of(rid) + n
 		sh.cargo[rid] = amount - n
+	var waiting := false
 	for rid in keys:
 		if int(sh.cargo[rid]) <= 0:
 			sh.cargo.erase(rid)
-	return not sh.cargo.is_empty()
+		elif st.capacity_of(rid) > 0:
+			waiting = true
+	return waiting
 
 
 ## Yukleme: disari giderken "goturulecekler" (sefer basina tavan), eve donerken
@@ -1426,6 +1446,8 @@ func _step_systems() -> void:
 					var t := content.get_target(site)
 					if t != null:
 						_mix_grade(amount, t.water_permille, t.carbon_permille)
+				if p.refines != "":
+					amount = mini(amount, maxi(capacity_of(rid) - int(store.get(rid, 0)), 0))
 				store[rid] = int(store.get(rid, 0)) + amount
 				produced[rid] = int(produced.get(rid, 0)) + amount
 			world().credits += p.credits_per_cycle
@@ -1461,6 +1483,13 @@ func _start_blocker(p: ContentDb.ProcessDef) -> int:
 	# Ortak stokta yer yoksa cevrim baslamaz -> geri basinc (backpressure).
 	# Oksijen fazlasi gerilimi buradan dogar.
 	var outs := _outputs_of(p)
+	if p.refines != "":
+		# Rafineri: deposu dolan cikti curufla atilir; ancak HICBIR ciktiya
+		# yer kalmayinca durur. Yoksa dolu karbon silosu suyu da keserdi.
+		for rid in outs.keys():
+			if int(outs[rid]) > 0 and int(store.get(rid, 0)) + int(outs[rid]) <= capacity_of(rid):
+				return StallReason.NONE
+		return StallReason.OUTPUT_FULL
 	for rid in outs.keys():
 		if int(store.get(rid, 0)) + int(outs[rid]) > capacity_of(rid):
 			return StallReason.OUTPUT_FULL

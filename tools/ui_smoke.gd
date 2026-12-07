@@ -52,7 +52,7 @@ func _check_palette() -> void:
 			seen[mid] = true
 			_check(main.MODULE_SYMBOLS.has(mid), "%s icin sembol yok" % mid)
 	for mid in main.content.module_order:
-		if not main.content.get_module(mid).is_root:
+		if not main.content.get_module(mid).is_root and not main.content.get_module(mid).outpost_root:
 			_check(seen.has(mid), "%s hicbir grupta degil" % mid)
 	main._toggle_group_menu("energy")
 	_check(main._open_group == "energy" and main._menu_shade.visible, "enerji menusu acilmadi")
@@ -131,6 +131,83 @@ func _check_return() -> void:
 	_check(not main.sim.port_locked and not main._return_button.visible, "iadeden sonra kilit ya da dugme kaldi")
 
 
+## Asteroit hatti (docs/10): kizakta gemi, haritadan aday, istasyon gecisi,
+## asteroitte tasarim (yalnizca orada kurulabilen moduller).
+func _check_nea() -> void:
+	var sim: Sim = main.sim
+	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
+	sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" })
+	sim.apply_action({ "type": "commit" })
+	for rid in ["struct", "mech", "elec"]:
+		sim.store[rid] = sim.capacity_of(rid)
+	sim.run_ticks(60)
+	var slip := sim.module_at(2, 0)
+	_check(slip != null and slip.is_built(), "kizak kurulmadi")
+	if slip == null:
+		return
+	main._open_inspector(slip.id)
+	var names: Array[String] = []
+	for b in main._inspect_actions.get_children():
+		names.append((b as Button).text)
+	_check(names.has("Çekirdek Gemisi") and names.has("Tanker"), "bos kizakta gemi dugmeleri yok: %s" % str(names))
+	main._build_ship(slip.id, "core_ship")
+	_check(sim.ships.size() == 1, "kizak dugmesi gemi baslatmadi")
+	var sh: Sim.Ship = sim.ships[0]
+	for rid in ["struct", "mech", "elec"]:
+		sim.store[rid] = sim.capacity_of(rid)
+	sim.run_ticks(main.content.get_ship("core_ship").build_ticks + 2)
+	main._refresh()
+	_check(sh.state == Sim.ShipState.READY, "cekirdek gemisi bitmedi")
+	_check(main._inspect_label.text.contains("hazır"), "denetci hazir gemiyi soylemiyor")
+	_check(main._map_button.text.ends_with("●"), "hazir gemi Harita dugmesini isaretlemedi")
+	main._show_ship(sh.id)
+	_check(main.map_open and main._map_selected == "ship:%d" % sh.id, "Gorev ver haritayi gemiyle acmadi")
+	var t: ContentDb.NeaTarget = main.content.nea_targets()[0]
+	_check(main._map.node_at(main._map.node_rect(t.id)[0]) == t.id, "adaya dokunus adayi bulmadi")
+	main._on_map_node(t.id)
+	main._refresh_map()
+	_check(main._strip.visible, "adayda takvim seridi yok")
+	var acts: Array[String] = []
+	for b in main._map_extra.get_children():
+		acts.append((b as Button).text)
+	_check(acts.has("Hemen kalk (hızlı)"), "hazir cekirdek gemisi icin gonder dugmeleri yok: %s" % str(acts))
+	main._launch(sh.id, t.id, true)
+	sh.fuel = main.content.get_ship("core_ship").fuel_capacity
+	var guard := 0
+	while sim.outposts.is_empty() and guard < 20000:
+		sim.step()
+		guard += 1
+	_check(sim.outposts.size() == 1, "cekirdek gemisi istasyon kurmadi")
+	if sim.outposts.is_empty():
+		return
+	main._refresh()
+	main._on_map_node(t.id)
+	main._on_map_node(t.id)
+	_check(not main.map_open and main._focus == 1, "asteroit istasyonuna gecilmedi")
+	_check(main._title.text == t.name, "ust panel asteroit adini gostermiyor")
+	_check(main.view._rock.visible and not main.view._backdrop.visible, "asteroitte Dunya zemini gorunuyor")
+	main._refresh()
+	_check(not main._order_row.visible, "asteroitte Dunya siparis dugmeleri gorunuyor")
+	main._enter_design()
+	_check((main._palette_buttons["regolith_digger"] as Control).visible, "asteroitte kazici palette yok")
+	_check(not (main._palette_buttons["thruster"] as Control).visible, "asteroitte itici palette")
+	main._set_tool("regolith_digger")
+	main._on_cell_tapped(Vector2i(1, 0))
+	main._accept_design()
+	var o: Sim = sim.outposts[0]
+	_check(o.module_at(1, 0) != null and o.module_at(1, 0).def_id == "regolith_digger",
+		"asteroitteki tasarim asteroit istasyonuna uygulanmadi")
+	_check(sim.module_at(1, 0).def_id == "truss", "asteroit tasarimi Safak'a sizdi")
+	var last: Dictionary = main.replay.actions[main.replay.actions.size() - 1]
+	_check(int((last["action"] as Dictionary).get("station", 0)) == 1, "asteroit eylemi istasyon anahtari almadi")
+	main._open_map()
+	main._on_map_node("station")
+	_check(main._focus == 0 and not main.view._rock.visible, "Safak'a donulmedi")
+	main._enter_design()
+	_check(not (main._palette_buttons["regolith_digger"] as Control).visible, "Safak'ta kazici palette")
+	main._cancel_design()
+
+
 func _count(mid: String) -> String:
 	return (main._menu_counts[mid] as Label).text
 
@@ -141,6 +218,8 @@ func _drive() -> void:
 	_check_map()
 	main._start_new_game()
 	_check_return()
+	main._start_new_game()
+	_check_nea()
 	main._start_new_game()    # iade denemesi (siparis, tick) temiz kosuya sizmasin    # haritadaki deneme (tick, yatirim) temiz kosuya sizmasin
 	var sim: Sim = main.sim
 	# 1) Oyun bos baslamaz: kontrol + en az bir dok hazir gelir.

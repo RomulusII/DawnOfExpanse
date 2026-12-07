@@ -53,7 +53,12 @@ edilir, inşaat boyunca üssün kütlesine ve sürüklemesine eklenir. Tasarımc
 - **Yeşil pencere:** Δv ≤ `dv_min + dv_span / 5`. Otomatik kalkış yalnızca yeşilde.
 - **Ekonomik kalkış:** yakıt = gemi `fuel_per_kms` × Δv(t), süre `transit_eco`.
 - **Hızlı kalkış:** her an; yakıt Δv(t) + `fast_dv_extra` üzerinden, süre `transit_eco / 2`.
-- Dönüş bacağı aynı takvime bağlıdır: varış penceresi kaçırılırsa gemi sonrakini bekler.
+- **Dönüş bacağı** (asteroitten Şafak'a) aynı takvime bağlıdır ama penceresi gidişinkinden
+  **yarım periyot kayıktır** (`Sim.ship_leg_tick`): yeşilde kalkan tanker varınca az bekler,
+  bir sonraki gidiş penceresinde Şafak'tadır. Bir gidiş-dönüş ≈ bir periyot. (İlk ölçümde
+  iki bacak aynı pencereyi bekliyordu; sefer iki periyot sürüyor, hat yakıtını ödemiyordu.)
+- "Hep hızlı" rotada yakıt hızlıya yetmiyorsa gemi takılmaz, yeşilde ekonomik kalkar.
+  "Hemen kalk" (tek seferlik) ise yakıt gelene kadar bekler.
 
 ### 2.3 Regolit ve rafineri
 
@@ -61,6 +66,8 @@ edilir, inşaat boyunca üssün kütlesine ve sürüklemesine eklenir. Tasarımc
   **tenörü** (su ve karbon, binde) ağırlıklı ortalamayla izlenir; gemiyle taşınan regolit
   tenörünü yanında götürür.
 - Rafineri çevrimi: regolit girer, tenörüne göre su ve karbon çıkar, kalanı cüruftur.
+  Deposu dolan çıktı **cürufla atılır**; rafineri ancak hiçbir çıktısına yer kalmayınca durur.
+  (Yoksa dolu karbon silosu suyu da keserdi: ölçümde üretimin yarısı böyle kayboluyordu.)
 
 ### 2.4 Gemiler
 
@@ -77,10 +84,25 @@ istasyonda (iskele bekliyor / yanaşık / pencere bekliyor) → yolda.
   sürdürür.
 - **Metan tankeri:** metan yakıtı yakar; dünyada bir metan ünitesi kurulunca açılır.
 - İskele **gerçek bir kıtlıktır**: tanker, ikmal kolu ve Dünya kargosu aynı iskeleleri paylaşır.
+- Şafak'ta tanker kargo tamamen inmeden kalkmaz (yer açıldıkça boşaltır); ama istasyonda
+  **deposu hiç olmayan** kaynak gemide kalır ve gemiyi tutmaz (karbon silosu yoksa karbon geri gider).
 
 ## 3. Veri
 
-Sayılar ilk taslaktır; `tools/nea_report.gd` ile ayarlanır (§5).
+Sayılar `tools/nea_report.gd` ölçümüyle ayarlandı (§5).
+
+| Ne | Değer |
+|---|---|
+| Adaylar (`scenario.json` → `nea`) | 3 aday; su 60–180‰, karbon 30–120‰, Δv min 3,8–5 km/s, periyot 4–7 gün, ekonomik yol 1,5–3 gün |
+| Çekirdek gemisi | 30 yapı / 16 mekanizma / 12 elektronik, 240 tick; tank 1500 kg, 150 kg/(km/s); kargo 300 |
+| Tanker | 24/10/6, 180 tick; tank 1500 kg, **80 kg/(km/s)**; kargo 4000 |
+| Metan tankeri | 22/9/5; metan yakıtı, 90 kg/(km/s); metan ünitesi kurulunca |
+| Madencilik çekirdeği (kök) | güneş 144 kW, ısı atımı 90 kW (bir kazıcı + bir rafineri yeter), 1 iskele, küçük depolar |
+| Kazıcı | 20 kg regolit / 10 tick (yalnızca asteroitte) |
+| Rafineri | 20 kg regolit / 10 tick → tenörde su + karbon (iki istasyonda da) |
+| Büyük Su Tankı | 1000 kg su; 14 yapı / 3 mekanizma; 8 t, sürükleme alanı 4 |
+| Karbon satışı | 2 kg → 70 ₢ (35 ₢/kg); **yalnızca Şafak'ta** (karbon tankerle gelir) |
+| Kompozit atölyesi | 4 kg karbon → 1 yapı elemanı / 20 tick; rafineri kurulunca (B5) |
 
 ## 4. Arayüz
 
@@ -93,4 +115,26 @@ Sayılar ilk taslaktır; `tools/nea_report.gd` ile ayarlanır (§5).
 
 ## 5. Ölçülen denge
 
-`tools/nea_report.gd` — yazılınca doldurulacak.
+`tools/nea_report.gd` (30 gün). Her adayda hazır bir asteroit istasyonu (kazıcı + rafineri
+çiftleri, iki büyük su tankı, karbon silosu) ve tek tanker; Şafak bir kuyudur (gelen su ve
+karbon sayılır, yakılan itki yakıtı yerine konur). **Net su** = getirilen su − yakıtın su
+karşılığı (Şafak yakıtı sudan üretir: 1 kg yakıt = 9/7 kg su).
+
+| Kurulum | Sefer (bacak) | Su/gün | Karbon/gün | Yakıt/gün | **Net su/gün** | İlk su |
+|---|---|---|---|---|---|---|
+| DG32 (su 86‰), 1 kazıcı, ekonomik | 10 | 197 kg | 58 kg | 166 kg | −16 kg | 9,1. gün |
+| DG32, 3 kazıcı, ekonomik | 10 | 352 kg | 86 kg | 166 kg | **+139 kg** | 9,1. gün |
+| DG32, 1 kazıcı, hep hızlı | 31 | 234 kg | 122 kg | 708 kg | −676 kg | 1,9. gün |
+| PH42 (su 130‰), 1 kazıcı | 10 | 285 kg | 59 kg | 160 kg | +79 kg | 8,7. gün |
+| PH42, 3 kazıcı | 10 | 397 kg | 90 kg | 160 kg | **+190 kg** | 8,7. gün |
+| GG61 (Δv en düşük), 3 kazıcı | 11 | 441 kg | 96 kg | 168 kg | **+224 kg** | 7,5. gün |
+
+**Okuma.**
+- Tek kazıcılı bir asteroit tankerin yakıtını ancak öder; hat **büyüyünce** kârlıdır
+  (3 kazıcıda günde ~140–220 kg net su ≈ Ay fiyatıyla 11–18 bin ₢/gün). Yatırım (çekirdek +
+  tanker + 3 çift ≈ 75 bin ₢) birkaç günde döner. Dünya-yalnız ekonomi günde ~19 bin ₢.
+- 3 kazıcıda darboğaz depodur: tanker yokken (≈4 gün) üretim iki büyük tankı aşar. Oyuncunun
+  sonraki kararı: daha çok tank ya da ikinci tanker.
+- "Hep hızlı" seferi 3 kat sıklaştırır ama yakıtı 4 kat yakar: acil durum aracıdır, rota değil.
+- Seçim gerçek bir karardır: zengin su (PH42) mi, ucuz Δv (GG61) mi.
+- İlk su 7,5–9 günde gelir (pencere + yol + dönüş penceresi); 64× hızda ~1,5 dakika.
