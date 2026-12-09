@@ -35,10 +35,12 @@ func _initialize() -> void:
 	_report(db, "iticisiz (yorungeden dusus)", _without(db, "thruster", 1))
 	_report(db, "uc panel (enerji acigi)", _without(db, "solar", 1))
 	_report(db, "O2 satisi (bahsis geliri)", _selling())
-	_report(db, "yakit ikmal kolu", _extra("fuel_depot", SliceSolution.CRYO, "s",
+	_report(db, "yakit ikmal kolu", _extra([["fuel_depot", SliceSolution.CRYO, "s"]],
 		{ "struct": 4, "mech": 3, "elec": 2 }))
-	_report(db, "romorkor (tezgah gerekir)", _extra("tug", SliceSolution.VENT, "e",
-		{ "struct": 12, "mech": 10, "elec": 6 }))
+	# Romorkor tezgah ister; ikisi de gemi insa lisansiyla acilir (docs/13).
+	# Tezgah referans yerlesimden sonra 25 numarayi alir.
+	_report(db, "romorkor (lisans + tezgah)", _extra([["assembler", SliceSolution.VENT, "e"],
+		["tug", 25, "e"]], { "struct": 18, "mech": 14, "elec": 8 }, "shipbuilding"))
 	_report(db, "kapasite asan siparis", _single_batch())
 
 	print("=".repeat(88))
@@ -139,16 +141,20 @@ func _selling() -> Replay:
 
 ## Referans cozume TEK modul ekler ve malzemesini ayri bir sevkiyatla ismarlar.
 ## Ilk parti payload tavanina dayali oldugu icin ek yuk oraya sigmaz.
-func _extra(def_id: String, parent_id: int, dir: String, blocks: Dictionary) -> Replay:
+## extras: [def_id, ebeveyn_id, yon] listesi. license: once alinacak lisans.
+func _extra(extras: Array, blocks: Dictionary, license := "") -> Replay:
 	var full := SliceSolution.build(true)
 	var out := Replay.new()
 	out.scenario_id = full.scenario_id
 	out.seed_value = full.seed_value
+	if license != "":
+		out.record(0, { "type": "buy_license", "license": license })
 	for entry in full.actions:
 		var a: Dictionary = (entry["action"] as Dictionary).duplicate()
 		if String(a.get("type", "")) == "commit":
-			out.record(0, { "type": "attach", "parent": parent_id,
-				"dir": dir, "module": def_id })
+			for e in extras:
+				out.record(0, { "type": "attach", "parent": int(e[1]),
+					"dir": String(e[2]), "module": String(e[0]) })
 		out.record(int(entry["tick"]), a)
 	out.record(5, { "type": "order", "supplier": "earth", "items": blocks })
 	return out

@@ -14,6 +14,7 @@
   "ships": [
     {
       "id": "core_ship",
+      "requires_anywhere": "slipway",
       "display_name": "Madencilik Çekirdeği Gemisi",
       "short_name": "Çekirdek Gemisi",
       "description": "Tek yönlü. Bir adaya uçar ve orada asteroit istasyonunun kökü olur. Yanında küçük bir başlangıç kiti götürür.",
@@ -29,6 +30,7 @@
     },
     {
       "id": "tanker",
+      "requires_anywhere": "mining_core",
       "display_name": "Tanker",
       "short_name": "Tanker",
       "description": "İki istasyon arasında gidip gelir: asteroitten su ve karbon getirir, Şafak'tan yapı taşı götürür. İtki yakıtı (H₂/O₂) yakar.",

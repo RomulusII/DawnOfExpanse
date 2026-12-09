@@ -136,8 +136,31 @@ func _check_return() -> void:
 
 ## Asteroit hatti (docs/10): kizakta gemi, haritadan aday, istasyon gecisi,
 ## asteroitte tasarim (yalnizca orada kurulabilen moduller).
+## Kilitler (docs/13): tek adim uzaktaki kizak soluk, daha uzaktaki rafineri
+## gizli; soluk kizaga dokunmak lisansi sorar, onay lisansi alir ve acar.
+func _check_unlocks() -> void:
+	var sim: Sim = main.sim
+	main._enter_design()
+	var slip := main._palette_buttons["slipway"] as Button
+	_check(slip.visible and slip.modulate.a < 0.9, "kilitli kizak soluk gorunmuyor")
+	_check(not (main._palette_buttons["refinery"] as Control).visible, "iki adim uzaktaki rafineri gorunuyor")
+	_check((main._palette_buttons["electrolyzer"] as Button).modulate.a > 0.9, "acik elektrolizor soluk")
+	var credits := sim.credits
+	main._pick_module("slipway")
+	_check(main._tool != "slipway", "kilitli kizak secilebildi")
+	_check(main._confirm.visible, "kilitli kizak lisans sormadi")
+	main._on_confirm_ok()
+	_check(sim.has_license("shipbuilding"), "onay lisansi almadi")
+	_check(sim.credits == credits - main.content.get_license("shipbuilding").credits, "lisans bedeli dusmedi")
+	_check(slip.modulate.a > 0.9, "lisanstan sonra kizak hala soluk")
+	main._pick_module("slipway")
+	_check(main._tool == "slipway", "lisanstan sonra kizak secilemedi")
+	main._cancel_design()
+
+
 func _check_nea() -> void:
 	var sim: Sim = main.sim
+	sim.apply_action({ "type": "buy_license", "license": "shipbuilding" })
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
 	sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" })
 	sim.apply_action({ "type": "commit" })
@@ -236,6 +259,8 @@ func _drive() -> void:
 	_check_map()
 	main._start_new_game()
 	_check_return()
+	main._start_new_game()
+	_check_unlocks()
 	main._start_new_game()
 	_check_nea()
 	main._start_new_game()    # iade denemesi (siparis, tick) temiz kosuya sizmasin    # haritadaki deneme (tick, yatirim) temiz kosuya sizmasin

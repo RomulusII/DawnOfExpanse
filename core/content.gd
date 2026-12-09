@@ -92,9 +92,11 @@ class ModuleDef extends RefCounted:
 	## Romorkor bir arac, modul degil: tezgahta imal edilir. Tezgaha bitisik
 	## olmasi gerekmez — tezgahin var olmasi yeter, arac sonra yanasir.
 	var requires_module: String = ""
-	## B5 (docs/10 §2.1): kurulabilmesi icin DUNYADAKI herhangi bir istasyonda
-	## kurulu olmasi gereken modul. "X kurulunca Y kurulabilir".
+	## B5 (docs/10 §2.1): kilidi acan modul. Dunyadaki herhangi bir istasyonda
+	## bir kez kurulmus olmasi yeter (docs/13): "X kurulunca Y acilir".
 	var requires_anywhere: String = ""
+	## Kilidi acan Dunya lisansi (docs/13; bos = lisans gerekmez).
+	var requires_license: String = ""
 	## Kurulabildigi yerler: "leo" (Dunya yorungesi), "nea" (asteroit).
 	var sites: Array[String] = ["leo", "nea"]
 	## Asteroit istasyonunun koku (gemiyle gelir; Sim.outposts).
@@ -198,6 +200,7 @@ class ShipDef extends RefCounted:
 	var cargo_capacity: int = 0      ## payload birimi
 	var founds: String = ""          ## varinca kurdugu istasyonun kok modulu
 	var requires_anywhere: String = ""
+	var requires_license: String = ""
 
 	## Verilen delta-v (m/s) icin gereken yakit.
 	func fuel_for(dv: int) -> int:
@@ -266,6 +269,13 @@ class NeaTarget extends RefCounted:
 	func transit_fast() -> int:
 		return maxi(transit_eco / 2, 1)
 
+## Dunya'dan kredi ile alinan izin (docs/13): bir kez alinir, kalicidir.
+class LicenseDef extends RefCounted:
+	var id: String
+	var display_name: String
+	var description: String = ""
+	var credits: int = 0
+
 class Scenario extends RefCounted:
 	var id: String
 	var display_name: String
@@ -305,10 +315,16 @@ var ships: Dictionary = {}           ## id -> ShipDef
 var ship_order: Array[String] = []
 var nea: NeaConfig = NeaConfig.new()
 var _nea_targets: Array = []
+var licenses: Dictionary = {}        ## id -> LicenseDef
+var license_order: Array[String] = []
 
 
 func get_ship(id: String) -> ShipDef:
 	return ships.get(id, null)
+
+
+func get_license(id: String) -> LicenseDef:
+	return licenses.get(id, null)
 
 
 ## Asteroit istasyonunun kok modulu.
@@ -459,6 +475,8 @@ func validate() -> Array[String]:
 			errors.append("%s: tanimsiz on kosul modulu '%s'" % [mid, m.requires_module])
 		if m.requires_anywhere != "" and not modules.has(m.requires_anywhere):
 			errors.append("%s: tanimsiz on kosul modulu '%s'" % [mid, m.requires_anywhere])
+		if m.requires_license != "" and not licenses.has(m.requires_license):
+			errors.append("%s: tanimsiz lisans '%s'" % [mid, m.requires_license])
 		for site in m.sites:
 			if site != "leo" and site != "nea":
 				errors.append("%s: gecersiz yer '%s'" % [mid, site])
@@ -512,6 +530,9 @@ func validate() -> Array[String]:
 	for rid in scenario.start_store.keys():
 		if not resources.has(rid):
 			errors.append("senaryo: tanimsiz baslangic kaynagi '%s'" % rid)
+	for lid in license_order:
+		if (licenses[lid] as LicenseDef).credits <= 0:
+			errors.append("lisans %s: bedel pozitif olmali" % lid)
 	for sid in ship_order:
 		var sh: ShipDef = ships[sid]
 		if not resources.has(sh.fuel):
@@ -522,6 +543,8 @@ func validate() -> Array[String]:
 			errors.append("gemi %s: '%s' bir asteroit koku degil" % [sid, sh.founds])
 		if sh.requires_anywhere != "" and not modules.has(sh.requires_anywhere):
 			errors.append("gemi %s: tanimsiz on kosul '%s'" % [sid, sh.requires_anywhere])
+		if sh.requires_license != "" and not licenses.has(sh.requires_license):
+			errors.append("gemi %s: tanimsiz lisans '%s'" % [sid, sh.requires_license])
 		for rid in sh.cost.keys():
 			if not block_order.has(rid):
 				errors.append("gemi %s: '%s' yapi tasi degil" % [sid, rid])

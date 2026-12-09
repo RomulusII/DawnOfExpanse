@@ -44,7 +44,7 @@ func _initialize() -> void:
 	turn = args.has("don")
 	args_golge = args.has("golge")
 	slipway = args.has("kizak")
-	menu = args.has("menu")
+	menu = args.has("menu") or Array(args).any(func(a: String) -> bool: return a.begins_with("menu="))
 	main_menu = args.has("anamenu")
 	map = args.has("harita")
 	lock = args.has("kilit")
@@ -67,7 +67,8 @@ func _process(_delta: float) -> bool:
 		for entry in SliceSolution.build().actions:
 			main.sim.apply_action(entry["action"])
 		if slipway:
-			for a in [{ "type": "place", "x": 1, "y": -1, "module": "truss" },
+			for a in [{ "type": "buy_license", "license": "shipbuilding" },
+					{ "type": "place", "x": 1, "y": -1, "module": "truss" },
 					{ "type": "place", "x": 1, "y": -2, "module": "truss" },
 					{ "type": "place", "x": 1, "y": -3, "module": "slipway" },
 					{ "type": "commit" }]:
@@ -107,7 +108,12 @@ func _process(_delta: float) -> bool:
 		_draft_some()
 	# Menu, palet dugmeleri yerlestikten sonra acilir (konumu onlara gore).
 	if frame == 40 and design and menu:
-		main._open_group_menu("energy")
+		# "menu=build" gibi bir arguman baska bir grubun menusunu acar.
+		var gid := "energy"
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("menu="):
+				gid = a.substr(5)
+		main._open_group_menu(gid)
 	# Ilk kareler duzen hesaplanirken ve kamera tepeye donerken gecer.
 	if frame < 60:
 		return false
@@ -148,7 +154,8 @@ func _draft_some() -> void:
 ## Kizak -> cekirdek gemisi -> ilk adayda istasyon -> tanker yolda.
 func _nea_world() -> void:
 	var sim: Sim = main.sim
-	for a in [{ "type": "place", "x": 1, "y": 0, "module": "truss" },
+	for a in [{ "type": "buy_license", "license": "shipbuilding" },
+			{ "type": "place", "x": 1, "y": 0, "module": "truss" },
 			{ "type": "place", "x": 2, "y": 0, "module": "slipway" }, { "type": "commit" }]:
 		sim.apply_action(a)
 	# Kurulum is ister (docs/12): is gemisi kiralanir.
@@ -173,11 +180,20 @@ func _nea_world() -> void:
 	while sim.outposts.is_empty():
 		sim.step()
 	var o: Sim = sim.outposts[0]
+	# Rafineri bir kazici kurulunca acilir (docs/13).
 	for a in [{ "type": "place", "station": 1, "x": 1, "y": 0, "module": "regolith_digger" },
-			{ "type": "place", "station": 1, "x": -1, "y": 0, "module": "refinery" },
 			{ "type": "place", "station": 1, "x": 0, "y": 1, "module": "regolith_silo" },
 			{ "type": "commit", "station": 1 }]:
 		sim.apply_action(a)
+	var dig := o.module_at(1, 0)
+	var guard := 0
+	while not dig.is_built() and guard < 20000:
+		for rid in ["struct", "mech", "elec"]:
+			o.store[rid] = o.capacity_of(rid)
+		sim.step()
+		guard += 1
+	sim.apply_action({ "type": "place", "station": 1, "x": -1, "y": 0, "module": "refinery" })
+	sim.apply_action({ "type": "commit", "station": 1 })
 	for rid in ["struct", "mech", "elec"]:
 		o.store[rid] = o.capacity_of(rid)
 	sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker" })

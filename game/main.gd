@@ -200,6 +200,7 @@ var _map_selected := ""
 var _map_key := ""
 ## Penceresi acildigi bildirilmis tedarikciler (bildirim bir kez gosterilir).
 var _announced: Dictionary = {}
+var _unlocks_seeded := false
 ## Harita alt cubugunun secime gore kurulan dugmeleri; imza degismedikce
 ## yeniden kurulmaz (basili dugme kare ortasinda yok olmasin).
 var _map_extra: HFlowContainer
@@ -264,6 +265,7 @@ func _new_run() -> void:
 	_held_fraction = 0.0
 	_layout_key = ""
 	_announced.clear()
+	_unlocks_seeded = false
 	_reset_ship_watch()
 	_map_key = ""
 	_map_extra_sig = ""
@@ -812,8 +814,69 @@ func _on_shade_input(event: InputEvent) -> void:
 
 
 func _pick_module(mid: String) -> void:
+	if not _dst().module_unlocked(mid):
+		_close_group_menu()
+		_set_tool(_tool)
+		_offer_unlock(content.get_module(mid))
+		return
 	_set_tool(mid)
 	_close_group_menu()
+
+
+## Kilitli modulun nedeni (docs/13): eksik lisans ya da kilometre tasi.
+func _lock_reason(d: ContentDb.ModuleDef) -> String:
+	if d.requires_license != "" and not sim.has_license(d.requires_license):
+		var lic := content.get_license(d.requires_license)
+		return "%s Dünya'dan %s ile açılır (%s ₢)" % [d.display_name, lic.display_name.to_lower(),
+			_thousands(lic.credits)]
+	if d.requires_anywhere != "" and not sim.has_built_anywhere(d.requires_anywhere):
+		return "%s %s açılır" % [d.display_name, _milestone_text(d.requires_anywhere)]
+	return ""
+
+
+## "bir Kazıcı kurulunca"; asteroit koku icin "ilk asteroit istasyonu kurulunca".
+func _milestone_text(mid: String) -> String:
+	if content.get_module(mid).outpost_root:
+		return "ilk asteroit istasyonu kurulunca"
+	return "bir %s kurulunca" % content.get_module(mid).display_name
+
+
+## Kilitli modul secilince: lisansla aciliyorsa satin almayi sorar, yoksa
+## kilometre tasini soyler.
+func _offer_unlock(d: ContentDb.ModuleDef) -> void:
+	var lid := d.requires_license
+	if lid != "" and not sim.has_license(lid) and (d.requires_anywhere == ""
+			or sim.has_built_anywhere(d.requires_anywhere)):
+		_offer_license(lid)
+		return
+	_toast_msg(_lock_reason(d))
+
+
+func _offer_license(lid: String) -> void:
+	var lic := content.get_license(lid)
+	var opens: Array[String] = []
+	for mid in content.module_order:
+		if content.get_module(mid).requires_license == lid:
+			opens.append(content.get_module(mid).short_name)
+	_ask("%s alınsın mı?" % lic.display_name,
+		"%s\nBedel %s ₢. Açılır: %s." % [lic.description, _thousands(lic.credits), ", ".join(opens)],
+		"Satın al", _buy_license.bind(lid))
+
+
+func _buy_license(lid: String) -> void:
+	var lic := content.get_license(lid)
+	if lic.credits > sim.credits:
+		_toast_msg("Kredi yetmiyor")
+		return
+	if not _do({ "type": "buy_license", "license": lid }):
+		_toast_msg("Lisans alınamadı")
+		return
+	_map_key = ""
+	if design:
+		_rebuild_draft()
+		_filter_palette()
+		_set_tool(_tool)
+	_check_unlocks()
 
 
 ## ✗ ile cikarken, degisiklik varsa sorulan onay. Tam ekran ortu: arkadaki
@@ -1543,9 +1606,8 @@ func _why_not(cell: Vector2i, def_id: String) -> String:
 	if not d.allowed_at(_dst().site_kind()):
 		return "%s burada kurulamaz: yalnızca %s" % [d.display_name,
 			"asteroitte" if d.allowed_at("nea") else "alçak yörüngede"]
-	if d.requires_anywhere != "" and not _dst().has_built_anywhere(d.requires_anywhere):
-		return "%s için önce herhangi bir istasyonda %s kurulmalı" % [
-			d.display_name, content.get_module(d.requires_anywhere).display_name]
+	if not _dst().module_unlocked(def_id):
+		return _lock_reason(d)
 	match _dst().place_error(cell.x, cell.y, def_id):
 		Sim.PlaceError.INCOMPATIBLE:
 			var other := content.get_module(_dst().get_module(
@@ -2033,6 +2095,7 @@ func _refresh_map() -> void:
 	else:
 		_map_supplier()
 		if _map_selected == home:
+			_map_licenses(acts)
 			_map_contract(acts)
 	_set_map_actions(acts)
 
@@ -2061,6 +2124,38 @@ func _map_supplier() -> void:
 			status = "Pencere %s sonra açılır (%s). Açılınca tek seferlik yatırımla hat kurulur; geç kalan daha pahalı öder." % [
 				_span_text(s.opens_tick - sim.tick), _clock_text(s.opens_tick)]
 	_map_text.text = "%s\nSatış (birim başına): %s\n%s" % [head, ", ".join(goods), status]
+
+
+## Dunya: alinabilir lisanslar (docs/13).
+func _map_licenses(acts: Array) -> void:
+	for lid in content.license_order:
+		var lic := content.get_license(lid)
+		if sim.has_license(lid):
+			_map_text.text += "\n%s: alındı." % lic.display_name
+			continue
+		_map_text.text += "\n%s: %s" % [lic.display_name, lic.description]
+		acts.append({ "text": "%s — %s ₢" % [lic.display_name, _thousands(lic.credits)],
+			"call": _offer_license.bind(lid) })
+
+
+## Yeni acilan modul ve gemileri bir kez duyurur. Kosu basinda (yeni oyun,
+## yukleme) acik olanlar sessizce isaretlenir.
+func _check_unlocks() -> void:
+	var fresh: Array[String] = []
+	for mid in content.module_order:
+		var d := content.get_module(mid)
+		if d.is_root or d.outpost_root or not sim.module_unlocked(mid):
+			continue
+		if not _announced.has("unlock:" + mid):
+			_announced["unlock:" + mid] = true
+			fresh.append(d.short_name)
+	for sid in content.ship_order:
+		if sim.ship_unlocked(sid) and not _announced.has("unlock-ship:" + sid):
+			_announced["unlock-ship:" + sid] = true
+			fresh.append(content.get_ship(sid).short_name)
+	if _unlocks_seeded and not fresh.is_empty():
+		_toast_msg("Yeni açıldı: " + ", ".join(fresh))
+	_unlocks_seeded = true
 
 
 ## Dunya: murettebatli is gemisi kontrati (docs/12 W10). Yalnizca ilki.
@@ -2231,6 +2326,7 @@ func _invest(sid: String) -> void:
 ## Bir tedarikcinin penceresi acilinca bir kez haber verir ve Harita dugmesini
 ## isaretler; boylece oyuncu firsati kacirmaz.
 func _check_windows() -> void:
+	_check_unlocks()
 	var pending := false
 	for sid in content.supplier_order:
 		if _supplier_state(sid) != "window":
@@ -2263,19 +2359,31 @@ func _filter_palette() -> void:
 	var kind := st().site_kind()
 	var fallback := ""
 	for gid in _group_members.keys():
-		var first := ""
+		var first := ""     ## gruptaki ilk ACIK modul
+		var shown := ""     ## gruptaki ilk gorunen (soluk olabilir)
 		for mid in _group_members[gid]:
-			var ok := content.get_module(mid).allowed_at(kind)
-			(_palette_buttons[mid] as Control).visible = ok
-			if ok and first == "":
+			var open := st().module_unlocked(mid)
+			var ok := content.get_module(mid).allowed_at(kind) and (open or st().unlock_near(mid))
+			var b := _palette_buttons[mid] as Button
+			b.visible = ok
+			# Tek adim uzaktaki kilitli modul soluk gorunur (docs/13).
+			b.modulate = Color.WHITE if open else Color(1, 1, 1, 0.42)
+			b.tooltip_text = _module_tooltip(content.get_module(mid)) if open else \
+				_lock_reason(content.get_module(mid)) + "\n\n" + _module_tooltip(content.get_module(mid))
+			if ok and open and first == "":
 				first = mid
+			if ok and shown == "":
+				shown = mid
 		if _group_buttons.has(gid):
-			(_group_buttons[gid] as Control).visible = first != ""
-			if first != "" and not content.get_module(_group_choice[gid]).allowed_at(kind):
-				_group_choice[gid] = first
+			# Yalnizca soluk uyeleri olan grup da gorunur: oyuncu sonraki adimi gorsun.
+			(_group_buttons[gid] as Control).visible = shown != ""
+			var choice: String = _group_choice[gid]
+			if not (content.get_module(choice).allowed_at(kind) and st().module_unlocked(choice)):
+				_group_choice[gid] = first if first != "" else (shown if shown != "" else choice)
+			_update_group_button(gid)
 		if fallback == "":
 			fallback = first
-	if _tool != "remove" and not content.get_module(_tool).allowed_at(kind):
+	if _tool != "remove" and not (content.get_module(_tool).allowed_at(kind) and st().module_unlocked(_tool)):
 		_tool = fallback
 
 
@@ -2377,9 +2485,13 @@ func _slipway_actions(module_id: int) -> void:
 			var b := _flow_button(sd.short_name, _build_ship.bind(module_id, sid))
 			b.tooltip_text = "%s\n%s\nfatura: %s · %s inşa" % [
 				sd.display_name, sd.description, _items_text(sd.cost), _work_text(sd.build_work, true)]
-			if sd.requires_anywhere != "" and not sim.has_built_anywhere(sd.requires_anywhere):
+			if not sim.ship_unlocked(sid):
+				# Tek adim uzaktaki gemi soluk; daha uzaktaki gizli (docs/13).
+				if sd.requires_anywhere == "" or not sim.module_unlocked(sd.requires_anywhere):
+					b.queue_free()
+					continue
 				b.disabled = true
-				b.tooltip_text += "\nönce bir %s kurulmalı" % content.get_module(sd.requires_anywhere).display_name
+				b.tooltip_text += "\n%s açılır" % _milestone_text(sd.requires_anywhere)
 			_inspect_actions.add_child(b)
 		return
 	if sh.state == Sim.ShipState.READY:

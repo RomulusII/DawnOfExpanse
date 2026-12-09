@@ -184,6 +184,13 @@ var produced: Dictionary = {}
 ## tedarikciler burada tutulmaz.
 var unlocked: Dictionary = {}
 
+## --- Kilitler (docs/13) --- yalnizca dunyada (Safak) tutulur.
+## Alinmis Dunya lisanslari, lisans_id -> true.
+var licenses: Dictionary = {}
+## Dunyada en az bir kez KURULMUS modul tipleri, def_id -> true. Kilometre
+## taslari kalicidir: kazici sokulse de rafineri kilidi acik kalir.
+var ever_built: Dictionary = {}
+
 ## --- Cok istasyon (docs/10 §2.1) ---
 ## Sim dunyanin kendisidir ve Safak'i (istasyon 0) dogrudan tasir. Asteroit
 ## istasyonlari outposts icinde alt simulasyonlardir: kendi izgarasi, deposu,
@@ -316,6 +323,8 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_purge(int(action.get("module", 0)))
 		"invest":
 			ok = _do_invest(String(action.get("supplier", "")))
+		"buy_license":
+			ok = _do_buy_license(String(action.get("license", "")))
 		"build_ship":
 			ok = _do_build_ship(int(action.get("at", 0)), int(action.get("slipway", 0)),
 				String(action.get("ship", "")))
@@ -389,6 +398,7 @@ enum PlaceError {
 	ZONE_BLOCKED,      ## kizagin bolgesine bir modul dusuyor
 	ZONE_OVERLAP,      ## kizagin bolgesi baska bir kizagin bolgesiyle cakisiyor
 	SITE,              ## bu modul bu istasyonda kurulamaz (docs/10 §2.1 sites)
+	LOCKED,            ## kilidi henuz acilmadi (docs/13: lisans ya da kilometre tasi)
 }
 
 ## Sokum reddinin sebebi.
@@ -421,8 +431,8 @@ func place_error(x: int, y: int, def_id: String) -> int:
 		return PlaceError.MAX_INSTANCES
 	if d.requires_module != "" and not has_module_type(d.requires_module):
 		return PlaceError.REQUIRES
-	if d.requires_anywhere != "" and not world().has_built_anywhere(d.requires_anywhere):
-		return PlaceError.REQUIRES
+	if not world().module_unlocked(def_id):
+		return PlaceError.LOCKED
 	if d.site_requires.has(site_kind()) and not has_module_type(String(d.site_requires[site_kind()])):
 		return PlaceError.REQUIRES
 	if _grid.has(_key(x, y)):
@@ -745,6 +755,64 @@ func _do_invest(supplier_id: String) -> bool:
 	return true
 
 
+## Dunya lisansi satin alir (docs/13). Yalnizca dunyada, bir kez.
+func _do_buy_license(license_id: String) -> bool:
+	var lic := content.get_license(license_id)
+	if lic == null or _world != null or licenses.has(license_id) or lic.credits > credits:
+		return false
+	credits -= lic.credits
+	licenses[license_id] = true
+	return true
+
+
+func has_license(license_id: String) -> bool:
+	return world().licenses.has(license_id)
+
+
+## Modul tipinin kilidi acik mi (lisans + kilometre tasi)? Yer (sites) ve
+## istasyon ici on kosullar (requires_module, site_requires) ayri denetlenir.
+func module_unlocked(def_id: String) -> bool:
+	var d := content.get_module(def_id)
+	if d == null:
+		return false
+	if d.requires_license != "" and not has_license(d.requires_license):
+		return false
+	return d.requires_anywhere == "" or has_built_anywhere(d.requires_anywhere)
+
+
+func ship_unlocked(def_id: String) -> bool:
+	var sd := content.get_ship(def_id)
+	if sd == null:
+		return false
+	if sd.requires_license != "" and not has_license(sd.requires_license):
+		return false
+	return sd.requires_anywhere == "" or has_built_anywhere(sd.requires_anywhere)
+
+
+## Kilitli ama tek adimda acilabilir mi? Eksik olan TEK sey ya alinabilir bir
+## lisans ya da kilidi zaten acik bir modulun kurulmasidir. Arayuz bunlari
+## soluk gosterir; daha uzaktakiler gizli kalir (docs/13).
+func unlock_near(def_id: String) -> bool:
+	var d := content.get_module(def_id)
+	if d == null or module_unlocked(def_id):
+		return false
+	var need_license := d.requires_license != "" and not has_license(d.requires_license)
+	var need_built := d.requires_anywhere != "" and not has_built_anywhere(d.requires_anywhere)
+	if need_license and need_built:
+		return false
+	if need_built:
+		return module_unlocked(d.requires_anywhere)
+	return true
+
+
+## Dunyadaki tum istasyonlarda kurulu modulleri kilometre tasi olarak kaydeder.
+func _note_built() -> void:
+	for st in all_stations():
+		for m in st.modules:
+			if m.is_built() and not ever_built.has(m.def_id):
+				ever_built[m.def_id] = true
+
+
 ## Tedarikciye siparis verilebilir mi?
 func is_supplier_open(supplier_id: String) -> bool:
 	var s := content.get_supplier(supplier_id)
@@ -869,7 +937,7 @@ func _do_build_ship(at: int, slipway_id: int, def_id: String) -> bool:
 		return false
 	if st.slipway_ship(slipway_id) != null:
 		return false
-	if sd.requires_anywhere != "" and not has_built_anywhere(sd.requires_anywhere):
+	if not ship_unlocked(def_id):
 		return false
 	var sh := Ship.new()
 	sh.id = _next_ship_id
@@ -1336,6 +1404,7 @@ func step() -> void:
 			o.step()
 		_step_ships()
 		_step_payroll()
+		_note_built()
 
 
 func run_ticks(count: int) -> void:
@@ -1978,9 +2047,12 @@ func outpost_at(target_id: String) -> Sim:
 	return null
 
 
-## B5: dunyadaki herhangi bir istasyonda KURULU (tasari degil) bu tipte modul var mi?
+## B5: dunyadaki herhangi bir istasyonda bu tipte modul KURULMUS mu (tasari
+## degil)? Bir kez kurulmus olmasi yeter (docs/13).
 func has_built_anywhere(def_id: String) -> bool:
-	for st in all_stations():
+	if world().ever_built.has(def_id):
+		return true
+	for st in world().all_stations():
 		for m in st.modules:
 			if m.def_id == def_id and m.is_built():
 				return true
@@ -2211,6 +2283,8 @@ func to_dict() -> Dictionary:
 		"sunlit": sunlit,
 		"produced": produced.duplicate(),
 		"unlocked": _sorted_keys(unlocked),
+		"licenses": _sorted_keys(licenses),
+		"ever_built": _sorted_keys(ever_built),
 		"station_id": station_id,
 		"site": site,
 		"outposts": outs,
@@ -2303,6 +2377,12 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.station_mass = int(d.get("station_mass", s.station_mass))
 	s.sunlit = bool(d.get("sunlit", s.sunlit))
 	s.produced = _int_map(d.get("produced", {}))
+	for lid in d.get("licenses", []):
+		if content_db.get_license(String(lid)) != null:
+			s.licenses[String(lid)] = true
+	for mid in d.get("ever_built", []):
+		if content_db.get_module(String(mid)) != null:
+			s.ever_built[String(mid)] = true
 	for sid in d.get("unlocked", []):
 		if content_db.get_supplier(String(sid)) != null:
 			s.unlocked[String(sid)] = true

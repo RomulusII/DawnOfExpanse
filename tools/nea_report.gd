@@ -81,6 +81,9 @@ static func run(db: ContentDb, target_id: String, fast: bool, pairs: int) -> Dic
 	sim._next_station_id = 2
 	o.tick = sim.tick
 	sim.outposts.append(o)
+	# Hazir istasyon: kilometre taslari (docs/13) gecilmis sayilir.
+	for mid in ["regolith_digger", "refinery"]:
+		sim.ever_built[mid] = true
 	# Kazici/rafineri ciftleri doguya, buyuk su tanklari batiya; ikinci ciftin
 	# enerjisi ve isisi icin gunes paneli ve radyator.
 	var acts: Array = []

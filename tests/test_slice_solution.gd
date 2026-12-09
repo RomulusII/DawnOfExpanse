@@ -190,10 +190,10 @@ func _test_placement_classes() -> void:
 	check(sim.apply_action({ "type": "place", "x": -4, "y": 1, "module": "truss" }), "itici yanina ikinci omurga konamadi")
 	eq(sim.place_error(-5, 0, "truss"), Sim.PlaceError.BLOCKS_FREE_SIDE, "iticinin son bos yani kapatildi")
 
-	# Baglantisiz komsuluk ussu bir arada tutmaz: tank (0,1) yalnizca tezgaha
-	# bagli; tezgah sokulurse tank kontrolun yaninda kalsa da kopar.
+	# Baglantisiz komsuluk ussu bir arada tutmaz: tank (0,1) yalnizca guney
+	# omurgasina bagli; omurga sokulurse tank kontrolun yaninda kalsa da kopar.
 	check(sim.apply_action({ "type": "place", "x": 0, "y": 1, "module": "tank_water" }), "tank kontrolun guneyine konamadi")
-	eq(sim.remove_error(SliceSolution.ASSEMBLER), Sim.RemoveError.SPLITS_STATION,
+	eq(sim.remove_error(SliceSolution.TRUSS_S), Sim.RemoveError.SPLITS_STATION,
 		"tek baglantisi giden tank yalnizca bitisiklikle usse bagli sayildi")
 	stage_done("yerlesim_kurallari")
 
@@ -221,7 +221,7 @@ func _test_pressurized_body() -> void:
 
 
 func _test_mass_scales_altitude() -> void:
-	# Surukleme ve itici referans kutle (93 t) icin yazildi. Referans us tam
+	# Surukleme ve itici referans kutle (91 t) icin yazildi. Referans us tam
 	# kuruldugunda kutle tam o degerdir ve surukleme olceklenmeden uygulanir;
 	# yarim kurulu (hafif) us ayni alanla daha hizli duser.
 	var db := ContentLoader.new().load_all()
@@ -251,6 +251,7 @@ func _test_build_zone() -> void:
 	var d := db.get_module("slipway")
 	check(d != null and d.has_zone(), "kizak tanimi ya da bolgesi yok")
 	var sim := Sim.new(db)
+	check(sim.apply_action({ "type": "buy_license", "license": "shipbuilding" }), "gemi insa lisansi alinamadi")
 	check(sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" }), "omurga 1 konamadi")
 	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "truss" }), "omurga 2 konamadi")
 	check(sim.apply_action({ "type": "place", "x": 3, "y": 0, "module": "slipway" }), "uctaki kizak konamadi")

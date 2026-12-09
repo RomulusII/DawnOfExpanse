@@ -70,6 +70,9 @@ func _test_ship_build(db: ContentDb) -> Sim:
 	stage_done("yer_kurallari")
 
 	check(sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" }), "omurga konamadi")
+	# Kizak gemi insa lisansiyla acilir (docs/13).
+	eq(sim.place_error(2, 0, "slipway"), Sim.PlaceError.LOCKED, "lisanssiz kizak konabildi")
+	check(sim.apply_action({ "type": "buy_license", "license": "shipbuilding" }), "lisans alinamadi")
 	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" }), "kizak konamadi")
 	check(sim.apply_action({ "type": "commit" }), "tasari onaylanamadi")
 	sim.store["struct"] = sim.capacity_of("struct")
@@ -114,9 +117,9 @@ func _test_core_flight(db: ContentDb, sim: Sim) -> void:
 	sim.store["struct"] = sim.capacity_of("struct")
 	sim.store["mech"] = sim.capacity_of("mech")
 	sim.store["elec"] = sim.capacity_of("elec")
-	check(not sim.apply_action({ "type": "launch", "ship": sh.id, "target": "yok" }), "tanimsiz adaya fırlatildi")
+	check(not sim.apply_action({ "type": "launch", "ship": sh.id, "target": "yok" }), "tanimsiz adaya fÄ±rlatildi")
 	check(sim.apply_action({ "type": "launch", "ship": sh.id, "target": target.id,
-		"deliver": { "struct": 30, "mech": 20, "elec": 12 } }), "cekirdek gemisi fırlatilamadi")
+		"deliver": { "struct": 30, "mech": 20, "elec": 12 } }), "cekirdek gemisi fÄ±rlatilamadi")
 	sh.fuel = db.get_ship("core_ship").fuel_capacity
 	sim.step()
 	# Ayni tick'te yanasir, yukler, yakit alir; sonra iskeleyi birakip pencereyi bekler.
@@ -149,7 +152,7 @@ func _test_core_flight(db: ContentDb, sim: Sim) -> void:
 	eq(o.modules[0].def_id, "mining_core", "kok modul cekirdek degil")
 	eq(o.amount_of("mech"), 20, "kit istasyona inmedi")
 	check(o.sunlit and o.altitude == 0, "asteroitte golge ya da irtifa var")
-	check(not sim.apply_action({ "type": "launch", "ship": 99, "target": target.id }), "olmayan gemi fırlatildi")
+	check(not sim.apply_action({ "type": "launch", "ship": 99, "target": target.id }), "olmayan gemi fÄ±rlatildi")
 	stage_done("cekirdek")
 
 
@@ -161,16 +164,22 @@ func _test_outpost(db: ContentDb, sim: Sim) -> void:
 		"items": { "struct": 1 } }), "asteroite Dunya'dan siparis verildi")
 	check(sim.apply_action({ "type": "place", "station": 1, "x": 1, "y": 0, "module": "regolith_digger" }),
 		"kazici asteroite konamadi")
-	check(sim.apply_action({ "type": "place", "station": 1, "x": -1, "y": 0, "module": "refinery" }),
-		"rafineri konamadi")
+	# Rafineri bir kazici KURULUNCA acilir (docs/13): tasarida olmasi yetmez.
+	eq(o.place_error(-1, 0, "refinery"), Sim.PlaceError.LOCKED, "kazicisiz dunyada rafineri konabildi")
 	check(sim.apply_action({ "type": "commit", "station": 1 }), "asteroit tasarisi onaylanamadi")
 	eq(sim.planned_count(), 0, "Safak'ta tasari olustu (eylem yanlis istasyona gitti)")
+	for rid in ["struct", "mech", "elec"]:
+		o.store[rid] = o.capacity_of(rid)
+	_run_until(sim, func() -> bool: return o.module_at(1, 0).is_built())
+	check(sim.apply_action({ "type": "place", "station": 1, "x": -1, "y": 0, "module": "refinery" }),
+		"kazici kurulunca rafineri konamadi")
+	check(sim.apply_action({ "type": "commit", "station": 1 }), "rafineri tasarisi onaylanamadi")
 	var credits := sim.credits
 	_run_until(sim, func() -> bool: return o.amount_of("water") > 0 and o.amount_of("carbon") > 0)
 	gte(o.module_at(1, 0).state, Sim.ModuleState.IDLE, "kazici kurulmadi")
 	gte(o.amount_of("water"), 1, "rafineri su vermedi")
 	gte(o.amount_of("carbon"), 1, "rafineri karbon vermedi")
-	eq(o.grade_water, target.water_permille, "regolit tenoru adayin bileşimi degil")
+	eq(o.grade_water, target.water_permille, "regolit tenoru adayin bileÅŸimi degil")
 	eq(sim.credits, credits, "asteroit uretimi krediye dokundu")
 	stage_done("asteroit_uretim")
 
@@ -179,9 +188,9 @@ func _test_b5(db: ContentDb, sim: Sim) -> void:
 	# Kompozit atolyesi: rafineri KURULU olunca (herhangi bir istasyonda) acilir.
 	var fresh := Sim.new(db)
 	fresh.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
-	eq(fresh.place_error(1, 1, "composite_shop"), Sim.PlaceError.REQUIRES,
+	eq(fresh.place_error(1, 1, "composite_shop"), Sim.PlaceError.LOCKED,
 		"rafinerisiz dunyada kompozit atolyesi konabildi")
-	eq(sim.place_error(3, 1, "composite_shop") == Sim.PlaceError.REQUIRES, false,
+	eq(sim.place_error(3, 1, "composite_shop") == Sim.PlaceError.LOCKED, false,
 		"asteroitteki rafineri Safak'taki atolyeyi acmadi")
 	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": sim.module_at(2, 0).id,
 		"ship": "methane_tanker" }), "metan unitesi olmadan metan tankeri baslatildi")
@@ -245,7 +254,7 @@ func _test_save(db: ContentDb, sim: Sim) -> void:
 	stage_done("kayit")
 
 
-## Dengeyi kuran kurallar (docs/10 §5): donus penceresi yarim periyot kayik;
+## Dengeyi kuran kurallar (docs/10 Â§5): donus penceresi yarim periyot kayik;
 ## deposu olmayan kargo gemiyi tutmaz; dolu karbon silosu suyu kesmez;
 ## "hep hizli" rota yakit yetmezse yesilde ekonomik kalkar.
 func _test_rules(db: ContentDb) -> void:
@@ -276,6 +285,8 @@ func _test_rules(db: ContentDb) -> void:
 	# Dolu karbon silosu: rafineri yine de su verir, karbonu atar. (Tanker
 	# disarida: yoksa asteroitte yanasip suyu alirdi.)
 	sim.ships.erase(sh)
+	# Kural testi: rafineri kilidini acan kilometre tasi (kazici) verilmis sayilir.
+	sim.ever_built["regolith_digger"] = true
 	for a in [{ "x": 1, "y": 0, "module": "refinery" }]:
 		a["type"] = "place"
 		a["station"] = 1

@@ -167,6 +167,7 @@
     },
     {
       "id": "tank_water_large",
+      "requires_anywhere": "mining_core",
       "class": "agir",
       "display_name": "Büyük Su Tankı",
       "short_name": "Büyük Su",
@@ -353,6 +354,7 @@
     },
     {
       "id": "tug",
+      "requires_license": "shipbuilding",
       "sites": ["leo"],
       "class": "agir",
       "display_name": "Yörünge Römorkörü",
@@ -381,6 +383,7 @@
     },
     {
       "id": "assembler",
+      "requires_license": "shipbuilding",
       "class": "agir",
       "display_name": "Montaj Tezgâhı",
       "short_name": "Montaj",
@@ -399,6 +402,7 @@
     },
     {
       "id": "slipway",
+      "requires_license": "shipbuilding",
       "class": "agir",
       "display_name": "İnşaat Kızağı",
       "short_name": "Kızak",
@@ -417,6 +421,7 @@
     },
     {
       "id": "mining_core",
+      "requires_anywhere": "slipway",
       "class": "agir",
       "sites": ["nea"],
       "display_name": "Madencilik Çekirdeği",
@@ -441,6 +446,7 @@
     },
     {
       "id": "regolith_digger",
+      "requires_anywhere": "mining_core",
       "class": "agir",
       "sites": ["nea"],
       "display_name": "Regolit Kazıcı",
@@ -466,6 +472,7 @@
     },
     {
       "id": "refinery",
+      "requires_anywhere": "regolith_digger",
       "class": "agir",
       "display_name": "Regolit Rafinerisi",
       "short_name": "Rafineri",
@@ -491,6 +498,7 @@
     },
     {
       "id": "regolith_silo",
+      "requires_anywhere": "mining_core",
       "class": "agir",
       "display_name": "Regolit Silosu",
       "short_name": "Regolit Silo",
@@ -505,6 +513,7 @@
     },
     {
       "id": "carbon_silo",
+      "requires_anywhere": "refinery",
       "class": "agir",
       "display_name": "Karbon Silosu",
       "short_name": "Karbon Silo",
@@ -519,6 +528,7 @@
     },
     {
       "id": "methane_plant",
+      "requires_anywhere": "refinery",
       "class": "agir",
       "display_name": "Metan Ünitesi",
       "short_name": "Metan",
@@ -542,6 +552,7 @@
     },
     {
       "id": "methalox_tank",
+      "requires_anywhere": "methane_plant",
       "class": "agir",
       "display_name": "Metan Yakıt Tankı",
       "short_name": "Metan Tankı",
@@ -584,6 +595,7 @@
     },
     {
       "id": "carbon_export",
+      "requires_anywhere": "refinery",
       "class": "kucuk",
       "display_name": "Karbon Satış Modülü",
       "short_name": "Karbon Satış",
@@ -645,6 +657,7 @@
     },
     {
       "id": "shelter",
+      "requires_anywhere": "mining_core",
       "class": "basincli",
       "sites": ["nea"],
       "display_name": "Radyasyon Sığınağı",

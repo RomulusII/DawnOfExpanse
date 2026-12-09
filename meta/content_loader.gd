@@ -73,6 +73,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.needs_berth = bool(entry.get("needs_berth", false))
 		m.requires_module = String(entry.get("requires_module", ""))
 		m.requires_anywhere = String(entry.get("requires_anywhere", ""))
+		m.requires_license = String(entry.get("requires_license", ""))
 		if entry.has("sites"):
 			m.sites.clear()
 			for site in entry["sites"]:
@@ -148,6 +149,17 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	s.reference_mass = int(scen_doc.get("reference_mass", 0))
 	s.start_store = _int_map(scen_doc.get("start_store", {}))
 	db.scenario = s
+	for entry in scen_doc.get("licenses", []):
+		var lic := ContentDb.LicenseDef.new()
+		lic.id = String(entry.get("id", ""))
+		lic.display_name = String(entry.get("name", lic.id))
+		lic.description = String(entry.get("description", ""))
+		lic.credits = int(entry.get("credits", 0))
+		if lic.id == "":
+			errors.append("scenario.json: id'siz lisans")
+			continue
+		db.licenses[lic.id] = lic
+		db.license_order.append(lic.id)
 
 	var nea_doc: Dictionary = scen_doc.get("nea", {})
 	var nc := ContentDb.NeaConfig.new()
@@ -181,6 +193,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		sh.cargo_capacity = int(entry.get("cargo_capacity", 0))
 		sh.founds = String(entry.get("founds", ""))
 		sh.requires_anywhere = String(entry.get("requires_anywhere", ""))
+		sh.requires_license = String(entry.get("requires_license", ""))
 		if sh.id == "":
 			errors.append("ships.json: id'siz kayit")
 			continue

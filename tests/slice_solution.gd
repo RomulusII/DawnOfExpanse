@@ -14,12 +14,11 @@ extends RefCounted
 ##   y -2:            [Panel]                                [Rad]
 ##   y -1:            [Panel]                [Docking]       [Rad]
 ##   y  0:   [Itici][Omurga][Omurga][Omurga][KONTROL][Omurga][Omurga][Elektr][Yakit][Tahliye]
-##   y  1:            [Panel]        [Bat]           [Montaj][Ambar] [Su]    [Gaz]   [Kriyo]
+##   y  1:            [Panel]        [Bat]           [Omurga][Ambar] [Su]    [Gaz]   [Kriyo]
 ##   y  2:            [Panel]                        [Bat]
 ##
-## Insa sirasi = oncelik sirasi (tersane sinirli). Montaj tezgahi omurgaya
-## asili oldugu icin once dogu omurgasi, hemen ardindan tezgah kurulur: kalan
-## modulleri iki kanaldan yurutmek daha hizli.
+## Montaj tezgahi gemi insa lisansiyla acilir (docs/13); baslangicta guney
+## kolu duz bir omurgadir. Ambar ve batarya ona asilir.
 ##
 ## Siparisler parti halinde verilir. Tek seferde hepsini ismarlamak ise yaramaz:
 ## kargo depoya sigmazsa dok kilitlenir ve arkadaki siparisler de bekler.
@@ -27,7 +26,7 @@ extends RefCounted
 const CONTROL := 1
 const DOCKING := 2
 const TRUSS_E1 := 3
-const ASSEMBLER := 4
+const TRUSS_S := 4
 const TRUSS_W1 := 5
 const WAREHOUSE := 6
 const TRUSS_W2 := 7
@@ -49,11 +48,11 @@ static func build(with_vent: bool = true) -> Replay:
 	r.scenario_id = "vs_safak"
 	r.seed_value = 20260823
 
-	# --- tasarim: once tezgah (omurgaya asili), sonra ambar
+	# --- tasarim: once guney omurgasi, sonra ambar
 	_attach(r, CONTROL, "e", "truss")                # 3
-	_attach(r, TRUSS_E1, "s", "assembler")           # 4
+	_attach(r, TRUSS_E1, "s", "truss")               # 4
 	_attach(r, CONTROL, "w", "truss")                # 5
-	_attach(r, ASSEMBLER, "e", "warehouse")          # 6
+	_attach(r, TRUSS_S, "e", "warehouse")          # 6
 
 	# Bati kolu: ucta panel kanatlari ve itici, govdeye yakin batarya
 	_attach(r, TRUSS_W1, "w", "truss")               # 7
@@ -63,7 +62,7 @@ static func build(with_vent: bool = true) -> Replay:
 	_attach(r, SOLAR_N, "n", "solar")                # 11
 	_attach(r, SOLAR_S, "s", "solar")                # 12
 	_attach(r, TRUSS_W1, "s", "battery")             # 13
-	_attach(r, ASSEMBLER, "s", "battery")            # 14
+	_attach(r, TRUSS_S, "s", "battery")            # 14
 	_attach(r, TRUSS_W3, "w", "thruster")            # 15
 
 	# Dogu kolu: radyator kanadi, tanklar, uretim zinciri

@@ -127,7 +127,7 @@ toplamıdır. Sürükleme kuvveti alana, ondan doğan yavaşlama kütleye bağl�
 - İtici kazancı / ateşleme = `itki × referans kütle ÷ kütle`
 
 Referans kütle (`scenario.json` → `reference_mass`) referans üssün kütlesidir
-(93 t); bu yüzden tam kurulu referans üs eskisi gibi davranır. Kütle iki yönde aynı
+(91 t; montaj tezgâhı lisansa bağlanınca yerine omurga geldi); bu yüzden tam kurulu referans üs eskisi gibi davranır. Kütle iki yönde aynı
 oranda etki ettiği için **irtifayı korumanın yakıt bedeli kütleye değil sürükleme
 alanına bağlıdır** (fizikte de böyle). Kütle şuralarda hissedilir: hafif üs hızlı
 düşer (hata payı az), ağır üs yavaş düşer; ileride tek seferlik manevralar (enkazdan

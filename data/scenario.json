@@ -37,12 +37,21 @@
     "crew_water_per_hour": 100,
     "repair_factor": 3
   },
+  "licenses": [
+    {
+      "_aciklama": "Kilitler (docs/13): lisansla acilan moduller modules.json requires_license ile baglanir.",
+      "id": "shipbuilding",
+      "name": "Gemi inşa lisansı",
+      "description": "Dünya'dan yörüngede gemi inşa ve sanayi izni. Kızak, montaj tezgâhı ve römorkör açılır.",
+      "credits": 30000
+    }
+  ],
   "start_altitude": 420000,
   "drag_factor": 3,
   "base_drag": 10,
   "thrust_setpoint": 410000,
-  "_reference_mass": "surukleme ve itici degerleri bu kutle icin (mili-kg, 93 t = referans us); gercek kutleyle ters orantili olceklenir",
-  "reference_mass": 93000000,
+  "_reference_mass": "surukleme ve itici degerleri bu kutle icin (mili-kg, 91 t = referans us); gercek kutleyle ters orantili olceklenir",
+  "reference_mass": 91000000,
   "start_store": {
     "water": 5000,
     "struct": 40,
