@@ -151,3 +151,10 @@ görüldüğünde.
 - [ ] Zafer eşiği: hangi 3. seviye kaynak, ne miktar, kaç tick?
 - [x] Hız çarpanlarının üst sınırı. → 64× (D9)
 - [ ] Seed asteroid bileşiminden başka neyi değiştirir?
+
+**Sipariş bilgi kutusunda (2026-12-10).** Sipariş Ver ve Su Siparişi düğmeleri
+alt panelden üstteki bilgi kutusuna, "N modül durdu" satırının hemen üstüne
+taşındı. Altlarında ısmarlanacak yapı taşları (Yapı Elemanı · Mekanizma ·
+Elektronik, stok/fatura), onun altında sipariş durumu (yolda, dokta, iskele,
+liman kilidi) ve gerekirse iade düğmesi. Ayrıntılar (▾) kapalıyken de görünür.
+Alt panelde yalnız Tasarım, Harita, Bilim ve Menü kaldı.

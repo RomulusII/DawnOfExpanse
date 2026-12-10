@@ -644,6 +644,28 @@ func _build_stats() -> Control:
 		_bar_rows[rid] = [val, pb]
 	_fps = _label(FONT_SMALL - 4, C_DIM)
 	_details.add_child(_fps)
+	# Siparis: ayrintilar kapaliyken de gorunur. Dugmeler, altinda ne
+	# ismarlanacagi (yapi taslari), onun altinda yoldaki/dokdaki siparisler.
+	var r1 := _grid_row(2, 2)
+	box.add_child(r1)
+	_order_row = r1
+	_order_button = _button("Sipariş Ver", _on_order_pressed)
+	r1.add_child(_order_button)
+	_water_button = _button("Su Siparişi", _on_water_pressed)
+	r1.add_child(_water_button)
+	_bill = _label(FONT_SMALL, C_DIM)
+	_bill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_bill)
+	_orders_label = _label(FONT_SMALL, C_DIM)
+	_orders_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_orders_label)
+	_return_button = _button("Kargoyu iade et", _on_return_pressed)
+	_return_button.visible = false
+	box.add_child(_return_button)
+	# Buyuk yazida bedel kirpilmasin: metin dugme icinde iki satira iner.
+	for b in [_order_button, _water_button, _return_button]:
+		(b as Button).clip_text = false
+		(b as Button).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# En altta, hep yer tutan satir: duran moduller gelip gidince ustteki
 	# yazilar kaymaz.
 	_stalled_line = _label(FONT_SMALL, C_WARN)
@@ -690,26 +712,6 @@ func _build_view_bar() -> Control:
 	_view_bar = _panel()
 	var vb := _vbox(8)
 	_view_bar.add_child(_margin(vb, 20, 14))
-	_bill = _label(FONT_SMALL, C_DIM)
-	_bill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vb.add_child(_bill)
-	var r1 := _grid_row(2, 2)
-	vb.add_child(r1)
-	_order_row = r1
-	_order_button = _button("Sipariş Ver", _on_order_pressed)
-	r1.add_child(_order_button)
-	_water_button = _button("Su Siparişi", _on_water_pressed)
-	r1.add_child(_water_button)
-	# Buyuk yazida bedel kirpilmasin: metin dugme icinde iki satira iner.
-	for b in [_order_button, _water_button]:
-		(b as Button).clip_text = false
-		(b as Button).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_orders_label = _label(FONT_SMALL, C_DIM)
-	_orders_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vb.add_child(_orders_label)
-	_return_button = _button("Kargoyu iade et", _on_return_pressed)
-	_return_button.visible = false
-	vb.add_child(_return_button)
 	var r2 := _grid_row(4, 2)
 	vb.add_child(r2)
 	var design_b := _button("Tasarım modu", _enter_design)
