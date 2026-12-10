@@ -15,7 +15,8 @@ extends SceneTree
 ## "dok": iki sigmayan siparis dokun ust ve alt agzina kenetli; "dok=yaklas"
 ## tek gemi ustten son yaklasmada. Kamera doka yakin ve yandan bakar.
 ## "nea": cekirdek gemisiyle bir asteroit istasyonu kurar, tankeri yola cikarir,
-## haritada baska bir adayi (takvim seridi) secili gosterir; "gemi" ile tankeri.
+## haritada baska bir adayi (takvim seridi) secili gosterir; "gemi" ile tankeri,
+## "feni" ile Spektroskopi II acilip ilk M-tipi aday.
 ## "asteroit": ayni dunyada asteroit istasyonuna gecer (kazici, rafineri, silo).
 ## "bilim" / "bilim=Y" / "bilim=G": bilim ekranini o sekmede acar. "lab" ile
 ## enstitu kurulur, bir cekirdek ve eklenti eklenir, birkac dugum ilerletilir.
@@ -135,6 +136,12 @@ func _process(_delta: float) -> bool:
 		main._open_map()
 		if OS.get_cmdline_user_args().has("gemi"):
 			main._on_map_node("ship:%d" % main.sim.ships[main.sim.ships.size() - 1].id)
+		elif OS.get_cmdline_user_args().has("feni"):
+			# Spektroskopi II: M-tipi adaylar haritada; ilkini sec.
+			main.sim.research["kes_spec_feni"] = 1
+			main.sim._rebuild_effects()
+			main._open_map()
+			main._on_map_node(main.content.nea_targets()[main.content.c_target_total()].id)
 		else:
 			main._on_map_node(main.content.nea_targets()[1].id)
 	if frame == 6 and asteroid:

@@ -328,10 +328,23 @@ bileşim "bilinmiyor" yazar.
 kristal suyu olarak bağlıdır. Regolit ısıtılır, buhar yoğuşturulur — Regolit
 Rafinerisi bunu yapar. Ayrı bir "buzdan su" teknolojisi yoktur.
 
-**B aşaması (sırada).** Fe-Ni kaynağı ve M-tipi adaylar; Spektroskopi II; manyetik
-ayırma (Manyetik Ayırıcı) ve karbonil süreci (Karbonil Rafinerisi); bunlara bağlı
-döküm/eklemeli imalat (Dökümhane → yapı elemanı) ve hassas işleme (Makine
-Atölyesi → mekanizma).
+**B aşaması (yapıldı).** Seed'den C-tiplerinden sonra, ayrı RNG akışıyla 2
+M-tipi aday türetilir (`nea.m_count`; Fe-Ni %25–45, su %0–3, karbon %0,5–3).
+Spektroskopi II (`kes_spec_feni`, kad. II, gözlemevi; Spektroskopi I ister)
+etkisi `nea_m_targets` +2 ile onları haritada gösterir. Regolit üçüncü bir
+tenör taşır (`grade_metal`, gemi kargosunda da).
+
+| Düğüm | Kad. | Yer | Açtığı modül (ayrıca kilometre taşı) |
+|---|---|---|---|
+| `mad_magsep` Manyetik ayırma | II | Y gözlemevi | Manyetik Ayırıcı (kazıcı kurulmuşsa): regolit 20 t → Fe-Ni tanesi (metal tenörü kadar) |
+| `kim_mond` Karbonil süreci (Mond) | III | Y proses lab. | Karbonil Rafinerisi (ayırıcı kurulmuşsa): 10 t Fe-Ni + 0,5 t karbon → 9 t Saf Metal |
+| `mal_casting` Döküm ve eklemeli imalat | III | Y malzeme lab. | Dökümhane (karbonil kurulmuşsa): 3 t metal → 1 yapı elemanı |
+| `rob_machining` Hassas işleme | III | Y maruziyet platformu | Makine Atölyesi (karbonil kurulmuşsa): 2 t metal → 1 mekanizma |
+
+Metal Silosu (Fe-Ni + metal) ayırıcıyla açılır. Tanker "Getir: Fe-Ni Tanesi /
+Saf Metal" seçeneklerini manyetik ayırma araştırılınca gösterir. Rafineri
+metal tenörünü görmez; ayırıcı su ve karbonu görmez (ikisi aynı regoliti ayrı
+ayrı işler, kalan cüruftur).
 
 **C aşaması.** Spektroskopi III; PGM ayrıştırma (karbonil yan ürünü) ve nadir
 toprak ayrıştırma (çözücü ya da mikrop); devre ve yarı iletken üretimi

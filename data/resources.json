@@ -65,6 +65,20 @@
       "payload": 1
     },
     {
+      "id": "feni",
+      "display_name": "Fe-Ni Tanesi",
+      "unit": "kg",
+      "scale": 1000,
+      "payload": 1
+    },
+    {
+      "id": "metal",
+      "display_name": "Saf Metal",
+      "unit": "kg",
+      "scale": 1000,
+      "payload": 1
+    },
+    {
       "id": "struct",
       "display_name": "Yapı Elemanı",
       "unit": "adet",

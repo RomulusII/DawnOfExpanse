@@ -120,6 +120,37 @@
       "description": "Gözlemevinden atmosfersiz tayf: hidratlı mineral izi adayların su oranını verir. Madencilik çekirdeği gemisi ve maden üssü teknolojileri bunu ister."
     },
     {
+      "id": "kes_spec_feni", "name": "Spektroskopi II: Fe-Ni", "field": "kes", "kind": "K", "tier": 2,
+      "stages": [{ "place": "Y", "addon": "observatory" }],
+      "requires": [{ "node": "kes_spec_water", "level": 1 }],
+      "effects": [{ "kind": "nea_m_targets", "target": "*", "per_level": 2 }],
+      "description": "Kızılötesi tayf ve radar yansıması metal ağırlıklı (M-tipi) adayları ayırt eder: haritada Fe-Ni adayları görünür."
+    },
+    {
+      "id": "mad_magsep", "name": "Manyetik ayırma", "field": "mad", "kind": "K", "tier": 2,
+      "stages": [{ "place": "Y", "addon": "observatory" }],
+      "requires": [{ "node": "kes_spec_feni", "level": 1 }],
+      "description": "Mikroyerçekiminde ezme ve mıknatıslı tambur: regolitten Fe-Ni tanesi ayrılır. Manyetik Ayırıcı açılır."
+    },
+    {
+      "id": "kim_mond", "name": "Karbonil süreci (Mond)", "field": "kim", "kind": "K", "tier": 3,
+      "stages": [{ "place": "Y", "addon": "lab_process" }],
+      "requires": [{ "node": "mad_magsep", "level": 1 }],
+      "description": "Demir ve nikel karbon monoksitle uçucu karbonil olur, ısıtılınca saf metal çöker. Karbonil Rafinerisi açılır."
+    },
+    {
+      "id": "mal_casting", "name": "Döküm ve eklemeli imalat", "field": "mal", "kind": "K", "tier": 3,
+      "stages": [{ "place": "Y", "addon": "lab_materials" }],
+      "requires": [{ "node": "kim_mond", "level": 1 }],
+      "description": "Ağırlıksız ortamda metal döküm ve tel beslemeli eklemeli imalat. Dökümhane yapı elemanı üretir."
+    },
+    {
+      "id": "rob_machining", "name": "Hassas işleme", "field": "rob", "kind": "K", "tier": 3,
+      "stages": [{ "place": "Y", "addon": "exposure_platform" }],
+      "requires": [{ "node": "kim_mond", "level": 1 }],
+      "description": "Robotlu talaşlı işleme ve montaj: Makine Atölyesi mekanizma üretir."
+    },
+    {
       "id": "itk_methane", "name": "Metan motorları", "field": "itk", "kind": "K", "tier": 2,
       "stages": [{ "place": "D" }],
       "requires": [{ "node": "mal_simulant", "level": 1 }],

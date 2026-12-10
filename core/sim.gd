@@ -131,6 +131,7 @@ class Ship extends RefCounted:
 	var cargo: Dictionary = {}
 	var grade_water: int = 0      ## kargodaki regolitin tenoru (binde)
 	var grade_carbon: int = 0
+	var grade_metal: int = 0
 	var fuel: int = 0
 	var berth: int = 0            ## yanastigi iskele modulu
 	## Arastirma gemisinin aletleri (docs/14 §2.3); insada secilir.
@@ -262,6 +263,7 @@ var _next_ship_id: int = 1
 ## ortalamayla karisir; rafineri cikisini buna gore verir.
 var grade_water: int = 0
 var grade_carbon: int = 0
+var grade_metal: int = 0
 
 ## --- Isgucu (docs/12) ---
 ## Robot istasyonlarinda uretilmis robotlar (yerlesik robotlar modulden gelir).
@@ -1283,17 +1285,22 @@ func _rebuild_effects() -> void:
 
 ## Haritada gorunen aday sayisi: taban + kesif arastirmalari.
 func visible_target_count() -> int:
-	return mini(content.nea.count + effect("nea_targets", "*"), content.nea_targets().size())
+	return mini(content.nea.count + effect("nea_targets", "*"),
+		mini(content.c_target_total(), content.nea_targets().size()))
 
 
 ## Haritada gorunen adaylar. Uzerinde istasyon ya da gemi olan aday hep gorunur.
+## M-tipi adaylar C-tiplerinden sonra gelir; Spektroskopi II ile gorunur.
 func visible_targets() -> Array:
 	var out: Array = []
 	var n := visible_target_count()
+	var c_total := content.c_target_total()
+	var m_n := effect("nea_m_targets", "*")
 	var all := content.nea_targets()
 	for i in all.size():
 		var t: ContentDb.NeaTarget = all[i]
-		if i < n or outpost_at(t.id) != null or _ship_targets(t.id):
+		var seen := i < n if i < c_total else i - c_total < m_n
+		if seen or outpost_at(t.id) != null or _ship_targets(t.id):
 			out.append(t)
 	return out
 
@@ -1945,7 +1952,7 @@ func _ship_unload(sh: Ship, st: Sim) -> bool:
 		if n <= 0:
 			continue
 		if rid == "regolith":
-			st._mix_grade(n, sh.grade_water, sh.grade_carbon)
+			st._mix_grade(n, sh.grade_water, sh.grade_carbon, sh.grade_metal)
 		st.store[rid] = st.amount_of(rid) + n
 		sh.cargo[rid] = amount - n
 	var waiting := false
@@ -1980,6 +1987,7 @@ func _ship_load(sh: Ship, st: Sim, dest: int) -> void:
 			var have := int(sh.cargo.get("regolith", 0))
 			sh.grade_water = (have * sh.grade_water + n * st.grade_water) / (have + n)
 			sh.grade_carbon = (have * sh.grade_carbon + n * st.grade_carbon) / (have + n)
+			sh.grade_metal = (have * sh.grade_metal + n * st.grade_metal) / (have + n)
 		st.store[rid] = st.amount_of(rid) - n
 		sh.cargo[rid] = int(sh.cargo.get(rid, 0)) + n
 
@@ -2765,7 +2773,7 @@ func _step_systems() -> void:
 					# Kazilan regolit bulundugu adayin tenorunu tasir.
 					var t := content.get_target(site)
 					if t != null:
-						_mix_grade(amount, t.water_permille, t.carbon_permille)
+						_mix_grade(amount, t.water_permille, t.carbon_permille, t.metal_permille)
 				if p.refines != "":
 					amount = mini(amount, maxi(capacity_of(rid) - int(store.get(rid, 0)), 0))
 				store[rid] = int(store.get(rid, 0)) + amount
@@ -2835,21 +2843,31 @@ func _outputs_of(p: ContentDb.ProcessDef, def_id: String = "") -> Dictionary:
 			out[rid] = int(p.outputs[rid]) * pm / 1000
 		return out
 	var amount := int(p.inputs[p.refines])
-	# Ucucu olcumu (docs/14): rafineri ayni regolitten daha cok su ayirir;
-	# su regolitin kendisini gecemez.
-	var water := amount * grade_water / 1000
-	if has_effect("refine_water"):
-		water = mini(water * effect_pm("refine_water", def_id, site_class()) / 1000, amount)
-	return { "water": water, "carbon": amount * grade_carbon / 1000 }
+	var out := {}
+	for rid in p.refined():
+		match rid:
+			"water":
+				# Ucucu olcumu (docs/14): rafineri ayni regolitten daha cok su
+				# ayirir; su regolitin kendisini gecemez.
+				var water := amount * grade_water / 1000
+				if has_effect("refine_water"):
+					water = mini(water * effect_pm("refine_water", def_id, site_class()) / 1000, amount)
+				out["water"] = water
+			"carbon":
+				out["carbon"] = amount * grade_carbon / 1000
+			"feni":
+				out["feni"] = amount * grade_metal / 1000
+	return out
 
 
 ## Depoya gelen regolit tenoru agirlikli ortalamayla karistirir.
-func _mix_grade(amount: int, water: int, carbon: int) -> void:
+func _mix_grade(amount: int, water: int, carbon: int, metal: int = 0) -> void:
 	if amount <= 0:
 		return
 	var have := maxi(amount_of("regolith"), 0)
 	grade_water = (have * grade_water + amount * water) / (have + amount)
 	grade_carbon = (have * grade_carbon + amount * carbon) / (have + amount)
+	grade_metal = (have * grade_metal + amount * metal) / (have + amount)
 
 
 func _consume_inputs(p: ContentDb.ProcessDef) -> void:
@@ -3248,6 +3266,7 @@ func to_dict() -> Dictionary:
 			"cargo": sh.cargo.duplicate(),
 			"grade_water": sh.grade_water,
 			"grade_carbon": sh.grade_carbon,
+			"grade_metal": sh.grade_metal,
 			"fuel": sh.fuel,
 			"berth": sh.berth,
 			"instruments": sh.instruments.duplicate(),
@@ -3313,6 +3332,7 @@ func to_dict() -> Dictionary:
 		"_next_ship_id": _next_ship_id,
 		"grade_water": grade_water,
 		"grade_carbon": grade_carbon,
+		"grade_metal": grade_metal,
 		"robots_built": robots_built,
 		"crew": crew,
 		"crew_incoming": crew_incoming.duplicate(true),
@@ -3447,6 +3467,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.station_id = int(d.get("station_id", s.station_id))
 	s.grade_water = int(d.get("grade_water", 0))
 	s.grade_carbon = int(d.get("grade_carbon", 0))
+	s.grade_metal = int(d.get("grade_metal", 0))
 	s.robots_built = int(d.get("robots_built", 0))
 	s.crew = int(d.get("crew", 0))
 	for e in d.get("crew_incoming", []):
@@ -3491,6 +3512,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		sh.cargo = _int_map(e.get("cargo", {}))
 		sh.grade_water = int(e.get("grade_water", 0))
 		sh.grade_carbon = int(e.get("grade_carbon", 0))
+		sh.grade_metal = int(e.get("grade_metal", 0))
 		sh.fuel = int(e.get("fuel", 0))
 		sh.berth = int(e.get("berth", 0))
 		for iid in e.get("instruments", []):

@@ -107,6 +107,8 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 			p.credits_per_cycle = int(p_doc.get("credits_per_cycle", 0))
 			p.reserve_permille = int(p_doc.get("reserve_permille", 0))
 			p.refines = String(p_doc.get("refines", ""))
+			for rid in p_doc.get("grade_outputs", []):
+				p.grade_outputs.append(String(rid))
 			m.process = p
 		if m.id == "":
 			errors.append("modules.json: id'siz kayit")
@@ -192,6 +194,10 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	nc.transit_eco = _int_pair(nea_doc.get("transit_eco", [1, 1]))
 	nc.water_permille = _int_pair(nea_doc.get("water_permille", [0, 0]))
 	nc.carbon_permille = _int_pair(nea_doc.get("carbon_permille", [0, 0]))
+	nc.m_count = int(nea_doc.get("m_count", 0))
+	nc.m_water_permille = _int_pair(nea_doc.get("m_water_permille", [0, 0]))
+	nc.m_carbon_permille = _int_pair(nea_doc.get("m_carbon_permille", [0, 0]))
+	nc.metal_permille = _int_pair(nea_doc.get("metal_permille", [0, 0]))
 	nc.green_div = int(nea_doc.get("green_div", 5))
 	nc.extra = int(nea_doc.get("extra", 0))
 	nc.fast_dv_extra = int(nea_doc.get("fast_dv_extra", 0))

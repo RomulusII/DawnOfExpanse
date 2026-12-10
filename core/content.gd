@@ -29,6 +29,14 @@ class ProcessDef extends RefCounted:
 	## Rafineri (docs/10 §2.3): bu kaynagi girdiden alir ve TENORUNE gore su ile
 	## karbona ayirir; outputs bos kalir, cikti istasyonun tenorunden hesaplanir.
 	var refines: String = ""
+	## Tenore gore ayrilan ciktilar (su, karbon, Fe-Ni). Bos birakilirsa
+	## rafineri gibi su ve karbon. Manyetik ayirici yalnizca "feni" ayirir.
+	var grade_outputs: Array[String] = []
+
+	func refined() -> Array[String]:
+		if not grade_outputs.is_empty():
+			return grade_outputs
+		return ["water", "carbon"] as Array[String]
 
 	func energy_per_tick() -> int:
 		return Fixed.div_ceil(energy_per_cycle, cycle_ticks)
@@ -228,6 +236,12 @@ class NeaConfig extends RefCounted:
 	var transit_eco: Array[int] = [1, 1]
 	var water_permille: Array[int] = [0, 0]
 	var carbon_permille: Array[int] = [0, 0]
+	## M-tipi (Fe-Ni) adaylar: C-tiplerinden sonra, ayri RNG akisiyla turetilir
+	## ve Spektroskopi II ile gorunur (docs/14, B asamasi).
+	var m_count: int = 0
+	var m_water_permille: Array[int] = [0, 0]
+	var m_carbon_permille: Array[int] = [0, 0]
+	var metal_permille: Array[int] = [0, 0]
 	var green_div: int = 5
 	var fast_dv_extra: int = 0
 	var home_name: String = ""
@@ -242,6 +256,7 @@ class NeaTarget extends RefCounted:
 	var kind: String = "C"
 	var water_permille: int = 0
 	var carbon_permille: int = 0
+	var metal_permille: int = 0    ## Fe-Ni tanesi (M-tipi)
 	var dv_min: int = 0
 	var dv_span: int = 0
 	var period: int = 1
@@ -355,7 +370,9 @@ class ScienceConfig extends RefCounted:
 const SCIENCE_PLACES: Array[String] = ["D", "Y"]
 const EFFECT_KINDS: Array[String] = ["solar", "battery", "radiator", "energy", "output",
 	"refine_water", "robot_rate", "robot_complex_rate", "build_work", "maint_interval",
-	"crew_supply", "crew_wage", "ship_crew_wage", "ship_fuel", "nea_targets"]
+	"crew_supply", "crew_wage", "ship_crew_wage", "ship_fuel", "nea_targets", "nea_m_targets"]
+## Regolit tenorunden ayrilabilen kaynaklar (Sim.grade_*).
+const GRADE_RESOURCES: Array[String] = ["water", "carbon", "feni"]
 
 ## Dunya'dan kredi ile alinan izin (docs/13): bir kez alinir, kalicidir.
 class LicenseDef extends RefCounted:
@@ -544,7 +561,31 @@ func nea_targets() -> Array:
 		t.green_div = nea.green_div
 		t.fast_dv_extra = nea.fast_dv_extra
 		_nea_targets.append(t)
+	# M-tipi adaylar ayri akistan: C-tiplerinin degerleri degismez.
+	var mrng := DetRng.new(scenario.seed_value * 31 + 13)
+	for i in nea.m_count:
+		var t := NeaTarget.new()
+		t.kind = "M"
+		t.id = "nea%d" % (nea.count + nea.extra + i + 1)
+		t.name = "2026 %s%s%d" % [LETTERS[mrng.next_range(0, LETTERS.length() - 1)],
+			LETTERS[mrng.next_range(0, LETTERS.length() - 1)], mrng.next_range(1, 99)]
+		t.dv_min = mrng.next_range(nea.dv_min[0], nea.dv_min[1]) / 100 * 100
+		t.dv_span = mrng.next_range(nea.dv_span[0], nea.dv_span[1]) / 100 * 100
+		t.period = mrng.next_range(nea.period[0], nea.period[1]) / 60 * 60
+		t.phase = mrng.next_range(0, t.period - 1)
+		t.transit_eco = mrng.next_range(nea.transit_eco[0], nea.transit_eco[1]) / 60 * 60
+		t.water_permille = mrng.next_range(nea.m_water_permille[0], nea.m_water_permille[1])
+		t.carbon_permille = mrng.next_range(nea.m_carbon_permille[0], nea.m_carbon_permille[1])
+		t.metal_permille = mrng.next_range(nea.metal_permille[0], nea.metal_permille[1])
+		t.green_div = nea.green_div
+		t.fast_dv_extra = nea.fast_dv_extra
+		_nea_targets.append(t)
 	return _nea_targets
+
+
+## C-tipi aday sayisi (gorunur + arastirmayla acilabilir); M-tipleri bundan sonra.
+func c_target_total() -> int:
+	return nea.count + nea.extra
 
 
 func get_target(id: String) -> NeaTarget:
@@ -703,9 +744,12 @@ func validate() -> Array[String]:
 			for rid in p.outputs.keys():
 				if not resources.has(rid):
 					errors.append("%s: tanimsiz cikti kaynagi '%s'" % [mid, rid])
-			if p.refines != "" and (not p.inputs.has(p.refines) or not resources.has("water") \
-					or not resources.has("carbon")):
+			if p.refines != "" and not p.inputs.has(p.refines):
 				errors.append("%s: rafineri girdisi '%s' tanimsiz" % [mid, p.refines])
+			if p.refines != "":
+				for rid in p.refined():
+					if not GRADE_RESOURCES.has(rid) or not resources.has(rid):
+						errors.append("%s: tenorle ayrilamayan cikti '%s'" % [mid, rid])
 	if roots != 1:
 		errors.append("tam olarak bir kok modul gerekir, %d bulundu" % roots)
 	if scenario.reference_mass <= 0:
@@ -752,6 +796,8 @@ func validate() -> Array[String]:
 			errors.append("senaryo nea: periyot en az 60 tick olmali")
 		if nea.water_permille[1] + nea.carbon_permille[1] > 1000:
 			errors.append("senaryo nea: su + karbon binde 1000'i asamaz")
+		if nea.m_water_permille[1] + nea.m_carbon_permille[1] + nea.metal_permille[1] > 1000:
+			errors.append("senaryo nea: M-tipi su + karbon + metal binde 1000'i asamaz")
 	if supplier_order.is_empty():
 		errors.append("en az bir tedarikci gerekir")
 	for sid in supplier_order:

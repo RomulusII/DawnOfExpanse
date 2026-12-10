@@ -91,6 +91,11 @@ const MODULE_SYMBOLS := {
 	"methane_plant": "✱",
 	"methalox_tank": "⬢",
 	"composite_shop": "⬡",
+	"mag_separator": "⊜",
+	"carbonyl_refinery": "⊚",
+	"metal_silo": "▥",
+	"foundry": "▣",
+	"machine_shop": "⚒",
 	"carbon_export": "◆",
 	"robot_station": "⚙",
 	"habitat": "⌂",
@@ -111,7 +116,7 @@ const CORE_KIT := { "struct": 30, "mech": 16, "elec": 8 }
 ## Tankerin "yapi tasi gotur" secenegi: her sefer en fazla bu kadar.
 const TANKER_DELIVER := { "struct": 30, "mech": 15, "elec": 10 }
 ## Tankerin getirebilecegi kaynaklar (sirali).
-const BRING_CHOICES := ["water", "carbon", "regolith"]
+const BRING_CHOICES := ["water", "carbon", "regolith", "feni", "metal"]
 const MENU_WIDTH := 560
 
 var content: ContentDb
@@ -2555,7 +2560,7 @@ func _dismiss_ship(ship_id: int) -> void:
 func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 	var now := sim.tick
 	var o := sim.outpost_at(t.id)
-	_map_title.text = "%s · C-tipi asteroit" % t.name
+	_map_title.text = "%s · %s-tipi asteroit" % [t.name, t.kind]
 	var window := ""
 	if t.is_green(now):
 		window = "Yeşil pencere AÇIK — %s sonra kapanır." % _span_text(t.green_left(now))
@@ -2564,7 +2569,10 @@ func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 			_span_text(t.ticks_to_green(now)), _clock_text(now + t.ticks_to_green(now))]
 	# Bilesim ancak yorungeden spektroskopiyle gorulur (docs/14, Spektroskopi I).
 	var comp := "Regolit bileşimi bilinmiyor — yörüngede Spektroskopi I (gözlemevi) gerekir."
-	if sim.research_level("kes_spec_water") > 0:
+	if t.kind == "M":
+		comp = "Regolit: Fe-Ni %s · su %s · karbon %s (gerisi cüruf)" % [_permille(t.metal_permille),
+			_permille(t.water_permille), _permille(t.carbon_permille)]
+	elif sim.research_level("kes_spec_water") > 0:
 		comp = "Regolit: su %s · karbon %s (gerisi cüruf)" % [_permille(t.water_permille), _permille(t.carbon_permille)]
 	var lines: Array[String] = [
 		comp,
@@ -2669,6 +2677,8 @@ func _map_ship(ship_id: int, acts: Array) -> void:
 				"call": _route_to.bind(sh.id, o.station_id), "toggled": sh.route == o.station_id })
 		if sh.route != 0:
 			for rid in BRING_CHOICES:
+				if (rid == "feni" or rid == "metal") and sim.research_level("mad_magsep") < 1:
+					continue    # Fe-Ni zinciri acilmadan gosterme
 				acts.append({ "text": "Getir: %s" % _res_name(rid), "call": _toggle_bring.bind(sh.id, rid),
 					"toggled": sh.bring.has(rid) })
 			acts.append({ "text": "Götür: yapı taşı", "call": _toggle_deliver.bind(sh.id),
@@ -4188,6 +4198,8 @@ func _effect_text(e: ContentDb.ScienceEffect) -> String:
 			text = "gemi yakıtı %s" % pct
 		"nea_targets":
 			text = "haritada +%d aday" % e.per_level
+		"nea_m_targets":
+			text = "haritada +%d M-tipi (Fe-Ni) aday" % e.per_level
 		_:
 			text = e.kind
 	return text + cls

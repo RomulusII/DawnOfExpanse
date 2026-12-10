@@ -94,6 +94,11 @@
     "transit_eco": [2160, 4320],
     "water_permille": [60, 180],
     "carbon_permille": [30, 120],
+    "_m_count": "M-tipi (Fe-Ni) aday sayisi; Spektroskopi II ile gorunur (docs/14 B asamasi)",
+    "m_count": 2,
+    "m_water_permille": [0, 30],
+    "m_carbon_permille": [5, 30],
+    "metal_permille": [250, 450],
     "green_div": 5,
     "fast_dv_extra": 2000,
     "home_name": "Şafak"

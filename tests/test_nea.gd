@@ -7,7 +7,7 @@ const LIMIT := 40000
 
 
 func expected_stages() -> Array[String]:
-	return ["adaylar", "yer_kurallari", "gemi_insasi", "cekirdek", "asteroit_uretim",
+	return ["adaylar", "feni", "yer_kurallari", "gemi_insasi", "cekirdek", "asteroit_uretim",
 		"b5_kilidi", "tanker", "kayit", "kurallar"]
 
 
@@ -31,7 +31,7 @@ func run() -> void:
 
 func _test_targets(db: ContentDb) -> void:
 	var targets := db.nea_targets()
-	eq(targets.size(), db.nea.count + db.nea.extra, "aday sayisi tutmuyor")
+	eq(targets.size(), db.nea.count + db.nea.extra + db.nea.m_count, "aday sayisi tutmuyor")
 	eq(Sim.new(db).visible_targets().size(), db.nea.count, "arastirmasiz gorunen aday sayisi tutmuyor")
 	var again := ContentLoader.new().load_all().nea_targets()
 	for i in targets.size():
@@ -39,8 +39,16 @@ func _test_targets(db: ContentDb) -> void:
 		var b: ContentDb.NeaTarget = again[i]
 		check(a.name == b.name and a.dv_min == b.dv_min and a.phase == b.phase,
 			"ayni seed farkli aday uretti")
-		gte(a.water_permille, db.nea.water_permille[0], "su orani araligin altinda")
-		lte(a.water_permille, db.nea.water_permille[1], "su orani araligin ustunde")
+		var is_m := i >= db.c_target_total()
+		eq(a.kind, "M" if is_m else "C", "aday sinifi sirasina uymuyor")
+		var wr: Array[int] = db.nea.m_water_permille if is_m else db.nea.water_permille
+		gte(a.water_permille, wr[0], "su orani araligin altinda")
+		lte(a.water_permille, wr[1], "su orani araligin ustunde")
+		if is_m:
+			gte(a.metal_permille, db.nea.metal_permille[0], "metal orani araligin altinda")
+			lte(a.metal_permille, db.nea.metal_permille[1], "metal orani araligin ustunde")
+		else:
+			eq(a.metal_permille, 0, "C-tipi adayda metal var")
 		# Takvim: pencere merkezinde dv_min, yarim periyotta dv_min + span.
 		var center := (a.period - a.phase) % a.period
 		eq(a.dv_at(center), a.dv_min, "pencere merkezinde dv en dusuk degil")
@@ -53,6 +61,53 @@ func _test_targets(db: ContentDb) -> void:
 	check(targets[0].name != targets[1].name or targets[0].dv_min != targets[1].dv_min,
 		"adaylar birbirinin aynisi")
 	stage_done("adaylar")
+	_test_feni(db)
+
+
+## B asamasi (docs/14): M-tipi adaylar Spektroskopi II ile gorunur; Fe-Ni
+## zinciri ayirici -> karbonil -> dokumhane/makine atolyesi diye acilir.
+func _test_feni(db: ContentDb) -> void:
+	var sim := Sim.new(db)
+	var kinds := func() -> Array:
+		return sim.visible_targets().map(func(t: ContentDb.NeaTarget) -> String: return t.kind)
+	check(not kinds.call().has("M"), "Spektroskopi II'siz M-tipi aday gorundu")
+	eq(sim.research_blocker("kes_spec_feni"), "prereq", "Spektroskopi I'siz Spektroskopi II acildi")
+	sim.research["kes_spec_water"] = 1
+	sim.research["kes_spec_feni"] = 1
+	sim._rebuild_effects()
+	eq(kinds.call().count("M"), mini(2, db.nea.m_count), "Spektroskopi II M-tipi adaylari gostermedi")
+	eq(sim.visible_targets().size(), db.nea.count + mini(2, db.nea.m_count), "C-tipi gorunurlugu degisti")
+
+	# Kilit zinciri: arastirma + bir onceki modul.
+	sim.ever_built["regolith_digger"] = true
+	check(not sim.module_unlocked("mag_separator"), "manyetik ayirmasiz ayirici acildi")
+	sim.research["mad_magsep"] = 1
+	check(sim.module_unlocked("mag_separator"), "manyetik ayirma ayiriciyi acmadi")
+	check(not sim.module_unlocked("carbonyl_refinery"), "ayiricisiz karbonil acildi")
+	sim.ever_built["mag_separator"] = true
+	check(sim.unlock_near("carbonyl_refinery"), "ayirici kurulunca karbonil yakin degil")
+	sim.research["kim_mond"] = 1
+	sim.ever_built["carbonyl_refinery"] = true
+	check(not sim.module_unlocked("foundry") and not sim.module_unlocked("machine_shop"),
+		"dokum/isleme arastirmasiz acildi")
+	sim.research["mal_casting"] = 1
+	sim.research["rob_machining"] = 1
+	check(sim.module_unlocked("foundry") and sim.module_unlocked("machine_shop"),
+		"dokumhane ve makine atolyesi acilmadi")
+
+	# Ayirici regolitin metal tenorunu ayirir; rafineri metali gormez.
+	sim.grade_water = 20
+	sim.grade_carbon = 10
+	sim.grade_metal = 400
+	var sep := sim._outputs_of(db.get_module("mag_separator").process, "mag_separator")
+	eq(sep, { "feni": 8000 }, "ayirici Fe-Ni tenorunu ayirmadi")
+	var ref := sim._outputs_of(db.get_module("refinery").process, "refinery")
+	eq(ref, { "water": 400, "carbon": 200 }, "rafineri ciktisi degisti")
+	# Kargoyla gelen regolit metal tenorunu tasir.
+	sim.store["regolith"] = 20000
+	sim._mix_grade(20000, 0, 0, 0)
+	eq(sim.grade_metal, 200, "metal tenoru karismadi")
+	stage_done("feni")
 
 
 ## Kosul saglanana dek (en cok LIMIT tick) ilerletir: kurulum is ister.
