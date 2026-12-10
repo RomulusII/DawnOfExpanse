@@ -55,11 +55,12 @@ func _test_robot_speed(db: ContentDb) -> void:
 	# (2026-12-10). Asteroit zinciri, basincli moduller ve laboratuvarlar sonra gelir.
 	for id in ["control", "docking", "solar", "battery", "radiator", "warehouse", "tank_water", "tank_gas",
 			"tank_cryo", "electrolyzer", "propellant_plant", "o2_vent", "o2_transfer", "thruster", "fuel_depot",
-			"tug", "assembler", "robot_station"]:
+			"tug", "assembler", "robot_station", "habitat"]:
 		check(not db.get_module(id).complex, "%s karmasik" % id)
 		lte(Fixed.div_ceil(db.get_module(id).build_work, sim.robot_count() * s.robot_rate), 240,
 			"%s robotla 4 saatte kurulmuyor" % id)
-	check(db.get_module("slipway").complex, "kizak karmasik degil")
+	for id in ["slipway", "rd_core", "lab_materials", "lab_process", "lab_fluids", "lab_bio"]:
+		check(db.get_module(id).complex, "%s karmasik degil" % id)
 	# Karmasik is: kizak robotla cok yavas.
 	sim.credits = 100000000
 	check(sim.apply_action({ "type": "buy_license", "license": "shipbuilding" }), "lisans alinamadi")

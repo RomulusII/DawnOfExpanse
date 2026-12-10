@@ -61,10 +61,11 @@ yatırım koşulu konabilir.
 
 İlk ayrım (2026-12-10'da değişti): **ilk seviyede yalnızca kızak karmaşık.** Kontrol,
 iskele, kafes, kanatlar, depolar, elektroliz, yakıt işleme, yakıt deposu, römorkör,
-montaj ünitesi ve robot istasyonu **basit**; hepsi insansız, robotlarla birkaç saatte
-kurulur. Sonraki seviyeler karmaşık: asteroit zinciri (madencilik çekirdeği, kazıcı,
-rafineri, metan ünitesi, kompozit atölyesi), basınçlı modüller (yaşam birimi, ARGE
-çekirdeği, basınçlı laboratuvarlar).
+montaj ünitesi, robot istasyonu ve yaşam birimi **basit**; hepsi insansız, robotlarla
+birkaç saatte kurulur. Yaşam birimi robotlarla kurulabilmeli ki insan getirilebilsin
+(kurulum 4.000 iş, bakım 10 günde bir 1.000 iş). Sonraki seviyeler karmaşık: asteroit
+zinciri (madencilik çekirdeği, kazıcı, rafineri, metan ünitesi, kompozit atölyesi), ARGE
+çekirdeği ve basınçlı laboratuvarlar; bunlar zaten insansız işe yaramaz.
 
 > **2026-12-10:** Elektroliz (3.000 iş), yakıt işleme (3.000), yakıt deposu (2.400),
 > iskele (3.000), römorkör (4.000) ve montaj ünitesi (3.600) basit yapıldı; bakımları
