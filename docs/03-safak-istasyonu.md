@@ -166,7 +166,12 @@ Alt panel "n yanaşıyor" gösterir.
 
 Üç tavan birden vardır:
 
-- **Para** — sabit bütçe. Referans koşu 195.000 ₢'nin 100.800'ünü harcar (2026-12: bütçe 130.000'den %50 arttı; Dünya suyu 200 → 160 ₢/kg, docs/09 §5).
+- **Para** — bütçe artı **kredi hattı** (2026-12-10): bakiye 1.000.000 ₢'ye kadar
+  eksiye iner, esnek hesap gibi; ayrı bir işlem gerekmez. Borcun faizi yıllık %50:
+  her dakikanın borcu birikir, gün sonunda günlük faiz (ortalama borç × %50 / 365)
+  tahsil edilir. Limiti aşan harcama yapılmaz; maaş ve faiz limiti aşabilir.
+  Ayarlar `scenario.json` `credit_line`. Eskiden:
+  sabit bütçe. Referans koşu 195.000 ₢'nin 100.800'ünü harcar (2026-12: bütçe 130.000'den %50 arttı; Dünya suyu 200 → 160 ₢/kg, docs/09 §5).
 - **Depo** — sığmayan kargo dokta bekler ve o **liman kilitlenir**; arkadaki
   siparişler de inemez. Depo kapasitesi bir sayı değil, zamanlama problemidir.
 - **Roket** — bir sevkiyatın taşıma kapasitesi sınırlıdır (`max_payload`).

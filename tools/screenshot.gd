@@ -135,6 +135,13 @@ func _process(_delta: float) -> bool:
 		main._set_focus(1)
 		main.view.dist = 70.0
 		main.view._update_camera()
+	# "borc": kredi hattindan 250.000 kullanilmis, bir gunluk faiz odenmis;
+	# ayrintilar acik.
+	if frame == 5 and OS.get_cmdline_user_args().has("borc"):
+		main.sim.credits = -250000
+		main.sim.interest_last = 343
+		main.sim.interest_total = 343
+		main._toggle_details()
 	if frame == 5 and builds:
 		_queue_builds()
 	if frame == 8 and builds_list:

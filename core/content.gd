@@ -366,6 +366,9 @@ class Scenario extends RefCounted:
 	var station_name: String = ""
 	var seed_value: int = 0
 	var start_credits: int = 0
+	## Kredi hatti: bakiye bu kadar eksiye inebilir; borcun yillik faizi (binde).
+	var credit_limit: int = 0
+	var credit_annual_permille: int = 0
 	var start_altitude: int = 0      ## metre
 	var drag_factor: int = 0         ## surukleme = drag_factor * (taban + alan)
 	var base_drag: int = 0

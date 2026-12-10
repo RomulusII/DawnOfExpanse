@@ -58,7 +58,7 @@ func _test_license(db: ContentDb) -> void:
 		return
 	check(not sim.apply_action({ "type": "buy_license", "license": "yok" }), "tanimsiz lisans alindi")
 	var credits := sim.credits
-	sim.credits = lic.credits - 1
+	sim.credits = lic.credits - 1 - db.scenario.credit_limit
 	check(not sim.apply_action({ "type": "buy_license", "license": "shipbuilding" }), "kredi yetmeden lisans alindi")
 	sim.credits = credits
 	check(sim.apply_action({ "type": "buy_license", "license": "shipbuilding" }), "lisans alinamadi")

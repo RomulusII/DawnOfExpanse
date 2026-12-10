@@ -119,6 +119,9 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	s.station_name = String(scen_doc.get("station_name", s.display_name))
 	s.seed_value = int(scen_doc.get("seed", 0))
 	s.start_credits = int(scen_doc.get("start_credits", 0))
+	var credit: Dictionary = scen_doc.get("credit_line", {})
+	s.credit_limit = int(credit.get("limit", 0))
+	s.credit_annual_permille = int(credit.get("annual_rate_permille", 0))
 	for entry in scen_doc.get("suppliers", []):
 		var sup := ContentDb.SupplierDef.new()
 		sup.id = String(entry.get("id", ""))

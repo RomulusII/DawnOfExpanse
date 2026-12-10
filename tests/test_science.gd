@@ -108,7 +108,7 @@ func _test_content(db: ContentDb) -> void:
 
 func _test_institute(db: ContentDb) -> void:
 	var sim := Sim.new(db)
-	sim.credits = db.science.institute_found - 1
+	sim.credits = db.science.institute_found - 1 - db.scenario.credit_limit
 	check(not sim.apply_action({ "type": "found_institute" }), "kredisiz enstitu kuruldu")
 	sim.credits = 1000000
 	check(sim.apply_action({ "type": "found_institute" }), "enstitu kurulamadi")
@@ -128,8 +128,8 @@ func _test_institute(db: ContentDb) -> void:
 	eq(sim.credits, before - 500, "saatlik butce odenmedi")
 	eq(sim.research_points("mal_simulant"), 50, "butce/10 puan verilmedi")
 	eq(int(sim.research_rate["D"]), 50, "D hizi")
-	# Kredi yetmezse puan yok.
-	sim.credits = 100
+	# Kredi (hat dahil) yetmezse puan yok.
+	sim.credits = 100 - db.scenario.credit_limit
 	_to_hour(sim)
 	eq(sim.research_points("mal_simulant"), 50, "odenmeyen butce puan verdi")
 	check(sim.institute_unpaid, "odenmeyen butce isaretlenmedi")

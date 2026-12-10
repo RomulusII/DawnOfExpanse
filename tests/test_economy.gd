@@ -9,7 +9,7 @@ const MAX_TICKS := 600
 
 func expected_stages() -> Array[String]:
 	return ["tasari_bedava", "kismi_tedarik", "sokum_iadesi", "siparis_tavanlari",
-		"liman_kilidi", "iki_agizli_dok", "oto_su", "butce", "ay_hatti"]
+		"liman_kilidi", "iki_agizli_dok", "oto_su", "kredi_hatti", "butce", "ay_hatti"]
 
 
 func run() -> void:
@@ -20,6 +20,7 @@ func run() -> void:
 	_test_port_locks_when_full()
 	_test_two_port_dock()
 	_test_auto_water()
+	_test_credit_line()
 	_test_budget_is_binding()
 	_test_moon_line()
 
@@ -102,8 +103,8 @@ func _test_order_ceilings() -> void:
 	eq(sim.credits, credits, "reddedilen siparis kredi harcadi")
 	eq(sim.orders.size(), 0, "reddedilen siparis kuyruga girdi")
 
-	# Butceyi asan siparis de reddedilir.
-	sim.credits = 10
+	# Butceyi (bakiye + kredi hatti) asan siparis de reddedilir.
+	sim.credits = 10 - db.scenario.credit_limit
 	check(not sim.apply_action({ "type": "order", "supplier": "earth",
 		"items": { "struct": 10 } }), "butceyi asan siparis kabul edildi")
 	sim.credits = credits
@@ -235,16 +236,16 @@ func _test_auto_water() -> void:
 	poor.store["water"] = 0
 	var earth := db.get_supplier("earth")
 	gte(poor.capacity_of("water"), 3000, "test icin su kapasitesi az")
-	poor.credits = earth.cargo_fee + int(earth.prices["water"]) * 2
+	poor.credits = earth.cargo_fee + int(earth.prices["water"]) * 2 - db.scenario.credit_limit
 	poor.step()
 	eq(poor.orders.size(), 1, "az krediyle su ismarlanmadi")
 	if poor.orders.size() == 1:
 		eq(int(poor.orders[0].items["water"]), 2000, "kredinin yettigi kadar su ismarlanmadi")
-	eq(poor.credits, 0, "kredi tam harcanmadi")
+	eq(poor.credits, -db.scenario.credit_limit, "kredi hatti tam harcanmadi")
 	var broke := Sim.new(db)
 	broke.apply_action({ "type": "auto_water", "on": true })
 	broke.store["water"] = 0
-	broke.credits = earth.cargo_fee
+	broke.credits = earth.cargo_fee - db.scenario.credit_limit
 	broke.step()
 	eq(broke.orders.size(), 0, "kargo ucretine yetmeyen krediyle siparis verildi")
 	# En ucuz hat toplam bedelle secilir: buyuk sipariste kilogrami ucuz Ay,
@@ -253,12 +254,53 @@ func _test_auto_water() -> void:
 	moon.unlocked["moon"] = true
 	eq(String(moon.auto_water_plan(300000).get("supplier", "")), "moon", "buyuk sipariste Ay secilmedi")
 	eq(String(moon.auto_water_plan(5000).get("supplier", "")), "earth", "kucuk sipariste Dunya secilmedi")
-	moon.credits = 1000
+	moon.credits = 1000 - db.scenario.credit_limit
 	check(moon.auto_water_plan(300000).is_empty(), "kargo ucretine yetmeyen krediyle plan yapildi")
 	# Ayar kayda girer.
 	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
 	check(loaded != null and loaded.auto_water, "otomatik su ayari kayitta kayboldu")
 	stage_done("oto_su")
+
+
+## Kredi hatti: bakiye limite kadar eksiye iner; borcun faizi yillik %50,
+## her dakikanin borcundan birikir ve gun sonunda tahsil edilir.
+func _test_credit_line() -> void:
+	var db := ContentLoader.new().load_all()
+	var limit := db.scenario.credit_limit
+	eq(limit, 1000000, "kredi limiti 1 milyon degil")
+	eq(db.scenario.credit_annual_permille, 500, "yillik faiz %50 degil")
+	var sim := Sim.new(db)
+	sim.credits = 0
+	eq(sim.spendable(), limit, "bos kasada kredi hatti kullanilamiyor")
+	check(sim.apply_action({ "type": "order", "supplier": "earth", "items": { "struct": 10 } }),
+		"kredi hattiyla siparis verilemedi")
+	check(sim.credits < 0, "siparis bakiyeyi eksiye indirmedi")
+	sim.credits = -limit + 100
+	check(not sim.apply_action({ "type": "order", "supplier": "earth", "items": { "struct": 10 } }),
+		"kredi limiti asildi")
+	# Faiz: gun boyu 365.000 borc -> gunluk 365.000 * 0,5 / 365 = 500.
+	eq(sim.daily_interest(365000 * Fixed.TICKS_PER_DAY), 500, "gunluk faiz hesabi")
+	eq(sim.daily_interest(0), 0, "borcsuz faiz")
+	var day := Sim.new(db)
+	day.credits = -365000
+	while day.tick % Fixed.TICKS_PER_DAY != Fixed.TICKS_PER_DAY - 1:
+		day.step()
+	day.credits = -365000
+	day.debt_minutes = 365000 * (Fixed.TICKS_PER_DAY - 1)
+	var before := day.credits
+	day.step()
+	eq(day.interest_last, 500, "gun sonunda faiz tahsil edilmedi")
+	eq(day.credits, before - 500, "faiz bakiyeden dusmedi")
+	eq(day.debt_minutes, 0, "faiz sayaci sifirlanmadi")
+	eq(day.interest_per_day(), sim.daily_interest(365500 * Fixed.TICKS_PER_DAY), "gunluk faiz tahmini")
+	# Arti bakiyede faiz yok.
+	var rich := Sim.new(db)
+	for _i in Fixed.TICKS_PER_DAY:
+		rich.step()
+	eq(rich.interest_total, 0, "arti bakiyeye faiz islendi")
+	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(day.to_dict())))
+	check(loaded != null and loaded.interest_total == 500, "faiz kaydi kayboldu")
+	stage_done("kredi_hatti")
 
 
 func _test_budget_is_binding() -> void:

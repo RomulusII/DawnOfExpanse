@@ -150,6 +150,7 @@ var _status: Label
 var _details: Control                ## istatistik kutusunun acilir kismi
 var _details_button: Button
 var _power_detail: Label
+var _credit_detail: Label
 var _heat_detail: Label
 var _bars: GridContainer
 var _bar_rows: Dictionary = {}       ## kaynak_id -> [Label, ProgressBar]
@@ -464,6 +465,9 @@ func _build_stats() -> Control:
 	_details = _vbox(6)
 	_details.visible = false
 	box.add_child(_details)
+	_credit_detail = _label(FONT_SMALL - 2, C_DIM)
+	_credit_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_details.add_child(_credit_detail)
 	_power_detail = _label(FONT_SMALL - 2, C_DIM)
 	_power_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_details.add_child(_power_detail)
@@ -921,7 +925,7 @@ func _offer_license(lid: String) -> void:
 
 func _buy_license(lid: String) -> void:
 	var lic := content.get_license(lid)
-	if lic.credits > sim.credits:
+	if lic.credits > sim.spendable():
 		_toast_msg("Kredi yetmiyor")
 		return
 	if not _do({ "type": "buy_license", "license": lid }):
@@ -1763,7 +1767,14 @@ func _refresh() -> void:
 		_refresh_science()
 	for i in _speed_buttons.size():
 		_speed_buttons[i].set_pressed_no_signal(i == _speed)
-	_credits.text = "%s ₢" % _thousands(sim.credits)
+	# Kredi hatti: eksi bakiye borctur; faizi gunluk odenir.
+	if sim.credits < 0:
+		_credits.text = "%s ₢ · faiz %s/gün" % [_thousands(sim.credits), _thousands(sim.interest_per_day())]
+		_credits.add_theme_color_override("font_color", C_WARN)
+	else:
+		_credits.text = "%s ₢" % _thousands(sim.credits)
+		_credits.remove_theme_color_override("font_color")
+	_credit_detail.text = _credit_line_text()
 
 	# Tasarim modunda taslagin, izleme modunda kurulu usun tam kapasite dengesi.
 	var shown: Array = _dst().modules if design else here.modules
@@ -1893,7 +1904,7 @@ func _refresh_supply() -> void:
 		_order_button.tooltip_text = "Eksik malzeme yok ya da depoda yer kalmadı."
 	else:
 		_order_button.text = "Sipariş — %s ₢" % _thousands(cost)
-		_order_button.disabled = cost > sim.credits
+		_order_button.disabled = cost > sim.spendable()
 		_order_button.tooltip_text = _order_tooltip(items, cost, _block_supplier())
 
 	var water := _plan_water_order()
@@ -1907,7 +1918,7 @@ func _refresh_supply() -> void:
 		_water_button.text = "Su %s — %s ₢%s" % [
 			_fmt(int(water["water"]), "water"), _thousands(water_cost),
 			"" if water_from == content.supplier_order[0] else " · " + content.get_supplier(water_from).display_name]
-		_water_button.disabled = water_cost > sim.credits
+		_water_button.disabled = water_cost > sim.spendable()
 		_water_button.tooltip_text = _order_tooltip(water, water_cost, water_from)
 
 	var fuel := _plan_fuel_order()
@@ -1919,7 +1930,7 @@ func _refresh_supply() -> void:
 	else:
 		_fuel_button.text = "Hazır Yakıt %s — %s ₢" % [
 			_fmt(int(fuel["propellant"]), "propellant"), _thousands(fuel_cost)]
-		_fuel_button.disabled = fuel_cost > sim.credits
+		_fuel_button.disabled = fuel_cost > sim.spendable()
 		_fuel_button.tooltip_text = "Elektrolize gerek kalmadan hazır yakıt. Kilogramı pahalı ve kargo hacmi üç kat — zincir kurmak uzun vadede ucuzdur."
 
 	var in_transit := 0
@@ -2208,7 +2219,7 @@ func _map_supplier() -> void:
 				_thousands(cost), _thousands(s.late_step_credits)]
 			_map_action.visible = true
 			_map_action.text = "Yatırım yap — %s ₢" % _thousands(cost)
-			_map_action.disabled = cost > sim.credits
+			_map_action.disabled = cost > sim.spendable()
 		_:
 			status = "Pencere %s sonra açılır (%s). Açılınca tek seferlik yatırımla hat kurulur; geç kalan daha pahalı öder." % [
 				_span_text(s.opens_tick - sim.tick), _clock_text(s.opens_tick)]
@@ -2286,7 +2297,7 @@ func _map_contract(acts: Array) -> void:
 
 func _contract_ship(def_id: String) -> void:
 	var sd := content.get_ship(def_id)
-	if sd.contract_credits > sim.credits:
+	if sd.contract_credits > sim.spendable():
 		_toast_msg("Kredi yetmiyor")
 		return
 	_ask("%s kiralansın mı?" % sd.display_name,
@@ -2569,7 +2580,7 @@ func _work_actions(m: Sim.StationModule, d: ContentDb.ModuleDef) -> void:
 	if d.crew_capacity > 0:
 		var cost := content.scenario.crew_hire_credits
 		var hire := _flow_button("Ekip getir +1 (%s ₢)" % _thousands(cost), _hire_crew)
-		hire.disabled = here.crew + here.crew_on_way() >= here.crew_capacity() or sim.credits < cost
+		hire.disabled = here.crew + here.crew_on_way() >= here.crew_capacity() or sim.spendable() < cost
 		_inspect_actions.add_child(hire)
 		if here.crew > 0:
 			_inspect_actions.add_child(_flow_button("Ekip gönder −1", _dismiss_crew))
@@ -3164,6 +3175,19 @@ func _order_tooltip(items: Dictionary, cost: int, supplier_id: String) -> String
 	lines.append("kargo hacmi %d/%d" % [content.order_payload(items), s.max_payload])
 	lines.append("transit %d tick · toplam %s ₢" % [s.transit_ticks, _thousands(cost)])
 	return "\n".join(lines)
+
+
+## Ayrintilardaki kredi hatti satiri: kullanilan/limit, oran, odenen faiz.
+func _credit_line_text() -> String:
+	var limit := content.scenario.credit_limit
+	if limit <= 0:
+		return ""
+	var used := maxi(-sim.credits, 0)
+	var text := "Kredi hattı: kullanılan %s / %s ₢ · faiz yıllık %%%d, günlük ödenir" % [
+		_thousands(used), _thousands(limit), content.scenario.credit_annual_permille / 10]
+	if sim.interest_total > 0:
+		text += " · dün %s ₢ · toplam %s ₢" % [_thousands(sim.interest_last), _thousands(sim.interest_total)]
+	return text
 
 
 func _thousands(value: int) -> String:
@@ -3886,7 +3910,7 @@ func _ask_found_institute() -> void:
 
 
 func _found_institute() -> void:
-	if content.science.institute_found > sim.credits:
+	if content.science.institute_found > sim.spendable():
 		_toast_msg("Kredi yetmiyor")
 		return
 	if _do({ "type": "found_institute" }):
@@ -3904,7 +3928,7 @@ func _upgrade_institute() -> void:
 	var nxt := sim.institute_next()
 	if nxt.is_empty():
 		return
-	if int(nxt["upgrade_credits"]) > sim.credits:
+	if int(nxt["upgrade_credits"]) > sim.spendable():
 		_toast_msg("Kredi yetmiyor")
 		return
 	if _do({ "type": "upgrade_institute" }):

@@ -151,6 +151,11 @@ var store_capacity: Dictionary = {}  ## kaynak_id -> kapasite (kurulu depolardan
 
 ## Ekonomi
 var credits: int = 0
+## Kredi hatti (esnek hesap): bakiye eksiye, limite kadar iner. Faiz her
+## dakikanin borcundan birikir, gun sonunda tahsil edilir (dunya kokunde).
+var debt_minutes: int = 0        ## bu gun biriken borc * dakika
+var interest_last: int = 0       ## son tahsil edilen gunluk faiz
+var interest_total: int = 0      ## bugune dek odenen faiz
 var orders: Array = []               ## Order, id sirasinda
 var _next_order_id: int = 1
 ## Depo dolu oldugu icin bosaltilamayan siparis var mi (dok kilitli)?
@@ -778,7 +783,7 @@ func _do_order(supplier_id: String, raw_items: Variant) -> bool:
 	if items.is_empty():
 		return false
 	var cost := content.order_cost(supplier_id, items)
-	if cost < 0 or cost > credits:
+	if cost < 0 or cost > spendable():
 		return false
 	# Roketin tasima kapasitesi: asan siparis hic verilemez.
 	if s.max_payload > 0 and content.order_payload(items) > s.max_payload:
@@ -804,7 +809,7 @@ func _do_invest(supplier_id: String) -> bool:
 	if s == null or _world != null or is_supplier_open(supplier_id):
 		return false
 	var cost := s.invest_cost_at(tick)
-	if cost < 0 or cost > credits:
+	if cost < 0 or cost > spendable():
 		return false
 	credits -= cost
 	unlocked[supplier_id] = true
@@ -814,7 +819,7 @@ func _do_invest(supplier_id: String) -> bool:
 ## Dunya lisansi satin alir (docs/13). Yalnizca dunyada, bir kez.
 func _do_buy_license(license_id: String) -> bool:
 	var lic := content.get_license(license_id)
-	if lic == null or _world != null or licenses.has(license_id) or lic.credits > credits:
+	if lic == null or _world != null or licenses.has(license_id) or lic.credits > spendable():
 		return false
 	credits -= lic.credits
 	licenses[license_id] = true
@@ -1020,7 +1025,7 @@ func institute_next() -> Dictionary:
 
 func _do_found_institute() -> bool:
 	var cost := content.science.institute_found
-	if _world != null or institute_level > 0 or cost <= 0 or credits < cost:
+	if _world != null or institute_level > 0 or cost <= 0 or spendable() < cost:
 		return false
 	credits -= cost
 	institute_level = 1
@@ -1039,7 +1044,7 @@ func _do_upgrade_institute() -> bool:
 	var nxt := institute_next()
 	if _world != null or nxt.is_empty() or institute_upgrade_at > 0:
 		return false
-	if credits < int(nxt["upgrade_credits"]):
+	if spendable() < int(nxt["upgrade_credits"]):
 		return false
 	credits -= int(nxt["upgrade_credits"])
 	institute_upgrade_at = tick + maxi(int(nxt["upgrade_ticks"]), 1)
@@ -1100,7 +1105,7 @@ func _step_research() -> void:
 	institute_unpaid = false
 	if institute_level > 0 and institute_budget > 0 and _first_researchable("D") != "":
 		var budget := mini(institute_budget, institute_max_budget())
-		if credits >= budget:
+		if spendable() >= budget:
 			credits -= budget
 			research_rate["D"] = _spend_points("D", budget / sc.credits_per_point)
 		else:
@@ -1576,7 +1581,7 @@ func _do_hurry(ship_id: int) -> bool:
 ## Gemi Dunya roketinin suresinde Safak'a varir, tanki dolu gelir.
 func _do_contract_ship(def_id: String) -> bool:
 	var sd := content.get_ship(def_id)
-	if _world != null or sd == null or sd.contract_credits <= 0 or sd.contract_credits > credits:
+	if _world != null or sd == null or sd.contract_credits <= 0 or sd.contract_credits > spendable():
 		return false
 	for other in ships:
 		if content.get_ship(other.def_id).crew > 0:
@@ -1630,7 +1635,7 @@ func _do_hire_crew(count: int) -> bool:
 	if count <= 0 or crew + crew_on_way() + count > crew_capacity():
 		return false
 	var cost := count * content.scenario.crew_hire_credits
-	if cost > world().credits:
+	if cost > world().spendable():
 		return false
 	world().credits -= cost
 	var t := content.get_target(site)
@@ -1994,6 +1999,7 @@ func step() -> void:
 			o.step()
 		_step_ships()
 		_step_payroll()
+		_step_interest()
 		_step_research()
 		_note_built()
 
@@ -2175,6 +2181,39 @@ func _step_crew() -> void:
 	if crew_supplied:
 		store["o2"] = amount_of("o2") - o2
 		store["water"] = amount_of("water") - water
+
+
+## Harcanabilir para: bakiye + kullanilmayan kredi hatti. Bakiye eksiye
+## (borca) kredi limitine kadar iner; bedeli bunu asan islem yapilmaz.
+func spendable() -> int:
+	var w := world()
+	return w.credits + content.scenario.credit_limit
+
+
+## Kredi hatti faizi: her dakikanin borcu birikir, gun sonunda yillik orandan
+## gunluge cevrilip tahsil edilir (borc buyur). Ortalama gunluk borc uzerinden.
+func _step_interest() -> void:
+	if credits < 0:
+		debt_minutes += -credits
+	if tick % Fixed.TICKS_PER_DAY != 0:
+		return
+	interest_last = daily_interest(debt_minutes)
+	debt_minutes = 0
+	credits -= interest_last
+	interest_total += interest_last
+
+
+## Bir gunun borc*dakika toplamina dusen faiz (yukari yuvarlanir).
+func daily_interest(minutes: int) -> int:
+	if minutes <= 0:
+		return 0
+	var rate := content.scenario.credit_annual_permille
+	return Fixed.div_ceil(minutes * rate, 1000 * 365 * Fixed.TICKS_PER_DAY)
+
+
+## Simdiki borcun bir gunluk faizi (gosterim).
+func interest_per_day() -> int:
+	return daily_interest(maxi(-world().credits, 0) * Fixed.TICKS_PER_DAY)
 
 
 ## Her oyun gununde maas: kalici ekip + murettebatli gemiler (dunya kasasindan).
@@ -2456,8 +2495,8 @@ func auto_water_plan(want: int) -> Dictionary:
 			amount = mini(amount, s.max_payload * scale / r.payload)
 		var price := int(s.prices["water"])
 		if price > 0:
-			amount = mini(amount, maxi(credits - s.cargo_fee, 0) * scale / price)
-		if amount <= 0 or content.order_cost(sid, { "water": amount }) > credits:
+			amount = mini(amount, maxi(spendable() - s.cargo_fee, 0) * scale / price)
+		if amount <= 0 or content.order_cost(sid, { "water": amount }) > spendable():
 			continue
 		var unit := content.order_cost(sid, { "water": amount }) * 1000 / amount
 		if best.is_empty() or unit < best_unit:
@@ -3025,6 +3064,9 @@ func to_dict() -> Dictionary:
 		"store": store.duplicate(),
 		"store_capacity": store_capacity.duplicate(),
 		"credits": credits,
+		"debt_minutes": debt_minutes,
+		"interest_last": interest_last,
+		"interest_total": interest_total,
 		"orders": ords,
 		"_next_order_id": _next_order_id,
 		"port_locked": port_locked,
@@ -3122,6 +3164,9 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	if d.has("store_capacity"):
 		s.store_capacity = _int_map(d["store_capacity"])
 	s.credits = int(d.get("credits", s.credits))
+	s.debt_minutes = int(d.get("debt_minutes", 0))
+	s.interest_last = int(d.get("interest_last", 0))
+	s.interest_total = int(d.get("interest_total", 0))
 	if d.has("orders"):
 		s.orders = []
 		for e in d["orders"]:

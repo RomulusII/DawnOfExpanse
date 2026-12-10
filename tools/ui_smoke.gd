@@ -322,6 +322,15 @@ func _check_auto_water() -> void:
 	b = _button_with(main._inspect_actions, "Otomatik su")
 	_check(b != null and b.text.contains("Açık"), "dugme acik durumu gostermiyor")
 	main._close_inspector()
+	# Kredi hatti: eksi bakiye borc olarak, gunluk faiziyle gorunur; dugmeler
+	# hat dahil harcanabilir parayla acilir.
+	sim.credits = -200000
+	main._refresh()
+	_check(main._credits.text.contains("faiz"), "borc faizi gorunmuyor: %s" % main._credits.text)
+	_check(main._credit_detail.text.begins_with("Kredi hattı"), "kredi hatti ayrintisi yok")
+	_check(not main._fuel_button.disabled, "kredi hatti varken yakit dugmesi kapali")
+	sim.credits = 195000
+	main._refresh()
 	var tr := ShipTraffic.new()
 	tr.set_ports({ 7: { "xf": Transform3D.IDENTITY, "slots": [0, 1] } })
 	tr.arrive(7, "cargo", true)
