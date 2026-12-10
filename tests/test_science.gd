@@ -335,6 +335,16 @@ func _test_ship(db: ContentDb) -> Sim:
 		"instruments": ["lander", "spectrometer"] }), "arastirma gemisi baslatilamadi")
 	var sh: Sim.Ship = sim.ships[0]
 	eq(sh.instruments, ["lander", "spectrometer"], "aletler")
+	# Fatura ve eksik aletlerin bedelini de sayar; gövde bedeli kadar stok
+	# gemiyi baslatmaz ve siparis eksigi gosterir.
+	var full := db.ship_cost_with(db.get_ship("research_ship"), sh.instruments)
+	eq(sim.pending_bill(), full, "kizak faturasi alet bedelini saymiyor")
+	for rid in ["struct", "mech", "elec"]:
+		sim.store[rid] = int(db.get_ship("research_ship").cost.get(rid, 0))
+	sim.step()
+	eq(sh.state, Sim.ShipState.AWAITING, "alet bedeli eksikken insaat basladi")
+	eq(int(sim.shortfall().get("elec", 0)), int(full["elec"]) - int(db.get_ship("research_ship").cost["elec"]),
+		"eksik alet bedelini gostermiyor")
 	for rid in ["struct", "mech", "elec"]:
 		sim.store[rid] = sim.capacity_of(rid)
 	var elec := sim.amount_of("elec")

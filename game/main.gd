@@ -3094,7 +3094,8 @@ func _ship_status(sh: Sim.Ship) -> String:
 	var sd := content.get_ship(sh.def_id)
 	match sh.state:
 		Sim.ShipState.AWAITING:
-			return "%s: malzeme bekliyor (%s)" % [sd.short_name, _items_text(sd.cost)]
+			return "%s: malzeme bekliyor (%s)" % [sd.short_name,
+				_items_text(content.ship_cost_with(sd, sh.instruments))]
 		Sim.ShipState.BUILDING:
 			return "%s: inşa %%%d · %s" % [sd.short_name, _pct(sh.progress, sd.build_work),
 				_eta_text(sd.build_work - sh.progress, true)]

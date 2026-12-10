@@ -3173,9 +3173,11 @@ func pending_bill() -> Dictionary:
 			bill[rid] = int(bill.get(rid, 0)) + int(d.cost[rid])
 	for sh in world().ships:
 		if sh.state == ShipState.AWAITING and sh.at == station_id:
-			var sd := content.get_ship(sh.def_id)
-			for rid in sd.cost.keys():
-				bill[rid] = int(bill.get(rid, 0)) + int(sd.cost[rid])
+			# Aletli gemide aletlerin bedeli de faturadadir (_ship_build gibi);
+			# yoksa siparis "eksik yok" der, gemi aletleri bekler.
+			var cost := content.ship_cost_with(content.get_ship(sh.def_id), sh.instruments)
+			for rid in cost.keys():
+				bill[rid] = int(bill.get(rid, 0)) + int(cost[rid])
 	return bill
 
 
