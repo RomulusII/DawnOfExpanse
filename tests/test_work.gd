@@ -51,16 +51,22 @@ func _test_robot_speed(db: ContentDb) -> void:
 	var want := Fixed.div_ceil(db.get_module("truss").build_work, sim.robot_count() * s.robot_rate)
 	var took := _ticks_until(sim, func() -> bool: return truss.is_built())
 	eq(took, want, "basit is robot hiziyla bitmedi")
-	# Elektroliz ve yakit isleme basit: insansiz da hizli kurulur (2026-12-10).
-	for id in ["electrolyzer", "propellant_plant"]:
+	# Ilk seviyede yalnizca kizak karmasik: gerisi insansiz da hizli kurulur
+	# (2026-12-10). Asteroit zinciri, basincli moduller ve laboratuvarlar sonra gelir.
+	for id in ["control", "docking", "solar", "battery", "radiator", "warehouse", "tank_water", "tank_gas",
+			"tank_cryo", "electrolyzer", "propellant_plant", "o2_vent", "o2_transfer", "thruster", "fuel_depot",
+			"tug", "assembler", "robot_station"]:
 		check(not db.get_module(id).complex, "%s karmasik" % id)
 		lte(Fixed.div_ceil(db.get_module(id).build_work, sim.robot_count() * s.robot_rate), 240,
 			"%s robotla 4 saatte kurulmuyor" % id)
-	# Karmasik is: yakit deposu robotla cok yavas.
-	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "fuel_depot" }), "yakit deposu konamadi")
+	check(db.get_module("slipway").complex, "kizak karmasik degil")
+	# Karmasik is: kizak robotla cok yavas.
+	sim.credits = 100000000
+	check(sim.apply_action({ "type": "buy_license", "license": "shipbuilding" }), "lisans alinamadi")
+	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" }), "kizak konamadi")
 	sim.apply_action({ "type": "commit" })
 	var el := sim.module_at(2, 0)
-	var slow := Fixed.div_ceil(db.get_module("fuel_depot").build_work, sim.robot_count() * s.robot_complex_rate)
+	var slow := Fixed.div_ceil(db.get_module("slipway").build_work, sim.robot_count() * s.robot_complex_rate)
 	gte(slow, want * 10, "karmasik is robotla yeterince yavas degil")
 	took = _ticks_until(sim, func() -> bool: return el.is_built())
 	eq(took, slow, "karmasik is robotun karmasik hiziyla bitmedi")
@@ -85,11 +91,13 @@ func _test_work_ship(db: ContentDb) -> void:
 	# Karmasik kurulum murettebatla kat kat hizli.
 	_fill_blocks(sim)
 	check(sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" }), "omurga konamadi")
-	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "fuel_depot" }), "yakit deposu konamadi")
+	sim.credits = 100000000
+	check(sim.apply_action({ "type": "buy_license", "license": "shipbuilding" }), "lisans alinamadi")
+	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" }), "kizak konamadi")
 	sim.apply_action({ "type": "commit" })
 	var el := sim.module_at(2, 0)
 	var took := _ticks_until(sim, func() -> bool: return el.is_built())
-	var robots_only := Fixed.div_ceil(db.get_module("fuel_depot").build_work,
+	var robots_only := Fixed.div_ceil(db.get_module("slipway").build_work,
 		sim.robot_count() * db.scenario.robot_complex_rate)
 	lte(took * 5, robots_only, "murettebat karmasik kurulumu hizlandirmadi")
 	# Gorevden alma: Safak'ta ve bosken.

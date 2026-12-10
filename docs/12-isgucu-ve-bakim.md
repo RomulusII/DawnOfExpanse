@@ -59,14 +59,18 @@ yatırım koşulu konabilir.
 | `maint_interval` | Bakım aralığı (gün) |
 | `maint_work` | Bir bakımın işi (iş-saat) |
 
-İlk ayrım: kafes, kanat, küçük modüller, depolar, elektroliz ve yakıt işleme ünitesi
-**basit**; süreç tesisleri (rafineri, metan ünitesi, kompozit atölyesi, gelecekteki
-fırın), basınçlı modüller, iskele ve kızak **karmaşık**.
+İlk ayrım (2026-12-10'da değişti): **ilk seviyede yalnızca kızak karmaşık.** Kontrol,
+iskele, kafes, kanatlar, depolar, elektroliz, yakıt işleme, yakıt deposu, römorkör,
+montaj ünitesi ve robot istasyonu **basit**; hepsi insansız, robotlarla birkaç saatte
+kurulur. Sonraki seviyeler karmaşık: asteroit zinciri (madencilik çekirdeği, kazıcı,
+rafineri, metan ünitesi, kompozit atölyesi), basınçlı modüller (yaşam birimi, ARGE
+çekirdeği, basınçlı laboratuvarlar).
 
-> **2026-12-10:** Elektroliz ve yakıt işleme basit yapıldı (kurulum 3.000 iş, bakım
-> 10 günde bir 750 iş): oyunun ilk süreç zinciri insansız, robotlarla birkaç saatte
-> kurulabilmeli. İleride bunların **büyük sürümleri** gelecek (örneğin 4 hücre,
-> ~×20 kapasite); karmaşık iş olan onlar olacak. Büyük/karmaşık modülün hem kurulum işi hem bakım
+> **2026-12-10:** Elektroliz (3.000 iş), yakıt işleme (3.000), yakıt deposu (2.400),
+> iskele (3.000), römorkör (4.000) ve montaj ünitesi (3.600) basit yapıldı; bakımları
+> basit kuralına geçti (10 günde bir, iş = kurulum/4). İleride elektroliz ve yakıt
+> işlemenin **büyük sürümleri** gelecek (örneğin 4 hücre, ~×20 kapasite); karmaşık iş
+> olan onlar olacak. Büyük/karmaşık modülün hem kurulum işi hem bakım
 işi büyüktür: robotla kurulumu günler, insanla saatler sürer.
 
 ### 2.3 Aşınma ve arıza (W5)
