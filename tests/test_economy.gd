@@ -9,7 +9,7 @@ const MAX_TICKS := 600
 
 func expected_stages() -> Array[String]:
 	return ["tasari_bedava", "kismi_tedarik", "sokum_iadesi", "siparis_tavanlari",
-		"liman_kilidi", "iki_agizli_dok", "butce", "ay_hatti"]
+		"liman_kilidi", "iki_agizli_dok", "oto_su", "butce", "ay_hatti"]
 
 
 func run() -> void:
@@ -19,6 +19,7 @@ func run() -> void:
 	_test_order_ceilings()
 	_test_port_locks_when_full()
 	_test_two_port_dock()
+	_test_auto_water()
 	_test_budget_is_binding()
 	_test_moon_line()
 
@@ -195,6 +196,61 @@ func _test_two_port_dock() -> void:
 	eq(berthed, 2, "tek doka iki kargo birden yanasmadi")
 	eq(waiting, 1, "ucuncu kargo beklemiyor")
 	stage_done("iki_agizli_dok")
+
+
+## Otomatik su siparisi: su (stok + yoldaki) kapasitenin %20'sine inince
+## depoyu dolduracak kadar, en ucuz acik hattan, kredinin yettigi kadar.
+func _test_auto_water() -> void:
+	var db := ContentLoader.new().load_all()
+	var sim := Sim.new(db)
+	check(not sim.auto_water, "otomatik su baslangicta acik")
+	sim.step()
+	eq(sim.orders.size(), 0, "kapaliyken su ismarlandi")
+	check(sim.apply_action({ "type": "auto_water", "on": true }), "otomatik su acilamadi")
+	var cap := sim.capacity_of("water")
+	# Esik ustunde siparis yok.
+	sim.store["water"] = cap * 21 / 100
+	sim.step()
+	eq(sim.orders.size(), 0, "esik ustunde su ismarlandi")
+	sim.store["water"] = cap * 20 / 100
+	sim.step()
+	eq(sim.orders.size(), 1, "esikte su ismarlanmadi")
+	var o: Sim.Order = sim.orders[0]
+	eq(o.supplier_id, "earth", "tek acik hat Dunya degil")
+	var payload_cap := db.get_supplier("earth").max_payload * 1000
+	eq(int(o.items["water"]), mini(cap - cap * 20 / 100, payload_cap), "depoyu dolduracak kadar ismarlanmadi")
+	sim.step()
+	eq(sim.orders.size(), 1, "yoldaki su sayilmadi, ikinci siparis verildi")
+	# Kredi yetmezse yettigi kadar.
+	var poor := Sim.new(db)
+	poor.apply_action({ "type": "auto_water", "on": true })
+	poor.store["water"] = 0
+	var earth := db.get_supplier("earth")
+	gte(poor.capacity_of("water"), 3000, "test icin su kapasitesi az")
+	poor.credits = earth.cargo_fee + int(earth.prices["water"]) * 2
+	poor.step()
+	eq(poor.orders.size(), 1, "az krediyle su ismarlanmadi")
+	if poor.orders.size() == 1:
+		eq(int(poor.orders[0].items["water"]), 2000, "kredinin yettigi kadar su ismarlanmadi")
+	eq(poor.credits, 0, "kredi tam harcanmadi")
+	var broke := Sim.new(db)
+	broke.apply_action({ "type": "auto_water", "on": true })
+	broke.store["water"] = 0
+	broke.credits = earth.cargo_fee
+	broke.step()
+	eq(broke.orders.size(), 0, "kargo ucretine yetmeyen krediyle siparis verildi")
+	# En ucuz hat toplam bedelle secilir: buyuk sipariste kilogrami ucuz Ay,
+	# kucuk sipariste kargo ucreti dusuk Dunya kazanir.
+	var moon := Sim.new(db)
+	moon.unlocked["moon"] = true
+	eq(String(moon.auto_water_plan(300000).get("supplier", "")), "moon", "buyuk sipariste Ay secilmedi")
+	eq(String(moon.auto_water_plan(5000).get("supplier", "")), "earth", "kucuk sipariste Dunya secilmedi")
+	moon.credits = 1000
+	check(moon.auto_water_plan(300000).is_empty(), "kargo ucretine yetmeyen krediyle plan yapildi")
+	# Ayar kayda girer.
+	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(loaded != null and loaded.auto_water, "otomatik su ayari kayitta kayboldu")
+	stage_done("oto_su")
 
 
 func _test_budget_is_binding() -> void:

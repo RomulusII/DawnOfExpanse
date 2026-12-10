@@ -1266,21 +1266,21 @@ func _sync_ships() -> void:
 	for o in st().orders:
 		var w: Dictionary = _ship_watch.get(o.id, {})
 		if w.is_empty():
-			w = { "kind": _ship_kind(o), "shown": false }
+			w = { "kind": _ship_kind(o), "shown": false, "earth": o.supplier_id == "earth" }
 		if o.state == Sim.OrderState.BERTHED:
 			busy[o.berth_module] = int(busy.get(o.berth_module, 0)) + 1
 			if not w["shown"]:
 				w["shown"] = true
 				if _ship_watch_ready:
-					view.ship_arrive(o.berth_module, w["kind"])
+					view.ship_arrive(o.berth_module, w["kind"], w["earth"])
 				else:
-					view.ship_docked(o.berth_module, w["kind"])
+					view.ship_docked(o.berth_module, w["kind"], w["earth"])
 		now[o.id] = w
 	if _ship_watch_ready:
 		for id in _ship_watch.keys():
 			var gone: Dictionary = _ship_watch[id]
 			if not now.has(id) and not gone["shown"]:
-				view.ship_arrive(0, gone["kind"])
+				view.ship_arrive(0, gone["kind"], gone["earth"])
 	_ship_watch = now
 	_ship_watch_ready = true
 	view.set_busy_berths(busy)
@@ -1360,7 +1360,10 @@ func _on_cell_tapped(cell: Vector2i) -> void:
 func _open_inspector(module_id: int) -> void:
 	_selected_module = module_id
 	_inspector.visible = true
+	# Agactan hemen cikar (yenilenen dugmeler eskileriyle karismasin), sonra sil:
+	# dugme kendi sinyalinin icindeyken aninda silinemez.
 	for c in _inspect_actions.get_children():
+		_inspect_actions.remove_child(c)
 		c.queue_free()
 	var fluids := st().purgeable(module_id)
 	if not fluids.is_empty():
@@ -1369,6 +1372,12 @@ func _open_inspector(module_id: int) -> void:
 	var d: ContentDb.ModuleDef = null if m == null else content.get_module(m.def_id)
 	if m != null and m.is_built() and not d.is_root and not d.outpost_root:
 		_inspect_actions.add_child(_flow_button("Durdur" if m.enabled else "Çalıştır", _on_toggle.bind(module_id)))
+	if m != null and _auto_water_module(m.def_id) and st().site_kind() == "leo":
+		var b := _flow_button("Otomatik su: " + ("Açık ✓" if st().auto_water else "Kapalı"),
+			_on_auto_water.bind(module_id))
+		b.tooltip_text = "Su (depodaki + yoldaki) kapasitenin %20'sine inince depoyu dolduracak kadar su " \
+			+ "en ucuz hattan ısmarlanır; kredi yetmezse yettiği kadar."
+		_inspect_actions.add_child(b)
 	if m != null and m.is_built() and d.has_zone():
 		_slipway_actions(module_id)
 	if m != null and m.is_built():
@@ -1376,6 +1385,17 @@ func _open_inspector(module_id: int) -> void:
 	_inspect_actions.add_child(_flow_button("Kapat ×", _close_inspector))
 	_inspect_key = _inspector_key(module_id)
 	_refresh_inspector()
+
+
+## Otomatik su siparisi dok ve su tanklarinda acilip kapanir (istasyon ayari).
+func _auto_water_module(def_id: String) -> bool:
+	return def_id == "docking" or int(content.get_module(def_id).storage.get("water", 0)) > 0 \
+		and def_id != "control"
+
+
+func _on_auto_water(module_id: int) -> void:
+	_do(_at({ "type": "auto_water", "on": not st().auto_water }))
+	_open_inspector(module_id)
 
 
 func _on_purge(module_id: int) -> void:
@@ -1911,6 +1931,8 @@ func _refresh_supply() -> void:
 			in_transit += 1
 	var line := "sipariş: %d yolda · %d dokta  ·  iskele %d" % [
 		in_transit, berthed, st().berth_total()]
+	if st().auto_water:
+		line += "  ·  oto su ✓"
 	if st().port_locked:
 		line += "  ·  LİMAN KİLİTLİ (depo dolu)"
 	var awaiting := st().awaiting_count()

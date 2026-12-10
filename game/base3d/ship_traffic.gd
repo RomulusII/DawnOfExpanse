@@ -106,8 +106,10 @@ func set_busy(ids: Dictionary) -> void:
 
 
 ## Bir siparis indi: gemi gelip kenetlenir. dock 0 ise en bos agiz secilir.
-func arrive(dock: int, kind: String) -> void:
-	var port := _pick_port(dock)
+## from_earth: Dunya'dan gelen gemi bossa alt agiza (Dunya'ya bakan nadir),
+## disaridan (Ay, asteroit) gelen bossa ust agiza (zenit) yanasir.
+func arrive(dock: int, kind: String, from_earth := true) -> void:
+	var port := _pick_port(dock, 1 if from_earth else 0)
 	if port == 0:
 		return
 	if _active.has(port):
@@ -120,8 +122,8 @@ func arrive(dock: int, kind: String) -> void:
 
 
 ## Yukleme/acilis: zaten kenetli kargo icin gemiyi animasyonsuz yerine koyar.
-func dock_now(dock: int, kind: String) -> void:
-	var port := _pick_port(dock)
+func dock_now(dock: int, kind: String, from_earth := true) -> void:
+	var port := _pick_port(dock, 1 if from_earth else 0)
 	if port == 0 or _active.has(port):
 		return
 	_spawn(port, kind, Phase.DOCKED)
@@ -140,10 +142,10 @@ func ship_count() -> int:
 
 # ---------------------------------------------------------------- yasam ---
 
-## Dokun en bos agzi. Sim kargoyu ayni tick'te bosaltip sildiyse hangi
-## dokta oldugu bilinmez (dock 0): butun agizlarin en bosu secilir
-## (esitlikte en kucuk anahtar, yani once ust agiz).
-func _pick_port(dock: int) -> int:
+## Dokun en bos agzi; esitlikte tercih edilen agiz (prefer: 0 ust, 1 alt),
+## sonra en kucuk anahtar. Sim kargoyu ayni tick'te bosaltip sildiyse hangi
+## dokta oldugu bilinmez (dock 0): butun agizlarin en bosu secilir.
+func _pick_port(dock: int, prefer := 0) -> int:
 	var best := 0
 	var best_load := 1 << 30
 	var keys := _ports.keys()
@@ -152,11 +154,13 @@ func _pick_port(dock: int) -> int:
 		if dock != 0 and int(_ports[key]["dock"]) != dock:
 			continue
 		var n := (1 if _active.has(key) else 0) + (_queues.get(key, []) as Array).size()
-		if n < best_load:
+		# Tercih edilmeyen agiz yarim adim "dolu" sayilir: yuk esitse tercih kazanir.
+		var score := n * 2 + (0 if key % 2 == prefer else 1)
+		if score < best_load:
 			best = key
-			best_load = n
+			best_load = score
 	if best == 0 and dock != 0:
-		return _pick_port(0)
+		return _pick_port(0, prefer)
 	return best
 
 

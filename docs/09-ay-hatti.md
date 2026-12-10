@@ -49,6 +49,14 @@ Sayılar `tools/moon_report.gd` ile ayarlandı (§5).
   "Yatırım yap" düğmesi, fiyatlar.
 - İstasyon görünümündeki "Su Siparişi" açık hatlardan en ucuzunu seçer ve kaynağı
   düğmede yazar ("Su Siparişi · Ay"). Yapı taşları her zaman Dünya'dan gelir.
+- **Otomatik su siparişi (2026-12-10):** dokun ya da bir su tankının incelemesinde
+  "Otomatik su" açılır (istasyon ayarı, kayda girer; eylem `auto_water`). Su
+  (depodaki + yoldaki) kapasitenin %20'sine inince depoyu dolduracak kadar su
+  ısmarlanır. Her açık hat için miktar roketin taşıma sınırına ve krediye göre
+  kısılır; kilogram başına toplam bedeli (kargo ücreti dahil) en ucuz olan seçilir.
+  Bu yüzden küçük siparişte kargo ücreti düşük Dünya, büyük siparişte Ay kazanır.
+  Kredi yetmezse yettiği kadar su, kargo ücretine bile yetmezse sipariş yok.
+  Yalnızca Dünya yörüngesinde (asteroite sipariş gelmez).
 - Pencere açıldığında bir kez bildirim çıkar ve düğme "Harita ●" olur.
 - Harita salt sunumdur: durumu Sim'den okur, yatırım `invest` eylemiyle kayda girer.
 - Test: `tools/ui_smoke.gd` → `_check_map`; görüntü: `tools/screenshot.gd … harita`.

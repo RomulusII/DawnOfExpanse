@@ -328,13 +328,13 @@ func show_layout(entries: Array) -> void:
 ## Siparis indi: gemi gelir, kenetlenir, bekler, gider. berth = dok modul id'si
 ## (0 = bilinmiyor, en bos agiz); dokun bos agzi (ust, sonra alt) secilir.
 ## kind: "cargo" ya da "tanker".
-func ship_arrive(berth: int, kind: String) -> void:
-	_traffic.arrive(berth, kind)
+func ship_arrive(berth: int, kind: String, from_earth := true) -> void:
+	_traffic.arrive(berth, kind, from_earth)
 
 
 ## Acilista / yuklemede zaten dokta olan kargo: gemi kenetli durur.
-func ship_docked(berth: int, kind: String) -> void:
-	_traffic.dock_now(berth, kind)
+func ship_docked(berth: int, kind: String, from_earth := true) -> void:
+	_traffic.dock_now(berth, kind, from_earth)
 
 
 ## Kargosu hala dokta (bosaltilamamis) olan doklar: dok id -> kargo sayisi.

@@ -252,6 +252,9 @@ var build_first: bool = false
 ## id sirasiyla sona eklenir. Sira hem malzemenin hem isgucunun once kime
 ## gidecegini belirler.
 var build_order: Array = []
+## Otomatik su siparisi: su (stok + yoldaki) kapasitenin %20'sine inince en
+## ucuz hattan, kredinin yettigi kadar su ismarlanir. Yalnizca Dunya yorungesinde.
+var auto_water: bool = false
 ## Son tick'te havuzun gucu (gosterim): robot ve insan sayisi.
 var work_robots: int = 0
 var work_crew: int = 0
@@ -390,6 +393,10 @@ func apply_action(action: Dictionary) -> bool:
 		"work_priority":
 			build_first = bool(action.get("build_first", false))
 			ok = true
+		"auto_water":
+			ok = _world == null
+			if ok:
+				auto_water = bool(action.get("on", false))
 		"build_priority":
 			ok = _do_build_priority(int(action.get("module", 0)), int(action.get("to", 0)))
 		"contract_ship":
@@ -2393,6 +2400,60 @@ func _step_logistics() -> void:
 			if orders[i].id == oid:
 				orders.remove_at(i)
 				break
+	if auto_water:
+		_auto_water_order()
+
+
+## Otomatik su siparisinin esigi: kapasitenin binde kaci.
+const AUTO_WATER_PERMILLE := 200
+
+
+## Su (stok + yoldaki siparisler) kapasitenin %20'sine inmisse depoyu dolduracak
+## kadar su ismarlar: kilogrami en ucuz acik hattan, roketin tasima siniri ve
+## kredinin yettigi kadar. Bir sey ismarlandiysa true.
+func _auto_water_order() -> bool:
+	if _world != null:
+		return false
+	var cap := capacity_of("water")
+	if cap <= 0:
+		return false
+	var incoming := 0
+	for o in orders:
+		incoming += int(o.items.get("water", 0))
+	var have := amount_of("water") + incoming
+	if have * 1000 > cap * AUTO_WATER_PERMILLE:
+		return false
+	var plan := auto_water_plan(cap - have)
+	if plan.is_empty():
+		return false
+	return _do_order(String(plan["supplier"]), { "water": int(plan["amount"]) })
+
+
+## En ucuz su siparisi: { supplier, amount } ya da {}. Her acik hat icin
+## miktar istenene, roketin tasima sinirina ve krediye gore kisilir; kilogram
+## basina en ucuz olan secilir (esitlikte hat sirasi).
+func auto_water_plan(want: int) -> Dictionary:
+	var r := content.get_resource("water")
+	var scale := 1 if r == null else maxi(r.scale, 1)
+	var best := {}
+	var best_unit := 0
+	for sid in content.supplier_order:
+		var s := content.get_supplier(sid)
+		if not is_supplier_open(sid) or not s.sells("water"):
+			continue
+		var amount := want
+		if s.max_payload > 0 and r != null and r.payload > 0:
+			amount = mini(amount, s.max_payload * scale / r.payload)
+		var price := int(s.prices["water"])
+		if price > 0:
+			amount = mini(amount, maxi(credits - s.cargo_fee, 0) * scale / price)
+		if amount <= 0 or content.order_cost(sid, { "water": amount }) > credits:
+			continue
+		var unit := content.order_cost(sid, { "water": amount }) * 1000 / amount
+		if best.is_empty() or unit < best_unit:
+			best = { "supplier": sid, "amount": amount }
+			best_unit = unit
+	return best
 
 
 ## Cevrim baslarken iskele tutar. Basarisizsa modul hic baslamaz — yarim
@@ -2999,6 +3060,7 @@ func to_dict() -> Dictionary:
 		"crew_supplied": crew_supplied,
 		"build_first": build_first,
 		"build_order": build_order.duplicate(),
+		"auto_water": auto_water,
 		"work_robots": work_robots,
 		"work_crew": work_crew,
 	}
@@ -3121,6 +3183,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.build_first = bool(d.get("build_first", false))
 	for mid in d.get("build_order", []):
 		s.build_order.append(int(mid))
+	s.auto_water = bool(d.get("auto_water", false))
 	s.work_robots = int(d.get("work_robots", 0))
 	s.work_crew = int(d.get("work_crew", 0))
 	s._next_station_id = int(d.get("_next_station_id", s._next_station_id))

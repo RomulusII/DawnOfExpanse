@@ -303,6 +303,39 @@ func _button_with(root: Node, prefix: String) -> Button:
 	return null
 
 
+## Otomatik su: dokun incelemesinde ac/kapa dugmesi, kayda girer. Gemi
+## trafigi: Dunya'dan gelen bossa alt agiza, disaridan gelen ust agiza.
+func _check_auto_water() -> void:
+	var sim: Sim = main.sim
+	var dock: Sim.StationModule = null
+	for m in sim.modules:
+		if m.def_id == "docking":
+			dock = m
+	main._open_inspector(dock.id)
+	var b := _button_with(main._inspect_actions, "Otomatik su")
+	_check(b != null and b.text.ends_with("Kapalı"), "dokta otomatik su dugmesi yok")
+	if b != null:
+		b.pressed.emit()
+	_check(sim.auto_water, "otomatik su acilmadi")
+	var last: Dictionary = main.replay.actions[main.replay.actions.size() - 1]
+	_check(String((last["action"] as Dictionary)["type"]) == "auto_water", "otomatik su kayda girmedi")
+	b = _button_with(main._inspect_actions, "Otomatik su")
+	_check(b != null and b.text.contains("Açık"), "dugme acik durumu gostermiyor")
+	main._close_inspector()
+	var tr := ShipTraffic.new()
+	tr.set_ports({ 7: { "xf": Transform3D.IDENTITY, "slots": [0, 1] } })
+	tr.arrive(7, "cargo", true)
+	_check(tr._active.has(7 * 2 + 1), "Dunya gemisi alt agiza gitmedi")
+	tr.arrive(7, "cargo", true)
+	_check(tr._active.has(7 * 2), "alt agiz doluyken Dunya gemisi ust agiza gitmedi")
+	var tr2 := ShipTraffic.new()
+	tr2.set_ports({ 7: { "xf": Transform3D.IDENTITY, "slots": [0, 1] } })
+	tr2.arrive(7, "tanker", false)
+	_check(tr2._active.has(7 * 2), "disaridan gelen gemi ust agiza gitmedi")
+	tr.free()
+	tr2.free()
+
+
 ## Insaat kutucugu ve sirasi: kutucuk suren insaati, liste sirayi ve eksik
 ## yapi taslarini gosterir; ▲▼ sirayi degistirir, kirmizi nokta eksigi acar.
 func _check_builds() -> void:
@@ -363,6 +396,8 @@ func _drive() -> void:
 	_check_return()
 	main._start_new_game()
 	_check_unlocks()
+	main._start_new_game()
+	_check_auto_water()
 	main._start_new_game()
 	_check_builds()
 	main._start_new_game()
