@@ -3682,7 +3682,6 @@ func _build_science() -> void:
 	var head := _hbox(12)
 	vb.add_child(head)
 	var title := _label(FONT_TITLE)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.text = "Bilim"
 	head.add_child(title)
 	_sci_status = _label(FONT_SMALL, C_DIM)
