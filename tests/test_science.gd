@@ -377,6 +377,9 @@ func _test_ship(db: ContentDb) -> Sim:
 	_hours(sim, an.hours - 1)
 	check(sim.anomaly_solved(an.id), "anomali cozulmedi")
 	eq(sim.anomaly_hours(an.id), 0, "cozulen anomalinin ilerlemesi kaldi")
+	# Anomali cozuldu ama dugum yorungede Spektroskopi I'i de ister.
+	eq(sim.research_blocker("kes_volatiles"), "prereq", "spektroskopisiz dugum acildi")
+	sim.research["kes_spec_water"] = 1
 	eq(sim.research_blocker("kes_volatiles"), "no_lab", "anomali kilidi acilmadi")
 	check(sim.ship_anomaly(sh) == null, "cozulmus anomali hala cozuluyor")
 	# Anomali Dunya agacindaki dugumu acar: enstituyle arastirilir.

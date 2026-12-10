@@ -17,6 +17,7 @@
     {
       "id": "core_ship",
       "requires_anywhere": "slipway",
+      "requires_research": "kes_spec_water",
       "display_name": "Madencilik Çekirdeği Gemisi",
       "short_name": "Çekirdek Gemisi",
       "description": "Tek yönlü. Bir adaya uçar ve orada asteroit istasyonunun kökü olur. Yanında küçük bir başlangıç kiti götürür.",

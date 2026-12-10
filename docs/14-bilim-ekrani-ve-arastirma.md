@@ -303,3 +303,36 @@ Plandan ayrılan ya da plana eklenen noktalar:
 - **Bildirim:** biten araştırma "Araştırma tamamlandı: …" olarak duyurulur; Bilim
   düğmesi bir lab boşta kalınca (kuyruğunda araştırılabilir iş yokken ya da
   hedefteki gemi çözecek anomali bulamazken) ● alır. Çözülen anomali de duyurulur.
+
+---
+
+## Spektroskopi omurgası (2026-12-10)
+
+Yörünge araştırmasının keşif omurgası spektroskopidir (Gözlemevi eklentisiyle,
+yer Y). Üç basamak, her biri bir kaynak seviyesinin kapısıdır:
+
+| Basamak | Düğüm | Kad. | Açtığı |
+|---|---|---|---|
+| I | `kes_spec_water` Spektroskopi I: su ve uçucular | I | Haritada adayların su/karbon oranı; Madencilik Çekirdeği Gemisi (`requires_research`); maden üssü teknolojileri |
+| II | Spektroskopi II: Fe-Ni (B aşaması) | II | M-tipi adaylar; Fe-Ni rafineri teknolojileri → yapı elemanı ve mekanizma üretimi |
+| III | Spektroskopi III: PGM ve nadir toprak (C aşaması) | III | PGM ve nadir toprak ayrıştırma → elektronik üretimi, PGM satışı |
+
+**A aşaması (yapıldı).** Spektroskopi I'e bağlı: Güç dağıtımı (`enj_bus`), Uzay
+ortamı maruziyeti (`mal_exposure`), Mikroyerçekiminde kazı (`mad_dig`), Uçucu madde
+ölçümü (`kes_volatiles`, ayrıca anomali), Spektroskopi menzili (`kes_range`).
+Çekirdek gemisi kızak + Spektroskopi I ister; kızakta düğme "Çekirdek Gemisi ·
+Spektroskopi I gerekir" diye soluk görünür. Spektroskopi I olmadan haritada
+bileşim "bilinmiyor" yazar.
+
+**Su nasıl çıkar?** Yakın asteroitlerde serbest buz neredeyse yoktur; su killerde
+kristal suyu olarak bağlıdır. Regolit ısıtılır, buhar yoğuşturulur — Regolit
+Rafinerisi bunu yapar. Ayrı bir "buzdan su" teknolojisi yoktur.
+
+**B aşaması (sırada).** Fe-Ni kaynağı ve M-tipi adaylar; Spektroskopi II; manyetik
+ayırma (Manyetik Ayırıcı) ve karbonil süreci (Karbonil Rafinerisi); bunlara bağlı
+döküm/eklemeli imalat (Dökümhane → yapı elemanı) ve hassas işleme (Makine
+Atölyesi → mekanizma).
+
+**C aşaması.** Spektroskopi III; PGM ayrıştırma (karbonil yan ürünü) ve nadir
+toprak ayrıştırma (çözücü ya da mikrop); devre ve yarı iletken üretimi
+(Elektronik Fabrikası → elektronik); PGM satışı.

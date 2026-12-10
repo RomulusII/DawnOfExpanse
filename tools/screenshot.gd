@@ -255,6 +255,7 @@ func _nea_world() -> void:
 			guard += 1
 	var slip := sim.module_at(2, 0)
 	fill_until.call(func() -> bool: return slip.is_built())
+	sim.research["kes_spec_water"] = 1    # cekirdek gemisi Spektroskopi I ister
 	sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "core_ship" })
 	var core: Sim.Ship = sim.ships[sim.ships.size() - 1]
 	fill_until.call(func() -> bool: return core.state == Sim.ShipState.READY)

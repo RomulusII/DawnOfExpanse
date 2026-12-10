@@ -100,6 +100,9 @@ func _test_permanent(db: ContentDb) -> void:
 	slip.state = Sim.ModuleState.IDLE    # kurulum testi test_work'te; burada kilit
 	sim.step()
 	check(sim.ever_built.has("slipway"), "kurulan kizak kilometre tasi olarak yazilmadi")
+	# Cekirdek gemisi ayrica yorungede Spektroskopi I ister (docs/14).
+	check(not sim.ship_unlocked("core_ship"), "spektroskopisiz cekirdek gemisi acildi")
+	sim.research["kes_spec_water"] = 1
 	check(sim.ship_unlocked("core_ship"), "kurulu kizak cekirdek gemisini acmadi")
 	check(sim.apply_action({ "type": "remove", "module": slip.id }), "kizak sokulemedi")
 	sim.step()

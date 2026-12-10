@@ -2562,8 +2562,12 @@ func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 	else:
 		window = "Sonraki yeşil pencere %s sonra (%s)." % [
 			_span_text(t.ticks_to_green(now)), _clock_text(now + t.ticks_to_green(now))]
+	# Bilesim ancak yorungeden spektroskopiyle gorulur (docs/14, Spektroskopi I).
+	var comp := "Regolit bileşimi bilinmiyor — yörüngede Spektroskopi I (gözlemevi) gerekir."
+	if sim.research_level("kes_spec_water") > 0:
+		comp = "Regolit: su %s · karbon %s (gerisi cüruf)" % [_permille(t.water_permille), _permille(t.carbon_permille)]
 	var lines: Array[String] = [
-		"Regolit: su %s · karbon %s (gerisi cüruf)" % [_permille(t.water_permille), _permille(t.carbon_permille)],
+		comp,
 		"Δv şimdi: ekonomik %s · hızlı %s (en düşük %s)" % [
 			_km_s(t.dv_at(now)), _km_s(t.fast_dv_at(now)), _km_s(t.dv_min)],
 		"Yol: ekonomik %s · hızlı %s · pencere her %s (dönüşte yarım periyot kayık)" % [
@@ -2868,7 +2872,13 @@ func _slipway_actions(module_id: int) -> void:
 					b.queue_free()
 					continue
 				b.disabled = true
-				b.tooltip_text += "\n%s açılır" % _milestone_text(sd.requires_anywhere)
+				if sd.requires_research != "" and sim.research_level(sd.requires_research) < 1:
+					# Arastirma eksigi dugmede yazar (mobilde ipucu gorunmez).
+					var node := content.get_science(sd.requires_research)
+					b.text = "%s · %s gerekir" % [sd.short_name, node.name.get_slice(":", 0)]
+					b.tooltip_text += "\nYörüngede %s araştırmasıyla açılır (Bilim)" % node.name
+				else:
+					b.tooltip_text += "\n%s açılır" % _milestone_text(sd.requires_anywhere)
 			_inspect_actions.add_child(b)
 			if not sd.instruments.is_empty() and sim.ship_unlocked(sid):
 				# Arastirma gemisi: aletler insada secilir (docs/14 §2.3).

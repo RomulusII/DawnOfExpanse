@@ -171,6 +171,12 @@ func _check_nea() -> void:
 	_check(slip != null and slip.is_built(), "kizak kurulmadi")
 	if slip == null:
 		return
+	# Spektroskopi I yokken cekirdek gemisi kapali ve nedeni dugmede yazar.
+	main._open_inspector(slip.id)
+	var locked := _button_with(main._inspect_actions, "Çekirdek Gemisi")
+	_check(locked != null and locked.disabled and locked.text.contains("Spektroskopi I gerekir"),
+		"spektroskopisiz cekirdek gemisi kilidi gorunmuyor: %s" % ("" if locked == null else locked.text))
+	sim.research["kes_spec_water"] = 1
 	main._open_inspector(slip.id)
 	var names: Array[String] = []
 	for b in main._inspect_actions.get_children():

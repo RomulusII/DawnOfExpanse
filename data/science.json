@@ -114,6 +114,12 @@
       "description": "Yer teleskoplarıyla tarama: haritada yeni bir aday görünür."
     },
     {
+      "id": "kes_spec_water", "name": "Spektroskopi I: su ve uçucular", "field": "kes", "kind": "K", "tier": 1,
+      "stages": [{ "place": "Y", "addon": "observatory" }],
+      "effects": [],
+      "description": "Gözlemevinden atmosfersiz tayf: hidratlı mineral izi adayların su oranını verir. Madencilik çekirdeği gemisi ve maden üssü teknolojileri bunu ister."
+    },
+    {
       "id": "itk_methane", "name": "Metan motorları", "field": "itk", "kind": "K", "tier": 2,
       "stages": [{ "place": "D" }],
       "requires": [{ "node": "mal_simulant", "level": 1 }],
@@ -153,12 +159,14 @@
     {
       "id": "enj_bus", "name": "Güç dağıtımı", "field": "enj", "kind": "A", "tier": 2, "levels": 2,
       "stages": [{ "place": "Y", "addon": "lab_power" }],
+      "requires": [{ "node": "kes_spec_water", "level": 1 }],
       "effects": [{ "kind": "energy", "target": "*", "per_level": -50 }],
       "description": "Yüksek gerilimli bara ve güç elektroniği: her modül daha az güç kaybeder."
     },
     {
       "id": "mal_exposure", "name": "Uzay ortamı maruziyeti", "field": "mal", "kind": "A", "tier": 2, "levels": 3,
       "stages": [{ "place": "Y", "addon": "exposure_platform" }],
+      "requires": [{ "node": "kes_spec_water", "level": 1 }],
       "effects": [{ "kind": "maint_interval", "target": "*", "per_level": 100 }],
       "description": "Atomik oksijen, UV ve radyasyon altında malzeme deneyleri: modüller daha geç yıpranır."
     },
@@ -189,6 +197,7 @@
     {
       "id": "kes_range", "name": "Spektroskopi menzili", "field": "kes", "kind": "A", "tier": 1, "levels": 2,
       "stages": [{ "place": "Y", "addon": "observatory" }],
+      "requires": [{ "node": "kes_spec_water", "level": 1 }],
       "effects": [{ "kind": "nea_targets", "target": "*", "per_level": 1 }],
       "description": "Atmosfersiz gözlem: daha uzak ve sönük adaylar görünür."
     },
@@ -201,7 +210,7 @@
     {
       "id": "mad_dig", "name": "Mikroyerçekiminde kazı", "field": "mad", "kind": "K", "tier": 2,
       "stages": [{ "place": "Y" }],
-      "requires": [{ "node": "mal_simulant", "level": 1 }],
+      "requires": [{ "node": "mal_simulant", "level": 1 }, { "node": "kes_spec_water", "level": 1 }],
       "requires_anomaly": "an_surface",
       "effects": [{ "kind": "energy", "target": "regolith_digger", "per_level": -250 }],
       "description": "Akışkan yüzey anomalisinden sonra yörüngede toz akışı denenir: kazıcı daha az enerji harcar."
@@ -216,6 +225,7 @@
     {
       "id": "kes_volatiles", "name": "Uçucu madde ölçümü (C-tipi)", "field": "kes", "kind": "K", "tier": 2,
       "stages": [{ "place": "D" }],
+      "requires": [{ "node": "kes_spec_water", "level": 1 }],
       "requires_anomaly": "an_water",
       "effects": [{ "kind": "refine_water", "target": "refinery", "per_level": 100, "class": "C" }],
       "description": "Suyun hangi mineralde bağlı olduğu öğrenilir: rafineri C-tipi regolitten daha çok su ayırır."

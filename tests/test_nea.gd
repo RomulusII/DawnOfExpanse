@@ -67,6 +67,9 @@ func _run_until(sim: Sim, cond: Callable) -> void:
 func _test_ship_build(db: ContentDb) -> Sim:
 	var sim := Sim.new(db)
 	sim.credits = 10000000
+	# Cekirdek gemisi yorungede Spektroskopi I ister (docs/14); arastirma
+	# test_science'in konusu.
+	sim.research["kes_spec_water"] = 1
 	# Yer kurallari: kazici asteroitte, itici Safak'ta.
 	eq(sim.place_error(1, 0, "regolith_digger"), Sim.PlaceError.SITE, "kazici Safak'a konabildi")
 	eq(sim.place_error(1, 0, "mining_core"), Sim.PlaceError.UNKNOWN, "asteroit koku elle konabildi")
