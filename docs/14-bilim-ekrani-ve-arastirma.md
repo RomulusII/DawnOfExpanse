@@ -1,6 +1,6 @@
 # Bilim: Laboratuvarlar, Araştırma Gemisi ve Bilim Ekranı
 
-> Tarih: 2026-12-10. Durum: **Karar + uygulama planı.** Ön koşul:
+> Tarih: 2026-12-10. Durum: **Uygulandı (2026-12-10)**; ayrıntılar §10. Ön koşul:
 > `06-teknoloji-bilim-ve-arastirma.md` (yerler, olgunluk zinciri, gemi),
 > `07-bilim-agaci.md` (80 düğümlük taslak, §5 mekanik), `12-isgucu-ve-bakim.md`
 > (ekip), `13-kilitler.md` (K6: bazı kilitler araştırmaya döner).
@@ -134,7 +134,7 @@ Yer sütunu: D = Dünya, Y = Yörünge, G = Gemi. Ok, aşama sırasını göster
 | rob_autonomy | Gecikmeye dayanıklı otonomi | D | A ×3 | II | — | Robotun karmaşık iş hızı +1/sv |
 | mal_composite | Karbon kompozit | D → Y | K | II | mal_simulant; Y: Malzeme lab. | **Açar:** kompozit atölyesi |
 | yas_eclss | Kapalı döngü yaşam desteği | D → Y | A ×3 | II | Y: Biyoloji lab. | Ekip O₂ ve su tüketimi −%15/sv |
-| kim_bubble | Mikroyerçekiminde gaz ayrıştırma | Y | K | II | kim_electro; Proses ünitesi | Elektroliz çıktısı +%10 |
+| kim_bubble | Mikroyerçekiminde gaz ayrıştırma | Y | K | II | kim_electro; Proses ünitesi | Elektroliz enerjisi −%15 (§10) |
 | isi_twophase | İki fazlı akış ve kaynama | Y | K | II | Akışkan rafı | Radyatör kapasitesi +%15 |
 | enj_bus | Güç dağıtımı | Y | A ×2 | II | Güç test platformu | Tüm modüllerin güç tüketimi −%5/sv |
 | mal_exposure | Uzay ortamı maruziyeti | Y | A ×3 | II | Dış deney platformu | Bakım aralığı +%10/sv |
@@ -240,3 +240,37 @@ düğümü var:
 - [ ] Rakiplerle lisans alışverişi (docs/07 §5.3): sonraki adım.
 - [ ] Araştırma gemisi tasarımcıya taşınınca aletler parça olur (docs/11).
 - [ ] docs/07'deki diğer 54 düğüm, ilgili teknolojiler geldikçe eklenecek.
+- [ ] Araştırma gemisinin 3D modeli (bugün gemiler yalnızca trafik olarak çizilir).
+
+## 10. Uygulama notları (2026-12-10)
+
+Plandan ayrılan ya da plana eklenen noktalar:
+
+- **kim_bubble:** "elektroliz çıktısı +%10" kütle korunumunu bozardı (aynı sudan
+  daha çok H₂ ve O₂). Yerine **elektroliz enerjisi −%15** oldu.
+- **Kuyruk:**
+  - Düğüm, sürdürülen aşamasının yerinin kuyruğuna girer. Aşama bitince sonraki
+    aşamanın yerinin kuyruğunun sonuna kendiliğinden geçer.
+  - A düğümü son seviyesine kadar kuyrukta kalır; T her seviyeden sonra çıkar
+    (sonsuz düğüm kuyruğu tutmasın).
+  - Artan puan sıradaki araştırılabilir düğüme geçer.
+  - Ön koşulu eksik düğüm de kuyruğa girebilir; ön koşul bitene kadar atlanır.
+  - Sıra değişikliği "Öne al" düğmesiyle (ileride sürükle-bırak).
+- **Enstitü:** bütçe kaydırıcı yerine "Bütçe −/+" (100 ₢ adım). Kuruluşta bütçe
+  tavandadır.
+- **Yörünge:** ekip puanı istasyon başına sayılır (çekirdek sayısıyla çarpılmaz);
+  yaşam desteği karşılanmayan ekip puan vermez. Arızalı (bakımı iki aralık geçmiş)
+  çekirdek ve eklenti sayılmaz; yıpranmış çekirdek otonomi puanının yarısını verir.
+- **Gemi:**
+  - Aletler inşada kızak denetçisinde aç/kapa düğmeleriyle seçilir; fatura ve kütle
+    alet başına artar (`ship_cost_with`, `ship_mass_with`).
+  - Gemi geri çağrıldıktan sonra dönüş penceresini beklerken de araştırır.
+    Kalkmadan geri çağrılan gemi görevini bırakır.
+  - Araştırma gemisi adayda istasyon kurulmasını engellemez.
+- **Haritadaki adaylar:** seed'den `count + extra` (3 + 4) aday türetilir; ilk
+  `count` tanesi görünür, kes_survey ve kes_range her seviyede bir tane daha açar.
+  Üzerinde istasyon ya da gemi olan aday hep görünür.
+- **Etki önbelleği:** etkiler araştırma değişince bir kez toplanır ve kayda girmez;
+  araştırma yokken sıcak döngüler hiç sorgu yapmaz.
+- **Bildirim:** biten araştırma "Araştırma tamamlandı: …" olarak duyurulur; Bilim
+  düğmesi bir lab boşta kalınca (kuyruğunda araştırılabilir iş yokken) ● alır.

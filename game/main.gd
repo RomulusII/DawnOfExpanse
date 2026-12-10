@@ -50,6 +50,7 @@ const PALETTE_GROUPS := [
 	{ "id": "storage", "title": "Depo", "symbol": "⛁", "categories": ["storage"] },
 	{ "id": "process", "title": "Üretim", "symbol": "⚙", "categories": ["process", "sink", "mining", "refining", "manufacture"] },
 	{ "id": "trade", "title": "Ticaret", "symbol": "₢", "categories": ["trade", "service"] },
+	{ "id": "science", "title": "Bilim", "symbol": "⚛", "categories": ["science"] },
 ]
 const REMOVE_SYMBOL := "⊖"
 const MODULE_SYMBOLS := {
@@ -85,6 +86,15 @@ const MODULE_SYMBOLS := {
 	"robot_station": "⚙",
 	"habitat": "⌂",
 	"shelter": "◘",
+	"rd_core": "⚛",
+	"lab_materials": "▧",
+	"lab_process": "⊗",
+	"lab_fluids": "∿",
+	"lab_bio": "♣",
+	"lab_power": "↯",
+	"lab_propulsion": "▲",
+	"observatory": "◎",
+	"exposure_platform": "▩",
 }
 ## Cekirdek gemisinin yanina aldigi baslangic kiti: kazici + rafineri +
 ## bir radyator cikacak kadar yapi tasi (stokta olan kadari yuklenir).
@@ -205,6 +215,22 @@ var _unlocks_seeded := false
 ## yeniden kurulmaz (basili dugme kare ortasinda yok olmasin).
 var _map_extra: HFlowContainer
 var _map_extra_sig := ""
+## Bilim ekrani (docs/14): yer sekmeleri, laboratuvar kutusu, kuyruk, agac.
+var _sci: Control
+var _sci_open := false
+var _sci_tab := "D"
+var _sci_selected := ""
+var _sci_key := ""
+var _sci_button: Button
+var _sci_tabs: Dictionary = {}       ## yer -> sekme dugmesi
+var _sci_status: Label
+var _sci_body: VBoxContainer
+var _sci_detail: PanelContainer
+var _sci_detail_label: Label
+var _sci_detail_actions: HFlowContainer
+var _sci_msg: Label
+## Arastirma gemisinin kizakta secilen aletleri.
+var _ship_instruments: Array = []
 var _strip: Control                  ## secili adayin takvim seridi
 var _strip_target := ""
 var _order_row: Control
@@ -269,6 +295,9 @@ func _new_run() -> void:
 	_reset_ship_watch()
 	_map_key = ""
 	_map_extra_sig = ""
+	_sci_key = ""
+	_sci_selected = ""
+	_ship_instruments = content.instrument_order.duplicate()
 	_focus = 0
 	view.set_site("leo")
 	if _title != null:
@@ -349,6 +378,7 @@ func _build_ui() -> void:
 	bottom.add_child(_build_view_bar())
 	bottom.add_child(_build_design_bar())
 	bottom.add_child(_build_map_bar())
+	_build_science()
 
 	_build_main_menu()
 	_build_confirm()    # en ustte: ana menudeki "Yeni oyun" onayi da bunu kullanir
@@ -494,6 +524,9 @@ func _build_view_bar() -> Control:
 	_map_button = _button("Harita", _open_map)
 	_map_button.tooltip_text = "Delta-v haritası: Dünya, istasyon ve Ay hattı."
 	r2.add_child(_map_button)
+	_sci_button = _button("Bilim", _open_science)
+	_sci_button.tooltip_text = "Araştırma: Dünya enstitüsü, yörünge laboratuvarı, araştırma gemisi."
+	r2.add_child(_sci_button)
 	var menu_b := _button("☰ Ana menü", _on_main_menu_pressed)
 	menu_b.tooltip_text = "Koşuyu kaydeder ve ana menüye döner."
 	r2.add_child(menu_b)
@@ -831,6 +864,9 @@ func _lock_reason(d: ContentDb.ModuleDef) -> String:
 			_thousands(lic.credits)]
 	if d.requires_anywhere != "" and not sim.has_built_anywhere(d.requires_anywhere):
 		return "%s %s açılır" % [d.display_name, _milestone_text(d.requires_anywhere)]
+	if d.requires_research != "" and sim.research_level(d.requires_research) < 1:
+		return "%s, %s araştırmasıyla açılır (Bilim)" % [d.display_name,
+			content.get_science(d.requires_research).name]
 	return ""
 
 
@@ -1088,6 +1124,8 @@ func _process(delta: float) -> void:
 		_toast_left -= delta
 		if _toast_left <= 0.0:
 			_toast.visible = false
+			if _sci_msg != null:
+				_sci_msg.visible = false
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -1111,6 +1149,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_design_redo()
 	elif map_open and k.keycode == KEY_ESCAPE:
 		_close_map()
+	elif _sci_open and k.keycode == KEY_ESCAPE:
+		_close_science()
 	elif design and k.keycode == KEY_ESCAPE:
 		if _open_group != "":
 			_close_group_menu()
@@ -1376,6 +1416,9 @@ func _toast_msg(text: String) -> void:
 	_toast.text = text
 	_toast.visible = true
 	_toast_left = 2.8
+	if _sci_msg != null:
+		_sci_msg.text = text
+		_sci_msg.visible = true
 
 
 # ------------------------------------------------------------ tasarim modu ---
@@ -1383,6 +1426,7 @@ func _toast_msg(text: String) -> void:
 ## Tasarim modunda oyun durur: taslak kurarken us degismesin, kaynaklar
 ## erimesin. Cikista onceki hiz geri gelir.
 func _enter_design() -> void:
+	_close_science()
 	_speed_before_design = _speed
 	_on_speed_selected(0)
 	design = true
@@ -1681,6 +1725,8 @@ func _refresh() -> void:
 	_check_windows()
 	if map_open:
 		_refresh_map()
+	if _sci_open:
+		_refresh_science()
 	for i in _speed_buttons.size():
 		_speed_buttons[i].set_pressed_no_signal(i == _speed)
 	_credits.text = "%s ₢" % _thousands(sim.credits)
@@ -1970,6 +2016,7 @@ func _build_map_bar() -> Control:
 func _open_map() -> void:
 	if design or map_open:
 		return
+	_close_science()
 	_close_inspector()
 	map_open = true
 	_map_key = ""
@@ -2053,7 +2100,7 @@ func _refresh_map() -> void:
 		edges.append({ "a": "station", "b": key, "state": _supplier_state(sid),
 			"label": "Δv %s · %s" % [_km_s(s.delta_v), _span_text(s.transit_ticks)] })
 	var slot := 0
-	for t in content.nea_targets():
+	for t in sim.visible_targets():
 		var target: ContentDb.NeaTarget = t
 		var o := sim.outpost_at(target.id)
 		var green := target.is_green(sim.tick)
@@ -2141,6 +2188,15 @@ func _map_licenses(acts: Array) -> void:
 ## Yeni acilan modul ve gemileri bir kez duyurur. Kosu basinda (yeni oyun,
 ## yukleme) acik olanlar sessizce isaretlenir.
 func _check_unlocks() -> void:
+	var done: Array[String] = []
+	for nid in content.science_order:
+		var lv := sim.research_level(nid)
+		var rk := "research:%s:%d" % [nid, lv]
+		if lv > 0 and not _announced.has(rk):
+			_announced[rk] = true
+			done.append(content.get_science(nid).name + ("" if content.get_science(nid).kind == "K" else " Sv %d" % lv))
+	if _unlocks_seeded and not done.is_empty():
+		_toast_msg("Araştırma tamamlandı: " + ", ".join(done))
 	var fresh: Array[String] = []
 	for mid in content.module_order:
 		var d := content.get_module(mid)
@@ -2243,6 +2299,15 @@ func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 			acts.append({ "text": "Gönder (yeşil pencerede)", "call": _launch.bind(ready.id, t.id, false),
 				"primary": true })
 			acts.append({ "text": "Hemen kalk (hızlı)", "call": _launch.bind(ready.id, t.id, true) })
+	var studying := false
+	for rs in sim.ships:
+		if sim.is_research_ship(rs) and rs.target == t.id:
+			studying = true
+			lines.append("Araştırma gemisi #%d: %s" % [rs.id, _ship_status(rs)])
+	var idle := _idle_research_ship()
+	if idle != null and not studying:
+		acts.append({ "text": "Araştırma gemisi gönder", "call": _launch_research.bind(idle.id, t.id, false) })
+		acts.append({ "text": "Araştırma: hemen kalk", "call": _launch_research.bind(idle.id, t.id, true) })
 	_map_text.text = "\n".join(lines)
 
 
@@ -2263,6 +2328,16 @@ func _map_ship(ship_id: int, acts: Array) -> void:
 			lines.append("hedef: %s · kit: %s" % [content.get_target(sh.target).name, _items_text(sh.deliver)])
 		elif sh.state == Sim.ShipState.READY:
 			lines.append("Haritada bir adaya dokun ve gemiyi oraya gönder.")
+	elif not sd.instruments.is_empty():
+		lines.append("Aletler: %s" % _instrument_names(sh.instruments))
+		if sh.target != "":
+			lines.append("Hedef: %s%s" % [content.get_target(sh.target).name,
+				" · geri çağrıldı" if sh.recall else " · geri çağrılana kadar orada kalır"])
+			if not sh.recall:
+				acts.append({ "text": "Geri çağır", "call": _recall_ship.bind(sh.id) })
+		elif sh.state >= Sim.ShipState.READY and sh.state != Sim.ShipState.TRANSIT:
+			lines.append("Haritada bir adaya dokun ve gemiyi oraya gönder.")
+		acts.append({ "text": "Bilim ▸", "call": _open_science_tab.bind("G") })
 	elif sd.crew > 0:
 		var here := sim.get_station(sh.at)
 		if here != null and here.ship_works_at(sh, sh.at):
@@ -2349,6 +2424,7 @@ func _check_windows() -> void:
 			_announced[k] = true
 			_toast_msg("%s'da asteroit istasyonu kuruldu — haritadan geç" % _station_name(o.station_id))
 	_map_button.text = "Harita ●" if pending else "Harita"
+	_sci_button.text = "Bilim ●" if _science_idle() else "Bilim"
 
 
 # ----------------------------------------------------------------- gemiler ---
@@ -2493,6 +2569,20 @@ func _slipway_actions(module_id: int) -> void:
 				b.disabled = true
 				b.tooltip_text += "\n%s açılır" % _milestone_text(sd.requires_anywhere)
 			_inspect_actions.add_child(b)
+			if not sd.instruments.is_empty() and sim.ship_unlocked(sid):
+				# Arastirma gemisi: aletler insada secilir (docs/14 §2.3).
+				var chosen := _chosen_instruments(sd)
+				b.text = "%s (%d alet)" % [sd.short_name, chosen.size()]
+				b.tooltip_text = "%s\n%s\nfatura: %s · %s inşa" % [sd.display_name, sd.description,
+					_items_text(content.ship_cost_with(sd, chosen)), _work_text(sd.build_work, true)]
+				for iid in sd.instruments:
+					var inst := content.get_instrument(iid)
+					var tb := _flow_button("Alet: " + inst.name, _toggle_instrument.bind(module_id, iid))
+					tb.toggle_mode = true
+					tb.set_pressed_no_signal(chosen.has(iid))
+					tb.tooltip_text = "%s: %s kütle · fatura %s" % [inst.name, _fmt(inst.mass, "propellant"),
+						_items_text(inst.cost)]
+					_inspect_actions.add_child(tb)
 		return
 	if sh.state == Sim.ShipState.READY:
 		var go := _flow_button("Görev ver ▸", _show_ship.bind(sh.id))
@@ -2502,7 +2592,11 @@ func _slipway_actions(module_id: int) -> void:
 
 
 func _build_ship(slipway_id: int, ship_def: String) -> void:
-	if _do({ "type": "build_ship", "at": _focus, "slipway": slipway_id, "ship": ship_def }):
+	var action := { "type": "build_ship", "at": _focus, "slipway": slipway_id, "ship": ship_def }
+	var sd := content.get_ship(ship_def)
+	if not sd.instruments.is_empty():
+		action["instruments"] = _chosen_instruments(sd)
+	if _do(action):
 		_toast_msg("%s kızakta — malzeme depoya gelince inşa başlar" % content.get_ship(ship_def).short_name)
 	else:
 		_toast_msg("Gemi inşası başlatılamadı")
@@ -2635,13 +2729,13 @@ func _ship_node(sh: Sim.Ship, slots: Dictionary) -> Dictionary:
 	var sd := content.get_ship(sh.def_id)
 	var n := { "label": "%s #%d" % [sd.short_name, sh.id], "sub": "", "state": "open", "kind": "ship" }
 	if sh.state == Sim.ShipState.TRANSIT:
-		n["at"] = _station_node(sh.from_station)
+		n["at"] = sh.target if sh.from_station < 0 else _station_node(sh.from_station)
 		n["to"] = sh.target if sh.at < 0 else _station_node(sh.at)
 		var span := maxi(sh.arrive_tick - sh.depart_tick, 1)
 		n["t"] = clampf(float(sim.tick - sh.depart_tick) / span, 0.0, 1.0)
 		n["slot"] = 0
 	else:
-		var at := _station_node(sh.at)
+		var at := sh.target if sh.at < 0 else _station_node(sh.at)
 		n["at"] = at
 		n["slot"] = int(slots.get(at, 0))
 		slots[at] = int(n["slot"]) + 1
@@ -2673,9 +2767,17 @@ func _ship_status(sh: Sim.Ship) -> String:
 				_eta_text(sd.build_work - sh.progress, true)]
 		Sim.ShipState.READY:
 			return "%s hazır — %s" % [sd.short_name,
-				"haritada bir aday seç" if sd.founds != "" else "haritadan rota ver"]
+				"haritada bir aday seç" if (sd.founds != "" or not sd.instruments.is_empty()) else "haritadan rota ver"]
 		Sim.ShipState.TRANSIT:
 			return "yolda → %s · varış %s sonra" % [_dest_name(sh), _span_text(sh.arrive_tick - sim.tick)]
+	if sh.at < 0:
+		var here := "%s yörüngesinde araştırıyor" % _dest_name(sh)
+		if not sh.recall:
+			return here
+		var why_back := _ship_stall_text(sh)
+		return here + " · geri çağrıldı" + ("" if why_back == "" else ", " + why_back)
+	if not sd.instruments.is_empty() and sh.target == "" and sh.at == 0:
+		return "%s yörüngesinde bekliyor · görev yok" % _station_name(0)
 	var where := _station_name(sh.at)
 	var line := "%s yörüngesinde bekliyor" % where
 	if sh.state == Sim.ShipState.DOCKING:
@@ -3187,3 +3289,589 @@ func _fmt(value: int, rid: String) -> String:
 	var whole := value / r.scale
 	var frac := (value % r.scale) * 10 / r.scale
 	return "%d.%d %s" % [whole, frac, r.unit]
+
+
+# ------------------------------------------------------------------ bilim ---
+# docs/14: yer sekmeleri (Dunya · Yorunge · Gemi). Laboratuvar yoksa sekmenin
+# agaci gri gorunur ve kutu "Laboratuvar yok" deyip kurma yolunu gosterir.
+
+const SCI_TIER_NAMES := ["I", "II", "III", "IV"]
+const SCI_TAB_NAMES := { "D": "Dünya", "Y": "Yörünge", "G": "Gemi" }
+const SCI_BUDGET_STEP := 100
+
+
+func _build_science() -> void:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _box(Color(0.02, 0.03, 0.06), Color(0.02, 0.03, 0.06), 0))
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.visible = false
+	_ui.add_child(panel)
+	_sci = panel
+	var vb := _vbox(12)
+	panel.add_child(_margin(vb, 24, 28))
+	var head := _hbox(12)
+	vb.add_child(head)
+	var title := _label(FONT_TITLE)
+	title.text = "Bilim"
+	head.add_child(title)
+	_sci_status = _label(FONT_SMALL, C_DIM)
+	_sci_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sci_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_sci_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	head.add_child(_sci_status)
+	var tabs := _hbox(10)
+	vb.add_child(tabs)
+	for p in ContentDb.SCIENCE_PLACES:
+		var b := _button(SCI_TAB_NAMES[p], _set_sci_tab.bind(p))
+		b.toggle_mode = true
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tabs.add_child(b)
+		_sci_tabs[p] = b
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(scroll)
+	_sci_body = _vbox(14)
+	_sci_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_sci_body)
+	_sci_detail = _panel()
+	_sci_detail.visible = false
+	vb.add_child(_sci_detail)
+	var dvb := _vbox(8)
+	_sci_detail.add_child(_margin(dvb, 20, 14))
+	_sci_detail_label = _label(FONT_SMALL)
+	_sci_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dvb.add_child(_sci_detail_label)
+	_sci_detail_actions = _flow()
+	dvb.add_child(_sci_detail_actions)
+	_sci_msg = _label(FONT_SMALL, C_ACCENT)
+	_sci_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_sci_msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sci_msg.visible = false
+	vb.add_child(_sci_msg)
+	var row := _hbox(10)
+	vb.add_child(row)
+	row.add_child(_button("◂ İstasyon", _close_science))
+
+
+func _open_science() -> void:
+	if design or _sci_open:
+		return
+	_close_map()
+	_close_inspector()
+	_sci_open = true
+	_sci.visible = true
+	view.visible = false
+	_view_bar.visible = false
+	_sci_key = ""
+	_refresh_science()
+
+
+func _open_science_tab(place: String) -> void:
+	_sci_tab = place
+	_sci_selected = ""
+	_close_map()
+	_open_science()
+
+
+func _close_science() -> void:
+	if not _sci_open:
+		return
+	_sci_open = false
+	_sci.visible = false
+	view.visible = true
+	_view_bar.visible = true
+
+
+func _set_sci_tab(place: String) -> void:
+	_sci_tab = place
+	if _sci_selected != "" and not content.get_science(_sci_selected).places().has(place):
+		_sci_selected = ""
+	_sci_key = ""
+	_refresh_science()
+
+
+func _select_sci(node_id: String) -> void:
+	_sci_selected = "" if _sci_selected == node_id else node_id
+	_sci_key = ""
+	_refresh_science()
+
+
+## Bilim dugmesinin isareti: bir laboratuvar var ama siradaki isi yok.
+func _science_idle() -> bool:
+	if sim.institute_level > 0 and sim.institute_budget > 0 and not sim.research_active("D"):
+		return true
+	if sim.has_rd_core() and not sim.research_active("Y"):
+		return true
+	return not sim.research_ships().is_empty() and not sim.research_active("G")
+
+
+func _refresh_science() -> void:
+	var ships: Array[String] = []
+	for sh in sim.ships:
+		if sim.is_research_ship(sh):
+			ships.append("%d:%d:%s:%d:%s" % [sh.id, sh.state, sh.target, sh.at, sh.recall])
+	var key := "%s|%s|%s|%s|%s|%s|%d|%d|%d|%s|%d|%s|%s|%s|%s|%d" % [_sci_tab, _sci_selected,
+		str(sim.research), str(sim.research_progress), str(sim.research_stage), str(sim.research_queue),
+		sim.institute_level, sim.institute_budget, sim.institute_upgrade_at, sim.institute_unpaid,
+		sim.credits / 1000, sim.has_rd_core(), str(sim.rd_bonus_fields()), str(sim.research_rate),
+		",".join(ships), sim.orbit_points()]
+	if key == _sci_key:
+		return
+	_sci_key = key
+	for p in _sci_tabs.keys():
+		(_sci_tabs[p] as Button).set_pressed_no_signal(p == _sci_tab)
+	var rate := sim.research_rate
+	_sci_status.text = "%s\nsaatlik puan: Dünya %d · Yörünge %d · Gemi %d" % [_clock_text(sim.tick),
+		int(rate.get("D", 0)), int(rate.get("Y", 0)), int(rate.get("G", 0))]
+	_clear(_sci_body)
+	var lab := _sci_lab_box()
+	_sci_queue_box()
+	var tree := _vbox(10)
+	_sci_body.add_child(tree)
+	if not lab:
+		# Laboratuvar yok: agac gri, yine de dokunulup okunabilir.
+		tree.modulate = Color(1, 1, 1, 0.42)
+	for tier in range(1, SCI_TIER_NAMES.size() + 1):
+		var ids: Array[String] = []
+		for nid in content.science_order:
+			var n := content.get_science(nid)
+			if n.tier == tier and n.places().has(_sci_tab):
+				ids.append(nid)
+		if ids.is_empty():
+			continue
+		var h := _label(FONT_SMALL, C_DIM)
+		h.text = "Kademe %s" % SCI_TIER_NAMES[tier - 1]
+		tree.add_child(h)
+		var flow := _flow()
+		tree.add_child(flow)
+		for nid in ids:
+			flow.add_child(_sci_card(nid))
+	_sci_refresh_detail()
+
+
+## Agactaki kart: ad ve durum.
+func _sci_card(nid: String) -> Button:
+	var n := content.get_science(nid)
+	var b := _flow_button("%s\n%s" % [n.name, _sci_state_text(nid)], _select_sci.bind(nid))
+	b.custom_minimum_size = Vector2(300, TOUCH_HEIGHT + 30)
+	b.toggle_mode = true
+	b.set_pressed_no_signal(nid == _sci_selected)
+	b.add_theme_font_size_override("font_size", FONT_SMALL)
+	if sim.research_done(nid):
+		b.add_theme_color_override("font_color", C_OK)
+	elif not sim.research_prereqs_met(nid):
+		b.add_theme_color_override("font_color", C_DIM)
+	return b
+
+
+func _sci_state_text(nid: String) -> String:
+	var n := content.get_science(nid)
+	var lv := sim.research_level(nid)
+	if sim.research_done(nid):
+		return "✓ tamam" if n.kind == "K" else "✓ Sv %d/%d" % [lv, n.levels]
+	var parts: Array[String] = []
+	if n.kind == "A":
+		parts.append("Sv %d/%d" % [lv, n.levels])
+	elif n.kind == "T":
+		parts.append("Sv %d" % lv)
+	var stg := sim.research_stage_of(nid)
+	if n.stages.size() > 1 or stg.place != _sci_tab:
+		parts.append("%s aşaması" % SCI_TAB_NAMES[stg.place])
+	var pts := sim.research_points(nid)
+	if pts > 0:
+		parts.append("%%%d" % _pct(pts, sim.research_cost(nid)))
+	var q: Array = sim.research_queue[stg.place]
+	if q.has(nid):
+		parts.append("sırada #%d" % (q.find(nid) + 1))
+	elif not sim.research_prereqs_met(nid):
+		parts.append("ön koşul")
+	return " · ".join(parts) if not parts.is_empty() else "%s puan" % _thousands(sim.research_cost(nid))
+
+
+## Sekmenin laboratuvar kutusu. Laboratuvar varsa true.
+func _sci_lab_box() -> bool:
+	var box := _vbox(8)
+	_sci_body.add_child(box)
+	var text := _label(FONT_SMALL)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(text)
+	var acts := _flow()
+	box.add_child(acts)
+	match _sci_tab:
+		"D":
+			return _sci_lab_earth(text, acts)
+		"Y":
+			return _sci_lab_orbit(text, acts)
+	return _sci_lab_ship(text, acts)
+
+
+func _sci_lab_earth(text: Label, acts: HFlowContainer) -> bool:
+	var sc := content.science
+	if sim.institute_level <= 0:
+		text.text = "Laboratuvar yok — Dünya'da bir ARGE enstitüsü kurulmadı.\nEnstitü saatlik bütçeyi araştırma puanına çevirir (%d ₢ = 1 puan); kuyruk boşken harcamaz." % sc.credits_per_point
+		var b := _flow_button("Enstitü kur · %s ₢" % _thousands(sc.institute_found), _ask_found_institute)
+		b.theme_type_variation = "PrimaryButton"
+		acts.add_child(b)
+		return false
+	var lines: Array[String] = ["ARGE Enstitüsü · seviye %d" % sim.institute_level,
+		"Bütçe %s ₢/saat (en çok %s) → %d puan/saat" % [_thousands(sim.institute_budget),
+			_thousands(sim.institute_max_budget()), sim.institute_budget / sc.credits_per_point]]
+	if sim.institute_unpaid:
+		lines.append("⚠ Kredi yetmedi: bu saat puan yok.")
+	elif not sim.research_active("D"):
+		lines.append("Sırada araştırılabilir bir şey yok — bütçe harcanmıyor.")
+	acts.add_child(_flow_button("Bütçe −", _set_budget.bind(-SCI_BUDGET_STEP)))
+	acts.add_child(_flow_button("Bütçe +", _set_budget.bind(SCI_BUDGET_STEP)))
+	if sim.institute_upgrade_at > 0:
+		lines.append("Yükseltiliyor: %s kaldı." % _span_text(sim.institute_upgrade_at - sim.tick))
+	else:
+		var nxt := sim.institute_next()
+		if not nxt.is_empty():
+			var ub := _flow_button("Yükselt · %s ₢ · %s" % [_thousands(int(nxt["upgrade_credits"])),
+				_span_text(int(nxt["upgrade_ticks"]))], _upgrade_institute)
+			ub.tooltip_text = "Seviye %d: bütçe tavanı %s ₢/saat" % [sim.institute_level + 1,
+				_thousands(int(nxt["max_budget"]))]
+			acts.add_child(ub)
+	text.text = "\n".join(lines)
+	return true
+
+
+func _sci_lab_orbit(text: Label, acts: HFlowContainer) -> bool:
+	var sc := content.science
+	if not sim.has_rd_core():
+		text.text = "Laboratuvar yok — yörüngede çalışan bir ARGE çekirdeği yok.\nÇekirdek kendi başına saatte %d puan üretir; istasyondaki her kalıcı ekip üyesi %d puan ekler. Bitişik eklentiler kendi alanına +%%%d verir." % [
+			sc.autonomy_per_hour, sc.crew_per_hour, sc.addon_bonus / 10]
+		var b := _flow_button("ARGE çekirdeği kur ▸", _sci_build_core)
+		b.theme_type_variation = "PrimaryButton"
+		acts.add_child(b)
+		return false
+	var lines: Array[String] = ["Yörünge laboratuvarı · %d puan/saat (otonomi + kalıcı ekip)" % sim.orbit_points()]
+	var addons: Array[String] = []
+	for mid in content.module_order:
+		var d := content.get_module(mid)
+		if d.rd_addon.is_empty():
+			continue
+		addons.append(("✓ " if sim.rd_addon_ready(mid) else "– ") + d.short_name)
+	lines.append("Eklentiler (çekirdeğe bitişik): " + " · ".join(addons))
+	if not sim.research_active("Y"):
+		lines.append("Sırada araştırılabilir bir şey yok.")
+	text.text = "\n".join(lines)
+	return true
+
+
+func _sci_lab_ship(text: Label, acts: HFlowContainer) -> bool:
+	var mine: Array = []
+	for sh in sim.ships:
+		if sim.is_research_ship(sh):
+			mine.append(sh)
+	var here := sim.research_ships()
+	if here.is_empty():
+		if mine.is_empty():
+			text.text = "Laboratuvar yok — hedefte bir araştırma gemisi yok.\nGemi inşaat kızağında yapılır; aletleri inşada seçilir ve her alet gemiyi ağırlaştırır."
+			if sim.ship_unlocked("research_ship"):
+				var b := _flow_button("Kızağa git ▸", _sci_goto_slipway)
+				b.theme_type_variation = "PrimaryButton"
+				acts.add_child(b)
+			else:
+				text.text += "\nÖnce gemi inşa lisansı alıp bir kızak kur."
+		else:
+			var sh: Sim.Ship = mine[0]
+			text.text = "Araştırma gemisi hedefte değil: %s" % _ship_status(sh)
+			var b := _flow_button("Haritada göster ▸", _sci_show_ship.bind(sh.id))
+			b.theme_type_variation = "PrimaryButton"
+			acts.add_child(b)
+		return false
+	var lines: Array[String] = []
+	for s in here:
+		var sh: Sim.Ship = s
+		lines.append("Araştırma gemisi #%d · %s · aletler: %s" % [sh.id,
+			content.get_target(sh.target).name, _instrument_names(sh.instruments)])
+		acts.add_child(_flow_button("Gemi #%d ▸" % sh.id, _sci_show_ship.bind(sh.id)))
+	lines.append("Alet başına saatte %d puan, yalnızca o aleti isteyen araştırmalara." % content.science.instrument_per_hour)
+	text.text = "\n".join(lines)
+	return true
+
+
+## Sekmenin kuyrugu: her satir dokunulunca o dugumu secer.
+func _sci_queue_box() -> void:
+	var q: Array = sim.research_queue[_sci_tab]
+	var h := _label(FONT_SMALL, C_DIM)
+	h.text = "Sıra" if not q.is_empty() else "Sıra boş — bir karta dokun, “Sıraya ekle”."
+	_sci_body.add_child(h)
+	if q.is_empty():
+		return
+	var flow := _flow()
+	_sci_body.add_child(flow)
+	for i in q.size():
+		var nid := String(q[i])
+		var why := sim.research_blocker(nid)
+		var txt := "%d. %s · %%%d" % [i + 1, content.get_science(nid).name,
+			_pct(sim.research_points(nid), sim.research_cost(nid))]
+		if why != "":
+			txt += " · bekliyor"
+		var b := _flow_button(txt, _select_sci.bind(nid))
+		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		if why != "":
+			b.add_theme_color_override("font_color", C_DIM)
+		flow.add_child(b)
+
+
+func _sci_refresh_detail() -> void:
+	_clear(_sci_detail_actions)
+	var n := content.get_science(_sci_selected)
+	_sci_detail.visible = n != null
+	if n == null:
+		return
+	var nid := n.id
+	var lines: Array[String] = ["%s · %s" % [n.name, String(content.science.fields.get(n.field, n.field))]]
+	match n.kind:
+		"K":
+			lines.append("Tek seferlik keşif")
+		"A":
+			lines.append("Seviyeli · Sv %d/%d (her seviye öncekinden pahalı)" % [sim.research_level(nid), n.levels])
+		"T":
+			lines.append("Sonsuz · Sv %d (her seviye %%%d pahalı)" % [sim.research_level(nid),
+				content.science.repeat_growth / 10 - 100])
+	lines.append(n.description)
+	var stages: Array[String] = []
+	var cur := sim.research_stage_index(nid) if not sim.research_done(nid) else -1
+	for i in n.stages.size():
+		var stg: ContentDb.ScienceStage = n.stages[i]
+		var s: String = SCI_TAB_NAMES[stg.place]
+		if stg.addon != "":
+			s += " (%s)" % content.get_module(stg.addon).short_name
+		if stg.instrument != "":
+			s += " (%s%s)" % [content.get_instrument(stg.instrument).name,
+				", %s-tipi" % stg.target_class if stg.target_class != "" else ""]
+		stages.append(("▸ " if i == cur else "") + s)
+	lines.append("Aşamalar: " + " → ".join(stages))
+	if not sim.research_done(nid):
+		lines.append("Bu aşama: %s / %s puan" % [_thousands(sim.research_points(nid)),
+			_thousands(sim.research_cost(nid))])
+	if not n.requires.is_empty():
+		var req: Array[String] = []
+		for r in n.requires:
+			var ok := sim.research_level(String(r["node"])) >= int(r["level"])
+			req.append("%s %s" % ["✓" if ok else "✗", content.get_science(String(r["node"])).name])
+		lines.append("Ön koşul: " + ", ".join(req))
+	var eff: Array[String] = []
+	for e in n.effects:
+		eff.append(_effect_text(e))
+	if not eff.is_empty():
+		lines.append("Etki (seviye başına): " + "; ".join(eff))
+	var opens: Array[String] = []
+	for mid in content.module_order:
+		if content.get_module(mid).requires_research == nid:
+			opens.append(content.get_module(mid).display_name)
+	for sid in content.ship_order:
+		if content.get_ship(sid).requires_research == nid:
+			opens.append(content.get_ship(sid).display_name)
+	if not opens.is_empty():
+		lines.append("Açar: " + ", ".join(opens))
+	var why := _blocker_text(nid)
+	if why != "":
+		lines.append("Bekliyor: " + why)
+	_sci_detail_label.text = "\n".join(lines)
+	if not sim.research_done(nid):
+		if sim.is_queued(nid):
+			var place := sim.research_stage_of(nid).place
+			if (sim.research_queue[place] as Array).find(nid) > 0:
+				_sci_detail_actions.add_child(_flow_button("Öne al", _queue_research.bind(nid, 0)))
+			_sci_detail_actions.add_child(_flow_button("Sıradan çıkar", _unqueue_research.bind(nid)))
+		else:
+			var b := _flow_button("Sıraya ekle", _queue_research.bind(nid, -1))
+			b.theme_type_variation = "PrimaryButton"
+			_sci_detail_actions.add_child(b)
+	_sci_detail_actions.add_child(_flow_button("Kapat ×", _select_sci.bind(nid)))
+
+
+func _blocker_text(nid: String) -> String:
+	var stg := sim.research_stage_of(nid)
+	match sim.research_blocker(nid):
+		"prereq":
+			return "ön koşul araştırması bitmedi"
+		"no_lab":
+			match stg.place:
+				"D":
+					return "Dünya'da ARGE enstitüsü yok"
+				"Y":
+					return "yörüngede çalışan ARGE çekirdeği yok"
+			return "hedefte araştırma gemisi yok"
+		"addon":
+			return "%s bir ARGE çekirdeğine bitişik kurulmalı" % content.get_module(stg.addon).display_name
+		"instrument":
+			return "%s taşıyan bir gemi %s bir adayda olmalı" % [content.get_instrument(stg.instrument).name,
+				"%s-tipi" % stg.target_class if stg.target_class != "" else "herhangi"]
+	return ""
+
+
+func _effect_text(e: ContentDb.ScienceEffect) -> String:
+	var who := "" if e.target == "*" else content.get_module(e.target).short_name + " "
+	var pct := "%s%%%d" % ["+" if e.per_level > 0 else "−", absi(e.per_level) / 10]
+	var cls := "" if e.target_class == "" else " (%s-tipi)" % e.target_class
+	var text := ""
+	match e.kind:
+		"solar":
+			text = "güneş paneli üretimi %s" % pct
+		"battery":
+			text = "batarya kapasitesi %s" % pct
+		"radiator":
+			text = "radyatör ısı atımı %s" % pct
+		"energy":
+			text = ("%senerjisi %s" % [who, pct]) if who != "" else "tüm modüllerin enerjisi %s" % pct
+		"output":
+			text = "%sçıktısı %s" % [who, pct]
+		"refine_water":
+			text = "%ssu verimi %s" % [who, pct]
+		"robot_rate":
+			text = "robot hızı (basit iş) +%d" % e.per_level
+		"robot_complex_rate":
+			text = "robot hızı (karmaşık iş) +%d" % e.per_level
+		"build_work":
+			text = "kurulum işi %s" % pct
+		"maint_interval":
+			text = "%sbakım aralığı %s" % [who, pct]
+		"crew_supply":
+			text = "ekibin O₂ ve su ihtiyacı %s" % pct
+		"crew_wage":
+			text = "ekip maaşı %s" % pct
+		"ship_crew_wage":
+			text = "gemi mürettebatı maaşı %s" % pct
+		"ship_fuel":
+			text = "gemi yakıtı %s" % pct
+		"nea_targets":
+			text = "haritada +%d aday" % e.per_level
+		_:
+			text = e.kind
+	return text + cls
+
+
+## Cocuklari hemen soker (ayni karede yeniden kurulan liste eskisini gostermesin).
+func _clear(box: Node) -> void:
+	for c in box.get_children():
+		box.remove_child(c)
+		c.queue_free()
+
+
+func _ask_found_institute() -> void:
+	var cost := content.science.institute_found
+	_ask("ARGE enstitüsü kurulsun mu?",
+		"Tek seferlik %s ₢. Enstitü her saat bütçesini harcayıp Dünya araştırmalarına puan verir; sırada iş yoksa harcamaz." % _thousands(cost),
+		"Kur", _found_institute)
+
+
+func _found_institute() -> void:
+	if content.science.institute_found > sim.credits:
+		_toast_msg("Kredi yetmiyor")
+		return
+	if _do({ "type": "found_institute" }):
+		_toast_msg("ARGE enstitüsü kuruldu — bir araştırmayı sıraya ekle")
+	_sci_key = ""
+
+
+func _set_budget(delta: int) -> void:
+	var b := clampi(sim.institute_budget + delta, 0, sim.institute_max_budget())
+	_do({ "type": "institute_budget", "budget": b })
+	_sci_key = ""
+
+
+func _upgrade_institute() -> void:
+	var nxt := sim.institute_next()
+	if nxt.is_empty():
+		return
+	if int(nxt["upgrade_credits"]) > sim.credits:
+		_toast_msg("Kredi yetmiyor")
+		return
+	if _do({ "type": "upgrade_institute" }):
+		_toast_msg("Enstitü yükseltiliyor — %s sürer" % _span_text(int(nxt["upgrade_ticks"])))
+	_sci_key = ""
+
+
+func _queue_research(nid: String, index: int) -> void:
+	if not _do({ "type": "queue_research", "node": nid, "index": index }):
+		_toast_msg("Sıraya eklenemedi")
+	_sci_key = ""
+
+
+func _unqueue_research(nid: String) -> void:
+	_do({ "type": "unqueue_research", "node": nid })
+	_sci_key = ""
+
+
+## Yorunge laboratuvari yok: Safak'ta tasarim moduna gecip cekirdegi secer.
+func _sci_build_core() -> void:
+	_close_science()
+	if not content.get_module("rd_core").allowed_at(st().site_kind()):
+		_set_focus(0)
+	_enter_design()
+	_pick_module("rd_core")
+	_toast_msg("ARGE çekirdeğini basınçlı gövdeye bitişik koy; eklentiler onun yanına")
+
+
+func _sci_goto_slipway() -> void:
+	for stn in sim.all_stations():
+		for m in stn.modules:
+			if content.get_module(m.def_id).has_zone() and m.is_built():
+				_close_science()
+				_set_focus(stn.station_id)
+				_open_inspector(m.id)
+				_toast_msg("Kızakta Araştırma Gemisi seç; aletleri aç/kapat")
+				return
+	_toast_msg("Önce bir inşaat kızağı kur (Tasarım modu)")
+
+
+func _sci_show_ship(ship_id: int) -> void:
+	_close_science()
+	_show_ship(ship_id)
+
+
+func _idle_research_ship() -> Sim.Ship:
+	for sh in sim.ships:
+		if sim.is_research_ship(sh) and sh.target == "" and sh.at == 0 \
+				and sh.state >= Sim.ShipState.READY and sh.state != Sim.ShipState.TRANSIT:
+			return sh
+	return null
+
+
+func _launch_research(ship_id: int, target_id: String, fast: bool) -> void:
+	var t := content.get_target(target_id)
+	if _do({ "type": "launch", "ship": ship_id, "target": target_id, "fast": fast }):
+		_toast_msg("Araştırma gemisi %s için yola hazırlanıyor%s" % [t.name,
+			" — hemen kalkacak" if fast else " — yeşil pencerede kalkar"])
+		_map_selected = "ship:%d" % ship_id
+	else:
+		_toast_msg("Gemi gönderilemedi")
+	_map_key = ""
+
+
+func _recall_ship(ship_id: int) -> void:
+	if _do({ "type": "recall_ship", "ship": ship_id }):
+		_toast_msg("Gemi geri çağrıldı — dönüş penceresinde kalkar")
+	_map_key = ""
+
+
+func _instrument_names(ids: Array) -> String:
+	var out: Array[String] = []
+	for iid in ids:
+		var i := content.get_instrument(String(iid))
+		if i != null:
+			out.append(i.name)
+	return "yok" if out.is_empty() else ", ".join(out)
+
+
+func _chosen_instruments(sd: ContentDb.ShipDef) -> Array:
+	var out: Array = []
+	for iid in sd.instruments:
+		if _ship_instruments.has(iid):
+			out.append(iid)
+	return out
+
+
+func _toggle_instrument(module_id: int, iid: String) -> void:
+	if _ship_instruments.has(iid):
+		_ship_instruments.erase(iid)
+	else:
+		_ship_instruments.append(iid)
+	_open_inspector(module_id)

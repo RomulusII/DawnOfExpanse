@@ -127,6 +127,10 @@ class Ship extends RefCounted:
 	var grade_carbon: int = 0
 	var fuel: int = 0
 	var berth: int = 0            ## yanastigi iskele modulu
+	## Arastirma gemisinin aletleri (docs/14 §2.3); insada secilir.
+	var instruments: Array = []
+	## Arastirma gemisi hedefte: geri cagrildi mi (donus penceresinde kalkar).
+	var recall: bool = false
 
 var content: ContentDb
 var rng: DetRng
@@ -190,6 +194,26 @@ var licenses: Dictionary = {}
 ## Dunyada en az bir kez KURULMUS modul tipleri, def_id -> true. Kilometre
 ## taslari kalicidir: kazici sokulse de rafineri kilidi acik kalir.
 var ever_built: Dictionary = {}
+
+## --- Bilim (docs/14) --- yalnizca dunyada tutulur.
+## Tamamlanan seviye, dugum -> seviye.
+var research: Dictionary = {}
+## Suren seviyenin asamasi (0'dan) ve o asamadaki puan.
+var research_stage: Dictionary = {}
+var research_progress: Dictionary = {}
+## Yer basina arastirma kuyrugu: "D" / "Y" / "G" -> [dugum id].
+var research_queue: Dictionary = { "D": [], "Y": [], "G": [] }
+## Dunya ARGE enstitusu: 0 = kurulmadi. Yukseltme bitis tick'i (0 = yok).
+var institute_level: int = 0
+var institute_budget: int = 0
+var institute_upgrade_at: int = 0
+## Son saatte enstitu butcesi odenemedi mi (gosterim + uyari).
+var institute_unpaid: bool = false
+## Son saatin puanlari, yer -> puan (gosterim).
+var research_rate: Dictionary = {}
+## Etki onbellegi: turetilmis veridir, kayda girmez; arastirma degisince bosalir.
+var _effects: Dictionary = {}
+var _effects_valid: bool = false
 
 ## --- Cok istasyon (docs/10 §2.1) ---
 ## Sim dunyanin kendisidir ve Safak'i (istasyon 0) dogrudan tasir. Asteroit
@@ -325,8 +349,20 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_invest(String(action.get("supplier", "")))
 		"buy_license":
 			ok = _do_buy_license(String(action.get("license", "")))
+		"found_institute":
+			ok = _do_found_institute()
+		"institute_budget":
+			ok = _do_institute_budget(int(action.get("budget", 0)))
+		"upgrade_institute":
+			ok = _do_upgrade_institute()
+		"queue_research":
+			ok = _do_queue_research(String(action.get("node", "")), int(action.get("index", -1)))
+		"unqueue_research":
+			ok = _do_unqueue_research(String(action.get("node", "")))
+		"recall_ship":
+			ok = _do_recall_ship(int(action.get("ship", 0)))
 		"build_ship":
-			ok = _do_build_ship(int(action.get("at", 0)), int(action.get("slipway", 0)),
+			ok = _do_build_ship(int(action.get("at", 0)), int(action.get("slipway", 0)), action.get("instruments", []),
 				String(action.get("ship", "")))
 		"cancel_ship":
 			ok = _do_cancel_ship(int(action.get("ship", 0)))
@@ -769,6 +805,451 @@ func has_license(license_id: String) -> bool:
 	return world().licenses.has(license_id)
 
 
+# ------------------------------------------------------------------- bilim ---
+# docs/14. Arastirma durumu dunyada tutulur; alt istasyonlar world() uzerinden
+# okur. Puanlar saat basinda dagitilir: her yerin kuyrugunda siradaki
+# ARASTIRILABILIR dugumun suren asamasina.
+
+func research_level(node_id: String) -> int:
+	return int(world().research.get(node_id, 0))
+
+
+## Dugum bitti mi (K ve A icin son seviye; T hic bitmez)?
+func research_done(node_id: String) -> bool:
+	var n := content.get_science(node_id)
+	if n == null:
+		return true
+	return not n.repeatable() and research_level(node_id) >= n.levels
+
+
+func research_prereqs_met(node_id: String) -> bool:
+	var n := content.get_science(node_id)
+	if n == null:
+		return false
+	for r in n.requires:
+		if research_level(String(r["node"])) < int(r["level"]):
+			return false
+	return true
+
+
+## Suren seviyenin asamasi (bitmis dugumde null).
+func research_stage_of(node_id: String) -> ContentDb.ScienceStage:
+	var n := content.get_science(node_id)
+	if n == null or research_done(node_id):
+		return null
+	var i := clampi(int(world().research_stage.get(node_id, 0)), 0, n.stages.size() - 1)
+	return n.stages[i]
+
+
+func research_stage_index(node_id: String) -> int:
+	return int(world().research_stage.get(node_id, 0))
+
+
+func research_points(node_id: String) -> int:
+	return int(world().research_progress.get(node_id, 0))
+
+
+## Suren asamanin bedeli (puan).
+func research_cost(node_id: String) -> int:
+	var n := content.get_science(node_id)
+	return 0 if n == null else content.stage_cost(n, research_level(node_id) + 1)
+
+
+## Dugumun suren asamasi SIMDI puan alabilir mi? Bos dize = evet; degilse
+## engelin kodu: done, prereq, no_lab, addon, instrument.
+func research_blocker(node_id: String) -> String:
+	if research_done(node_id):
+		return "done"
+	if not research_prereqs_met(node_id):
+		return "prereq"
+	var st := research_stage_of(node_id)
+	match st.place:
+		"D":
+			if world().institute_level <= 0:
+				return "no_lab"
+		"Y":
+			if not has_rd_core():
+				return "no_lab"
+			if st.addon != "" and not rd_addon_ready(st.addon):
+				return "addon"
+		"G":
+			if research_ships().is_empty():
+				return "no_lab"
+			if _ships_for_stage(st).is_empty():
+				return "instrument"
+	return ""
+
+
+## Calisan (kurulu, arizasiz, acik) bir ARGE cekirdegi var mi?
+func has_rd_core() -> bool:
+	for stn in all_stations():
+		for m in stn.modules:
+			if content.get_module(m.def_id).rd_core and stn._rd_working(m):
+				return true
+	return false
+
+
+func _rd_working(m: StationModule) -> bool:
+	return m.is_built() and m.enabled and condition(m) != Condition.BROKEN
+
+
+## Bu eklenti calisan bir ARGE cekirdegine bitisik olarak kurulu mu?
+func rd_addon_ready(addon_id: String) -> bool:
+	for stn in all_stations():
+		for m in stn.modules:
+			if m.def_id == addon_id and stn._rd_working(m) and stn._next_to_core(m):
+				return true
+	return false
+
+
+func _next_to_core(m: StationModule) -> bool:
+	for nid in neighbors_of(m.x, m.y):
+		var c := get_module(nid)
+		if content.get_module(c.def_id).rd_core and _rd_working(c):
+			return true
+	return false
+
+
+## Bonus verilen alanlar: cekirdege bitisik calisan eklentilerden.
+func rd_bonus_fields() -> Dictionary:
+	var out := {}
+	for stn in all_stations():
+		for m in stn.modules:
+			var d := content.get_module(m.def_id)
+			if not d.rd_addon.is_empty() and stn._rd_working(m) and stn._next_to_core(m):
+				for f in d.rd_addon:
+					out[f] = true
+	return out
+
+
+## Saatlik yorunge puani (bonussuz): cekirdek basina otonomi, cekirdegi olan
+## istasyonda yasam destegi karsilanan kalici ekip basina ek puan.
+func orbit_points() -> int:
+	var sc := content.science
+	var total := 0
+	for stn in all_stations():
+		var cores := 0
+		for m in stn.modules:
+			if content.get_module(m.def_id).rd_core and stn._rd_working(m):
+				total += stn._effective(m, sc.autonomy_per_hour)
+				cores += 1
+		if cores > 0 and stn.crew_supplied:
+			total += stn.crew * sc.crew_per_hour
+	return total
+
+
+## Hedefte duran arastirma gemileri.
+func research_ships() -> Array:
+	var out: Array = []
+	for sh in world().ships:
+		if is_research_ship(sh) and sh.at < 0 and sh.state != ShipState.TRANSIT:
+			out.append(sh)
+	return out
+
+
+func is_research_ship(sh: Ship) -> bool:
+	return not content.get_ship(sh.def_id).instruments.is_empty()
+
+
+func _ships_for_stage(st: ContentDb.ScienceStage) -> Array:
+	var out: Array = []
+	for sh in research_ships():
+		if not sh.instruments.has(st.instrument):
+			continue
+		var t := content.get_target(sh.target)
+		if st.target_class != "" and (t == null or t.kind != st.target_class):
+			continue
+		out.append(sh)
+	return out
+
+
+func institute_max_budget() -> int:
+	var lv := world().institute_level
+	var levels := content.science.institute_levels
+	if lv <= 0 or levels.is_empty():
+		return 0
+	return int(levels[mini(lv, levels.size()) - 1]["max_budget"])
+
+
+## Siradaki enstitu seviyesinin bedeli ve suresi (son seviyede bos).
+func institute_next() -> Dictionary:
+	var lv := world().institute_level
+	var levels := content.science.institute_levels
+	if lv <= 0 or lv >= levels.size():
+		return {}
+	return levels[lv]
+
+
+func _do_found_institute() -> bool:
+	var cost := content.science.institute_found
+	if _world != null or institute_level > 0 or cost <= 0 or credits < cost:
+		return false
+	credits -= cost
+	institute_level = 1
+	institute_budget = institute_max_budget()
+	return true
+
+
+func _do_institute_budget(budget: int) -> bool:
+	if _world != null or institute_level <= 0 or budget < 0:
+		return false
+	institute_budget = mini(budget, institute_max_budget())
+	return true
+
+
+func _do_upgrade_institute() -> bool:
+	var nxt := institute_next()
+	if _world != null or nxt.is_empty() or institute_upgrade_at > 0:
+		return false
+	if credits < int(nxt["upgrade_credits"]):
+		return false
+	credits -= int(nxt["upgrade_credits"])
+	institute_upgrade_at = tick + maxi(int(nxt["upgrade_ticks"]), 1)
+	return true
+
+
+## Dugumu suren asamasinin yerinin kuyruguna koyar (index -1 = sona). Zaten
+## kuyruktaysa yeri degisir. On kosulu eksik dugum de kuyruga girebilir: on
+## kosul bitene kadar atlanir.
+func _do_queue_research(node_id: String, index: int) -> bool:
+	if _world != null or content.get_science(node_id) == null or research_done(node_id):
+		return false
+	var place := research_stage_of(node_id).place
+	for p in research_queue.keys():
+		if p != place:
+			(research_queue[p] as Array).erase(node_id)
+	var q: Array = research_queue[place]
+	q.erase(node_id)
+	if index < 0 or index >= q.size():
+		q.append(node_id)
+	else:
+		q.insert(index, node_id)
+	return true
+
+
+func _do_unqueue_research(node_id: String) -> bool:
+	if _world != null:
+		return false
+	for p in research_queue.keys():
+		if (research_queue[p] as Array).has(node_id):
+			(research_queue[p] as Array).erase(node_id)
+			return true
+	return false
+
+
+## Bu yerin kuyrugunda simdi puan alabilecek bir dugum var mi?
+func research_active(place: String) -> bool:
+	return world()._first_researchable(place, "") != ""
+
+
+func is_queued(node_id: String) -> bool:
+	for p in world().research_queue.keys():
+		if (world().research_queue[p] as Array).has(node_id):
+			return true
+	return false
+
+
+## Saatlik bilim adimi (yalnizca dunyada).
+func _step_research() -> void:
+	if tick % Fixed.TICKS_PER_HOUR != 0:
+		return
+	var sc := content.science
+	if institute_upgrade_at > 0 and tick >= institute_upgrade_at:
+		institute_upgrade_at = 0
+		institute_level += 1
+	research_rate = { "D": 0, "Y": 0, "G": 0 }
+	# Dunya: butce odenir, puana doner. Arastirilacak bir sey yoksa harcanmaz.
+	institute_unpaid = false
+	if institute_level > 0 and institute_budget > 0 and _first_researchable("D", "") != "":
+		var budget := mini(institute_budget, institute_max_budget())
+		if credits >= budget:
+			credits -= budget
+			research_rate["D"] = _spend_points("D", budget / sc.credits_per_point, "")
+		else:
+			institute_unpaid = true
+	# Yorunge: cekirdekler; bitisik eklentinin alanina bonus.
+	var orbit := orbit_points()
+	if orbit > 0:
+		research_rate["Y"] = _spend_points("Y", orbit, "")
+	# Gemi: hedefteki her gemide alet basina puan, yalnizca o aleti isteyen
+	# dugumlere.
+	for sh in research_ships():
+		for iid in sh.instruments:
+			research_rate["G"] = int(research_rate["G"]) + _spend_points("G", sc.instrument_per_hour, String(iid), sh)
+
+
+## Kuyruktaki ilk arastirilabilir dugum ("" = yok). instrument doluysa yalnizca
+## o aleti isteyen G asamalari; ship doluysa o gemide yapilabilenler.
+func _first_researchable(place: String, instrument: String, ship: Ship = null) -> String:
+	for nid in research_queue.get(place, []):
+		var id := String(nid)
+		if research_blocker(id) != "":
+			continue
+		var st := research_stage_of(id)
+		if st.place != place:
+			continue
+		if instrument != "" and st.instrument != instrument:
+			continue
+		if ship != null and not _ships_for_stage(st).has(ship):
+			continue
+		return id
+	return ""
+
+
+## Puanlari kuyruga dagitir; artan puan siradaki dugume gecer. Dagitilan
+## (bonus dahil) puani dondurur.
+func _spend_points(place: String, points: int, instrument: String, ship: Ship = null) -> int:
+	var given := 0
+	var bonus := rd_bonus_fields() if place == "Y" else {}
+	var guard := 0
+	while points > 0 and guard < 32:
+		guard += 1
+		var id := _first_researchable(place, instrument, ship)
+		if id == "":
+			break
+		var n := content.get_science(id)
+		var mult := 1000 + (content.science.addon_bonus if bonus.has(n.field) else 0)
+		var eff := points * mult / 1000
+		var need := research_cost(id) - research_points(id)
+		var use := mini(eff, need)
+		research_progress[id] = research_points(id) + use
+		given += use
+		points -= mini(Fixed.div_ceil(use * 1000, mult), points)
+		if research_points(id) >= research_cost(id):
+			_advance_research(id)
+	return given
+
+
+## Suren asama bitti: sonraki asamaya (gerekirse baska yerin kuyruguna) ya da
+## sonraki seviyeye gecer.
+func _advance_research(node_id: String) -> void:
+	var n := content.get_science(node_id)
+	research_progress.erase(node_id)
+	var place := research_stage_of(node_id).place
+	var stage := research_stage_index(node_id) + 1
+	if stage < n.stages.size():
+		research_stage[node_id] = stage
+	else:
+		research_stage.erase(node_id)
+		research[node_id] = research_level(node_id) + 1
+		_effects_valid = false
+		# T her seviyeden sonra kuyruktan cikar (sonsuz dugum kuyrugu tutmasin).
+		if research_done(node_id) or n.repeatable():
+			_do_unqueue_research(node_id)
+			return
+	var next_place := research_stage_of(node_id).place
+	if next_place != place:
+		(research_queue[place] as Array).erase(node_id)
+		(research_queue[next_place] as Array).append(node_id)
+
+
+# ------------------------------------------------------------- bilim etkisi ---
+
+## Arastirmanin toplam etkisi: kind/target icin per_level x seviye toplami.
+## cls doluysa o aday sinifina ozel etkiler de katilir (sinifsiz etkiler her
+## yerde gecerlidir).
+func effect(kind: String, target: String, cls: String = "") -> int:
+	var w: Sim = self if _world == null else _world.get_ref()
+	if not w._effects_valid:
+		w._rebuild_effects()
+	var by_kind: Dictionary = w._effects.get(kind, {})
+	if by_kind.is_empty():
+		return 0
+	var e: Dictionary = by_kind.get(target, {})
+	if e.is_empty():
+		return 0
+	var v := int(e.get("", 0))
+	if cls != "":
+		v += int(e.get(cls, 0))
+	return v
+
+
+## Bu turde bir etki arastirilmis mi? Sicak dongulerin hizli yolu.
+func has_effect(kind: String) -> bool:
+	var w: Sim = self if _world == null else _world.get_ref()
+	if not w._effects_valid:
+		w._rebuild_effects()
+	return w._effects.has(kind)
+
+
+## Binde carpan: 1000 + tum moduller ("*") + bu modul. En az 100.
+func effect_pm(kind: String, target: String, cls: String = "") -> int:
+	if not has_effect(kind):
+		return 1000
+	var v := 1000 + effect(kind, target, cls)
+	if target != "*":
+		v += effect(kind, "*", cls)
+	return maxi(v, 100)
+
+
+func energy_pm(def_id: String) -> int:
+	if not has_effect("energy"):
+		return 1000
+	return effect_pm("energy", def_id, site_class())
+
+
+## Istasyonun bulundugu adayin sinifi ("" = Safak).
+func site_class() -> String:
+	if site == "":
+		return ""
+	var t := content.get_target(site)
+	return "" if t == null else t.kind
+
+
+func _rebuild_effects() -> void:
+	_effects = {}
+	for nid in research.keys():
+		var n := content.get_science(String(nid))
+		if n == null:
+			continue
+		var lv := int(research[nid])
+		for e in n.effects:
+			var ef: ContentDb.ScienceEffect = e
+			var by_kind: Dictionary = _effects.get(ef.kind, {})
+			var by_target: Dictionary = by_kind.get(ef.target, {})
+			by_target[ef.target_class] = int(by_target.get(ef.target_class, 0)) + ef.per_level * lv
+			by_kind[ef.target] = by_target
+			_effects[ef.kind] = by_kind
+	_effects_valid = true
+
+
+## Haritada gorunen aday sayisi: taban + kesif arastirmalari.
+func visible_target_count() -> int:
+	return mini(content.nea.count + effect("nea_targets", "*"), content.nea_targets().size())
+
+
+## Haritada gorunen adaylar. Uzerinde istasyon ya da gemi olan aday hep gorunur.
+func visible_targets() -> Array:
+	var out: Array = []
+	var n := visible_target_count()
+	var all := content.nea_targets()
+	for i in all.size():
+		var t: ContentDb.NeaTarget = all[i]
+		if i < n or outpost_at(t.id) != null or _ship_targets(t.id):
+			out.append(t)
+	return out
+
+
+func _ship_targets(target_id: String) -> bool:
+	for sh in world().ships:
+		if sh.target == target_id:
+			return true
+	return false
+
+
+func _do_recall_ship(ship_id: int) -> bool:
+	var sh := get_ship(ship_id)
+	if _world != null or sh == null or not is_research_ship(sh) or sh.target == "" or sh.recall:
+		return false
+	if sh.at == 0 and sh.state != ShipState.TRANSIT:
+		# Henuz kalkmadi: gorev iptal.
+		sh.target = ""
+		sh.fast = false
+		return true
+	sh.recall = true
+	return true
+
+
 ## Modul tipinin kilidi acik mi (lisans + kilometre tasi)? Yer (sites) ve
 ## istasyon ici on kosullar (requires_module, site_requires) ayri denetlenir.
 func module_unlocked(def_id: String) -> bool:
@@ -776,6 +1257,8 @@ func module_unlocked(def_id: String) -> bool:
 	if d == null:
 		return false
 	if d.requires_license != "" and not has_license(d.requires_license):
+		return false
+	if d.requires_research != "" and research_level(d.requires_research) < 1:
 		return false
 	return d.requires_anywhere == "" or has_built_anywhere(d.requires_anywhere)
 
@@ -785,6 +1268,8 @@ func ship_unlocked(def_id: String) -> bool:
 	if sd == null:
 		return false
 	if sd.requires_license != "" and not has_license(sd.requires_license):
+		return false
+	if sd.requires_research != "" and research_level(sd.requires_research) < 1:
 		return false
 	return sd.requires_anywhere == "" or has_built_anywhere(sd.requires_anywhere)
 
@@ -798,10 +1283,13 @@ func unlock_near(def_id: String) -> bool:
 		return false
 	var need_license := d.requires_license != "" and not has_license(d.requires_license)
 	var need_built := d.requires_anywhere != "" and not has_built_anywhere(d.requires_anywhere)
-	if need_license and need_built:
+	var need_research := d.requires_research != "" and research_level(d.requires_research) < 1
+	if int(need_license) + int(need_built) + int(need_research) != 1:
 		return false
 	if need_built:
 		return module_unlocked(d.requires_anywhere)
+	if need_research:
+		return research_prereqs_met(d.requires_research)
 	return true
 
 
@@ -927,7 +1415,7 @@ func stuck_order() -> Order:
 
 ## Kizakta gemi insasi baslatir (docs/10 §2.4). Fatura kizagin istasyonunun
 ## deposundan, malzeme tamamlaninca odenir; kizak basina bir gemi.
-func _do_build_ship(at: int, slipway_id: int, def_id: String) -> bool:
+func _do_build_ship(at: int, slipway_id: int, raw_inst: Variant, def_id: String) -> bool:
 	var sd := content.get_ship(def_id)
 	var st := get_station(at)
 	if _world != null or sd == null or st == null:
@@ -939,7 +1427,16 @@ func _do_build_ship(at: int, slipway_id: int, def_id: String) -> bool:
 		return false
 	if not ship_unlocked(def_id):
 		return false
+	var inst: Array = []
+	if raw_inst is Array:
+		for iid in raw_inst:
+			if not sd.instruments.has(String(iid)):
+				return false
+			if not inst.has(String(iid)):
+				inst.append(String(iid))
+	inst.sort()
 	var sh := Ship.new()
+	sh.instruments = inst
 	sh.id = _next_ship_id
 	_next_ship_id += 1
 	sh.def_id = def_id
@@ -957,9 +1454,9 @@ func _do_cancel_ship(ship_id: int) -> bool:
 		return false
 	if sh.state != ShipState.AWAITING:
 		var st := get_station(sh.at)
-		var sd := content.get_ship(sh.def_id)
-		for rid in sd.cost.keys():
-			st.store[rid] = st.amount_of(rid) + int(sd.cost[rid])
+		var cost := content.ship_cost_with(content.get_ship(sh.def_id), sh.instruments)
+		for rid in cost.keys():
+			st.store[rid] = st.amount_of(rid) + int(cost[rid])
 	ships.erase(sh)
 	return true
 
@@ -968,7 +1465,11 @@ func _do_cancel_ship(ship_id: int) -> bool:
 ## baslangic kiti alir, sonra pencerede (ya da fast ise hemen) kalkar.
 func _do_launch(ship_id: int, target_id: String, raw_deliver: Variant, fast: bool) -> bool:
 	var sh := get_ship(ship_id)
-	if _world != null or sh == null or sh.state != ShipState.READY:
+	if _world != null or sh == null:
+		return false
+	if is_research_ship(sh):
+		return _launch_research(sh, target_id, fast)
+	if sh.state != ShipState.READY:
 		return false
 	if content.get_ship(sh.def_id).founds == "":
 		return false
@@ -979,6 +1480,23 @@ func _do_launch(ship_id: int, target_id: String, raw_deliver: Variant, fast: boo
 	sh.deliver = _clean_items(raw_deliver)
 	sh.fast = fast
 	_leave_slipway(sh)
+	return true
+
+
+## Arastirma gemisi (docs/14 §2.3): Safak'ta bostayken bir adaya yollanir;
+## orada geri cagrilana kadar kalir.
+func _launch_research(sh: Ship, target_id: String, fast: bool) -> bool:
+	if sh.state < ShipState.READY or sh.state == ShipState.TRANSIT or sh.at != 0 or sh.target != "":
+		return false
+	if not visible_targets().has(content.get_target(target_id)):
+		return false
+	sh.target = target_id
+	sh.recall = false
+	sh.fast = fast
+	if sh.slipway != 0:
+		_leave_slipway(sh)
+	elif sh.state != ShipState.BERTHED:
+		sh.phase = ShipPhase.LOAD
 	return true
 
 
@@ -1129,14 +1647,31 @@ func _step_ships() -> void:
 			ShipState.TRANSIT:
 				if tick < sh.arrive_tick:
 					continue
-				if sh.at < 0:
+				if sh.at < 0 and is_research_ship(sh):
+					# Hedefte: yorungede kalir, aletleriyle calisir.
+					sh.state = ShipState.WAITING
+					sh.phase = ShipPhase.READY
+					sh.stall = ShipStall.NONE
+				elif sh.at < 0:
 					_found_outpost(sh)
 					gone.append(sh)
 				else:
 					sh.state = ShipState.DOCKING
 					sh.phase = ShipPhase.UNLOAD
+					if sh.recall:
+						sh.recall = false
+						sh.target = ""
+						sh.fast = false
 			_:
-				_ship_at_station(sh)
+				if sh.at < 0:
+					# Hedefteki arastirma gemisi: geri cagrildiysa donus
+					# penceresini bekler.
+					if sh.recall:
+						_ship_try_depart(sh, 0)
+					else:
+						sh.stall = ShipStall.NONE
+				else:
+					_ship_at_station(sh)
 	for sh in gone:
 		ships.erase(sh)
 
@@ -1145,11 +1680,12 @@ func _ship_build(sh: Ship) -> void:
 	var st := get_station(sh.at)
 	var sd := content.get_ship(sh.def_id)
 	if sh.state == ShipState.AWAITING:
-		for rid in sd.cost.keys():
-			if st.amount_of(rid) < int(sd.cost[rid]):
+		var cost := content.ship_cost_with(sd, sh.instruments)
+		for rid in cost.keys():
+			if st.amount_of(rid) < int(cost[rid]):
 				return
-		for rid in sd.cost.keys():
-			st.store[rid] = st.amount_of(rid) - int(sd.cost[rid])
+		for rid in cost.keys():
+			st.store[rid] = st.amount_of(rid) - int(cost[rid])
 		sh.state = ShipState.BUILDING
 	# Insaatin kendisi kizagin istasyonunun is havuzundan ilerler (_step_work).
 	if sh.progress >= sd.build_work:
@@ -1160,6 +1696,11 @@ func _ship_build(sh: Ship) -> void:
 ## gemisi); -2 = rota yok.
 func ship_dest(sh: Ship) -> int:
 	var sd := content.get_ship(sh.def_id)
+	if not sd.instruments.is_empty():
+		# Arastirma gemisi: -1 = hedef aday, 0 = eve donus.
+		if sh.at < 0:
+			return 0 if sh.recall else -2
+		return -1 if (sh.target != "" and not sh.recall) else -2
 	if sd.founds != "":
 		return -1 if sh.target != "" else -2
 	if sd.crew > 0:
@@ -1177,7 +1718,7 @@ func ship_dest(sh: Ship) -> int:
 
 ## Bacagin takvimi: asteroit ucunun adayi.
 func ship_leg_target(sh: Ship) -> ContentDb.NeaTarget:
-	if content.get_ship(sh.def_id).founds != "":
+	if content.get_ship(sh.def_id).founds != "" or is_research_ship(sh):
 		return content.get_target(sh.target)
 	var dest := ship_dest(sh)
 	if dest == -2:
@@ -1196,7 +1737,7 @@ func ship_reserve(sh: Ship) -> int:
 	var dv := t.fast_dv_at(ship_leg_tick(sh)) if (sh.fast or sh.hurry) else \
 		t.dv_min + t.dv_span * t.green_half() * 2 / t.period
 	var legs := 1 if sd.founds != "" else 2
-	return mini(sd.fuel_for(dv) * legs, sd.fuel_capacity)
+	return mini(ship_fuel_for(sh, dv) * legs, sd.fuel_capacity)
 
 
 ## Bacagin takvimdeki ani. Donus bacaginin (asteroitten Safak'a) penceresi
@@ -1215,7 +1756,19 @@ func ship_leg_fuel(sh: Ship, fast: bool) -> int:
 	if t == null:
 		return 0
 	var at := ship_leg_tick(sh)
-	return content.get_ship(sh.def_id).fuel_for(t.fast_dv_at(at) if fast else t.dv_at(at))
+	return ship_fuel_for(sh, t.fast_dv_at(at) if fast else t.dv_at(at))
+
+
+## Geminin bu delta-v icin yakiti: aletlerin kutlesi ve motor verimi dahil.
+func ship_fuel_for(sh: Ship, dv: int) -> int:
+	var sd := content.get_ship(sh.def_id)
+	var mass := content.ship_mass_with(sd, sh.instruments)
+	return Fixed.div_ceil(sd.fuel_for(dv) * mass / maxi(sd.mass, 1) * effect_pm("ship_fuel", "*"), 1000)
+
+
+## Gemi modelinin (aletsiz) yakiti, motor verimi dahil: harita tahmini icin.
+func def_fuel_for(sd: ContentDb.ShipDef, dv: int) -> int:
+	return Fixed.div_ceil(sd.fuel_for(dv) * effect_pm("ship_fuel", "*"), 1000)
 
 
 func _ship_at_station(sh: Ship) -> void:
@@ -1404,6 +1957,7 @@ func step() -> void:
 			o.step()
 		_step_ships()
 		_step_payroll()
+		_step_research()
 		_note_built()
 
 
@@ -1429,8 +1983,8 @@ func _recalc_station() -> void:
 		var d := content.get_module(m.def_id)
 		for rid in d.storage.keys():
 			store_capacity[rid] = int(store_capacity.get(rid, 0)) + int(d.storage[rid])
-		battery_capacity += d.battery_capacity
-		heat_capacity += _effective(m, d.heat_reject)
+		battery_capacity += d.battery_capacity * effect_pm("battery", "*") / 1000
+		heat_capacity += _effective(m, d.heat_reject * effect_pm("radiator", "*") / 1000)
 	battery_charge = mini(battery_charge, battery_capacity)
 	# Kapasite dusunce tasan stok kaybolur (tank sokuldu, icindeki gitti).
 	for rid in store.keys():
@@ -1472,16 +2026,24 @@ func _step_builds() -> void:
 
 ## Modulun bakim durumu (docs/12 W5).
 func condition(m: StationModule) -> int:
-	var d := content.get_module(m.def_id)
-	if d.maint_interval <= 0 or not m.is_built():
+	var iv := maint_interval_of(m.def_id)
+	if iv <= 0 or not m.is_built():
 		return Condition.OK
-	if m.wear >= d.maint_interval * 3:
+	if m.wear >= iv * 3:
 		return Condition.BROKEN
-	if m.wear >= d.maint_interval * 2:
+	if m.wear >= iv * 2:
 		return Condition.DEGRADED
-	if m.wear >= d.maint_interval:
+	if m.wear >= iv:
 		return Condition.DUE
 	return Condition.OK
+
+
+## Bilimle uzayan bakim araligi (docs/14: mal_exposure, kes_radar).
+func maint_interval_of(def_id: String) -> int:
+	var base := content.get_module(def_id).maint_interval
+	if base <= 0 or not has_effect("maint_interval"):
+		return base
+	return base * (1000 + effect("maint_interval", "*") + effect("maint_interval", def_id, site_class())) / 1000
 
 
 ## Suren bakimin (ya da arizadaysa onarimin) toplam isi.
@@ -1561,8 +2123,9 @@ func _step_crew() -> void:
 	if tick % Fixed.TICKS_PER_HOUR != 0:
 		return
 	var s := content.scenario
-	var o2 := crew * s.crew_o2_per_hour
-	var water := crew * s.crew_water_per_hour
+	var supply := effect_pm("crew_supply", "*")
+	var o2 := crew * s.crew_o2_per_hour * supply / 1000
+	var water := crew * s.crew_water_per_hour * supply / 1000
 	crew_supplied = amount_of("o2") >= o2 and amount_of("water") >= water
 	if crew_supplied:
 		store["o2"] = amount_of("o2") - o2
@@ -1573,12 +2136,15 @@ func _step_crew() -> void:
 func _step_payroll() -> void:
 	if tick % Fixed.TICKS_PER_DAY != 0:
 		return
-	var people := 0
+	var station_people := 0
 	for stn in all_stations():
-		people += stn.crew
+		station_people += stn.crew
+	var ship_people := 0
 	for sh in ships:
-		people += content.get_ship(sh.def_id).crew
-	credits -= people * content.scenario.crew_daily_credits
+		ship_people += content.get_ship(sh.def_id).crew
+	var wage := content.scenario.crew_daily_credits
+	credits -= station_people * wage * effect_pm("crew_wage", "*") / 1000
+	credits -= ship_people * wage * maxi(1000 + effect("crew_wage", "*") + effect("ship_crew_wage", "*"), 100) / 1000
 
 
 ## Is havuzu (docs/12 §2.1). Modullerin asinmasi ilerler; sonra robotlar ve
@@ -1588,9 +2154,9 @@ func _step_payroll() -> void:
 ## is yoksa digerine. Robot karmasik iste cok yavastir.
 func _step_work() -> void:
 	for m in modules:
-		var d := content.get_module(m.def_id)
-		if m.is_built() and m.enabled and d.maint_interval > 0:
-			m.wear = mini(m.wear + 1, d.maint_interval * 3)
+		var iv := maint_interval_of(m.def_id)
+		if m.is_built() and m.enabled and iv > 0:
+			m.wear = mini(m.wear + 1, iv * 3)
 	var tasks := _work_tasks()
 	work_robots = robot_count()
 	work_crew = crew_working()
@@ -1601,7 +2167,9 @@ func _step_work() -> void:
 	var crew_task := _pick_task(tasks, true)
 	if work_robots > 0 and robot_task >= 0:
 		var t: Dictionary = tasks[robot_task]
-		_apply_work(t, work_robots * (s.robot_complex_rate if bool(t["complex"]) else s.robot_rate))
+		var rate := (s.robot_complex_rate + effect("robot_complex_rate", "*")) if bool(t["complex"]) \
+			else (s.robot_rate + effect("robot_rate", "*"))
+		_apply_work(t, work_robots * rate)
 	if work_crew > 0 and crew_task >= 0:
 		_apply_work(tasks[crew_task], work_crew * s.crew_rate)
 
@@ -1640,6 +2208,9 @@ func _pick_task(tasks: Array, want_complex: bool) -> int:
 
 
 func _apply_work(t: Dictionary, amount: int) -> void:
+	if String(t["kind"]) != "maint":
+		# Vakumda kaynak (docs/14): kurulum daha az is ister = is daha cok sayar.
+		amount = amount * 1000 / effect_pm("build_work", "*")
 	match String(t["kind"]):
 		"maint":
 			var m: StationModule = t["ref"]
@@ -1779,8 +2350,8 @@ func _step_systems() -> void:
 			continue
 		var d := content.get_module(m.def_id)
 		if sunlit:
-			power_generated += _effective(m, d.power_solar)
-		base_use += d.power_use
+			power_generated += _effective(m, d.power_solar * effect_pm("solar", "*") / 1000)
+		base_use += d.power_use * effect_pm("energy", "*") / 1000
 		heat_generated += d.heat_out
 		battery_rate += d.battery_rate
 
@@ -1834,7 +2405,7 @@ func _step_systems() -> void:
 
 		var p := d.process
 		if not m.running:
-			var blocker := _start_blocker(p)
+			var blocker := _start_blocker(p, m.def_id)
 			if blocker == StallReason.NONE:
 				_consume_inputs(p)
 				m.running = true
@@ -1848,7 +2419,7 @@ func _step_systems() -> void:
 			m.stall_reason = StallReason.NONE
 			continue
 
-		var need := p.energy_per_tick()
+		var need := p.energy_per_tick() * energy_pm(m.def_id) / 1000
 		if need > budget:
 			power_limited = true
 			_stall(m, StallReason.POWER)
@@ -1871,7 +2442,7 @@ func _step_systems() -> void:
 		m.cycle_progress += 1
 		m.state = ModuleState.RUNNING
 		if m.cycle_progress >= p.cycle_ticks:
-			var outs := _outputs_of(p)
+			var outs := _outputs_of(p, m.def_id)
 			for rid in outs.keys():
 				var amount := int(outs[rid])
 				if rid == "regolith":
@@ -1910,13 +2481,13 @@ func _stall(m: StationModule, reason: int) -> void:
 
 
 ## Cevrimin baslamasini ENGELLEYEN sebep; engel yoksa StallReason.NONE.
-func _start_blocker(p: ContentDb.ProcessDef) -> int:
+func _start_blocker(p: ContentDb.ProcessDef, def_id: String = "") -> int:
 	for rid in p.inputs.keys():
 		if int(store.get(rid, 0)) < int(p.inputs[rid]):
 			return StallReason.INPUT
 	# Ortak stokta yer yoksa cevrim baslamaz -> geri basinc (backpressure).
 	# Oksijen fazlasi gerilimi buradan dogar.
-	var outs := _outputs_of(p)
+	var outs := _outputs_of(p, def_id)
 	if p.refines != "":
 		# Rafineri: deposu dolan cikti curufla atilir; ancak HICBIR ciktiya
 		# yer kalmayinca durur. Yoksa dolu karbon silosu suyu da keserdi.
@@ -1932,11 +2503,22 @@ func _start_blocker(p: ContentDb.ProcessDef) -> int:
 
 ## Surecin cevrim ciktisi. Rafineri (docs/10 §2.3) girdisini depodaki regolitin
 ## tenorune gore su ve karbona ayirir; kalani curuftur.
-func _outputs_of(p: ContentDb.ProcessDef) -> Dictionary:
+func _outputs_of(p: ContentDb.ProcessDef, def_id: String = "") -> Dictionary:
 	if p.refines == "":
-		return p.outputs
+		var pm := effect_pm("output", def_id, site_class()) if def_id != "" and has_effect("output") else 1000
+		if pm == 1000:
+			return p.outputs
+		var out := {}
+		for rid in p.outputs.keys():
+			out[rid] = int(p.outputs[rid]) * pm / 1000
+		return out
 	var amount := int(p.inputs[p.refines])
-	return { "water": amount * grade_water / 1000, "carbon": amount * grade_carbon / 1000 }
+	# Ucucu olcumu (docs/14): rafineri ayni regolitten daha cok su ayirir;
+	# su regolitin kendisini gecemez.
+	var water := amount * grade_water / 1000
+	if has_effect("refine_water"):
+		water = mini(water * effect_pm("refine_water", def_id, site_class()) / 1000, amount)
+	return { "water": water, "carbon": amount * grade_carbon / 1000 }
 
 
 ## Depoya gelen regolit tenoru agirlikli ortalamayla karistirir.
@@ -1979,7 +2561,7 @@ func _step_altitude() -> void:
 		if sh.at == station_id and sh.slipway != 0 and sh.state != ShipState.AWAITING:
 			var sd := content.get_ship(sh.def_id)
 			area += sd.drag_area
-			mass += sd.mass
+			mass += content.ship_mass_with(sd, sh.instruments)
 	station_mass = maxi(mass, 1)
 	# Surukleme kuvveti alana, ondan dogan yavaslama kutleye baglidir.
 	drag_per_tick = _mass_scaled(s.drag_factor * area)
@@ -2075,9 +2657,11 @@ func slipway_ship(slipway_id: int) -> Ship:
 
 
 ## Bu adaya giden (ya da gitmek uzere ayarlanmis) cekirdek gemisi.
+## Adaya giden cekirdek gemisi (istasyon kuracak). Arastirma gemisi sayilmaz:
+## adayda istasyon kurulmasini engellemez.
 func ship_heading_to(target_id: String) -> Ship:
 	for sh in world().ships:
-		if sh.target == target_id:
+		if sh.target == target_id and not is_research_ship(sh):
 			return sh
 	return null
 
@@ -2252,6 +2836,8 @@ func to_dict() -> Dictionary:
 			"grade_carbon": sh.grade_carbon,
 			"fuel": sh.fuel,
 			"berth": sh.berth,
+			"instruments": sh.instruments.duplicate(),
+			"recall": sh.recall,
 		})
 	return {
 		"version": STATE_VERSION,
@@ -2285,6 +2871,15 @@ func to_dict() -> Dictionary:
 		"unlocked": _sorted_keys(unlocked),
 		"licenses": _sorted_keys(licenses),
 		"ever_built": _sorted_keys(ever_built),
+		"research": research.duplicate(),
+		"research_stage": research_stage.duplicate(),
+		"research_progress": research_progress.duplicate(),
+		"research_queue": research_queue.duplicate(true),
+		"institute_level": institute_level,
+		"institute_budget": institute_budget,
+		"institute_upgrade_at": institute_upgrade_at,
+		"institute_unpaid": institute_unpaid,
+		"research_rate": research_rate.duplicate(),
 		"station_id": station_id,
 		"site": site,
 		"outposts": outs,
@@ -2383,6 +2978,22 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	for mid in d.get("ever_built", []):
 		if content_db.get_module(String(mid)) != null:
 			s.ever_built[String(mid)] = true
+	for key in ["research", "research_stage", "research_progress"]:
+		var src: Dictionary = d.get(key, {})
+		var dst: Dictionary = s.get(key)
+		for nid in src.keys():
+			if content_db.get_science(String(nid)) != null:
+				dst[String(nid)] = int(src[nid])
+	var rq: Dictionary = d.get("research_queue", {})
+	for p in s.research_queue.keys():
+		for nid in rq.get(p, []):
+			if content_db.get_science(String(nid)) != null:
+				(s.research_queue[p] as Array).append(String(nid))
+	s.institute_level = int(d.get("institute_level", 0))
+	s.institute_budget = int(d.get("institute_budget", 0))
+	s.institute_upgrade_at = int(d.get("institute_upgrade_at", 0))
+	s.institute_unpaid = bool(d.get("institute_unpaid", false))
+	s.research_rate = _int_map(d.get("research_rate", {}))
 	for sid in d.get("unlocked", []):
 		if content_db.get_supplier(String(sid)) != null:
 			s.unlocked[String(sid)] = true
@@ -2432,6 +3043,10 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		sh.grade_carbon = int(e.get("grade_carbon", 0))
 		sh.fuel = int(e.get("fuel", 0))
 		sh.berth = int(e.get("berth", 0))
+		for iid in e.get("instruments", []):
+			if content_db.get_instrument(String(iid)) != null:
+				sh.instruments.append(String(iid))
+		sh.recall = bool(e.get("recall", false))
 		s.ships.append(sh)
 	return s
 

@@ -176,6 +176,8 @@ func _check_nea() -> void:
 	for b in main._inspect_actions.get_children():
 		names.append((b as Button).text)
 	_check(names.has("Çekirdek Gemisi") and names.has("Tanker"), "bos kizakta gemi dugmeleri yok: %s" % str(names))
+	_check(names.has("Araştırma Gemisi (4 alet)") and names.has("Alet: İniş aracı"),
+		"bos kizakta arastirma gemisi ve aletleri yok: %s" % str(names))
 	main._build_ship(slip.id, "core_ship")
 	_check(sim.ships.any(func(s: Sim.Ship) -> bool: return s.def_id == "core_ship"), "kizak dugmesi gemi baslatmadi")
 	var sh: Sim.Ship = null
@@ -238,6 +240,69 @@ func _check_nea() -> void:
 	main._cancel_design()
 
 
+## Bilim ekrani (docs/14): laboratuvarsiz sekme gri, kurma yolu dugmede;
+## enstitu onayla kurulur, detaydan kuyruga eklenir.
+func _check_science() -> void:
+	var sim: Sim = main.sim
+	sim.credits = 1000000
+	main._open_science()
+	_check(main._sci_open and not main.view.visible, "bilim ekrani acilmadi")
+	main._set_sci_tab("D")
+	var tree := main._sci_body.get_child(main._sci_body.get_child_count() - 1) as Control
+	_check(tree.modulate.a < 0.9, "laboratuvarsiz agac gri degil")
+	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("Laboratuvar yok")),
+		"laboratuvar yok mesaji yok")
+	var found := _button_with(main._sci_body, "Enstitü kur")
+	_check(found != null, "enstitu kur dugmesi yok")
+	if found == null:
+		return
+	found.pressed.emit()
+	_check(main._confirm.visible, "enstitu onay sormadi")
+	main._on_confirm_ok()
+	_check(sim.institute_level == 1, "onay enstituyu kurmadi")
+	main._refresh_science()
+	tree = main._sci_body.get_child(main._sci_body.get_child_count() - 1) as Control
+	_check(tree.modulate.a > 0.9, "enstitu varken agac gri")
+	main._select_sci("mal_simulant")
+	_check(main._sci_detail.visible and main._sci_detail_label.text.begins_with("Regolit simülantı"),
+		"dugum detayi acilmadi")
+	var add := _button_with(main._sci_detail_actions, "Sıraya ekle")
+	_check(add != null, "siraya ekle dugmesi yok")
+	if add != null:
+		add.pressed.emit()
+	_check(sim.is_queued("mal_simulant"), "dugum kuyruga girmedi")
+	main._refresh_science()
+	_check(_button_with(main._sci_body, "1. Regolit simülantı") != null, "kuyruk seridi dugumu gostermiyor")
+	main._set_sci_tab("Y")
+	_check(main._sci_selected == "", "yorunge sekmesinde Dunya dugumu secili kaldi")
+	var core := _button_with(main._sci_body, "ARGE çekirdeği kur")
+	_check(core != null, "cekirdek kur dugmesi yok")
+	if core != null:
+		core.pressed.emit()
+		_check(main.design and main._tool == "rd_core" and not main._sci_open, "cekirdek dugmesi tasarima gecmedi")
+		main._cancel_design()
+	main._open_science()
+	main._set_sci_tab("G")
+	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("Laboratuvar yok")),
+		"gemi sekmesinde laboratuvar yok mesaji yok")
+	main._close_science()
+	_check(main.view.visible and main._view_bar.visible, "bilim kapaninca istasyon donmedi")
+
+
+func _texts(root: Node) -> Array[String]:
+	var out: Array[String] = []
+	for c in root.find_children("*", "Label", true, false):
+		out.append((c as Label).text)
+	return out
+
+
+func _button_with(root: Node, prefix: String) -> Button:
+	for c in root.find_children("*", "Button", true, false):
+		if (c as Button).text.begins_with(prefix):
+			return c
+	return null
+
+
 ## Depolari doldurarak kosul saglanana kadar ilerler (ust sinirli).
 func _fill_until(cond: Callable) -> void:
 	var sim: Sim = main.sim
@@ -261,6 +326,8 @@ func _drive() -> void:
 	_check_return()
 	main._start_new_game()
 	_check_unlocks()
+	main._start_new_game()
+	_check_science()
 	main._start_new_game()
 	_check_nea()
 	main._start_new_game()    # iade denemesi (siparis, tick) temiz kosuya sizmasin    # haritadaki deneme (tick, yatirim) temiz kosuya sizmasin

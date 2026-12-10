@@ -97,6 +97,12 @@ class ModuleDef extends RefCounted:
 	var requires_anywhere: String = ""
 	## Kilidi acan Dunya lisansi (docs/13; bos = lisans gerekmez).
 	var requires_license: String = ""
+	## Kilidi acan bilim dugumu (docs/14; bos = gerekmez).
+	var requires_research: String = ""
+	## ARGE cekirdegi (docs/14 §2.2): yorunge arastirma puani uretir.
+	var rd_core: bool = false
+	## Cekirdege bitisik eklentinin bonus verdigi bilim alanlari.
+	var rd_addon: Array[String] = []
 	## Kurulabildigi yerler: "leo" (Dunya yorungesi), "nea" (asteroit).
 	var sites: Array[String] = ["leo", "nea"]
 	## Asteroit istasyonunun koku (gemiyle gelir; Sim.outposts).
@@ -201,6 +207,9 @@ class ShipDef extends RefCounted:
 	var founds: String = ""          ## varinca kurdugu istasyonun kok modulu
 	var requires_anywhere: String = ""
 	var requires_license: String = ""
+	var requires_research: String = ""
+	## Insada secilebilen aletler (arastirma gemisi, docs/14 §2.3).
+	var instruments: Array[String] = []
 
 	## Verilen delta-v (m/s) icin gereken yakit.
 	func fuel_for(dv: int) -> int:
@@ -218,11 +227,15 @@ class NeaConfig extends RefCounted:
 	var green_div: int = 5
 	var fast_dv_extra: int = 0
 	var home_name: String = ""
+	## Arastirmayla gorunur olabilecek ek aday sayisi (docs/14).
+	var extra: int = 0
 
 ## Seed'den turetilen C-tipi aday (docs/10 §2.2). Takvim saf bir tick fonksiyonu.
 class NeaTarget extends RefCounted:
 	var id: String
 	var name: String
+	## Asteroit sinifi (C, S, M). Bugun tum adaylar C-tipi.
+	var kind: String = "C"
 	var water_permille: int = 0
 	var carbon_permille: int = 0
 	var dv_min: int = 0
@@ -268,6 +281,68 @@ class NeaTarget extends RefCounted:
 
 	func transit_fast() -> int:
 		return maxi(transit_eco / 2, 1)
+
+## --- Bilim (docs/14) ---
+
+## Dugumun bir asamasi: yer (D/Y/G) ve o yerin ek kosulu.
+class ScienceStage extends RefCounted:
+	var place: String = "D"
+	var addon: String = ""           ## Y: cekirdege bitisik olmasi gereken eklenti
+	var instrument: String = ""      ## G: gemide olmasi gereken alet
+	var target_class: String = ""    ## G: adayin sinifi (bos = her sinif)
+
+class ScienceEffect extends RefCounted:
+	var kind: String
+	var target: String = "*"
+	var per_level: int = 0
+	var target_class: String = ""    ## bos = her yerde
+
+class ScienceNode extends RefCounted:
+	var id: String
+	var name: String
+	var field: String
+	var kind: String = "K"           ## K / A / T
+	var tier: int = 1
+	var levels: int = 1              ## T icin 0 = sonsuz
+	var stages: Array = []           ## ScienceStage
+	var requires: Array = []         ## [{ "node": id, "level": n }]
+	var effects: Array = []          ## ScienceEffect
+	var description: String = ""
+
+	func repeatable() -> bool:
+		return kind == "T"
+
+	func places() -> Array[String]:
+		var out: Array[String] = []
+		for st in stages:
+			if not out.has((st as ScienceStage).place):
+				out.append((st as ScienceStage).place)
+		return out
+
+class InstrumentDef extends RefCounted:
+	var id: String
+	var name: String
+	var mass: int = 0
+	var cost: Dictionary = {}
+
+class ScienceConfig extends RefCounted:
+	var tier_cost: Array[int] = [200, 600, 1500, 4000]
+	var repeat_growth: int = 1500
+	var institute_found: int = 0
+	var credits_per_point: int = 10
+	## [{ max_budget, upgrade_credits, upgrade_ticks }], seviye 1'den baslar.
+	var institute_levels: Array = []
+	var autonomy_per_hour: int = 0
+	var crew_per_hour: int = 0
+	var addon_bonus: int = 0
+	var instrument_per_hour: int = 0
+	var places: Dictionary = {}
+	var fields: Dictionary = {}
+
+const SCIENCE_PLACES: Array[String] = ["D", "Y", "G"]
+const EFFECT_KINDS: Array[String] = ["solar", "battery", "radiator", "energy", "output",
+	"refine_water", "robot_rate", "robot_complex_rate", "build_work", "maint_interval",
+	"crew_supply", "crew_wage", "ship_crew_wage", "ship_fuel", "nea_targets"]
 
 ## Dunya'dan kredi ile alinan izin (docs/13): bir kez alinir, kalicidir.
 class LicenseDef extends RefCounted:
@@ -317,6 +392,11 @@ var nea: NeaConfig = NeaConfig.new()
 var _nea_targets: Array = []
 var licenses: Dictionary = {}        ## id -> LicenseDef
 var license_order: Array[String] = []
+var science: ScienceConfig = ScienceConfig.new()
+var science_nodes: Dictionary = {}   ## id -> ScienceNode
+var science_order: Array[String] = []
+var instruments: Dictionary = {}     ## id -> InstrumentDef
+var instrument_order: Array[String] = []
 
 
 func get_ship(id: String) -> ShipDef:
@@ -325,6 +405,51 @@ func get_ship(id: String) -> ShipDef:
 
 func get_license(id: String) -> LicenseDef:
 	return licenses.get(id, null)
+
+
+func get_science(id: String) -> ScienceNode:
+	return science_nodes.get(id, null)
+
+
+func get_instrument(id: String) -> InstrumentDef:
+	return instruments.get(id, null)
+
+
+## Dugumun `level`. seviyesinin (1'den) BIR asamasinin bedeli (puan).
+## K: taban; A: taban x seviye; T: taban x growth^(seviye-1).
+func stage_cost(n: ScienceNode, level: int) -> int:
+	var base: int = science.tier_cost[clampi(n.tier, 1, science.tier_cost.size()) - 1]
+	match n.kind:
+		"A":
+			return base * maxi(level, 1)
+		"T":
+			var c := base
+			for _i in maxi(level - 1, 0):
+				c = c * science.repeat_growth / 1000
+			return c
+	return base
+
+
+## Gemi modelinin aletler dahil insa faturasi.
+func ship_cost_with(sd: ShipDef, inst: Array) -> Dictionary:
+	var out := sd.cost.duplicate()
+	for iid in inst:
+		var i := get_instrument(String(iid))
+		if i == null:
+			continue
+		for rid in i.cost.keys():
+			out[rid] = int(out.get(rid, 0)) + int(i.cost[rid])
+	return out
+
+
+## Bu gemi modelinin alet kutlesi dahil kutlesi.
+func ship_mass_with(sd: ShipDef, inst: Array) -> int:
+	var m := sd.mass
+	for iid in inst:
+		var i := get_instrument(String(iid))
+		if i != null:
+			m += i.mass
+	return m
 
 
 ## Asteroit istasyonunun kok modulu.
@@ -343,7 +468,7 @@ func nea_targets() -> Array:
 		return _nea_targets
 	var rng := DetRng.new(scenario.seed_value * 31 + 7)
 	const LETTERS := "ABCDEFGHJKLMNOPQRSTUVWXY"
-	for i in nea.count:
+	for i in nea.count + nea.extra:
 		var t := NeaTarget.new()
 		t.id = "nea%d" % (i + 1)
 		t.name = "2026 %s%s%d" % [LETTERS[rng.next_range(0, LETTERS.length() - 1)],
@@ -533,6 +658,7 @@ func validate() -> Array[String]:
 	for lid in license_order:
 		if (licenses[lid] as LicenseDef).credits <= 0:
 			errors.append("lisans %s: bedel pozitif olmali" % lid)
+	errors.append_array(_validate_science())
 	for sid in ship_order:
 		var sh: ShipDef = ships[sid]
 		if not resources.has(sh.fuel):
@@ -589,6 +715,57 @@ func validate() -> Array[String]:
 			errors.append("'%s' hicbir tedarikcide yok" % rid)
 		if not has_storage_for(rid):
 			errors.append("'%s' icin depo kapasitesi veren modul yok" % rid)
+	return errors
+
+
+## Bilim icerigi: asamalar, eklentiler, aletler, on kosullar, kilitler.
+func _validate_science() -> Array[String]:
+	var errors: Array[String] = []
+	for nid in science_order:
+		var n: ScienceNode = science_nodes[nid]
+		if n.stages.is_empty():
+			errors.append("bilim %s: asamasi yok" % nid)
+		if not ["K", "A", "T"].has(n.kind):
+			errors.append("bilim %s: gecersiz tur '%s'" % [nid, n.kind])
+		if n.kind == "K" and n.levels != 1:
+			errors.append("bilim %s: kesif tek seviyeli olmali" % nid)
+		if not science.fields.has(n.field):
+			errors.append("bilim %s: tanimsiz alan '%s'" % [nid, n.field])
+		for st in n.stages:
+			var s: ScienceStage = st
+			if not SCIENCE_PLACES.has(s.place):
+				errors.append("bilim %s: gecersiz yer '%s'" % [nid, s.place])
+			if s.addon != "" and (not modules.has(s.addon) or modules[s.addon].rd_addon.is_empty()):
+				errors.append("bilim %s: '%s' bir ARGE eklentisi degil" % [nid, s.addon])
+			if s.addon != "" and s.place != "Y":
+				errors.append("bilim %s: eklenti yalnizca yorunge asamasinda" % nid)
+			if s.place == "G" and get_instrument(s.instrument) == null:
+				errors.append("bilim %s: gemi asamasinin aleti yok" % nid)
+		for r in n.requires:
+			if not science_nodes.has(String(r["node"])):
+				errors.append("bilim %s: tanimsiz on kosul '%s'" % [nid, r["node"]])
+		for e in n.effects:
+			if not EFFECT_KINDS.has((e as ScienceEffect).kind):
+				errors.append("bilim %s: tanimsiz etki '%s'" % [nid, (e as ScienceEffect).kind])
+			var tgt := (e as ScienceEffect).target
+			if tgt != "*" and not modules.has(tgt):
+				errors.append("bilim %s: etki hedefi '%s' bir modul degil" % [nid, tgt])
+	for mid in module_order:
+		var m: ModuleDef = modules[mid]
+		if m.requires_research != "" and not science_nodes.has(m.requires_research):
+			errors.append("%s: tanimsiz bilim dugumu '%s'" % [mid, m.requires_research])
+		for f in m.rd_addon:
+			if not science.fields.has(f):
+				errors.append("%s: tanimsiz bilim alani '%s'" % [mid, f])
+	for sid in ship_order:
+		var sh: ShipDef = ships[sid]
+		if sh.requires_research != "" and not science_nodes.has(sh.requires_research):
+			errors.append("gemi %s: tanimsiz bilim dugumu '%s'" % [sid, sh.requires_research])
+		for iid in sh.instruments:
+			if get_instrument(iid) == null:
+				errors.append("gemi %s: tanimsiz alet '%s'" % [sid, iid])
+	if not science_order.is_empty() and science.institute_levels.is_empty():
+		errors.append("bilim: enstitu seviyeleri yok")
 	return errors
 
 

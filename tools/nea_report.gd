@@ -39,7 +39,7 @@ static func report(db: ContentDb) -> void:
 		"aday", "su‰", "C‰", "Δv min", "Δv yes", "period", "yol eko", "yol hiz",
 		"cek eko", "cek hiz", "tank 2bac", "su/gun"])
 	print("-".repeat(112))
-	for t in db.nea_targets():
+	for t in db.nea_targets().slice(0, db.nea.count):
 		var nt: ContentDb.NeaTarget = t
 		var edge := nt.dv_min + nt.dv_span * nt.green_half() * 2 / nt.period
 		var pair_water := 2 * DAY * int(dig.outputs["regolith"]) / dig.cycle_ticks * nt.water_permille / 1000
@@ -54,7 +54,7 @@ static func report(db: ContentDb) -> void:
 	print("  %-22s %8s %8s %8s %10s %10s %10s %6s" % [
 		"kosu", "sefer", "su/gun", "C/gun", "yakit/gun", "su karsl.", "NET su/g", "ilk"])
 	print("-".repeat(112))
-	for t in db.nea_targets():
+	for t in db.nea_targets().slice(0, db.nea.count):
 		var nt: ContentDb.NeaTarget = t
 		_line(nt.name + " eko", run(db, nt.id, false, 1))
 		_line(nt.name + " eko, 3 kazici", run(db, nt.id, false, 3))

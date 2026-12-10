@@ -133,6 +133,6 @@ func _test_save(db: ContentDb) -> void:
 	if loaded == null:
 		return
 	check(loaded.has_license("shipbuilding"), "lisans kayittan donmedi")
-	check(loaded.module_unlocked("methane_plant"), "kilometre tasi kayittan donmedi")
+	check(loaded.module_unlocked("carbon_silo"), "kilometre tasi kayittan donmedi")
 	eq(loaded.fingerprint(), sim.fingerprint(), "yuklenen durum farkli")
 	stage_done("kayit")

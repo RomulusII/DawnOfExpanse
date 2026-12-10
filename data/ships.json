@@ -9,7 +9,9 @@
     "  requires_anywhere: dunyada kurulu olmasi gereken modul (B5).",
     "  build_work: kizaktaki insaat isi (docs/12; gemiler karmasik istir).",
     "  crew: murettebat (is gemisi); yanastigi ussun is havuzuna katilir.",
-    "  contract_credits: Dunya'dan kontrat bedeli (0 = kontratla gelmez)."
+    "  contract_credits: Dunya'dan kontrat bedeli (0 = kontratla gelmez).",
+    "  instruments: arastirma gemisine insada secilebilen aletler (science.json).",
+    "  requires_research: kilidi acan bilim dugumu (docs/14)."
   ],
   "ships": [
     {
@@ -45,6 +47,7 @@
     },
     {
       "id": "methane_tanker",
+      "requires_research": "itk_methane",
       "display_name": "Metan Tankeri",
       "short_name": "Metan Tankeri",
       "description": "Metan yakıtı yakar: asteroitte karbon ve sudan yakıt üretilip dönüş yerinde doldurulabilir. Bir metan ünitesi kurulunca açılır.",
@@ -73,6 +76,22 @@
       "cargo_capacity": 600,
       "crew": 6,
       "contract_credits": 40000
+    },
+    {
+      "id": "research_ship",
+      "requires_anywhere": "slipway",
+      "display_name": "Araştırma Gemisi",
+      "short_name": "Araştırma Gemisi",
+      "description": "Aletli küçük gemi. Bir adaya gider, geri çağrılana kadar orada kalır ve aletleriyle yerinde araştırma yapar. Aletler inşada seçilir; her alet gemiyi ağırlaştırır.",
+      "build_work": 48000,
+      "mass": 12000000,
+      "drag_area": 3,
+      "cost": { "struct": 14, "mech": 8, "elec": 12 },
+      "fuel": "propellant",
+      "fuel_capacity": 1500000,
+      "fuel_per_kms": 60000,
+      "cargo_capacity": 0,
+      "instruments": ["spectrometer", "radar", "lander", "dosimeter"]
     }
   ]
 }

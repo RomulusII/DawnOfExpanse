@@ -341,6 +341,10 @@ static func mesh_for(def_id: String) -> ArrayMesh:
 			"habitat": _habitat(k)
 			"shelter": _shelter(k)
 			"robot_station": _robot_station(k)
+			# Bilim (docs/14)
+			"rd_core": _rd_core(k)
+			"lab_materials", "lab_process", "lab_fluids", "lab_bio": _lab(k, def_id)
+			"lab_power", "lab_propulsion", "observatory", "exposure_platform": _platform_lab(k, def_id)
 			_: _generic(k)
 		_meshes[def_id] = k.commit()
 	return _meshes[def_id]
@@ -789,6 +793,122 @@ static func _slipway(k: Kit) -> void:
 	k.beam(Vector3(-a, y0 + 0.25, 0), Vector3(a, y0 + 0.25, 0), 0.2, "silver")
 	k.beam(Vector3(0, y0 + 0.25, -a), Vector3(0, y0 + 0.25, a), 0.2, "silver")
 	k.add(_cyl(0.9, 0.5, 20), "dark", Vector3(0, y0 + 0.45, 0))
+
+
+## ARGE cekirdegi: uzun basincli laboratuvar govdesi, mavi bilim kusagi, sirtta
+## deney raflari ve iletisim canagi; dort yone kapi.
+static func _rd_core(k: Kit) -> void:
+	k.add(_cyl(2.2, 6.0, 32), "hull", Vector3(0, AXIS, 0), _HZ)
+	for s in [-1.0, 1.0]:
+		k.add(_sphere(2.2, 28, true), "hull", Vector3(0, AXIS, s * 3.0), Vector3(s * PI / 2, 0, 0))
+		k.add(_torus(2.22, 0.12, 32), "steel", Vector3(0, AXIS, s * 3.0), Vector3(PI / 2, 0, 0))
+		k.add(_cyl(0.9, 0.5, 20), "hull", Vector3(0, AXIS, s * 4.6), _HZ)
+		k.add(_torus(1.0, 0.11), "steel", Vector3(0, AXIS, s * 4.85), Vector3(PI / 2, 0, 0))
+		k.add(_cyl(1.0, 1.6, 20), "hull", Vector3(s * 2.8, AXIS, 0), _HX)
+		k.add(_torus(1.05, 0.12), "steel", Vector3(s * 3.55, AXIS, 0), Vector3(0, 0, PI / 2))
+	for z in [-1.6, 1.6]:
+		k.add(_torus(2.23, 0.16, 32), "blue", Vector3(0, AXIS, z), Vector3(PI / 2, 0, 0))
+	# Sirttaki deney raflari: altin MLI kapli kutular.
+	for z in [-1.9, -0.6, 0.7, 2.0]:
+		k.add(_box(Vector3(1.2, 0.6, 1.0)), "gold", Vector3(-0.7, AXIS + 2.3, z))
+	k.add(_box(Vector3(0.9, 0.5, 2.4)), "dark", Vector3(0.9, AXIS + 2.25, 0.6))
+	# Iletisim canagi.
+	k.add(_cyl(0.07, 1.4, 8), "steel", Vector3(0.9, AXIS + 3.1, -1.7))
+	k.add(_cyl(0.75, 0.25, 20, 0.15), "dish", Vector3(0.9, AXIS + 3.9, -1.7), Vector3(0.5, 0, 0))
+	k.add(_sphere(0.09, 8), "green", Vector3(-1.6, AXIS + 1.6, 2.6))
+	k.add(_sphere(0.09, 8), "lamp", Vector3(1.6, AXIS + 1.6, -2.6))
+
+
+## Basincli laboratuvar eklentisi: kisa govde, mavi kusak, ustte alana ozgu
+## donanim (firin, eldivenli kutu, akiskan bobinleri, sera kubbesi).
+static func _lab(k: Kit, def_id: String) -> void:
+	k.add(_cyl(1.9, 3.8, 28), "hull", Vector3(0, AXIS, 0), _HZ)
+	for s in [-1.0, 1.0]:
+		k.add(_sphere(1.9, 24, true), "hull", Vector3(0, AXIS, s * 1.9), Vector3(s * PI / 2, 0, 0))
+		k.add(_cyl(0.9, 0.5, 20), "hull", Vector3(0, AXIS, s * 3.4), _HZ)
+		k.add(_torus(1.0, 0.11), "steel", Vector3(0, AXIS, s * 3.65), Vector3(PI / 2, 0, 0))
+		k.add(_cyl(0.95, 1.2, 20), "hull", Vector3(s * 2.4, AXIS, 0), _HX)
+		k.add(_torus(1.0, 0.11), "steel", Vector3(s * 3.0, AXIS, 0), Vector3(0, 0, PI / 2))
+	k.add(_torus(1.92, 0.14, 28), "blue", Vector3(0, AXIS, 0), Vector3(PI / 2, 0, 0))
+	var top := Vector3(0, AXIS + 1.85, 0)
+	match def_id:
+		"lab_materials":
+			# Levitasyon firini: koyu kutu, kizgin halka, altin kapak.
+			k.add(_box(Vector3(1.4, 1.0, 1.4)), "dark", top + Vector3(0, 0.5, 0))
+			k.add(_torus(0.45, 0.1, 20), "orange", top + Vector3(0, 1.05, 0))
+			k.add(_cyl(0.35, 0.5, 16), "gold", top + Vector3(0, 1.3, 0))
+			k.add(_box(Vector3(0.05, 1.0, 1.8)), "rad", top + Vector3(-1.2, 0.6, 0))
+		"lab_process":
+			# Eldivenli deney kutusu: cam on yuz, yanlarda gaz hatlari.
+			k.add(_box(Vector3(1.8, 1.0, 1.2)), "hull", top + Vector3(0, 0.5, 0))
+			k.add(_box(Vector3(1.4, 0.7, 0.06)), "win", top + Vector3(0, 0.55, 0.62))
+			for x in [-0.5, 0.5]:
+				k.add(_torus(0.16, 0.05, 12), "dark", top + Vector3(x, 0.45, 0.66), Vector3(PI / 2, 0, 0))
+			for x in [-1.1, 1.1]:
+				k.beam(top + Vector3(x, 0.1, -0.5), top + Vector3(x, 0.1, 0.9), 0.07, "steel")
+				k.add(_capsule(0.22, 0.9, 12), "silver", top + Vector3(x, 0.4, -0.9))
+		"lab_fluids":
+			# Akiskan rafi: ust uste bobinler ve gosterge lambalari.
+			k.add(_box(Vector3(1.0, 1.2, 1.6)), "hull", top + Vector3(0, 0.6, 0))
+			for i in 3:
+				k.add(_torus(0.35, 0.07, 16), "steel", top + Vector3(0.75, 0.3 + i * 0.35, 0), Vector3(0, 0, PI / 2))
+			k.add(_sphere(0.08, 8), "blue", top + Vector3(-0.55, 1.0, 0.5))
+			k.add(_sphere(0.08, 8), "green", top + Vector3(-0.55, 1.0, -0.5))
+		_:
+			# Biyoloji: cam sera kubbesi, icinde yesil isik.
+			k.add(_cyl(1.0, 0.3, 24), "steel", top + Vector3(0, 0.1, 0))
+			k.add(_sphere(0.95, 20, true), "win", top + Vector3(0, 0.25, 0))
+			k.add(_sphere(0.35, 12), "green", top + Vector3(0, 0.45, 0))
+	k.add(_sphere(0.08, 8), "lamp", Vector3(1.4, AXIS + 1.2, 1.4))
+
+
+## Dis platform eklentisi: kafes ustunde guverte ve alana ozgu donanim.
+static func _platform_lab(k: Kit, def_id: String) -> void:
+	k.add(_box(Vector3(4.6, 0.3, 4.6)), "truss", Vector3(0, AXIS - 0.6, 0))
+	k.add(_box(Vector3(4.2, 0.08, 4.2)), "dark", Vector3(0, AXIS - 0.41, 0))
+	k.truss(Vector3(-2.2, AXIS - 0.75, 0), Vector3(2.2, AXIS - 0.75, 0), 0.8, 0.07)
+	k.add(_torus(0.3, 0.07, 12), "blue", Vector3(2.0, AXIS - 0.3, 2.0))
+	var deck := Vector3(0, AXIS - 0.35, 0)
+	match def_id:
+		"lab_power":
+			# Yuksek gerilim: iki direk, aralarinda bobin, kirmizi uyari lambasi.
+			for x in [-1.2, 1.2]:
+				k.add(_cyl(0.12, 2.6, 10), "steel", deck + Vector3(x, 1.3, 0))
+				for i in 3:
+					k.add(_torus(0.28, 0.07, 14), "dish", deck + Vector3(x, 0.7 + i * 0.6, 0))
+			k.add(_cyl(0.5, 1.0, 20), "gold", deck + Vector3(0, 1.8, 0), _HX)
+			k.beam(deck + Vector3(-1.2, 2.6, 0), deck + Vector3(1.2, 2.6, 0), 0.05, "steel")
+			k.add(_sphere(0.1, 8), "red", deck + Vector3(0, 2.8, 0))
+		"lab_propulsion":
+			# Ateşleme tezgahi: kafes cerceve, icinde asili motor.
+			k.truss(deck + Vector3(-1.4, 0, 0), deck + Vector3(-1.4, 2.8, 0), 0.5, 0.06)
+			k.truss(deck + Vector3(1.4, 0, 0), deck + Vector3(1.4, 2.8, 0), 0.5, 0.06)
+			k.beam(deck + Vector3(-1.4, 2.8, 0), deck + Vector3(1.4, 2.8, 0), 0.12, "steel")
+			k.add(_capsule(0.45, 1.2, 14), "silver", deck + Vector3(0, 2.2, 0))
+			k.add(_cyl(0.25, 1.0, 16, 0.6), "bell", deck + Vector3(0, 1.2, 0), Vector3(PI, 0, 0))
+			k.add(_capsule(0.3, 1.0, 12), "gold", deck + Vector3(1.0, 0.4, -1.4), _HX)
+		"observatory":
+			# Teleskop: egik tup, gunes perdesi; yaninda kucuk koruma kubbesi.
+			var b := Basis.from_euler(Vector3(0.45, 0, 0.25))
+			var mid := deck + Vector3(0, 2.0, 0)
+			k.add(_cyl(0.2, 1.2, 10), "steel", deck + Vector3(0, 0.6, 0))
+			k.add(_box(Vector3(0.7, 0.5, 0.7)), "dark", deck + Vector3(0, 1.2, 0))
+			k.add(_cyl(0.5, 2.4, 24), "dish", mid, Vector3.ZERO, b)
+			k.add(_cyl(0.56, 0.3, 24), "dark", mid + b * Vector3(0, 1.25, 0), Vector3.ZERO, b)
+			k.add(_torus(0.52, 0.06, 20), "steel", mid + b * Vector3(0, -0.5, 0), Vector3.ZERO, b)
+			k.add(_sphere(0.8, 18, true), "hull", deck + Vector3(-1.4, 0.0, -1.3))
+			k.add(_box(Vector3(0.9, 0.05, 0.6)), "solar", deck + Vector3(1.4, 0.2, -1.4))
+		_:
+			# Dis deney platformu: orneklerin dizildigi tepsiler ve kapaklar.
+			var mats := ["solar", "gold", "dark", "silver", "orange", "dish"]
+			for i in 6:
+				var x := -1.3 + (i % 3) * 1.3
+				var z := -0.8 + (i / 3) * 1.6
+				k.add(_box(Vector3(1.1, 0.14, 1.3)), "steel", deck + Vector3(x, 0.12, z))
+				k.add(_box(Vector3(0.9, 0.1, 1.1)), mats[i], deck + Vector3(x, 0.24, z))
+			k.beam(deck + Vector3(-2.0, 0.1, 0), deck + Vector3(-2.0, 1.6, 0), 0.08, "steel")
+			k.add(_box(Vector3(0.4, 0.3, 0.4)), "dark", deck + Vector3(-2.0, 1.7, 0))
+			k.add(_sphere(0.07, 8), "green", deck + Vector3(-2.0, 1.95, 0))
 
 
 static func _generic(k: Kit) -> void:

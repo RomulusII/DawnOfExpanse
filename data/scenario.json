@@ -66,6 +66,8 @@
       "fast_dv_extra fazla delta-v ile ve yarim surede."
     ],
     "count": 3,
+    "_extra": "arastirmayla gorunur olabilecek ek aday sayisi (docs/14 kes_survey, kes_range)",
+    "extra": 4,
     "dv_min": [3800, 5000],
     "dv_span": [2000, 3500],
     "period": [5760, 10080],

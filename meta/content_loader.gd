@@ -23,9 +23,11 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	var mod_doc: Variant = _read_json(data_dir + "modules.json")
 	var scen_doc: Variant = _read_json(data_dir + "scenario.json")
 	var ship_doc: Variant = _read_json(data_dir + "ships.json")
+	var sci_doc: Variant = _read_json(data_dir + "science.json")
 	content_hash = _hashing.finish().hex_encode()
-	if res_doc == null or mod_doc == null or scen_doc == null or ship_doc == null:
+	if res_doc == null or mod_doc == null or scen_doc == null or ship_doc == null or sci_doc == null:
 		return db
+	_load_science(db, sci_doc)
 
 	for entry in res_doc.get("resources", []):
 		var r := ContentDb.ResourceDef.new()
@@ -74,6 +76,10 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.requires_module = String(entry.get("requires_module", ""))
 		m.requires_anywhere = String(entry.get("requires_anywhere", ""))
 		m.requires_license = String(entry.get("requires_license", ""))
+		m.requires_research = String(entry.get("requires_research", ""))
+		m.rd_core = bool(entry.get("rd_core", false))
+		for f in entry.get("rd_addon", []):
+			m.rd_addon.append(String(f))
 		if entry.has("sites"):
 			m.sites.clear()
 			for site in entry["sites"]:
@@ -171,6 +177,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	nc.water_permille = _int_pair(nea_doc.get("water_permille", [0, 0]))
 	nc.carbon_permille = _int_pair(nea_doc.get("carbon_permille", [0, 0]))
 	nc.green_div = int(nea_doc.get("green_div", 5))
+	nc.extra = int(nea_doc.get("extra", 0))
 	nc.fast_dv_extra = int(nea_doc.get("fast_dv_extra", 0))
 	nc.home_name = String(nea_doc.get("home_name", s.station_name))
 	db.nea = nc
@@ -194,6 +201,9 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		sh.founds = String(entry.get("founds", ""))
 		sh.requires_anywhere = String(entry.get("requires_anywhere", ""))
 		sh.requires_license = String(entry.get("requires_license", ""))
+		sh.requires_research = String(entry.get("requires_research", ""))
+		for iid in entry.get("instruments", []):
+			sh.instruments.append(String(iid))
 		if sh.id == "":
 			errors.append("ships.json: id'siz kayit")
 			continue
@@ -234,3 +244,71 @@ func _read_json(path: String) -> Variant:
 		errors.append("gecersiz JSON: " + path)
 		return null
 	return parsed
+
+
+## Bilim icerigi (docs/14): dugumler, aletler, enstitu ve puan oranlari.
+func _load_science(db: ContentDb, doc: Dictionary) -> void:
+	var sc := ContentDb.ScienceConfig.new()
+	var tiers: Array[int] = []
+	for c in doc.get("tier_cost", [200, 600, 1500, 4000]):
+		tiers.append(int(c))
+	sc.tier_cost = tiers
+	sc.repeat_growth = int(doc.get("repeat_growth_permille", 1500))
+	var inst: Dictionary = doc.get("institute", {})
+	sc.institute_found = int(inst.get("found_credits", 0))
+	sc.credits_per_point = maxi(int(inst.get("credits_per_point", 10)), 1)
+	for lv in inst.get("levels", []):
+		sc.institute_levels.append({
+			"max_budget": int(lv.get("max_budget", 0)),
+			"upgrade_credits": int(lv.get("upgrade_credits", 0)),
+			"upgrade_ticks": int(lv.get("upgrade_ticks", 0)),
+		})
+	var orbit: Dictionary = doc.get("orbit", {})
+	sc.autonomy_per_hour = int(orbit.get("autonomy_per_hour", 0))
+	sc.crew_per_hour = int(orbit.get("crew_per_hour", 0))
+	sc.addon_bonus = int(orbit.get("addon_bonus_permille", 0))
+	sc.instrument_per_hour = int((doc.get("ship", {}) as Dictionary).get("instrument_per_hour", 0))
+	sc.places = doc.get("places", {})
+	sc.fields = doc.get("fields", {})
+	db.science = sc
+	for entry in doc.get("instruments", []):
+		var i := ContentDb.InstrumentDef.new()
+		i.id = String(entry.get("id", ""))
+		i.name = String(entry.get("name", i.id))
+		i.mass = int(entry.get("mass", 0))
+		i.cost = _int_map(entry.get("cost", {}))
+		if i.id == "":
+			errors.append("science.json: id'siz alet")
+			continue
+		db.instruments[i.id] = i
+		db.instrument_order.append(i.id)
+	for entry in doc.get("nodes", []):
+		var n := ContentDb.ScienceNode.new()
+		n.id = String(entry.get("id", ""))
+		n.name = String(entry.get("name", n.id))
+		n.field = String(entry.get("field", ""))
+		n.kind = String(entry.get("kind", "K"))
+		n.tier = int(entry.get("tier", 1))
+		n.levels = 0 if n.kind == "T" else int(entry.get("levels", 1))
+		n.description = String(entry.get("description", ""))
+		for s in entry.get("stages", []):
+			var st := ContentDb.ScienceStage.new()
+			st.place = String(s.get("place", "D"))
+			st.addon = String(s.get("addon", ""))
+			st.instrument = String(s.get("instrument", ""))
+			st.target_class = String(s.get("class", ""))
+			n.stages.append(st)
+		for r in entry.get("requires", []):
+			n.requires.append({ "node": String(r.get("node", "")), "level": int(r.get("level", 1)) })
+		for e in entry.get("effects", []):
+			var ef := ContentDb.ScienceEffect.new()
+			ef.kind = String(e.get("kind", ""))
+			ef.target = String(e.get("target", "*"))
+			ef.per_level = int(e.get("per_level", 0))
+			ef.target_class = String(e.get("class", ""))
+			n.effects.append(ef)
+		if n.id == "":
+			errors.append("science.json: id'siz dugum")
+			continue
+		db.science_nodes[n.id] = n
+		db.science_order.append(n.id)

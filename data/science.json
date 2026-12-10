@@ -1,0 +1,212 @@
+{
+  "_aciklama": [
+    "Bilim (docs/14). Uc arastirma yeri: D = Dunya enstitusu (kredi -> puan),",
+    "Y = yorunge ARGE cekirdekleri (otonomi + kalici ekip; bitisik eklenti kendi",
+    "alanina bonus), G = arastirma gemisi (hedefte alet basina puan).",
+    "",
+    "Dugum: kind K (bir kez) / A (levels seviye; seviye n bedeli taban x n) /",
+    "T (sonsuz; her seviye bedeli repeat_growth_permille ile buyur). Taban bedel",
+    "kademeden (tier_cost). Her seviye asamalarin hepsinden sirayla gecer",
+    "(stages: D -> Y -> G); her asama tam bedeli ister.",
+    "  stage.addon: Y asamasi icin bir cekirdege bitisik olmasi gereken eklenti.",
+    "  stage.instrument / stage.class: G asamasi icin alet ve aday sinifi.",
+    "  requires: [{ node, level }] on kosullar.",
+    "  effects: [{ kind, target, per_level }] binde (ya da mutlak) seviye basina.",
+    "    solar, battery, radiator, energy(target modul | *), output(target modul),",
+    "    refine_water, robot_rate, robot_complex_rate (mutlak), build_work,",
+    "    maint_interval(target modul | *), crew_supply, crew_wage, ship_crew_wage,",
+    "    ship_fuel, nea_targets (mutlak). class: etkinin gecerli oldugu aday sinifi.",
+    "Kilit acan dugumler modules.json / ships.json requires_research ile baglanir."
+  ],
+  "tier_cost": [200, 600, 1500, 4000],
+  "repeat_growth_permille": 1500,
+  "institute": {
+    "found_credits": 40000,
+    "credits_per_point": 10,
+    "levels": [
+      { "max_budget": 500 },
+      { "max_budget": 1200, "upgrade_credits": 50000, "upgrade_ticks": 1440 },
+      { "max_budget": 2500, "upgrade_credits": 100000, "upgrade_ticks": 2880 }
+    ]
+  },
+  "orbit": { "autonomy_per_hour": 15, "crew_per_hour": 60, "addon_bonus_permille": 500 },
+  "ship": { "instrument_per_hour": 30 },
+  "places": { "D": "Dünya", "Y": "Yörünge", "G": "Gemi" },
+  "fields": {
+    "mal": "Malzeme ve imalat",
+    "kim": "Kimya ve proses",
+    "enj": "Enerji ve güç",
+    "isi": "Isı ve akışkanlar",
+    "itk": "İtki",
+    "kes": "Keşif",
+    "mad": "Madencilik",
+    "yas": "Yaşam bilimleri",
+    "rob": "Robotik ve otonomi"
+  },
+  "instruments": [
+    { "id": "spectrometer", "name": "Spektrometre", "mass": 500000, "cost": { "mech": 1, "elec": 4 } },
+    { "id": "radar", "name": "Radar", "mass": 1000000, "cost": { "mech": 2, "elec": 5 } },
+    { "id": "lander", "name": "İniş aracı", "mass": 3000000, "cost": { "struct": 4, "mech": 4, "elec": 3 } },
+    { "id": "dosimeter", "name": "Dozimetre", "mass": 200000, "cost": { "elec": 2 } }
+  ],
+  "nodes": [
+    {
+      "id": "mal_simulant", "name": "Regolit simülantı", "field": "mal", "kind": "K", "tier": 1,
+      "stages": [{ "place": "D" }],
+      "description": "Asteroit toprağının yerdeki benzeri: kimya ve madencilik deneylerinin kapısı."
+    },
+    {
+      "id": "kim_electro", "name": "Elektrokimya temelleri", "field": "kim", "kind": "A", "tier": 1, "levels": 3,
+      "stages": [{ "place": "D" }],
+      "effects": [{ "kind": "energy", "target": "electrolyzer", "per_level": -50 }],
+      "description": "Elektrot ve zar kimyası: elektroliz aynı suyu daha az enerjiyle ayırır."
+    },
+    {
+      "id": "kim_catalyst", "name": "Katalizör geliştirme", "field": "kim", "kind": "T", "tier": 1,
+      "stages": [{ "place": "D" }],
+      "requires": [{ "node": "kim_electro", "level": 1 }],
+      "effects": [{ "kind": "energy", "target": "propellant_plant", "per_level": -30 }],
+      "description": "Daha iyi katalizörler yakıt tesisinin enerji ihtiyacını düşürür."
+    },
+    {
+      "id": "enj_pv", "name": "Güneş hücresi verimi", "field": "enj", "kind": "T", "tier": 2,
+      "stages": [{ "place": "D" }],
+      "effects": [{ "kind": "solar", "target": "*", "per_level": 40 }],
+      "description": "Rekor hücreler yerde üretilir: her seviye panellerin çıktısını artırır."
+    },
+    {
+      "id": "enj_battery", "name": "Batarya kimyası", "field": "enj", "kind": "A", "tier": 1, "levels": 3,
+      "stages": [{ "place": "D" }],
+      "effects": [{ "kind": "battery", "target": "*", "per_level": 100 }],
+      "description": "Daha yoğun hücreler: gölgede daha uzun dayanılır."
+    },
+    {
+      "id": "isi_heatpump", "name": "Isı pompası", "field": "isi", "kind": "A", "tier": 2, "levels": 3,
+      "stages": [{ "place": "D" }],
+      "effects": [{ "kind": "radiator", "target": "*", "per_level": 80 }],
+      "description": "Atık ısıyı yüksek sıcaklığa pompalamak radyatörün attığı ısıyı artırır."
+    },
+    {
+      "id": "kes_survey", "name": "NEA tarama kapsamı", "field": "kes", "kind": "A", "tier": 1, "levels": 2,
+      "stages": [{ "place": "D" }],
+      "effects": [{ "kind": "nea_targets", "target": "*", "per_level": 1 }],
+      "description": "Yer teleskoplarıyla tarama: haritada yeni bir aday görünür."
+    },
+    {
+      "id": "itk_methane", "name": "Metan motorları", "field": "itk", "kind": "K", "tier": 2,
+      "stages": [{ "place": "D" }],
+      "requires": [{ "node": "mal_simulant", "level": 1 }],
+      "description": "Metan-oksijen motoru ve Sabatier süreci: asteroit karbonu yakıta döner."
+    },
+    {
+      "id": "rob_autonomy", "name": "Gecikmeye dayanıklı otonomi", "field": "rob", "kind": "A", "tier": 2, "levels": 3,
+      "stages": [{ "place": "D" }],
+      "effects": [{ "kind": "robot_complex_rate", "target": "*", "per_level": 1 }],
+      "description": "Robotlar karmaşık işte insan onayını daha az bekler."
+    },
+    {
+      "id": "mal_composite", "name": "Karbon kompozit", "field": "mal", "kind": "K", "tier": 2,
+      "stages": [{ "place": "D" }, { "place": "Y", "addon": "lab_materials" }],
+      "requires": [{ "node": "mal_simulant", "level": 1 }],
+      "description": "Önce yerde reçine ve elyaf, sonra mikroyerçekiminde kürleme: asteroit karbonundan yapı elemanı."
+    },
+    {
+      "id": "yas_eclss", "name": "Kapalı döngü yaşam desteği", "field": "yas", "kind": "A", "tier": 2, "levels": 3,
+      "stages": [{ "place": "D" }, { "place": "Y", "addon": "lab_bio" }],
+      "effects": [{ "kind": "crew_supply", "target": "*", "per_level": -150 }],
+      "description": "Su ve O₂ geri kazanımı: kalıcı ekibin ikmal ihtiyacı düşer."
+    },
+    {
+      "id": "kim_bubble", "name": "Mikroyerçekiminde gaz ayrıştırma", "field": "kim", "kind": "K", "tier": 2,
+      "stages": [{ "place": "Y", "addon": "lab_process" }],
+      "requires": [{ "node": "kim_electro", "level": 1 }],
+      "effects": [{ "kind": "energy", "target": "electrolyzer", "per_level": -150 }],
+      "description": "Kabarcıklar yerçekimsiz yükselmez: elektrotlardan ayırmayı öğrenmek elektrolizi hızlandırır."
+    },
+    {
+      "id": "isi_twophase", "name": "İki fazlı akış ve kaynama", "field": "isi", "kind": "K", "tier": 2,
+      "stages": [{ "place": "Y", "addon": "lab_fluids" }],
+      "effects": [{ "kind": "radiator", "target": "*", "per_level": 150 }],
+      "description": "Yerçekimsiz kaynama: soğutma döngüleri aynı radyatörle daha çok ısı atar."
+    },
+    {
+      "id": "enj_bus", "name": "Güç dağıtımı", "field": "enj", "kind": "A", "tier": 2, "levels": 2,
+      "stages": [{ "place": "Y", "addon": "lab_power" }],
+      "effects": [{ "kind": "energy", "target": "*", "per_level": -50 }],
+      "description": "Yüksek gerilimli bara ve güç elektroniği: her modül daha az güç kaybeder."
+    },
+    {
+      "id": "mal_exposure", "name": "Uzay ortamı maruziyeti", "field": "mal", "kind": "A", "tier": 2, "levels": 3,
+      "stages": [{ "place": "Y", "addon": "exposure_platform" }],
+      "effects": [{ "kind": "maint_interval", "target": "*", "per_level": 100 }],
+      "description": "Atomik oksijen, UV ve radyasyon altında malzeme deneyleri: modüller daha geç yıpranır."
+    },
+    {
+      "id": "enj_pv_rad", "name": "Hücre radyasyon dayanımı", "field": "enj", "kind": "A", "tier": 2, "levels": 2,
+      "stages": [{ "place": "Y", "addon": "exposure_platform" }],
+      "effects": [{ "kind": "solar", "target": "*", "per_level": 30 }],
+      "description": "Gerçek yörüngede bekletilen hücreler: panel çıktısı artar."
+    },
+    {
+      "id": "mal_vacweld", "name": "Vakumda kaynak", "field": "mal", "kind": "K", "tier": 2,
+      "stages": [{ "place": "Y" }],
+      "effects": [{ "kind": "build_work", "target": "*", "per_level": -100 }],
+      "description": "Soğuk kaynaşma ve elektron demeti kaynağı: kurulum daha az iş ister."
+    },
+    {
+      "id": "rob_dexterity", "name": "İnce manipülasyon", "field": "rob", "kind": "A", "tier": 2, "levels": 2,
+      "stages": [{ "place": "Y" }],
+      "effects": [{ "kind": "robot_rate", "target": "*", "per_level": 2 }],
+      "description": "Yörüngede eğitilen robot kolları basit işte hızlanır."
+    },
+    {
+      "id": "itk_engine", "name": "Motor verimi", "field": "itk", "kind": "A", "tier": 2, "levels": 3,
+      "stages": [{ "place": "Y", "addon": "lab_propulsion" }],
+      "effects": [{ "kind": "ship_fuel", "target": "*", "per_level": -50 }],
+      "description": "Vakumda ateşleme testleri: gemiler aynı yolculuğa daha az yakıt yakar."
+    },
+    {
+      "id": "kes_range", "name": "Spektroskopi menzili", "field": "kes", "kind": "A", "tier": 1, "levels": 2,
+      "stages": [{ "place": "Y", "addon": "observatory" }],
+      "effects": [{ "kind": "nea_targets", "target": "*", "per_level": 1 }],
+      "description": "Atmosfersiz gözlem: daha uzak ve sönük adaylar görünür."
+    },
+    {
+      "id": "yas_physio", "name": "Uzun süreli fizyoloji", "field": "yas", "kind": "A", "tier": 2, "levels": 3,
+      "stages": [{ "place": "Y", "addon": "lab_bio" }],
+      "effects": [{ "kind": "crew_wage", "target": "*", "per_level": -100 }],
+      "description": "Kemik kaybı ve radyasyon dozu anlaşılınca rotasyon seyrekleşir: ekip daha ucuza gelir."
+    },
+    {
+      "id": "mad_dig", "name": "Mikroyerçekiminde kazı", "field": "mad", "kind": "K", "tier": 2,
+      "stages": [{ "place": "Y" }, { "place": "G", "instrument": "lander", "class": "C" }],
+      "requires": [{ "node": "mal_simulant", "level": 1 }],
+      "effects": [{ "kind": "energy", "target": "regolith_digger", "per_level": -250 }],
+      "description": "Önce yörüngede toz akışı, sonra gerçek yüzeyde deneme: kazıcı daha az enerji harcar."
+    },
+    {
+      "id": "mad_surface", "name": "Yüzey mekaniği (C-tipi)", "field": "mad", "kind": "K", "tier": 2,
+      "stages": [{ "place": "G", "instrument": "lander", "class": "C" }],
+      "effects": [{ "kind": "output", "target": "regolith_digger", "per_level": 200, "class": "C" }],
+      "description": "Gevşek yığın yüzeyde tutunma ve kazı yöntemi: C-tipi adaylarda kazıcı daha çok toplar."
+    },
+    {
+      "id": "kes_volatiles", "name": "Uçucu madde ölçümü (C-tipi)", "field": "kes", "kind": "K", "tier": 2,
+      "stages": [{ "place": "G", "instrument": "spectrometer", "class": "C" }],
+      "effects": [{ "kind": "refine_water", "target": "refinery", "per_level": 100, "class": "C" }],
+      "description": "Suyun hangi mineralde bağlı olduğu öğrenilir: rafineri C-tipi regolitten daha çok su ayırır."
+    },
+    {
+      "id": "kes_radar", "name": "İç yapı radarı (C-tipi)", "field": "kes", "kind": "K", "tier": 2,
+      "stages": [{ "place": "G", "instrument": "radar", "class": "C" }],
+      "effects": [{ "kind": "maint_interval", "target": "regolith_digger", "per_level": 250, "class": "C" }],
+      "description": "Yığın mı tek kaya mı: kazıcı doğru yerden kazar ve daha geç yıpranır."
+    },
+    {
+      "id": "yas_deep_rad", "name": "Derin uzay radyasyonu", "field": "yas", "kind": "K", "tier": 2,
+      "stages": [{ "place": "G", "instrument": "dosimeter" }],
+      "effects": [{ "kind": "ship_crew_wage", "target": "*", "per_level": -200 }],
+      "description": "Manyetosferin dışındaki doz ölçülür: iş gemisi mürettebatının risk primi düşer."
+    }
+  ]
+}

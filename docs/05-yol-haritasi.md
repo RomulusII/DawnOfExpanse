@@ -131,7 +131,7 @@ görüldüğünde.
 - [ ] **Lojistik ekranı + danışman** (docs/11 adım 2): istasyon kuralları, gemi tahsisi (birden çok üs, hep Şafak üzerinden), sabit manifesto; danışman önerir, oyuncu onaylar.
 - [ ] **Fe-Ni / M-tipi NEA** (docs/11 adım 3): ilk asteroit istasyonundan sonra açılır; manyetik ayırıcı → karbotermal fırın (+ karbon, O₂ yan ürünü) → dökümhane (yapı elemanı) ve makine atölyesi (mekanizma); metal ucuza satılır.
 - [ ] İnsan yolu: yaşam birimi, ECLSS, airlock, sığınak ↔ ARGE hızı. (Bakım ve kurulum kısmı docs/12'ye taşındı; Ar-Ge kısmı bilim ağacıyla.)
-- [ ] **Bilim** (docs/14, plan 2026-12-10): başta lab yok; Dünya enstitüsü (krediyle, bütçe → D puanı), yörünge ARGE çekirdeği + 8 eklenti (ekip → Y puanı), araştırma gemisi + aletler (G puanı); yerlere göre tablı bilim ekranı, lab yokken ağaç gri; ilk 26 düğüm bugünkü sistemlere etki eder. (Teknoloji ağacı ve rakip lisansları sonra; bkz. docs/06, docs/07.)
+- [x] **Bilim** (docs/14, uygulandı 2026-12-10): başta lab yok; Dünya enstitüsü (krediyle, bütçe → D puanı), yörünge ARGE çekirdeği + 8 eklenti (ekip → Y puanı), araştırma gemisi + aletler (G puanı); yerlere göre tablı bilim ekranı, lab yokken ağaç gri; ilk 26 düğüm bugünkü sistemlere etki eder. (Teknoloji ağacı ve rakip lisansları sonra; bkz. docs/06, docs/07.)
 
 ### D. 3. perde — uç oyun
 - [ ] MRE/MSE, sıralı metal çıkarımı.

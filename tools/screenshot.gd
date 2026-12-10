@@ -15,6 +15,8 @@ extends SceneTree
 ## "nea": cekirdek gemisiyle bir asteroit istasyonu kurar, tankeri yola cikarir,
 ## haritada baska bir adayi (takvim seridi) secili gosterir; "gemi" ile tankeri.
 ## "asteroit": ayni dunyada asteroit istasyonuna gecer (kazici, rafineri, silo).
+## "bilim" / "bilim=Y" / "bilim=G": bilim ekranini o sekmede acar. "lab" ile
+## enstitu kurulur, bir cekirdek ve eklenti eklenir, birkac dugum ilerletilir.
 ##
 ## --headless ile CALISMAZ: cizim olmadan yakalanacak bir kare de yoktur.
 ## Sunucuda: xvfb-run -a godot --rendering-driver opengl3 --path . --script ...
@@ -33,6 +35,8 @@ var map := false
 var lock := false
 var nea := false
 var asteroid := false
+var science := ""
+var lab := false
 
 
 func _initialize() -> void:
@@ -50,6 +54,12 @@ func _initialize() -> void:
 	lock = args.has("kilit")
 	nea = args.has("nea")
 	asteroid = args.has("asteroit")
+	lab = args.has("lab")
+	for a in args:
+		if a == "bilim":
+			science = "D"
+		elif a.begins_with("bilim="):
+			science = a.substr(6)
 
 	main = (load("res://game/main.tscn") as PackedScene).instantiate()
 	main.persist = false    # oyuncunun kayitlarini ne okur ne yazar
@@ -103,6 +113,13 @@ func _process(_delta: float) -> bool:
 		main._set_focus(1)
 		main.view.dist = 70.0
 		main.view._update_camera()
+	if frame == 5 and science != "":
+		if lab:
+			_science_world()
+		main._sci_tab = science
+		main._open_science()
+		if lab:
+			main._select_sci("kim_electro" if science == "D" else ("kim_bubble" if science == "Y" else "mad_surface"))
 	if frame == 5 and design:
 		main._enter_design()
 		_draft_some()
@@ -208,3 +225,25 @@ func _nea_world() -> void:
 	for _i in 300:
 		sim.step()
 	main._refresh()
+
+
+## Bilim ekrani icin: enstitu, kuyruk, ARGE cekirdegi ve proses unitesi.
+func _science_world() -> void:
+	var sim: Sim = main.sim
+	sim.credits = 2000000
+	sim.apply_action({ "type": "found_institute" })
+	for nid in ["mal_simulant", "kim_electro", "enj_battery", "kes_survey"]:
+		sim.apply_action({ "type": "queue_research", "node": nid })
+	sim.research["mal_simulant"] = 1
+	sim.research_queue["D"].erase("mal_simulant")
+	for p in [[0, 1, "rd_core"], [0, 2, "lab_process"]]:
+		if sim.place_error(p[0], p[1], p[2]) == Sim.PlaceError.OK:
+			sim.apply_action({ "type": "place", "x": p[0], "y": p[1], "module": p[2] })
+	sim.apply_action({ "type": "commit" })
+	for m in sim.modules:
+		m.state = Sim.ModuleState.IDLE
+	sim.research["kim_electro"] = 1
+	sim._effects_valid = false
+	for nid in ["kim_bubble", "mal_vacweld"]:
+		sim.apply_action({ "type": "queue_research", "node": nid })
+	sim.run_ticks(60 * 5)

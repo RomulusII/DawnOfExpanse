@@ -1,0 +1,391 @@
+extends TestCase
+## Bilim (docs/14): Dunya enstitusu (kredi -> puan), yorunge ARGE cekirdegi
+## ve eklentileri, arastirma gemisi; yer basina kuyruklar, cok asamali
+## dugumler, seviyeler, etkiler, arastirma kilitleri ve kayit.
+
+const LIMIT := 20000
+
+
+func expected_stages() -> Array[String]:
+	return ["icerik", "enstitu", "kuyruk", "seviyeler", "yorunge", "asamalar", "etkiler",
+		"kilitler", "gemi", "kayit"]
+
+
+func run() -> void:
+	var db := ContentLoader.new().load_all()
+	_test_content(db)
+	_test_institute(db)
+	_test_queue(db)
+	_test_levels(db)
+	_test_orbit(db)
+	_test_stages(db)
+	_test_effects(db)
+	_test_locks(db)
+	var sim := _test_ship(db)
+	_test_save(db, sim)
+
+
+# --------------------------------------------------------------- yardimcilar ---
+
+func _hours(sim: Sim, n: int) -> void:
+	for _i in n * Fixed.TICKS_PER_HOUR:
+		sim.step()
+
+
+## Saat basina kadar ilerler (puanlar saat basinda dagitilir).
+func _to_hour(sim: Sim) -> void:
+	sim.step()
+	while sim.tick % Fixed.TICKS_PER_HOUR != 0:
+		sim.step()
+
+
+func _run_until(sim: Sim, cond: Callable) -> void:
+	var guard := 0
+	while not cond.call() and guard < LIMIT:
+		sim.step()
+		guard += 1
+
+
+## Modulu ilk uygun hucreye (near verilirse onun yanina) koyar ve kurulmus
+## sayar: testin konusu insaat degil.
+func _place_built(sim: Sim, def_id: String, near: Sim.StationModule = null) -> Sim.StationModule:
+	var cells: Array = []
+	if near != null:
+		for dir in Fixed.DIRS:
+			cells.append([near.x + Fixed.dir_delta_x(dir), near.y + Fixed.dir_delta_y(dir)])
+	else:
+		for r in range(1, 6):
+			for y in range(-r, r + 1):
+				for x in range(-r, r + 1):
+					cells.append([x, y])
+	for c in cells:
+		if sim.place_error(c[0], c[1], def_id) == Sim.PlaceError.OK:
+			sim.apply_action({ "type": "place", "x": c[0], "y": c[1], "module": def_id })
+			sim.apply_action({ "type": "commit" })
+			var m := sim.module_at(c[0], c[1])
+			m.state = Sim.ModuleState.IDLE
+			return m
+	return null
+
+
+func _rich(db: ContentDb) -> Sim:
+	var sim := Sim.new(db)
+	sim.credits = 10000000
+	return sim
+
+
+# ------------------------------------------------------------------- asamalar ---
+
+func _test_content(db: ContentDb) -> void:
+	gte(db.science_order.size(), 26, "bilim dugumleri eksik")
+	eq(db.instrument_order.size(), 4, "alet sayisi")
+	var n := db.get_science("kim_electro")
+	eq(db.stage_cost(db.get_science("mal_simulant"), 1), 200, "K kademe I bedeli")
+	eq(db.stage_cost(n, 2), 400, "A seviye 2 bedeli taban x 2 degil")
+	var t := db.get_science("enj_pv")
+	eq(db.stage_cost(t, 1), 600, "T kademe II bedeli")
+	eq(db.stage_cost(t, 2), 900, "T ikinci seviye %50 artmadi")
+	eq(db.get_science("mal_composite").places(), ["D", "Y"] as Array[String], "kompozit asamalari")
+	for mid in ["rd_core", "lab_materials", "lab_process", "lab_fluids", "lab_bio", "lab_power",
+			"lab_propulsion", "observatory", "exposure_platform"]:
+		check(db.get_module(mid) != null, "%s tanimli degil" % mid)
+	check(db.get_module("rd_core").rd_core, "ARGE cekirdegi isaretli degil")
+	eq(db.get_module("observatory").rd_addon, ["kes", "mad"] as Array[String], "gozlemevi alanlari")
+	var sim := Sim.new(db)
+	check(sim.module_unlocked("rd_core"), "ARGE cekirdegi baslangicta kilitli")
+	eq(sim.institute_level, 0, "baslangicta enstitu var")
+	eq(sim.research_blocker("mal_simulant"), "no_lab", "laboratuvarsiz dugum arastirilabilir")
+	stage_done("icerik")
+
+
+func _test_institute(db: ContentDb) -> void:
+	var sim := Sim.new(db)
+	sim.credits = db.science.institute_found - 1
+	check(not sim.apply_action({ "type": "found_institute" }), "kredisiz enstitu kuruldu")
+	sim.credits = 1000000
+	check(sim.apply_action({ "type": "found_institute" }), "enstitu kurulamadi")
+	eq(sim.credits, 1000000 - db.science.institute_found, "kurulus bedeli")
+	check(not sim.apply_action({ "type": "found_institute" }), "ikinci enstitu kuruldu")
+	eq(sim.institute_level, 1, "enstitu seviyesi")
+	eq(sim.institute_budget, 500, "kurulusta butce tavanda degil")
+	check(sim.apply_action({ "type": "institute_budget", "budget": 99999 }), "butce ayarlanamadi")
+	eq(sim.institute_budget, 500, "butce tavani asildi")
+	# Kuyruk bosken harcama yok.
+	var before := sim.credits
+	_hours(sim, 2)
+	eq(sim.credits, before, "arastirma yokken butce harcandi")
+	check(sim.apply_action({ "type": "queue_research", "node": "mal_simulant" }), "kuyruga eklenemedi")
+	before = sim.credits
+	_to_hour(sim)
+	eq(sim.credits, before - 500, "saatlik butce odenmedi")
+	eq(sim.research_points("mal_simulant"), 50, "butce/10 puan verilmedi")
+	eq(int(sim.research_rate["D"]), 50, "D hizi")
+	# Kredi yetmezse puan yok.
+	sim.credits = 100
+	_to_hour(sim)
+	eq(sim.research_points("mal_simulant"), 50, "odenmeyen butce puan verdi")
+	check(sim.institute_unpaid, "odenmeyen butce isaretlenmedi")
+	sim.credits = 1000000
+	_hours(sim, 4)
+	eq(sim.research_level("mal_simulant"), 1, "kesif bitmedi")
+	check(not sim.is_queued("mal_simulant"), "biten dugum kuyrukta kaldi")
+	# Yukseltme: bedel ve sure; bitince tavan artar.
+	var nxt := sim.institute_next()
+	check(sim.apply_action({ "type": "upgrade_institute" }), "enstitu yukseltilemedi")
+	check(not sim.apply_action({ "type": "upgrade_institute" }), "yukseltme sirasinda ikinci yukseltme")
+	_hours(sim, int(nxt["upgrade_ticks"]) / Fixed.TICKS_PER_HOUR - 1)
+	eq(sim.institute_level, 1, "yukseltme erken bitti")
+	_hours(sim, 2)
+	eq(sim.institute_level, 2, "yukseltme bitmedi")
+	eq(sim.institute_max_budget(), 1200, "yeni tavan")
+	stage_done("enstitu")
+
+
+func _test_queue(db: ContentDb) -> void:
+	var sim := _rich(db)
+	sim.apply_action({ "type": "found_institute" })
+	check(not sim.apply_action({ "type": "queue_research", "node": "yok" }), "tanimsiz dugum kuyruga girdi")
+	# On kosulu eksik dugum kuyrukta atlanir; puan siradakine gider.
+	sim.apply_action({ "type": "queue_research", "node": "kim_catalyst" })
+	sim.apply_action({ "type": "queue_research", "node": "kim_electro" })
+	eq(sim.research_queue["D"], ["kim_catalyst", "kim_electro"], "kuyruk sirasi")
+	eq(sim.research_blocker("kim_catalyst"), "prereq", "on kosul engeli")
+	_to_hour(sim)
+	eq(sim.research_points("kim_catalyst"), 0, "on kosulu eksik dugum puan aldi")
+	eq(sim.research_points("kim_electro"), 50, "puan siradakine gitmedi")
+	check(sim.apply_action({ "type": "queue_research", "node": "kim_electro", "index": 0 }), "yer degistirilemedi")
+	eq(sim.research_queue["D"], ["kim_electro", "kim_catalyst"], "yer degistirme")
+	check(sim.apply_action({ "type": "unqueue_research", "node": "kim_catalyst" }), "kuyruktan cikarilamadi")
+	eq(sim.research_queue["D"], ["kim_electro"], "cikarma")
+	# Yorunge dugumu yorunge kuyruguna girer.
+	sim.apply_action({ "type": "queue_research", "node": "mal_vacweld" })
+	eq(sim.research_queue["Y"], ["mal_vacweld"], "yorunge kuyrugu")
+	# Artan puan siradaki dugume gecer.
+	var s2 := _rich(db)
+	s2.apply_action({ "type": "found_institute" })
+	s2.research_progress["mal_simulant"] = 190
+	s2.apply_action({ "type": "queue_research", "node": "mal_simulant" })
+	s2.apply_action({ "type": "queue_research", "node": "kes_survey" })
+	_to_hour(s2)
+	eq(s2.research_level("mal_simulant"), 1, "dugum bitmedi")
+	eq(s2.research_points("kes_survey"), 40, "artan puan siradakine gecmedi")
+	stage_done("kuyruk")
+
+
+func _test_levels(db: ContentDb) -> void:
+	var sim := _rich(db)
+	sim.apply_action({ "type": "found_institute" })
+	sim.apply_action({ "type": "queue_research", "node": "kim_electro" })
+	_hours(sim, 4)
+	eq(sim.research_level("kim_electro"), 1, "A seviye 1 bitmedi")
+	check(sim.is_queued("kim_electro"), "A dugumu son seviyeden once kuyruktan cikti")
+	eq(sim.research_cost("kim_electro"), 400, "ikinci seviye bedeli")
+	_hours(sim, 8 + 12)
+	eq(sim.research_level("kim_electro"), 3, "A son seviyeye varmadi")
+	check(sim.research_done("kim_electro"), "A bitmis sayilmadi")
+	check(not sim.apply_action({ "type": "queue_research", "node": "kim_electro" }), "bitmis dugum kuyruga girdi")
+	# T her seviyeden sonra kuyruktan cikar ve sonsuzdur.
+	sim.apply_action({ "type": "queue_research", "node": "kim_catalyst" })
+	_hours(sim, 4)
+	eq(sim.research_level("kim_catalyst"), 1, "T seviye 1 bitmedi")
+	check(not sim.is_queued("kim_catalyst"), "T seviyeden sonra kuyrukta kaldi")
+	check(not sim.research_done("kim_catalyst"), "T bitmis sayildi")
+	check(sim.apply_action({ "type": "queue_research", "node": "kim_catalyst" }), "T yeniden kuyruga girmedi")
+	stage_done("seviyeler")
+
+
+func _test_orbit(db: ContentDb) -> void:
+	var sim := _rich(db)
+	sim.apply_action({ "type": "queue_research", "node": "mal_vacweld" })
+	_to_hour(sim)
+	eq(sim.research_points("mal_vacweld"), 0, "cekirdeksiz yorunge puani")
+	eq(sim.research_blocker("mal_vacweld"), "no_lab", "cekirdeksiz engel")
+	var core := _place_built(sim, "rd_core")
+	check(core != null, "ARGE cekirdegi konamadi")
+	if core == null:
+		return
+	check(sim.has_rd_core(), "kurulu cekirdek sayilmadi")
+	_to_hour(sim)
+	eq(sim.research_points("mal_vacweld"), db.science.autonomy_per_hour, "otonomi puani")
+	# Kalici ekip: kisi basina ek puan.
+	sim.crew = 2
+	sim.crew_supplied = true
+	eq(sim.orbit_points(), db.science.autonomy_per_hour + 2 * db.science.crew_per_hour, "ekip puani")
+	sim.crew = 0
+	# Eklenti: cekirdege bitisikse alanina bonus; uzaksa yok.
+	sim.apply_action({ "type": "queue_research", "node": "kim_bubble", "index": 0 })
+	sim.research["kim_electro"] = 1
+	eq(sim.research_blocker("kim_bubble"), "addon", "eklentisiz engel")
+	var lab := _place_built(sim, "lab_process", core)
+	check(lab != null, "proses unitesi cekirdege bitisik konamadi")
+	check(sim.rd_addon_ready("lab_process"), "bitisik eklenti sayilmadi")
+	check(sim.rd_bonus_fields().has("kim"), "kimya bonusu yok")
+	eq(sim.research_blocker("kim_bubble"), "", "eklentili dugum hala engelli")
+	_to_hour(sim)
+	eq(sim.research_points("kim_bubble"), db.science.autonomy_per_hour * (1000 + db.science.addon_bonus) / 1000,
+		"eklenti bonusu")
+	# Arizali cekirdek puan vermez.
+	core.wear = sim.maint_interval_of("rd_core") * 3
+	check(not sim.has_rd_core(), "arizali cekirdek calisiyor")
+	stage_done("yorunge")
+
+
+func _test_stages(db: ContentDb) -> void:
+	var sim := _rich(db)
+	sim.apply_action({ "type": "found_institute" })
+	sim.research["mal_simulant"] = 1
+	sim.apply_action({ "type": "queue_research", "node": "mal_composite" })
+	eq(sim.research_queue["D"], ["mal_composite"], "ilk asama Dunya'da degil")
+	_hours(sim, 12)
+	eq(sim.research_level("mal_composite"), 0, "iki asamali dugum tek asamada bitti")
+	eq(sim.research_stage_index("mal_composite"), 1, "ikinci asamaya gecmedi")
+	eq(sim.research_queue["D"], [], "biten asama Dunya kuyrugunda kaldi")
+	eq(sim.research_queue["Y"], ["mal_composite"], "yorunge kuyruguna gecmedi")
+	eq(sim.research_blocker("mal_composite"), "no_lab", "yorunge asamasi laboratuvarsiz engellenmedi")
+	var core := _place_built(sim, "rd_core")
+	eq(sim.research_blocker("mal_composite"), "addon", "malzeme laboratuvari istenmedi")
+	_place_built(sim, "lab_materials", core)
+	_hours(sim, 600 / 22 + 2)
+	eq(sim.research_level("mal_composite"), 1, "yorunge asamasi bitmedi")
+	check(sim.module_unlocked("composite_shop") or not sim.has_built_anywhere("refinery"),
+		"arastirma atolyeyi acmadi")
+	stage_done("asamalar")
+
+
+func _test_effects(db: ContentDb) -> void:
+	var sim := _rich(db)
+	eq(sim.effect_pm("solar", "*"), 1000, "arastirmasiz gunes carpani")
+	eq(sim.energy_pm("electrolyzer"), 1000, "arastirmasiz enerji carpani")
+	sim.research["kim_electro"] = 2
+	sim.research["kim_bubble"] = 1
+	sim.research["enj_bus"] = 1
+	sim.research["enj_pv"] = 2
+	sim.research["enj_battery"] = 1
+	sim.research["mal_exposure"] = 1
+	sim.research["yas_eclss"] = 2
+	sim.research["itk_engine"] = 1
+	sim.research["rob_dexterity"] = 1
+	sim.research["kes_survey"] = 2
+	sim._effects_valid = false
+	eq(sim.energy_pm("electrolyzer"), 1000 - 100 - 150 - 50, "elektroliz enerjisi")
+	eq(sim.energy_pm("propellant_plant"), 950, "genel enerji indirimi")
+	eq(sim.effect_pm("solar", "*"), 1080, "gunes carpani")
+	eq(sim.maint_interval_of("solar"), db.get_module("solar").maint_interval * 1100 / 1000, "bakim araligi")
+	eq(sim.effect("robot_rate", "*"), 2, "robot hizi")
+	eq(sim.visible_targets().size(), db.nea.count + 2, "kesif adaylari gostermedi")
+	var bat_before := 0
+	var plain := _rich(db)
+	plain.step()
+	bat_before = plain.battery_capacity
+	sim.step()
+	eq(sim.battery_capacity, bat_before * 1100 / 1000, "batarya kapasitesi")
+	var sd := db.get_ship("tanker")
+	var sh := Sim.Ship.new()
+	sh.def_id = "tanker"
+	eq(sim.ship_fuel_for(sh, 5000), Fixed.div_ceil(sd.fuel_for(5000) * 950, 1000), "motor verimi")
+	# Sinifa ozel etki yalnizca o sinifta.
+	sim.research["kes_volatiles"] = 1
+	sim._effects_valid = false
+	eq(sim.effect("refine_water", "refinery", "C"), 100, "C sinifi etkisi")
+	eq(sim.effect("refine_water", "refinery", ""), 0, "sinif etkisi Safak'a da gecti")
+	stage_done("etkiler")
+
+
+func _test_locks(db: ContentDb) -> void:
+	var sim := _rich(db)
+	sim.ever_built["refinery"] = true
+	check(not sim.module_unlocked("methane_plant"), "arastirmasiz metan unitesi acik")
+	check(not sim.unlock_near("methane_plant"), "on kosulu eksik arastirma yakin sayildi")
+	sim.research["mal_simulant"] = 1
+	check(sim.unlock_near("methane_plant"), "arastirilabilir kilit yakin sayilmadi")
+	sim.research["itk_methane"] = 1
+	check(sim.module_unlocked("methane_plant"), "arastirma metan unitesini acmadi")
+	sim.ever_built["methane_plant"] = true
+	check(sim.ship_unlocked("methane_tanker"), "arastirma metan tankerini acmadi")
+	var s2 := _rich(db)
+	s2.ever_built["methane_plant"] = true
+	check(not s2.ship_unlocked("methane_tanker"), "arastirmasiz metan tankeri acik")
+	stage_done("kilitler")
+
+
+func _test_ship(db: ContentDb) -> Sim:
+	var sim := _rich(db)
+	sim.apply_action({ "type": "buy_license", "license": "shipbuilding" })
+	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
+	sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" })
+	sim.apply_action({ "type": "commit" })
+	sim.module_at(1, 0).state = Sim.ModuleState.IDLE
+	var slip := sim.module_at(2, 0)
+	slip.state = Sim.ModuleState.IDLE
+	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "research_ship",
+		"instruments": ["laser"] }), "tanimsiz aletle gemi baslatildi")
+	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker",
+		"instruments": ["lander"] }), "aletsiz gemiye alet takildi")
+	check(sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "research_ship",
+		"instruments": ["lander", "spectrometer"] }), "arastirma gemisi baslatilamadi")
+	var sh: Sim.Ship = sim.ships[0]
+	eq(sh.instruments, ["lander", "spectrometer"], "aletler")
+	for rid in ["struct", "mech", "elec"]:
+		sim.store[rid] = sim.capacity_of(rid)
+	var elec := sim.amount_of("elec")
+	sim.step()
+	sim.step()
+	eq(sh.state, Sim.ShipState.BUILDING, "insaat baslamadi")
+	var cost := db.ship_cost_with(db.get_ship("research_ship"), sh.instruments)
+	eq(elec - sim.amount_of("elec"), int(cost["elec"]), "alet bedeli faturaya eklenmedi")
+	gte(int(cost["elec"]), int(db.get_ship("research_ship").cost["elec"]) + 7, "alet bedeli")
+	# Aletler kutle ekler: yakit artar.
+	var bare := Sim.Ship.new()
+	bare.def_id = "research_ship"
+	gte(sim.ship_fuel_for(sh, 5000), sim.ship_fuel_for(bare, 5000) + 1, "alet kutlesi yakiti artirmadi")
+	sh.progress = db.get_ship("research_ship").build_work
+	sim.step()
+	eq(sh.state, Sim.ShipState.READY, "gemi bitmedi")
+	var t: ContentDb.NeaTarget = sim.visible_targets()[0]
+	check(not sim.apply_action({ "type": "launch", "ship": sh.id, "target": "nea7" }), "gorunmeyen adaya gidildi")
+	check(sim.apply_action({ "type": "launch", "ship": sh.id, "target": t.id, "fast": true }), "gemi yollanamadi")
+	sh.fuel = db.get_ship("research_ship").fuel_capacity
+	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.TRANSIT)
+	eq(sh.state, Sim.ShipState.TRANSIT, "gemi kalkmadi")
+	_run_until(sim, func() -> bool: return sh.state != Sim.ShipState.TRANSIT)
+	eq(sh.at, -1, "gemi hedefte degil")
+	eq(sh.state, Sim.ShipState.WAITING, "gemi hedefte beklemiyor")
+	eq(sim.research_ships().size(), 1, "hedefteki gemi sayilmadi")
+	# Gemi asamasi: iniş aracli dugum puan alir, spektrometreli kuyrukta yoksa bos.
+	sim.apply_action({ "type": "queue_research", "node": "mad_surface" })
+	sim.apply_action({ "type": "queue_research", "node": "yas_deep_rad" })
+	eq(sim.research_blocker("yas_deep_rad"), "instrument", "dozimetresiz engel")
+	_to_hour(sim)
+	eq(sim.research_points("mad_surface"), db.science.instrument_per_hour, "alet puani")
+	eq(sim.research_points("yas_deep_rad"), 0, "olmayan aletle puan")
+	_hours(sim, 600 / 30)
+	eq(sim.research_level("mad_surface"), 1, "gemi asamasi bitmedi")
+	# Geri cagirma: donus penceresinde kalkar, Safak'a varinca bos kalir.
+	check(sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "geri cagrilamadi")
+	check(not sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "ikinci geri cagirma")
+	_run_until(sim, func() -> bool: return sh.at == 0 and sh.state != Sim.ShipState.TRANSIT)
+	eq(sh.at, 0, "gemi donmedi")
+	eq(sh.target, "", "donen geminin hedefi kalkmadi")
+	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.WAITING)
+	check(sim.apply_action({ "type": "launch", "ship": sh.id, "target": t.id }), "donen gemi yeniden yollanamadi")
+	stage_done("gemi")
+	return sim
+
+
+func _test_save(db: ContentDb, sim: Sim) -> void:
+	sim.apply_action({ "type": "found_institute" })
+	sim.apply_action({ "type": "queue_research", "node": "kim_electro" })
+	_hours(sim, 2)
+	var data: Variant = JSON.parse_string(JSON.stringify(sim.to_dict()))
+	var loaded := Sim.from_dict(db, data)
+	check(loaded != null, "kayit yuklenemedi")
+	if loaded == null:
+		return
+	eq(loaded.fingerprint(), sim.fingerprint(), "yuklenen bilim durumu farkli")
+	eq(loaded.research_level("mad_surface"), 1, "arastirma kayittan donmedi")
+	eq(loaded.ships[0].instruments, sim.ships[0].instruments, "aletler kayittan donmedi")
+	for _i in 300:
+		sim.step()
+		loaded.step()
+	eq(loaded.fingerprint(), sim.fingerprint(), "yuklenen dunya 300 tick sonra ayristi")
+	stage_done("kayit")

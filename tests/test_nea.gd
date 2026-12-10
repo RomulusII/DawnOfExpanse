@@ -29,7 +29,8 @@ func run() -> void:
 
 func _test_targets(db: ContentDb) -> void:
 	var targets := db.nea_targets()
-	eq(targets.size(), db.nea.count, "aday sayisi tutmuyor")
+	eq(targets.size(), db.nea.count + db.nea.extra, "aday sayisi tutmuyor")
+	eq(Sim.new(db).visible_targets().size(), db.nea.count, "arastirmasiz gorunen aday sayisi tutmuyor")
 	var again := ContentLoader.new().load_all().nea_targets()
 	for i in targets.size():
 		var a: ContentDb.NeaTarget = targets[i]
@@ -190,6 +191,10 @@ func _test_b5(db: ContentDb, sim: Sim) -> void:
 	fresh.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
 	eq(fresh.place_error(1, 1, "composite_shop"), Sim.PlaceError.LOCKED,
 		"rafinerisiz dunyada kompozit atolyesi konabildi")
+	# Kompozit ayrica karbon kompozit arastirmasini ister (docs/14).
+	eq(sim.place_error(3, 1, "composite_shop"), Sim.PlaceError.LOCKED,
+		"arastirmasiz kompozit atolyesi konabildi")
+	sim.research["mal_composite"] = 1
 	eq(sim.place_error(3, 1, "composite_shop") == Sim.PlaceError.LOCKED, false,
 		"asteroitteki rafineri Safak'taki atolyeyi acmadi")
 	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": sim.module_at(2, 0).id,
