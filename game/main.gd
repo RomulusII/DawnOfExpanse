@@ -304,6 +304,16 @@ var _builds_show_total := false
 var _builds_open_row := 0                ## eksik listesi acik satirin modul id'si
 ## Arastirma gemisinin kizakta secilen aletleri.
 var _ship_instruments: Array = []
+## Gemi tasarimi penceresi (kizak): model + ek parcalar + aletler.
+var _shipyard: Control
+var _shipyard_title: Label
+var _shipyard_desc: Label
+var _shipyard_rows: VBoxContainer
+var _shipyard_stats: GridContainer
+var _shipyard_build: Button
+var _shipyard_def := ""
+var _shipyard_slip := 0
+var _ship_parts: Dictionary = {}    ## model id -> { parca id -> adet }
 var _strip: Control                  ## secili adayin takvim seridi
 var _strip_target := ""
 var _order_row: Control
@@ -464,6 +474,7 @@ func _build_ui() -> void:
 	_build_builds()
 	_build_info()
 	_build_stalled()
+	_build_shipyard()
 	_build_confirm()    # en ustte: ana menudeki "Yeni oyun" onayi da bunu kullanir
 
 
@@ -2526,7 +2537,7 @@ func _map_contract(acts: Array) -> void:
 			continue
 		var has_crew_ship := false
 		for sh in sim.ships:
-			if content.get_ship(sh.def_id).crew > 0:
+			if sim.ship_def(sh).crew > 0:
 				has_crew_ship = true
 		var line := "\n%s: %d kişilik mürettebat; yanaştığı üssü kurar ve ağır modüllerin bakımını yapar. Kontrat %s ₢, maaş günde %s ₢." % [
 			sd.display_name, sd.crew, _thousands(sd.contract_credits),
@@ -2639,7 +2650,7 @@ func _map_ship(ship_id: int, acts: Array) -> void:
 		_map_title.text = "Gemi"
 		_map_text.text = "Bu gemi artık yok."
 		return
-	var sd := content.get_ship(sh.def_id)
+	var sd := sim.ship_def(sh)
 	_map_title.text = "%s #%d" % [sd.display_name, sh.id]
 	var lines: Array[String] = [_ship_status(sh)]
 	lines.append("yakıt %s / %s (%s) · kargo %s" % [_fmt(sh.fuel, sd.fuel), _fmt(sd.fuel_capacity, sd.fuel),
@@ -2744,7 +2755,7 @@ func _check_windows() -> void:
 		var k := "ship:%d" % sh.id
 		if not _announced.has(k):
 			_announced[k] = true
-			_toast_msg("%s hazır — haritadan görev ver" % content.get_ship(sh.def_id).display_name)
+			_toast_msg("%s hazır — haritadan görev ver" % sim.ship_def(sh).display_name)
 	for o in sim.outposts:
 		var k := "outpost:%d" % o.station_id
 		if not _announced.has(k):
@@ -2885,7 +2896,7 @@ func _slipway_actions(module_id: int) -> void:
 	if sh == null:
 		for sid in content.ship_order:
 			var sd := content.get_ship(sid)
-			var b := _flow_button(sd.short_name, _build_ship.bind(module_id, sid))
+			var b := _flow_button(sd.short_name, _open_shipyard.bind(module_id, sid))
 			b.tooltip_text = "%s\n%s\nfatura: %s · %s inşa" % [
 				sd.display_name, sd.description, _items_text(sd.cost), _work_text(sd.build_work, true)]
 			if not sim.ship_unlocked(sid):
@@ -2901,21 +2912,9 @@ func _slipway_actions(module_id: int) -> void:
 					b.tooltip_text += "\nYörüngede %s araştırmasıyla açılır (Bilim)" % node.name
 				else:
 					b.tooltip_text += "\n%s açılır" % _milestone_text(sd.requires_anywhere)
+			else:
+				b.text += " ▸"    # dokun: gemi tasarimi acilir
 			_inspect_actions.add_child(b)
-			if not sd.instruments.is_empty() and sim.ship_unlocked(sid):
-				# Arastirma gemisi: aletler insada secilir (docs/14 §2.3).
-				var chosen := _chosen_instruments(sd)
-				b.text = "%s (%d alet)" % [sd.short_name, chosen.size()]
-				b.tooltip_text = "%s\n%s\nfatura: %s · %s inşa" % [sd.display_name, sd.description,
-					_items_text(content.ship_cost_with(sd, chosen)), _work_text(sd.build_work, true)]
-				for iid in sd.instruments:
-					var inst := content.get_instrument(iid)
-					var tb := _flow_button("Alet: " + inst.name, _toggle_instrument.bind(module_id, iid))
-					tb.toggle_mode = true
-					tb.set_pressed_no_signal(chosen.has(iid))
-					tb.tooltip_text = "%s: %s kütle · fatura %s" % [inst.name, _fmt(inst.mass, "propellant"),
-						_items_text(inst.cost)]
-					_inspect_actions.add_child(tb)
 		return
 	if sh.state == Sim.ShipState.READY:
 		var go := _flow_button("Görev ver ▸", _show_ship.bind(sh.id))
@@ -2929,7 +2928,11 @@ func _build_ship(slipway_id: int, ship_def: String) -> void:
 	var sd := content.get_ship(ship_def)
 	if not sd.instruments.is_empty():
 		action["instruments"] = _chosen_instruments(sd)
+	var parts: Dictionary = _ship_parts.get(ship_def, {})
+	if not parts.is_empty():
+		action["parts"] = parts.duplicate()
 	if _do(action):
+		_close_shipyard()
 		_toast_msg("%s kızakta — malzeme depoya gelince inşa başlar" % content.get_ship(ship_def).short_name)
 	else:
 		_toast_msg("Gemi inşası başlatılamadı")
@@ -2940,7 +2943,7 @@ func _cancel_ship(ship_id: int) -> void:
 	if sh == null:
 		return
 	_ask("Gemi sökülsün mü?",
-		"%s kızaktan kaldırılır. Ödenmiş malzeme depoya tam olarak geri döner." % content.get_ship(sh.def_id).display_name,
+		"%s kızaktan kaldırılır. Ödenmiş malzeme depoya tam olarak geri döner." % sim.ship_def(sh).display_name,
 		"Sök", func() -> void:
 			_do({ "type": "cancel_ship", "ship": ship_id })
 			_map_key = "")
@@ -2961,7 +2964,7 @@ func _goto_station(id: int) -> void:
 
 func _ready_core_ship() -> Sim.Ship:
 	for sh in sim.ships:
-		if sh.state == Sim.ShipState.READY and content.get_ship(sh.def_id).founds != "":
+		if sh.state == Sim.ShipState.READY and sim.ship_def(sh).founds != "":
 			return sh
 	return null
 
@@ -3059,7 +3062,7 @@ func _set_map_actions(acts: Array) -> void:
 
 ## Gemi dugumu: istasyondaysa onun yaninda, yoldaysa hattin uzerinde.
 func _ship_node(sh: Sim.Ship, slots: Dictionary) -> Dictionary:
-	var sd := content.get_ship(sh.def_id)
+	var sd := sim.ship_def(sh)
 	var n := { "label": "%s #%d" % [sd.short_name, sh.id], "sub": "", "state": "open", "kind": "ship" }
 	if sh.state == Sim.ShipState.TRANSIT:
 		n["at"] = sh.target if sh.from_station < 0 else _station_node(sh.from_station)
@@ -3091,11 +3094,11 @@ func _dest_name(sh: Sim.Ship) -> String:
 
 ## Geminin tek satirlik durumu (denetci ve harita).
 func _ship_status(sh: Sim.Ship) -> String:
-	var sd := content.get_ship(sh.def_id)
+	var sd := sim.ship_def(sh)
 	match sh.state:
 		Sim.ShipState.AWAITING:
 			return "%s: malzeme bekliyor (%s)" % [sd.short_name,
-				_items_text(content.ship_cost_with(sd, sh.instruments))]
+				_items_text(sd.cost)]
 		Sim.ShipState.BUILDING:
 			return "%s: inşa %%%d · %s" % [sd.short_name, _pct(sh.progress, sd.build_work),
 				_eta_text(sd.build_work - sh.progress, true)]
@@ -3123,7 +3126,7 @@ func _ship_status(sh: Sim.Ship) -> String:
 
 
 func _ship_stall_text(sh: Sim.Ship) -> String:
-	var sd := content.get_ship(sh.def_id)
+	var sd := sim.ship_def(sh)
 	match sh.stall:
 		Sim.ShipStall.NO_ROUTE:
 			return "rota yok"
@@ -3154,7 +3157,7 @@ func _route_text(sh: Sim.Ship) -> String:
 
 
 func _cargo_text(sh: Sim.Ship) -> String:
-	var sd := content.get_ship(sh.def_id)
+	var sd := sim.ship_def(sh)
 	return "%s (%d/%d)" % [_items_text(sh.cargo), content.order_payload(sh.cargo), sd.cargo_capacity]
 
 
@@ -4339,12 +4342,168 @@ func _chosen_instruments(sd: ContentDb.ShipDef) -> Array:
 	return out
 
 
-func _toggle_instrument(module_id: int, iid: String) -> void:
+func _toggle_instrument(iid: String) -> void:
 	if _ship_instruments.has(iid):
 		_ship_instruments.erase(iid)
 	else:
 		_ship_instruments.append(iid)
-	_open_inspector(module_id)
+	_refresh_shipyard()
+
+
+# ------------------------------------------------------------ gemi tasarimi ---
+# Kizakta bir modele dokununca acilir: ek yakit tanki, kargo bolmesi ve motor
+# istenildigi kadar eklenir; aletli gemide aletler secilir. Altta tasarimin
+# faturasi, kutlesi, menzili ve motor siniri canli guncellenir.
+
+func _build_shipyard() -> void:
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.55)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	shade.visible = false
+	_ui.add_child(shade)
+	_shipyard = shade
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.add_child(center)
+	var panel := _panel()
+	panel.custom_minimum_size = Vector2(760, 0)
+	_fit_panels.append([panel, 760, 32])
+	center.add_child(panel)
+	var outer := _vbox(12)
+	panel.add_child(_margin(outer, 28, 24))
+	_shipyard_title = _label(FONT_TITLE)
+	_shipyard_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	outer.add_child(_shipyard_title)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 900)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_fit_scrolls.append([scroll, 900, 560])
+	outer.add_child(scroll)
+	var box := _vbox(12)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(box)
+	_shipyard_desc = _label(FONT_SMALL, C_DIM)
+	_shipyard_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_shipyard_desc)
+	_shipyard_rows = _vbox(10)
+	box.add_child(_shipyard_rows)
+	_shipyard_stats = GridContainer.new()
+	_shipyard_stats.columns = 2
+	_shipyard_stats.add_theme_constant_override("h_separation", 16)
+	_shipyard_stats.add_theme_constant_override("v_separation", 4)
+	box.add_child(_shipyard_stats)
+	var row := _grid_row(2, 2)
+	outer.add_child(row)
+	_shipyard_build = _button("İnşa et", func() -> void: _build_ship(_shipyard_slip, _shipyard_def))
+	_shipyard_build.theme_type_variation = "PrimaryButton"
+	row.add_child(_shipyard_build)
+	row.add_child(_button("Kapat ×", _close_shipyard))
+
+
+func _open_shipyard(slipway_id: int, def_id: String) -> void:
+	_shipyard_slip = slipway_id
+	_shipyard_def = def_id
+	_shipyard.visible = true
+	_refresh_shipyard()
+
+
+func _close_shipyard() -> void:
+	if _shipyard != null:
+		_shipyard.visible = false
+
+
+func _ship_part_add(pid: String, step: int) -> void:
+	var parts: Dictionary = _ship_parts.get(_shipyard_def, {})
+	var p := content.get_ship_part(pid)
+	var n := clampi(int(parts.get(pid, 0)) + step, 0, p.max_count)
+	if n == 0:
+		parts.erase(pid)
+	else:
+		parts[pid] = n
+	_ship_parts[_shipyard_def] = parts
+	_refresh_shipyard()
+
+
+## Tasarimin turetilmis tanimi (secili aletler + parcalar).
+func _shipyard_variant() -> ContentDb.ShipDef:
+	var sd := content.get_ship(_shipyard_def)
+	return content.ship_variant(_shipyard_def, _chosen_instruments(sd), _ship_parts.get(_shipyard_def, {}))
+
+
+func _refresh_shipyard() -> void:
+	if _shipyard == null or not _shipyard.visible:
+		return
+	var sd := content.get_ship(_shipyard_def)
+	var v := _shipyard_variant()
+	_shipyard_title.text = "Gemi tasarımı · " + sd.short_name
+	_shipyard_desc.text = sd.description
+	for c in _shipyard_rows.get_children():
+		c.queue_free()
+	var parts: Dictionary = _ship_parts.get(_shipyard_def, {})
+	for pid in content.ship_part_order:
+		var p := content.get_ship_part(pid)
+		var n := int(parts.get(pid, 0))
+		# Ustte ad ve etkisi tam genislikte; altinda bedel ve − adet + .
+		var cell := _vbox(4)
+		var txt := _label(FONT_SMALL)
+		txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		txt.text = "%s — %s" % [p.name, p.description]
+		cell.add_child(txt)
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 10)
+		cell.add_child(line)
+		var bill := _label(FONT_SMALL, C_DIM)
+		bill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		bill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		bill.text = "adet başı " + _items_text(p.cost)
+		line.add_child(bill)
+		var minus := _button("−", _ship_part_add.bind(pid, -1), Vector2(TOUCH_HEIGHT, TOUCH_HEIGHT - 12))
+		minus.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		minus.disabled = n <= 0
+		line.add_child(minus)
+		var count := _label(FONT_BASE)
+		count.text = str(n)
+		count.custom_minimum_size = Vector2(48, 0)
+		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		line.add_child(count)
+		var plus := _button("+", _ship_part_add.bind(pid, 1), Vector2(TOUCH_HEIGHT, TOUCH_HEIGHT - 12))
+		plus.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		plus.disabled = n >= p.max_count
+		line.add_child(plus)
+		_shipyard_rows.add_child(cell)
+	if not sd.instruments.is_empty():
+		# Arastirma gemisi: aletler insada secilir (docs/14 §2.3).
+		var chosen := _chosen_instruments(sd)
+		for iid in sd.instruments:
+			var inst := content.get_instrument(iid)
+			var tb := _button("Alet: %s · %s" % [inst.name, _items_text(inst.cost)], _toggle_instrument.bind(iid))
+			tb.toggle_mode = true
+			tb.set_pressed_no_signal(chosen.has(iid))
+			tb.clip_text = false
+			tb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_shipyard_rows.add_child(tb)
+	var per_kms := sim.def_fuel_for(v, 1000)
+	var reach := 0.0 if per_kms <= 0 else float(v.fuel_capacity) / per_kms
+	var text := Color(0.91, 0.93, 0.96)
+	var rows: Array = [
+		[["Fatura", _items_text(v.cost)], text],
+		[["İnşa", _work_text(v.build_work, true)], text],
+		[["Kütle", "kuru %.1f t · dolu %.1f t" % [v.mass / 1e6, v.full_mass() / 1e6]], text],
+		[["Motor sınırı", "%.1f t · %s" % [v.thrust_mass / 1e6,
+			"yeterli" if v.thrust_ok() else "YETMİYOR — ek motor ekle"]], C_OK if v.thrust_ok() else C_WARN],
+		[["Yakıt", "%s · 1 km/s için %s · tam depoyla ~%.1f km/s" % [_fmt(v.fuel_capacity, v.fuel),
+			_fmt(per_kms, v.fuel), reach]], text],
+		[["Kargo", "%d birim" % v.cargo_capacity], text],
+	]
+	if v.crew > 0:
+		rows.append([["Mürettebat", "%d kişi" % v.crew], text])
+	_set_table(_shipyard_stats, rows, 1)
+	_shipyard_build.disabled = not v.thrust_ok()
+	_shipyard_build.text = "İnşa et" if v.thrust_ok() else "Motor az"
 
 
 # ------------------------------------------------------------ insaat sirasi ---

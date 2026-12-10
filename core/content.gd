@@ -225,10 +225,41 @@ class ShipDef extends RefCounted:
 	var requires_research: String = ""
 	## Insada secilebilen aletler (arastirma gemisi, docs/14 §2.3).
 	var instruments: Array[String] = []
+	## Turetilmis tasarim (ship_variant): modelin kendi kuru kutlesi, motorlarin
+	## tasiyabildigi en buyuk dolu kutle ve eklenen parcalar.
+	var base_mass: int = 0
+	var thrust_mass: int = 0
+	var parts: Dictionary = {}
 
-	## Verilen delta-v (m/s) icin gereken yakit.
+	## Verilen delta-v (m/s) icin gereken yakit. Agir tasarim (aletler, ek
+	## parcalar) kutlesi oraninda daha cok yakar.
 	func fuel_for(dv: int) -> int:
-		return Fixed.div_ceil(fuel_per_kms * dv, 1000)
+		var f := Fixed.div_ceil(fuel_per_kms * dv, 1000)
+		if base_mass > 0 and base_mass != mass:
+			f = f * mass / base_mass
+		return f
+
+	## Yakit ve kargo dolu kutle (kargo payload birimi ~1 kg sayilir).
+	func full_mass() -> int:
+		return mass + fuel_capacity + cargo_capacity * 1000
+
+	## Motorlar dolu tasarimi kaldirabiliyor mu?
+	func thrust_ok() -> bool:
+		return full_mass() <= thrust_mass
+
+
+## Gemi tasariminda eklenebilen parca (docs/12 gemi tasarimi).
+class ShipPart extends RefCounted:
+	var id: String
+	var name: String
+	var description: String = ""
+	var mass: int = 0
+	var cost: Dictionary = {}
+	var build_work: int = 0
+	var fuel_capacity: int = 0
+	var cargo_capacity: int = 0
+	var thrust_mass: int = 0
+	var max_count: int = 8
 
 ## Asteroit aday araliklari (scenario.json "nea").
 class NeaConfig extends RefCounted:
@@ -444,6 +475,9 @@ var block_order: Array[String] = []
 var scenario: Scenario = Scenario.new()
 var ships: Dictionary = {}           ## id -> ShipDef
 var ship_order: Array[String] = []
+var ship_parts: Dictionary = {}      ## id -> ShipPart
+var ship_part_order: Array[String] = []
+var _variants: Dictionary = {}       ## turetilmis veri: tasarim anahtari -> ShipDef
 var nea: NeaConfig = NeaConfig.new()
 var _nea_targets: Array = []
 var licenses: Dictionary = {}        ## id -> LicenseDef
@@ -459,6 +493,64 @@ var anomaly_order: Array[String] = []
 
 func get_ship(id: String) -> ShipDef:
 	return ships.get(id, null)
+
+
+func get_ship_part(id: String) -> ShipPart:
+	return ship_parts.get(id, null)
+
+
+## Modelin motorlarinin kaldirabildigi dolu kutle: tum aletleriyle dolu
+## model + %10 pay. Ek parca bu payi yer; asinca ek motor gerekir.
+func base_thrust_mass(sd: ShipDef) -> int:
+	var m := sd.mass + sd.fuel_capacity + sd.cargo_capacity * 1000
+	for iid in sd.instruments:
+		var i := get_instrument(iid)
+		if i != null:
+			m += i.mass
+	return m * 11 / 10
+
+
+## Modelin bu aletler ve ek parcalarla tasarimi (turetilmis, onbellekte).
+## Bedel, kutle, is, yakit ve kargo kapasitesi, itki siniri buradan okunur.
+func ship_variant(def_id: String, inst: Array, parts: Dictionary) -> ShipDef:
+	var key := "%s|%s|%s" % [def_id, ",".join(inst), _parts_key(parts)]
+	if _variants.has(key):
+		return _variants[key]
+	var sd := get_ship(def_id)
+	if sd == null:
+		return null
+	var v := ShipDef.new()
+	for prop in ["id", "display_name", "short_name", "description", "build_work", "mass", "drag_area",
+			"crew", "contract_credits", "fuel", "fuel_capacity", "fuel_per_kms", "cargo_capacity",
+			"founds", "requires_anywhere", "requires_license", "requires_research", "instruments"]:
+		v.set(prop, sd.get(prop))
+	v.cost = ship_cost_with(sd, inst)
+	v.mass = ship_mass_with(sd, inst)
+	v.base_mass = sd.mass
+	v.thrust_mass = base_thrust_mass(sd)
+	for pid in ship_part_order:
+		var n := int(parts.get(pid, 0))
+		if n <= 0:
+			continue
+		var p: ShipPart = ship_parts[pid]
+		v.parts[pid] = n
+		v.mass += p.mass * n
+		v.build_work += p.build_work * n
+		v.fuel_capacity += p.fuel_capacity * n
+		v.cargo_capacity += p.cargo_capacity * n
+		v.thrust_mass += p.thrust_mass * n
+		for rid in p.cost.keys():
+			v.cost[rid] = int(v.cost.get(rid, 0)) + int(p.cost[rid]) * n
+	_variants[key] = v
+	return v
+
+
+func _parts_key(parts: Dictionary) -> String:
+	var bits: Array[String] = []
+	for pid in ship_part_order:
+		if int(parts.get(pid, 0)) > 0:
+			bits.append("%s%d" % [pid, int(parts[pid])])
+	return ",".join(bits)
 
 
 func get_license(id: String) -> LicenseDef:

@@ -235,6 +235,23 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 			continue
 		db.ships[sh.id] = sh
 		db.ship_order.append(sh.id)
+	for entry in ship_doc.get("parts", []):
+		var p := ContentDb.ShipPart.new()
+		p.id = String(entry.get("id", ""))
+		p.name = String(entry.get("name", p.id))
+		p.description = String(entry.get("description", ""))
+		p.mass = int(entry.get("mass", 0))
+		p.cost = _int_map(entry.get("cost", {}))
+		p.build_work = int(entry.get("build_work", 0))
+		p.fuel_capacity = int(entry.get("fuel_capacity", 0))
+		p.cargo_capacity = int(entry.get("cargo_capacity", 0))
+		p.thrust_mass = int(entry.get("thrust_mass", 0))
+		p.max_count = int(entry.get("max_count", 8))
+		if p.id == "":
+			errors.append("ships.json: id'siz parca")
+			continue
+		db.ship_parts[p.id] = p
+		db.ship_part_order.append(p.id)
 
 	errors.append_array(db.validate())
 	return db

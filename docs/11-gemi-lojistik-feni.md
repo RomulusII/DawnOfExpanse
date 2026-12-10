@@ -24,7 +24,27 @@
 | F10 | Rotalar | Gemiler **hep Şafak üzerinden** uçar; asteroitler arası doğrudan hat yok. Birden çok üsse tahsisli gemi Şafak → A → Şafak → B → … döner. |
 | F11 | Teslim | **Üç adımda**, her biri test edilip yayınlanır: (1) gemi tasarımcısı, (2) lojistik ekranı + danışman, (3) M-tipi adaylar ve Fe-Ni süreçleri. Bu üç adımdan **önce** işgücü ve bakım gelir (docs/12 W8); tasarımcıya yaşam bölmesi parçası eklenir. |
 
-## 2. Adım 1 — Gemi tasarımcısı (ilk taslak)
+## 2. Adım 1 — Gemi tasarımcısı
+
+### 2.0 Uygulanan ilk sürüm: liste tasarımı (2026-12-10)
+
+Izgara ve kargo sınıfları (aşağıdaki taslak) henüz yok. Bugünkü sürüm:
+
+- Kızakta bir modele dokununca **Gemi tasarımı** penceresi açılır. Model (Tanker,
+  İş Gemisi…) gemi rolünü belirler; üstüne `ships.json` → `parts` parçaları − / + ile
+  eklenir (her biri en çok 8). Aletli gemide aletler de burada seçilir.
+- Parçalar: **Ek yakıt tankı** (+500 kg yakıt, 0,6 t), **Kargo bölmesi** (+1000 birim,
+  1 t), **Ek motor** (motor sınırı +10 t, 0,8 t). Her parça faturaya, işe ve kütleye eklenir.
+- Yakıt kütleyle orantılı yanar (`ShipDef.fuel_for`): ağır tasarım daha çok yakar.
+- **Motor sınırı:** modelin motorları, tüm aletleriyle dolu modelin %110'unu
+  kaldırır. Dolu kütle (kuru + yakıt + kargo) bunu aşarsa tasarım onaylanmaz
+  ("Motor az"); ek motor gerekir. Sim de reddeder (`build_ship` → `parts`).
+- Pencerenin altında fatura, inşa işi, kuru/dolu kütle, motor sınırı, yakıt
+  (1 km/s başına ve tam depoyla Δv) ve kargo canlı güncellenir.
+- Gemi `parts` taşır (kayıtta); bütün kurallar `Sim.ship_def(sh)` türetilmiş
+  tanımını okur (`ContentDb.ship_variant`).
+
+Aşağısı sonraki adımların taslağıdır.
 
 Sayılar ve parça listesi uygularken netleşir; denge `tools/` ölçümüyle ayarlanır.
 

@@ -16,7 +16,8 @@ extends SceneTree
 ## tek gemi ustten son yaklasmada. Kamera doka yakin ve yandan bakar.
 ## "nea": cekirdek gemisiyle bir asteroit istasyonu kurar, tankeri yola cikarir,
 ## haritada baska bir adayi (takvim seridi) secili gosterir; "gemi" ile tankeri,
-## "feni" ile Spektroskopi II acilip ilk M-tipi aday.
+## "feni" ile Spektroskopi II acilip ilk M-tipi aday; "tersane" ile tanker
+## gemi tasarimi penceresi.
 ## "asteroit": ayni dunyada asteroit istasyonuna gecer (kazici, rafineri, silo).
 ## "bilim" / "bilim=Y" / "bilim=G": bilim ekranini o sekmede acar. "lab" ile
 ## enstitu kurulur, bir cekirdek ve eklenti eklenir, birkac dugum ilerletilir.
@@ -136,6 +137,16 @@ func _process(_delta: float) -> bool:
 		main._open_map()
 		if OS.get_cmdline_user_args().has("gemi"):
 			main._on_map_node("ship:%d" % main.sim.ships[main.sim.ships.size() - 1].id)
+		elif OS.get_cmdline_user_args().has("tersane"):
+			# Gemi tasarimi: tanker, iki ek tank ve bir kargo bolmesi (motor yetmez).
+			main._close_map()
+			main._open_shipyard(main.sim.module_at(2, 0).id, "tanker")
+			main._ship_part_add("fuel_tank", 1)
+			main._ship_part_add("fuel_tank", 1)
+			main._ship_part_add("cargo_bay", 1)
+			if OS.get_cmdline_user_args().has("alt"):
+				var sc := main._shipyard_stats.get_parent().get_parent() as ScrollContainer
+				main.get_tree().create_timer(0.3).timeout.connect(func() -> void: sc.scroll_vertical = 5000)
 		elif OS.get_cmdline_user_args().has("feni"):
 			# Spektroskopi II: M-tipi adaylar haritada; ilkini sec.
 			main.sim.research["kes_spec_feni"] = 1

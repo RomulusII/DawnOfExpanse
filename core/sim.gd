@@ -138,6 +138,8 @@ class Ship extends RefCounted:
 	var berth: int = 0            ## yanastigi iskele modulu
 	## Arastirma gemisinin aletleri (docs/14 §2.3); insada secilir.
 	var instruments: Array = []
+	## Gemi tasarimi: modele eklenen parcalar (parca id -> adet).
+	var parts: Dictionary = {}
 	## Arastirma gemisi hedefte: geri cagrildi mi (donus penceresinde kalkar).
 	var recall: bool = false
 
@@ -411,7 +413,7 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_recall_ship(int(action.get("ship", 0)))
 		"build_ship":
 			ok = _do_build_ship(int(action.get("at", 0)), int(action.get("slipway", 0)), action.get("instruments", []),
-				String(action.get("ship", "")))
+				String(action.get("ship", "")), action.get("parts", {}))
 		"cancel_ship":
 			ok = _do_cancel_ship(int(action.get("ship", 0)))
 		"launch":
@@ -1038,7 +1040,7 @@ func research_ships() -> Array:
 
 
 func is_research_ship(sh: Ship) -> bool:
-	return not content.get_ship(sh.def_id).instruments.is_empty()
+	return not ship_def(sh).instruments.is_empty()
 
 
 func institute_max_budget() -> int:
@@ -1502,7 +1504,8 @@ func stuck_order() -> Order:
 
 ## Kizakta gemi insasi baslatir (docs/10 §2.4). Fatura kizagin istasyonunun
 ## deposundan, malzeme tamamlaninca odenir; kizak basina bir gemi.
-func _do_build_ship(at: int, slipway_id: int, raw_inst: Variant, def_id: String) -> bool:
+func _do_build_ship(at: int, slipway_id: int, raw_inst: Variant, def_id: String,
+		raw_parts: Variant = {}) -> bool:
 	var sd := content.get_ship(def_id)
 	var st := get_station(at)
 	if _world != null or sd == null or st == null:
@@ -1522,8 +1525,21 @@ func _do_build_ship(at: int, slipway_id: int, raw_inst: Variant, def_id: String)
 			if not inst.has(String(iid)):
 				inst.append(String(iid))
 	inst.sort()
+	# Gemi tasarimi: ek parcalar; motorlar dolu tasarimi kaldirmali.
+	var parts := {}
+	if raw_parts is Dictionary:
+		for pid in (raw_parts as Dictionary).keys():
+			var part := content.get_ship_part(String(pid))
+			var n := int(raw_parts[pid])
+			if part == null or n < 0 or n > part.max_count:
+				return false
+			if n > 0:
+				parts[String(pid)] = n
+	if not content.ship_variant(def_id, inst, parts).thrust_ok():
+		return false
 	var sh := Ship.new()
 	sh.instruments = inst
+	sh.parts = parts
 	sh.id = _next_ship_id
 	_next_ship_id += 1
 	sh.def_id = def_id
@@ -1541,7 +1557,7 @@ func _do_cancel_ship(ship_id: int) -> bool:
 		return false
 	if sh.state != ShipState.AWAITING:
 		var st := get_station(sh.at)
-		var cost := content.ship_cost_with(content.get_ship(sh.def_id), sh.instruments)
+		var cost := ship_def(sh).cost
 		for rid in cost.keys():
 			st.store[rid] = st.amount_of(rid) + int(cost[rid])
 	ships.erase(sh)
@@ -1558,7 +1574,7 @@ func _do_launch(ship_id: int, target_id: String, raw_deliver: Variant, fast: boo
 		return _launch_research(sh, target_id, fast)
 	if sh.state != ShipState.READY:
 		return false
-	if content.get_ship(sh.def_id).founds == "":
+	if ship_def(sh).founds == "":
 		return false
 	if content.get_target(target_id) == null or outpost_at(target_id) != null \
 			or ship_heading_to(target_id) != null:
@@ -1593,7 +1609,7 @@ func _do_set_route(ship_id: int, route: int, raw_deliver: Variant, raw_bring: Va
 	var sh := get_ship(ship_id)
 	if _world != null or sh == null or sh.state < ShipState.READY:
 		return false
-	if content.get_ship(sh.def_id).founds != "":
+	if ship_def(sh).founds != "":
 		return false
 	if route != 0 and (route < 0 or get_station(route) == null):
 		return false
@@ -1629,7 +1645,7 @@ func _do_contract_ship(def_id: String) -> bool:
 	if _world != null or sd == null or sd.contract_credits <= 0 or sd.contract_credits > spendable():
 		return false
 	for other in ships:
-		if content.get_ship(other.def_id).crew > 0:
+		if ship_def(other).crew > 0:
 			return false
 	credits -= sd.contract_credits
 	_book("contract", -sd.contract_credits)
@@ -1652,7 +1668,7 @@ func _do_contract_ship(def_id: String) -> bool:
 ## yalnizca Safak'tayken ve kargosu bosken. Bedel iade edilmez.
 func _do_dismiss_ship(ship_id: int) -> bool:
 	var sh := get_ship(ship_id)
-	if _world != null or sh == null or content.get_ship(sh.def_id).crew <= 0:
+	if _world != null or sh == null or ship_def(sh).crew <= 0:
 		return false
 	if sh.at != 0 or sh.slipway != 0 or sh.state == ShipState.TRANSIT or not sh.cargo.is_empty():
 		return false
@@ -1767,9 +1783,9 @@ func _step_ships() -> void:
 
 func _ship_build(sh: Ship) -> void:
 	var st := get_station(sh.at)
-	var sd := content.get_ship(sh.def_id)
+	var sd := ship_def(sh)
 	if sh.state == ShipState.AWAITING:
-		var cost := content.ship_cost_with(sd, sh.instruments)
+		var cost := sd.cost
 		for rid in cost.keys():
 			if st.amount_of(rid) < int(cost[rid]):
 				return
@@ -1784,7 +1800,7 @@ func _ship_build(sh: Ship) -> void:
 ## Geminin siradaki hedefi: istasyon id'si; -1 = yeni istasyon (cekirdek
 ## gemisi); -2 = rota yok.
 func ship_dest(sh: Ship) -> int:
-	var sd := content.get_ship(sh.def_id)
+	var sd := ship_def(sh)
 	if not sd.instruments.is_empty():
 		# Arastirma gemisi: -1 = hedef aday, 0 = eve donus.
 		if sh.at < 0:
@@ -1807,7 +1823,7 @@ func ship_dest(sh: Ship) -> int:
 
 ## Bacagin takvimi: asteroit ucunun adayi.
 func ship_leg_target(sh: Ship) -> ContentDb.NeaTarget:
-	if content.get_ship(sh.def_id).founds != "" or is_research_ship(sh):
+	if ship_def(sh).founds != "" or is_research_ship(sh):
 		return content.get_target(sh.target)
 	var dest := ship_dest(sh)
 	if dest == -2:
@@ -1820,7 +1836,7 @@ func ship_leg_target(sh: Ship) -> ContentDb.NeaTarget:
 ## bacak (tanker icin gidis-donus; asteroitte yakit uretimi olmayabilir).
 func ship_reserve(sh: Ship) -> int:
 	var t := ship_leg_target(sh)
-	var sd := content.get_ship(sh.def_id)
+	var sd := ship_def(sh)
 	if t == null:
 		return 0
 	var dv := t.fast_dv_at(ship_leg_tick(sh)) if (sh.fast or sh.hurry) else \
@@ -1850,9 +1866,7 @@ func ship_leg_fuel(sh: Ship, fast: bool) -> int:
 
 ## Geminin bu delta-v icin yakiti: aletlerin kutlesi ve motor verimi dahil.
 func ship_fuel_for(sh: Ship, dv: int) -> int:
-	var sd := content.get_ship(sh.def_id)
-	var mass := content.ship_mass_with(sd, sh.instruments)
-	return Fixed.div_ceil(sd.fuel_for(dv) * mass / maxi(sd.mass, 1) * effect_pm("ship_fuel", "*"), 1000)
+	return Fixed.div_ceil(ship_def(sh).fuel_for(dv) * effect_pm("ship_fuel", "*"), 1000)
 
 
 ## Gemi modelinin (aletsiz) yakiti, motor verimi dahil: harita tahmini icin.
@@ -1864,7 +1878,7 @@ func _ship_at_station(sh: Ship) -> void:
 	var st := get_station(sh.at)
 	if st == null:
 		return
-	var sd := content.get_ship(sh.def_id)
+	var sd := ship_def(sh)
 	var dest := ship_dest(sh)
 	var home := sh.at == 0
 	var worker := sd.crew > 0
@@ -1977,7 +1991,7 @@ func _ship_unload(sh: Ship, st: Sim) -> bool:
 ## Yukleme: disari giderken "goturulecekler" (sefer basina tavan), eve donerken
 ## "getirilecekler" (yer oldukca). Kargo hacmi payload birimiyle sinirlidir.
 func _ship_load(sh: Ship, st: Sim, dest: int) -> void:
-	var sd := content.get_ship(sh.def_id)
+	var sd := ship_def(sh)
 	var list: Array = sh.deliver.keys() if dest != 0 else sh.bring
 	list = list.duplicate()
 	list.sort()
@@ -2005,7 +2019,7 @@ func _ship_load(sh: Ship, st: Sim, dest: int) -> void:
 
 
 func _ship_refuel(sh: Ship, st: Sim) -> void:
-	var sd := content.get_ship(sh.def_id)
+	var sd := ship_def(sh)
 	var n := mini(sd.fuel_capacity - sh.fuel, st.amount_of(sd.fuel))
 	if n <= 0:
 		return
@@ -2022,7 +2036,7 @@ func _found_outpost(sh: Ship) -> void:
 	o.tick = tick
 	outposts.append(o)
 	_ship_unload(sh, o)
-	var sd := content.get_ship(sh.def_id)
+	var sd := ship_def(sh)
 	var n := mini(sh.fuel, o.capacity_of(sd.fuel) - o.amount_of(sd.fuel))
 	if n > 0:
 		o.store[sd.fuel] = o.amount_of(sd.fuel) + n
@@ -2200,13 +2214,13 @@ func crew_working() -> int:
 	var n := crew if crew_supplied else 0
 	for sh in world().ships:
 		if ship_works_at(sh, station_id):
-			n += content.get_ship(sh.def_id).crew
+			n += ship_def(sh).crew
 	return n
 
 
 ## Murettebatli gemi bu istasyonda calisiyor mu? Yoldayken calismaz.
 func ship_works_at(sh: Ship, sid: int) -> bool:
-	if content.get_ship(sh.def_id).crew <= 0 or sh.at != sid:
+	if ship_def(sh).crew <= 0 or sh.at != sid:
 		return false
 	return sh.state != ShipState.TRANSIT and sh.state >= ShipState.READY
 
@@ -2331,7 +2345,7 @@ func wages_per_day() -> int:
 		station_people += stn.crew
 	var ship_people := 0
 	for sh in ships:
-		ship_people += content.get_ship(sh.def_id).crew
+		ship_people += ship_def(sh).crew
 	var wage := content.scenario.crew_daily_credits
 	var wages := station_people * wage * effect_pm("crew_wage", "*") / 1000
 	wages += ship_people * wage * maxi(1000 + effect("crew_wage", "*") + effect("ship_crew_wage", "*"), 100) / 1000
@@ -2423,7 +2437,7 @@ func _apply_work(t: Dictionary, amount: int) -> void:
 			if sh.state != ShipState.BUILDING:
 				return
 			sh.progress += amount
-			if sh.progress >= content.get_ship(sh.def_id).build_work:
+			if sh.progress >= ship_def(sh).build_work:
 				sh.state = ShipState.READY
 
 
@@ -2919,7 +2933,7 @@ func _step_altitude() -> void:
 	# eklenir, istasyon daha cok yakit yakar (docs/07 §5.4).
 	for sh in world().ships:
 		if sh.at == station_id and sh.slipway != 0 and sh.state != ShipState.AWAITING:
-			mass += content.ship_mass_with(content.get_ship(sh.def_id), sh.instruments)
+			mass += ship_def(sh).mass
 	station_mass = maxi(mass, 1)
 	# Surukleme kuvveti alana, ondan dogan yavaslama kutleye baglidir.
 	air_density = density_permille(altitude)
@@ -2976,7 +2990,7 @@ func station_drag_area() -> int:
 			area += content.get_module(m.def_id).drag_area
 	for sh in world().ships:
 		if sh.at == station_id and sh.slipway != 0 and sh.state != ShipState.AWAITING:
-			area += content.get_ship(sh.def_id).drag_area
+			area += ship_def(sh).drag_area
 	return area
 
 
@@ -3118,6 +3132,11 @@ func has_built_anywhere(def_id: String) -> bool:
 	return false
 
 
+## Geminin tasarimi: modeli + aletleri + ek parcalari (turetilmis).
+func ship_def(sh: Ship) -> ContentDb.ShipDef:
+	return content.ship_variant(sh.def_id, sh.instruments, sh.parts)
+
+
 func get_ship(ship_id: int) -> Ship:
 	for sh in world().ships:
 		if sh.id == ship_id:
@@ -3177,7 +3196,7 @@ func pending_bill() -> Dictionary:
 		if sh.state == ShipState.AWAITING and sh.at == station_id:
 			# Aletli gemide aletlerin bedeli de faturadadir (_ship_build gibi);
 			# yoksa siparis "eksik yok" der, gemi aletleri bekler.
-			var cost := content.ship_cost_with(content.get_ship(sh.def_id), sh.instruments)
+			var cost := ship_def(sh).cost
 			for rid in cost.keys():
 				bill[rid] = int(bill.get(rid, 0)) + int(cost[rid])
 	return bill
@@ -3321,6 +3340,7 @@ func to_dict() -> Dictionary:
 			"fuel": sh.fuel,
 			"berth": sh.berth,
 			"instruments": sh.instruments.duplicate(),
+			"parts": sh.parts.duplicate(),
 			"recall": sh.recall,
 		})
 	return {
@@ -3582,6 +3602,11 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			if content_db.get_instrument(String(iid)) != null:
 				sh.instruments.append(String(iid))
 		sh.recall = bool(e.get("recall", false))
+		var raw_parts: Variant = e.get("parts", {})
+		if raw_parts is Dictionary:
+			for pid in (raw_parts as Dictionary).keys():
+				if content_db.get_ship_part(String(pid)) != null and int(raw_parts[pid]) > 0:
+					sh.parts[String(pid)] = int(raw_parts[pid])
 		s.ships.append(sh)
 	return s
 

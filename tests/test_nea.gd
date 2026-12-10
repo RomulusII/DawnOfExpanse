@@ -7,7 +7,7 @@ const LIMIT := 40000
 
 
 func expected_stages() -> Array[String]:
-	return ["adaylar", "feni", "pgm", "yer_kurallari", "gemi_insasi", "cekirdek", "asteroit_uretim",
+	return ["adaylar", "feni", "pgm", "gemi_tasarimi", "yer_kurallari", "gemi_insasi", "cekirdek", "asteroit_uretim",
 		"b5_kilidi", "tanker", "kayit", "kurallar"]
 
 
@@ -156,6 +156,56 @@ func _test_pgm(db: ContentDb) -> void:
 	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
 	check(loaded != null and loaded.grade_pgm == 3 and loaded.grade_ree == 8, "tenor kayittan donmedi")
 	stage_done("pgm")
+	_test_ship_parts(db)
+
+
+## Gemi tasarimi: ek parcalar faturaya, kutleye, isa, yakit ve kargoya eklenir;
+## motorlar dolu kutleyi kaldiramazsa tasari reddedilir.
+func _test_ship_parts(db: ContentDb) -> void:
+	var base := db.get_ship("tanker")
+	check(db.ship_variant("tanker", [], {}).thrust_ok(), "parcasiz model motor sinirini asiyor")
+	for sid in db.ship_order:
+		var sd := db.get_ship(sid)
+		check(db.ship_variant(sid, sd.instruments, {}).thrust_ok(), "%s tum aletleriyle kalkamiyor" % sid)
+	var tank := db.get_ship_part("fuel_tank")
+	var bay := db.get_ship_part("cargo_bay")
+	var v := db.ship_variant("tanker", [], { "fuel_tank": 2, "cargo_bay": 1 })
+	eq(v.fuel_capacity, base.fuel_capacity + 2 * tank.fuel_capacity, "tank yakit kapasitesine eklenmedi")
+	eq(v.cargo_capacity, base.cargo_capacity + bay.cargo_capacity, "kargo bolmesi eklenmedi")
+	eq(v.mass, base.mass + 2 * tank.mass + bay.mass, "parca kutlesi eklenmedi")
+	eq(v.build_work, base.build_work + 2 * tank.build_work + bay.build_work, "parca isi eklenmedi")
+	eq(int(v.cost["struct"]), int(base.cost["struct"]) + 2 * int(tank.cost["struct"]) + int(bay.cost["struct"]),
+		"parca bedeli faturaya eklenmedi")
+	gte(v.fuel_for(5000), base.fuel_for(5000) * v.mass / base.mass, "agir tasarim daha cok yakmiyor")
+	check(not v.thrust_ok(), "iki tank + kargo bolmesi motorsuz kalkiyor (sinir anlamsiz)")
+	check(db.ship_variant("tanker", [], { "fuel_tank": 2, "cargo_bay": 1, "engine": 1 }).thrust_ok(),
+		"ek motor siniri acmadi")
+
+	var sim := Sim.new(db)
+	sim.credits = 10000000
+	sim.ever_built["mining_core"] = true
+	sim.apply_action({ "type": "buy_license", "license": "shipbuilding" })
+	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
+	sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" })
+	sim.apply_action({ "type": "commit" })
+	var slip := sim.module_at(2, 0)
+	if slip == null:
+		check(false, "kizak konamadi")
+		return
+	slip.state = Sim.ModuleState.IDLE
+	sim.module_at(1, 0).state = Sim.ModuleState.IDLE    # fatura yalniz gemininki kalsin
+	var act := func(parts: Dictionary) -> bool:
+		return sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker", "parts": parts })
+	check(not act.call({ "yok": 1 }), "tanimsiz parca kabul edildi")
+	check(not act.call({ "fuel_tank": tank.max_count + 1 }), "ust sinir asildi")
+	check(not act.call({ "fuel_tank": 2, "cargo_bay": 1 }), "motoru yetmeyen tasari kabul edildi")
+	check(act.call({ "fuel_tank": 2, "cargo_bay": 1, "engine": 1 }), "gecerli tasari reddedildi")
+	var sh: Sim.Ship = sim.ships[sim.ships.size() - 1]
+	eq(sim.pending_bill(), sim.ship_def(sh).cost, "kizak faturasi tasarimin bedeli degil")
+	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	var back: Sim.Ship = loaded.ships[loaded.ships.size() - 1]
+	eq(back.parts, sh.parts, "parcalar kayittan donmedi")
+	stage_done("gemi_tasarimi")
 
 
 ## Kosul saglanana dek (en cok LIMIT tick) ilerletir: kurulum is ister.

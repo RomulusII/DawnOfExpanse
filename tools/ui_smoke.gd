@@ -181,16 +181,31 @@ func _check_nea() -> void:
 	var names: Array[String] = []
 	for b in main._inspect_actions.get_children():
 		names.append((b as Button).text)
-	_check(names.has("Çekirdek Gemisi") and names.has("Tanker"), "bos kizakta gemi dugmeleri yok: %s" % str(names))
-	_check(names.has("Araştırma Gemisi (4 alet)") and names.has("Alet: İniş aracı"),
-		"bos kizakta arastirma gemisi ve aletleri yok: %s" % str(names))
-	main._build_ship(slip.id, "core_ship")
-	_check(sim.ships.any(func(s: Sim.Ship) -> bool: return s.def_id == "core_ship"), "kizak dugmesi gemi baslatmadi")
+	_check(names.has("Çekirdek Gemisi ▸") and names.has("Tanker"), "bos kizakta gemi dugmeleri yok: %s" % str(names))
+	_check(names.has("Araştırma Gemisi ▸"), "bos kizakta arastirma gemisi yok: %s" % str(names))
+	# Gemi tasarimi: aletler ve ek parcalar pencerede secilir.
+	main._open_shipyard(slip.id, "research_ship")
+	_check(main._shipyard.visible, "gemi tasarimi acilmadi")
+	_check(_button_with(main._shipyard_rows, "Alet: İniş aracı") != null, "tasarimda alet secimi yok")
+	main._close_shipyard()
+	main._open_shipyard(slip.id, "core_ship")
+	for _i in 3:
+		main._ship_part_add("fuel_tank", 1)
+	_check(main._shipyard_build.disabled and _grid_has(main._shipyard_stats, "YETMİYOR"),
+		"motorsuz agir tasarim onaylanabiliyor")
+	main._ship_part_add("engine", 1)
+	_check(not main._shipyard_build.disabled, "ek motorla tasarim hala onaylanmiyor")
+	var fuel_cap: int = main._shipyard_variant().fuel_capacity
+	_check(fuel_cap == main.content.get_ship("core_ship").fuel_capacity + 3 * main.content.get_ship_part("fuel_tank").fuel_capacity,
+		"ek tanklar yakit kapasitesine eklenmedi")
+	main._shipyard_build.pressed.emit()
+	_check(not main._shipyard.visible, "insa et tasarimi kapatmadi")
 	var sh: Sim.Ship = null
 	for s in sim.ships:
 		if s.def_id == "core_ship":
 			sh = s
 	_check(sh != null, "cekirdek gemisi listede yok")
+	_check(sh != null and sh.parts == { "fuel_tank": 3, "engine": 1 }, "gemi tasarimin parcalariyla kurulmadi")
 	if sh == null:
 		return
 	_fill_until(func() -> bool: return sh.state == Sim.ShipState.READY)

@@ -1,7 +1,10 @@
 {
   "_aciklama": [
-    "Gemi modelleri (docs/10 §2.4). Gemiler kizakta insa edilir; serbest gemi",
-    "tasarimcisi henuz yok (docs/07 §5.4), modeller sabittir.",
+    "Gemi modelleri (docs/10 §2.4). Gemiler kizakta insa edilir. Kizaktaki",
+    "gemi tasarimi modele 'parts' parcalari ekler (docs/12 Gemi tasarimi):",
+    "  parca: kutle, fatura, is, yakit/kargo kapasitesi, itki siniri (thrust_mass).",
+    "  Modelin motorlari tum aletleriyle dolu modelin %110'unu kaldirir; dolu",
+    "  kutle (kuru + yakit + kargo) bunu asarsa ek motor gerekir.",
     "  fuel: yaktigi kaynak. fuel_capacity: yakit tanki (mili-kg).",
     "  fuel_per_kms: 1 km/s delta-v icin harcanan yakit (mili-kg).",
     "  cargo_capacity: kargo hacmi (kaynaklarin payload birimi).",
@@ -93,6 +96,35 @@
       "fuel_per_kms": 60000,
       "cargo_capacity": 0,
       "instruments": ["spectrometer", "radar", "lander", "dosimeter"]
+    }
+  ],
+  "parts": [
+    {
+      "id": "fuel_tank",
+      "name": "Ek yakıt tankı",
+      "description": "+500 kg yakıt: daha uzun menzil ya da hızlı kalkış. Kendisi ve yakıtı kütle ekler.",
+      "mass": 600000,
+      "cost": { "struct": 2, "mech": 1 },
+      "build_work": 3000,
+      "fuel_capacity": 500000
+    },
+    {
+      "id": "cargo_bay",
+      "name": "Kargo bölmesi",
+      "description": "+1000 kargo birimi (~1 t su). Boşken de taşınır, yakıtı artırır.",
+      "mass": 1000000,
+      "cost": { "struct": 3 },
+      "build_work": 3000,
+      "cargo_capacity": 1000
+    },
+    {
+      "id": "engine",
+      "name": "Ek motor",
+      "description": "Motorların kaldırabildiği dolu kütleyi 10 t artırır. Çok tank ya da kargo ekleyince gerekir.",
+      "mass": 800000,
+      "cost": { "mech": 3, "elec": 1 },
+      "build_work": 4000,
+      "thrust_mass": 10000000
     }
   ]
 }
