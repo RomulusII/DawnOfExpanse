@@ -127,7 +127,7 @@ Fatura: yapı elemanı / mekanizma / elektronik.
 | Su Tankı | ağır | Su 120 kg. | 6/1/– |
 | Gaz Tankı | ağır | O₂ 16 kg, H₂ 10 kg. Dolarsa elektroliz geri basınçla durur. | 6/2/1 |
 | Kriyojenik Tank | ağır | Yakıt 200 kg; soğutma sürekli 100 Wh/tick yer. | 8/3/2 |
-| Su Elektrolizörü | ağır | 9 kg su → 1 kg H₂ + 8 kg O₂ / 10 tick; 50 kWh/çevrim. Çok ısı (1200/tick). H₂ deposu doluysa durmaz, fazla H₂'yi atar (`vent_outputs`); yalnız O₂ deposu dolunca durur. | 8/6/4 |
+| Su Elektrolizörü | ağır | 9 kg su → 1 kg H₂ + 8 kg O₂ / 10 tick; 50 kWh/çevrim. Çok ısı (1200/tick). H₂ deposu dolunca durur. İncelemedeki **"Fazla H₂ atılsın"** seçeneği (istasyon geneli, bütün elektrolizörler; varsayılan kapalı, `vent_excess`) açılırsa durmaz, yalnız depoda yer kalmayan H₂'yi atar (`vent_outputs`). O₂ H₂'den hızlı tükeniyorsa gerekir. O₂ deposu dolunca her durumda durur. | 8/6/4 |
 | Yakıt İşleme Ünitesi | ağır | 1 H₂ + 6 O₂ → 7 kg yakıt / 10 tick. Fazla O₂ kalır. | 8/6/4 |
 | Oksijen Tahliyesi | küçük | 2 kg O₂ / 10 tick uzaya; bedava ama boşa. Bir yanı boş kalmalı. O₂ deposunun yarısının altına inmez (`reserve_permille` 500); rezervde beklemek "durdu" sayılmaz. | 2/1/– |
 | Oksijen Transfer Modülü | küçük | 2 kg O₂ / 10 tick tankere satar, 70 ₢; enerji ister. Sembolik gelir. | 3/2/1 |

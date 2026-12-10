@@ -274,6 +274,10 @@ var _next_ship_id: int = 1
 var grade_water: int = 0
 var grade_carbon: int = 0
 var grade_metal: int = 0
+## Fazla gaz atimi (istasyon geneli, varsayilan kapali): acikken elektrolizor
+## H2 deposu doluyken durmaz, yalniz yer kalmayan H2'yi uzaya atar. O2 H2'den
+## hizli tukendiginde gerekir; kapaliyken dolu H2 elektrolizi durdurur.
+var vent_excess: bool = false
 var grade_pgm: int = 0
 var grade_ree: int = 0
 
@@ -387,6 +391,8 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_remove(int(action.get("module", 0)))
 		"toggle":
 			ok = _do_toggle(int(action.get("module", 0)), bool(action.get("enabled", true)))
+		"set_vent":
+			ok = _do_set_vent(bool(action.get("vent", false)))
 		"commit":
 			ok = _do_commit()
 		"order":
@@ -774,6 +780,12 @@ func _do_remove(module_id: int) -> bool:
 		var d := content.get_module(m.def_id)
 		for rid in d.cost.keys():
 			store[rid] = int(store.get(rid, 0)) + int(d.cost[rid])
+	return true
+
+
+## Fazla H2 atimi istasyon geneli: bir elektrolizorde acilinca hepsinde acik.
+func _do_set_vent(on: bool) -> bool:
+	vent_excess = on
 	return true
 
 
@@ -2755,7 +2767,7 @@ func _step_systems() -> void:
 
 		var p := d.process
 		if not m.running:
-			var blocker := _start_blocker(p, m.def_id)
+			var blocker := _start_blocker(p, m.def_id, vent_excess)
 			if blocker == StallReason.NONE:
 				_consume_inputs(p)
 				m.running = true
@@ -2801,7 +2813,7 @@ func _step_systems() -> void:
 					if t != null:
 						_mix_grade(amount, t.water_permille, t.carbon_permille, t.metal_permille,
 							t.pgm_permille, t.ree_permille)
-				if p.refines != "" or p.vent_outputs.has(rid):
+				if p.refines != "" or (vent_excess and p.vent_outputs.has(rid)):
 					amount = mini(amount, maxi(capacity_of(rid) - int(store.get(rid, 0)), 0))
 				store[rid] = int(store.get(rid, 0)) + amount
 				produced[rid] = int(produced.get(rid, 0)) + amount
@@ -2833,7 +2845,7 @@ func _stall(m: StationModule, reason: int) -> void:
 
 
 ## Cevrimin baslamasini ENGELLEYEN sebep; engel yoksa StallReason.NONE.
-func _start_blocker(p: ContentDb.ProcessDef, def_id: String = "") -> int:
+func _start_blocker(p: ContentDb.ProcessDef, def_id: String = "", vent: bool = false) -> int:
 	for rid in p.inputs.keys():
 		if int(store.get(rid, 0)) < int(p.inputs[rid]):
 			return StallReason.INPUT
@@ -2853,8 +2865,8 @@ func _start_blocker(p: ContentDb.ProcessDef, def_id: String = "") -> int:
 				return StallReason.NONE
 		return StallReason.OUTPUT_FULL
 	for rid in outs.keys():
-		if p.vent_outputs.has(rid):
-			continue    # deposu dolarsa fazlasi atilir
+		if vent and p.vent_outputs.has(rid):
+			continue    # oyuncu actiysa deposu dolan ciktinin fazlasi atilir
 		if int(store.get(rid, 0)) + int(outs[rid]) > capacity_of(rid):
 			return StallReason.OUTPUT_FULL
 	return StallReason.NONE
@@ -3407,6 +3419,7 @@ func to_dict() -> Dictionary:
 		"grade_water": grade_water,
 		"grade_carbon": grade_carbon,
 		"grade_metal": grade_metal,
+		"vent_excess": vent_excess,
 		"grade_pgm": grade_pgm,
 		"grade_ree": grade_ree,
 		"robots_built": robots_built,
@@ -3547,6 +3560,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.grade_water = int(d.get("grade_water", 0))
 	s.grade_carbon = int(d.get("grade_carbon", 0))
 	s.grade_metal = int(d.get("grade_metal", 0))
+	s.vent_excess = bool(d.get("vent_excess", false))
 	s.grade_pgm = int(d.get("grade_pgm", 0))
 	s.grade_ree = int(d.get("grade_ree", 0))
 	s.robots_built = int(d.get("robots_built", 0))

@@ -1587,6 +1587,17 @@ func _open_inspector(module_id: int) -> void:
 	var d: ContentDb.ModuleDef = null if m == null else content.get_module(m.def_id)
 	if m != null and m.is_built() and not d.is_root and not d.outpost_root:
 		_inspect_actions.add_child(_flow_button("Durdur" if m.enabled else "Çalıştır", _on_toggle.bind(module_id)))
+	if m != null and m.is_built() and d.process != null and not d.process.vent_outputs.is_empty():
+		# Dolu ciktiyi atmak istege bagli (varsayilan kapali): acikken surec durmaz.
+		var names: Array[String] = []
+		for rid in d.process.vent_outputs:
+			names.append(_res_name(rid))
+		var vb := _flow_button("Fazla %s atılsın: %s" % ["/".join(names), "açık" if st().vent_excess else "kapalı"],
+			_on_vent.bind(module_id))
+		vb.toggle_mode = true
+		vb.set_pressed_no_signal(st().vent_excess)
+		vb.tooltip_text = "İstasyondaki bütün elektrolizörler için. Açıkken H₂ deposu dolunca yer kalmayan H₂ uzaya atılır, süreç durmaz; kapalıyken durur."
+		_inspect_actions.add_child(vb)
 	if m != null and d.is_root and st().site_kind() == "leo":
 		_altitude_actions(module_id)
 	if m != null and m.is_built() and _fuel_module(m.def_id) and st().site_kind() == "leo":
@@ -1648,6 +1659,11 @@ func _on_auto_water(module_id: int) -> void:
 
 func _on_purge(module_id: int) -> void:
 	_do(_at({ "type": "purge", "module": module_id }))
+
+
+func _on_vent(module_id: int) -> void:
+	_do(_at({ "type": "set_vent", "vent": not st().vent_excess }))
+	_open_inspector(module_id)
 
 
 func _on_toggle(module_id: int) -> void:

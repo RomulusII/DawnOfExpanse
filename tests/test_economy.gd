@@ -461,9 +461,16 @@ func _test_gas_lock() -> void:
 	sim.store["water"] = 100000
 	sim.store["h2"] = sim.capacity_of("h2")
 	sim.store["o2"] = 0
-	eq(sim._start_blocker(elec, "electrolyzer"), Sim.StallReason.NONE, "dolu H2 elektrolizoru durdurdu")
+	# H2 atmak istege bagli; varsayilan kapali: dolu H2 elektrolizoru durdurur.
+	eq(sim._start_blocker(elec, "electrolyzer"), Sim.StallReason.OUTPUT_FULL, "varsayilanda H2 atildi")
+	eq(sim._start_blocker(elec, "electrolyzer", true), Sim.StallReason.NONE, "acik H2 atimi elektrolizoru durdurdu")
 	sim.store["o2"] = sim.capacity_of("o2")
-	eq(sim._start_blocker(elec, "electrolyzer"), Sim.StallReason.OUTPUT_FULL, "dolu O2 elektrolizoru durdurmadi")
+	eq(sim._start_blocker(elec, "electrolyzer", true), Sim.StallReason.OUTPUT_FULL, "dolu O2 elektrolizoru durdurmadi")
+	# Istasyon geneli secenek, varsayilan kapali; kayitta kalir.
+	check(not sim.vent_excess, "H2 atimi varsayilan acik")
+	check(sim.apply_action({ "type": "set_vent", "vent": true }), "H2 atimi acilamadi")
+	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(loaded.vent_excess, "H2 atimi kayittan donmedi")
 	var vent := db.get_module("o2_vent").process
 	sim.store["o2"] = sim.capacity_of("o2") * 2 / 5
 	eq(sim._start_blocker(vent, "o2_vent"), Sim.StallReason.RESERVE, "tahliye O2'yi yarinin altina indiriyor")
