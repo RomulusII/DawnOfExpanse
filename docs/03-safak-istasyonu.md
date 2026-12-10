@@ -193,7 +193,7 @@ Alt panel "n yanaşıyor" gösterir.
   her dakikanın borcu birikir, gün sonunda günlük faiz (ortalama borç × %50 / 365)
   tahsil edilir. Limiti aşan harcama yapılmaz; maaş ve faiz limiti aşabilir.
   Ayarlar `scenario.json` `credit_line`.
-  **Kasa penceresi:** üst kutudaki Kredi satırına dokununca açılır: bakiye ve
+  **Kasa sekmesi** (bilgi penceresi, docs/05): üst kutudaki Kredi satırına dokununca açılır: bakiye ve
   harcanabilir para, kredi hattı, günlük sabit giderler (maaş, faiz, araştırma),
   bugün ve son 7 günün kategori bazında gelir/gideri ve günlük net. Kaynağı sim'in
   kasa defteri (`ledger`, dünya kökünde, 7 gün, kayda girer). Kredi hattı ayrıntısı

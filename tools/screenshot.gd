@@ -160,12 +160,18 @@ func _process(_delta: float) -> bool:
 	if frame == 5 and OS.get_cmdline_user_args().has("kasa"):
 		main.sim.credits -= 400000
 		main.sim.run_ticks(Fixed.TICKS_PER_DAY * 2 + 300)
-		main._open_cash()
+		main._open_info("kasa")
 	# "durdu": birkac gun kosup duran moduller penceresini acar.
 	if frame == 5 and OS.get_cmdline_user_args().has("durdu"):
 		main.sim.run_ticks(Fixed.TICKS_PER_DAY * 2 + 300)
 		main._refresh()
 		main._open_stalled()
+	# "bilgi=enerji|yorunge|depo": dolu kosuda bilgi penceresi o sekmede.
+	for a in OS.get_cmdline_user_args():
+		if frame == 5 and String(a).begins_with("bilgi="):
+			main.sim.run_ticks(300)
+			main._refresh()
+			main._open_info(String(a).substr(6))
 	if frame == 5 and OS.get_cmdline_user_args().has("dusus"):
 		main.sim.deorbited = true
 	if frame == 5 and builds:

@@ -296,6 +296,13 @@ func _texts(root: Node) -> Array[String]:
 	return out
 
 
+func _grid_has(root: Node, text: String) -> bool:
+	for c in root.find_children("*", "Label", true, false):
+		if (c as Label).text.contains(text):
+			return true
+	return false
+
+
 func _button_with(root: Node, prefix: String) -> Button:
 	for c in root.find_children("*", "Button", true, false):
 		if (c as Button).text.begins_with(prefix):
@@ -332,12 +339,29 @@ func _check_auto_water() -> void:
 	tap.button_index = MOUSE_BUTTON_LEFT
 	tap.pressed = true
 	main._credits.gui_input.emit(tap)
-	_check(main._cash.visible, "kredi satirina dokununca kasa acilmadi")
+	_check(main._info.visible and main._info_tab == "kasa", "kredi satirina dokununca kasa acilmadi")
 	_check(main._cash_line.text.begins_with("Kredi hattı"), "kasada kredi hatti yok")
 	_check(main._cash_fixed.text.begins_with("Günlük sabit giderler"), "kasada sabit giderler yok")
 	_check(main._cash_grid.get_child_count() >= 3 * 5, "kasa dokumu bos")
-	main._close_cash()
-	_check(not main._cash.visible, "kasa kapanmadi")
+	# Diger sekmeler: guc/isi, yorunge, depo.
+	main._power.gui_input.emit(tap)
+	_check(main._info_tab == "enerji" and (main._info_pages["enerji"] as Control).visible, "guce dokununca guc sekmesi acilmadi")
+	_check(main._energy_summary.text.begins_with("Şimdi: tüketim"), "guc ozeti yok")
+	_check(_grid_has(main._energy_grid, main.content.get_module("control").short_name), "guc tablosunda kontrol modulu yok")
+	_check(_grid_has(main._energy_grid, "Batarya"), "guc tablosunda batarya bolumu yok")
+	main._clock.gui_input.emit(tap)
+	_check(main._info_tab == "yorunge", "saat satirina dokununca yorunge sekmesi acilmadi")
+	_check(main._orbit_summary.text.begins_with("İrtifa"), "yorunge ozeti yok")
+	_check(_grid_has(main._orbit_grid, "Sürüklenme"), "yorunge tablosunda surukleme yok")
+	var alt0: int = sim.target_altitude
+	main._orbit_up.pressed.emit()
+	_check(sim.target_altitude == alt0 + main.content.scenario.setpoint_step, "yorunge sekmesinden hedef yukselmedi")
+	main._orbit_down.pressed.emit()
+	main._show_info_tab("depo")
+	_check(_grid_has(main._store_grid, main.content.get_module("control").short_name), "depo tablosunda kontrol modulu yok")
+	_check(main._store_bar_rows.has("water"), "depo sekmesinde su cubugu yok")
+	main._close_info()
+	_check(not main._info.visible, "bilgi penceresi kapanmadi")
 	# Duran moduller: alt satira dokununca pencere; satira dokununca inceleme.
 	var stop_m: Sim.StationModule = sim.modules[sim.modules.size() - 1]
 	var keep_state := stop_m.state
@@ -387,7 +411,6 @@ func _check_auto_water() -> void:
 		"hedef irtifa yukselmedi")
 	main._close_inspector()
 	main._refresh()
-	_check(main._orbit_detail.text.begins_with("Yörünge: hedef"), "yorunge ayrintisi yok")
 	# Titreme: shake_altitude ustunde yok, asagida artar; duraklatinca durur.
 	var scen = main.content.scenario
 	var keep_alt := sim.altitude

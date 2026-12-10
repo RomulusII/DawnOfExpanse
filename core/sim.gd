@@ -2870,20 +2870,16 @@ func _mass_scaled(meters_at_reference: int) -> int:
 ## yakarak telafi eder — urettigin sey ayni zamanda tukettigin sey olur.
 func _step_altitude() -> void:
 	var s := content.scenario
-	var area := s.base_drag
+	var area := station_drag_area()
 	var mass := 0
 	for m in modules:
 		if m.is_built():
-			var d := content.get_module(m.def_id)
-			area += d.drag_area
-			mass += d.mass
+			mass += content.get_module(m.def_id).mass
 	# Kizaktaki gemi usse bagli insa edilir: kutlesi ve surukleme alani usse
 	# eklenir, istasyon daha cok yakit yakar (docs/07 §5.4).
 	for sh in world().ships:
 		if sh.at == station_id and sh.slipway != 0 and sh.state != ShipState.AWAITING:
-			var sd := content.get_ship(sh.def_id)
-			area += sd.drag_area
-			mass += content.ship_mass_with(sd, sh.instruments)
+			mass += content.ship_mass_with(content.get_ship(sh.def_id), sh.instruments)
 	station_mass = maxi(mass, 1)
 	# Surukleme kuvveti alana, ondan dogan yavaslama kutleye baglidir.
 	air_density = density_permille(altitude)
@@ -2915,6 +2911,33 @@ func _step_altitude() -> void:
 		m.stall_reason = StallReason.NONE
 	if altitude <= s.deorbit_altitude:
 		deorbited = true
+
+
+## Surukleme alani: taban + kurulu moduller + kizakta insa edilen gemiler.
+func station_drag_area() -> int:
+	var area := content.scenario.base_drag
+	for m in modules:
+		if m.is_built():
+			area += content.get_module(m.def_id).drag_area
+	for sh in world().ships:
+		if sh.at == station_id and sh.slipway != 0 and sh.state != ShipState.AWAITING:
+			area += content.get_ship(sh.def_id).drag_area
+	return area
+
+
+## Itki yakiti tuketimi (gunluk, tahmini): iticiler suruklemeyi karsilamak icin
+## ateslenir; itici sayisindan bagimsizdir (cok itici daha seyrek yakar).
+func thrust_fuel_per_day() -> int:
+	var unit := thrust_unit()
+	if unit <= 0:
+		return 0
+	var prop := 0
+	for mid in content.module_order:
+		var d := content.get_module(mid)
+		if d.thrust_altitude > 0:
+			prop = d.thrust_propellant
+			break
+	return drag_per_tick * prop * Fixed.TICKS_PER_DAY / unit
 
 
 ## Hava yogunlugu (binde): ref irtifada 1000, her scale_height metrede yarisi.

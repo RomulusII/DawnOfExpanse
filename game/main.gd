@@ -169,10 +169,25 @@ var _work: Label
 var _status: Label
 var _details: Control                ## istatistik kutusunun acilir kismi
 var _details_button: Button
-var _power_detail: Label
 ## Kasa penceresi (Kredi satirina dokununca): bakiye, kredi hatti, sabit
 ## giderler, son 7 gunun gelir/gider dokumu.
-var _cash: Control
+var _info: Control
+const INFO_TABS := ["kasa", "enerji", "yorunge", "depo"]
+const INFO_TAB_NAMES := { "kasa": "Kasa", "enerji": "Güç ve Isı", "yorunge": "Yörünge", "depo": "Depo" }
+var _info_tab := "kasa"
+var _info_tab_buttons := {}
+var _info_pages := {}
+var _info_scroll: ScrollContainer
+var _energy_summary: Label
+var _energy_grid: GridContainer
+var _orbit_summary: Label
+var _orbit_grid: GridContainer
+var _orbit_down: Button
+var _orbit_up: Button
+var _store_grid: GridContainer
+var _store_bars: VBoxContainer
+var _store_bar_rows := {}
+var _store_key := ""
 var _cash_balance: Label
 var _cash_line: Label
 var _cash_fixed: Label
@@ -186,8 +201,6 @@ var _stalled_line: Label
 var _stalled_popup: Control
 var _stalled_list: VBoxContainer
 var _stalled_key := ""
-var _orbit_detail: Label
-var _heat_detail: Label
 var _bars: GridContainer
 var _bar_rows: Dictionary = {}       ## kaynak_id -> [Label, ProgressBar]
 var _fps: Label
@@ -440,7 +453,7 @@ func _build_ui() -> void:
 
 	_build_main_menu()
 	_build_builds()
-	_build_cash()
+	_build_info()
 	_build_stalled()
 	_build_confirm()    # en ustte: ana menudeki "Yeni oyun" onayi da bunu kullanir
 
@@ -560,6 +573,7 @@ func _build_stats() -> Control:
 
 	_clock = _label(FONT_SMALL, C_DIM)
 	_clock.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tap_info(_clock, "yorunge")
 	box.add_child(_clock)
 
 	var grid := GridContainer.new()
@@ -575,9 +589,13 @@ func _build_stats() -> Control:
 		l.tooltip_text = "Kasa: kredi hattı, giderler, son 7 günün geliri"
 		l.gui_input.connect(func(e: InputEvent) -> void:
 			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-				_open_cash())
+				_open_info("kasa"))
 	_power = _stat_row(grid, "Güç")
+	_tap_info(grid.get_child(grid.get_child_count() - 2), "enerji")
+	_tap_info(_power, "enerji")
 	_heat = _stat_row(grid, "Isı")
+	_tap_info(grid.get_child(grid.get_child_count() - 2), "enerji")
+	_tap_info(_heat, "enerji")
 	_work = _stat_row(grid, "İşgücü")
 	_build_box = _button("", _open_builds, Vector2(0, TOUCH_HEIGHT - 16))
 	_build_box.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -599,15 +617,6 @@ func _build_stats() -> Control:
 	_details = _vbox(6)
 	_details.visible = false
 	box.add_child(_details)
-	_orbit_detail = _label(FONT_SMALL - 2, C_DIM)
-	_orbit_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_details.add_child(_orbit_detail)
-	_power_detail = _label(FONT_SMALL - 2, C_DIM)
-	_power_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_details.add_child(_power_detail)
-	_heat_detail = _label(FONT_SMALL - 2, C_DIM)
-	_heat_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_details.add_child(_heat_detail)
 	# Depolama: iki sutunlu kucuk kartlar — ad + stok/kapasite, altinda ince cubuk.
 	_bars = GridContainer.new()
 	_bars.columns = 2
@@ -622,6 +631,8 @@ func _build_stats() -> Control:
 		var pb := ProgressBar.new()
 		pb.show_percentage = false
 		pb.custom_minimum_size = Vector2(0, 8)
+		pb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_tap_info(cellbox, "depo")
 		cellbox.add_child(val)
 		cellbox.add_child(pb)
 		_bars.add_child(cellbox)
@@ -640,6 +651,14 @@ func _build_stats() -> Control:
 			_open_stalled())
 	box.add_child(_stalled_line)
 	return panel
+
+
+## Dokununca bilgi penceresini o sekmede acar.
+func _tap_info(c: Control, tab: String) -> void:
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	c.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			_open_info(tab))
 
 
 ## Iki sutunlu satir: solda soluk ad, sagda deger. Degerin etiketini dondurur.
@@ -1982,10 +2001,7 @@ func _refresh() -> void:
 	else:
 		_credits.text = "%s ₢ ›" % _thousands(sim.credits)
 		_credits.remove_theme_color_override("font_color")
-	if _cash.visible:
-		_refresh_cash()
-	_orbit_detail.text = _orbit_line_text(here)
-	_orbit_detail.visible = _orbit_detail.text != ""
+	_refresh_info()
 
 	# Tasarim modunda taslagin, izleme modunda kurulu usun tam kapasite dengesi.
 	var shown: Array = _dst().modules if design else here.modules
@@ -1999,15 +2015,10 @@ func _refresh() -> void:
 	_power.text = "%s / %s · %%%d" % [_kw(here.power_used), _kw(here.power_generated), battery_pct]
 	_power.tooltip_text = "şimdi tüketim / üretim · batarya"
 	_power.add_theme_color_override("font_color", C_WARN if power_short else text)
-	_power_detail.text = "Güç, tam kapasite: tüketim %s · üretim %s · yörünge ort. %s" % [
-		_kw(cap["use"]), _kw(cap["solar"]), _kw(orbit_avg)]
 	var heat_ok: bool = cap["heat"] <= cap["reject"]
 	_heat.text = "%s / %s %s" % [_kw(cap["heat"]), _kw(cap["reject"]), "✓" if heat_ok else "✗"]
 	_heat.tooltip_text = "tam kapasitede üretim / atım"
 	_heat.add_theme_color_override("font_color", C_OK if heat_ok else C_WARN)
-	_heat_detail.text = "Isı, şimdi: %s / %s%s" % [
-		_kw(here.heat_generated), _kw(here.heat_capacity),
-		"" if heat_ok else " · tam kapasitede %s eksik" % _kw(cap["heat"] - cap["reject"])]
 
 	_work.text = _work_line(here)
 	_work.tooltip_text = "çalışan robot · çalışan insan · bekleyen iş"
@@ -3454,16 +3465,6 @@ func _orbit_flags(here: Sim) -> Array[String]:
 	return out
 
 
-## Ayrintilardaki yorunge satiri: hedef, surukleme/itki, gereken itici, fiyat.
-func _orbit_line_text(here: Sim) -> String:
-	if here.site_kind() != "leo":
-		return ""
-	var pm := here.supplier_price_permille("earth")
-	return "Yörünge: hedef %d km · sürüklenme %d m/dk · itki %d m/dk · gereken %d itici · Dünya siparişi %s%%%d" % [
-		here.target_altitude / 1000, here.drag_per_tick, here.thrust_per_tick, here.thrusters_needed(),
-		"+" if pm >= 1000 else "−", absi(pm - 1000) / 10]
-
-
 func _credit_line_text() -> String:
 	var limit := content.scenario.credit_limit
 	if limit <= 0:
@@ -4458,8 +4459,10 @@ func _on_stalled_row(module_id: int) -> void:
 	_open_inspector(module_id)
 
 
-## Kasa penceresi: Kredi satirina dokununca acilir.
-func _build_cash() -> void:
+## Bilgi penceresi: sekmeli (Kasa, Guc ve Isi, Yorunge, Depo). Kredi, Guc,
+## Isi satirlarina, saat satirina ya da depo cubuklarina dokununca o sekmede
+## acilir.
+func _build_info() -> void:
 	var shade := ColorRect.new()
 	shade.color = Color(0, 0, 0, 0.55)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -4467,23 +4470,82 @@ func _build_cash() -> void:
 	shade.visible = false
 	shade.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and e.pressed:
-			_close_cash())
+			_close_info())
 	_ui.add_child(shade)
-	_cash = shade
+	_info = shade
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shade.add_child(center)
 	var panel := _panel()
-	panel.custom_minimum_size = Vector2(820, 0)
-	_fit_panels.append([panel, 820, 32])
+	panel.custom_minimum_size = Vector2(900, 0)
+	_fit_panels.append([panel, 900, 32])
 	center.add_child(panel)
 	var box := _vbox(12)
 	panel.add_child(_margin(box, 28, 24))
-	var title := _label(FONT_TITLE)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title.text = "Kasa"
-	box.add_child(title)
+	var tabs := _grid_row(4, 2)
+	box.add_child(tabs)
+	for t in INFO_TABS:
+		var b := _button(String(INFO_TAB_NAMES[t]), _show_info_tab.bind(t))
+		b.toggle_mode = true
+		tabs.add_child(b)
+		_info_tab_buttons[t] = b
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 1100)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_fit_scrolls.append([scroll, 1100, 420])
+	box.add_child(scroll)
+	_info_scroll = scroll
+	var pages := _vbox(0)
+	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(pages)
+	for t in INFO_TABS:
+		var page := _vbox(12)
+		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		page.visible = false
+		pages.add_child(page)
+		_info_pages[t] = page
+	_build_cash_page(_info_pages["kasa"])
+	_build_energy_page(_info_pages["enerji"])
+	_build_orbit_page(_info_pages["yorunge"])
+	_build_store_page(_info_pages["depo"])
+	box.add_child(_button("Kapat ×", _close_info))
+
+
+func _open_info(tab: String) -> void:
+	if design:
+		return
+	_info.visible = true
+	_show_info_tab(tab)
+
+
+func _show_info_tab(tab: String) -> void:
+	_info_tab = tab
+	for t in INFO_TABS:
+		(_info_pages[t] as Control).visible = t == tab
+		(_info_tab_buttons[t] as Button).set_pressed_no_signal(t == tab)
+	_info_scroll.scroll_vertical = 0
+	_cash_key = ""
+	_store_key = ""
+	_refresh_info()
+
+
+func _close_info() -> void:
+	if _info != null:
+		_info.visible = false
+
+
+func _refresh_info() -> void:
+	if _info == null or not _info.visible:
+		return
+	match _info_tab:
+		"kasa": _refresh_cash()
+		"enerji": _refresh_energy_page()
+		"yorunge": _refresh_orbit_page()
+		"depo": _refresh_store_page()
+
+
+func _build_cash_page(box: VBoxContainer) -> void:
 	_cash_balance = _label(FONT_BASE)
 	_cash_balance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_cash_balance)
@@ -4493,32 +4555,282 @@ func _build_cash() -> void:
 	_cash_fixed = _label(FONT_SMALL)
 	_cash_fixed.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_cash_fixed)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 520)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_fit_scrolls.append([scroll, 520, 600])
-	box.add_child(scroll)
-	_cash_grid = GridContainer.new()
-	_cash_grid.columns = 3
-	_cash_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_cash_grid.add_theme_constant_override("h_separation", 18)
-	_cash_grid.add_theme_constant_override("v_separation", 4)
-	scroll.add_child(_cash_grid)
+	_cash_grid = _info_grid(3)
+	box.add_child(_cash_grid)
 	_cash_days = _label(FONT_SMALL, C_DIM)
 	_cash_days.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_cash_days)
-	box.add_child(_button("Kapat ×", _close_cash))
 
 
-func _open_cash() -> void:
-	_cash_key = ""
-	_cash.visible = true
-	_refresh_cash()
+func _info_grid(cols: int) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = cols
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	g.add_theme_constant_override("h_separation", 18)
+	g.add_theme_constant_override("v_separation", 4)
+	return g
 
 
-func _close_cash() -> void:
-	if _cash != null:
-		_cash.visible = false
+## Tabloyu satirlarla doldurur: yapisi ayniysa etiketler yerinde guncellenir
+## (her karede yeniden kurulmaz). rows: [[hucreler...], renk]. wrap_col
+## sutunu genisler ve satira sarilir; digerleri dogal genislikte kalir
+## (ilk sutun sola, sayilar saga yaslanir).
+func _set_table(g: GridContainer, rows: Array, wrap_col := 0) -> void:
+	var cols := g.columns
+	if g.get_child_count() != rows.size() * cols:
+		for c in g.get_children():
+			g.remove_child(c)
+			c.queue_free()
+		for r in rows:
+			for k in cols:
+				var l := _label(FONT_SMALL)
+				if k == wrap_col:
+					l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				if k > 0 and wrap_col == 0:
+					l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				g.add_child(l)
+	var i := 0
+	for r in rows:
+		var cells: Array = r[0]
+		var color: Color = r[1]
+		for k in cols:
+			var l: Label = g.get_child(i)
+			l.text = String(cells[k]) if k < cells.size() else ""
+			l.add_theme_color_override("font_color", color)
+			i += 1
+
+
+# --- Guc ve isi sekmesi
+
+func _build_energy_page(box: VBoxContainer) -> void:
+	_energy_summary = _label(FONT_SMALL)
+	_energy_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_energy_summary)
+	_energy_grid = _info_grid(4)
+	box.add_child(_energy_grid)
+	var note := _label(FONT_SMALL - 3, C_DIM)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.text = "Kurulu modüller, tam kapasite değerleri (süreçler çalışırken). Panel yalnızca güneşte üretir: yörüngenin %d/%d dakikası." % [
+		Fixed.ORBIT_SUNLIT_TICKS, Fixed.ORBIT_TICKS]
+	box.add_child(note)
+
+
+func _kwh(wh: int) -> String:
+	return "%d kWh" % (wh / 1000)
+
+
+func _refresh_energy_page() -> void:
+	var here := st()
+	var built: Array = here.modules.filter(func(m: Sim.StationModule) -> bool: return m.is_built())
+	var cap := _capacity_stats(built)
+	var sun: int = cap["solar"]
+	var orbit_avg: int = sun if here.site_kind() == "nea" else sun * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
+	var batt_pct := 0 if here.battery_capacity <= 0 else here.battery_charge * 100 / here.battery_capacity
+	_energy_summary.text = "Şimdi: tüketim %s · üretim %s · batarya %%%d (%s / %s)\nTam kapasite: tüketim %s · güneşte üretim %s · yörünge ortalaması %s%s\nIsı şimdi: üretim %s / atım %s · tam kapasitede %s / %s%s" % [
+		_kw(here.power_used), _kw(here.power_generated), batt_pct, _kwh(here.battery_charge), _kwh(here.battery_capacity),
+		_kw(cap["use"]), _kw(sun), _kw(orbit_avg), "  ✗ yetmez" if cap["use"] > orbit_avg else "  ✓",
+		_kw(here.heat_generated), _kw(here.heat_capacity), _kw(cap["heat"]), _kw(cap["reject"]),
+		"  ✗ atılamaz" if cap["heat"] > cap["reject"] else "  ✓"]
+	_energy_summary.add_theme_color_override("font_color",
+		C_WARN if cap["use"] > orbit_avg or cap["heat"] > cap["reject"] else Color(0.91, 0.93, 0.96))
+	# Tip basina adet ve katki.
+	var count := {}
+	for m in built:
+		count[m.def_id] = int(count.get(m.def_id, 0)) + 1
+	var ids: Array = []
+	for mid in content.module_order:
+		if count.has(mid):
+			ids.append(mid)
+	var text := Color(0.91, 0.93, 0.96)
+	var rows: Array = []
+	var users: Array = []
+	var gens: Array = []
+	var batts: Array = []
+	var rads: Array = []
+	for mid in ids:
+		var d := content.get_module(mid)
+		var n: int = count[mid]
+		var use := d.power_use + (d.process.energy_per_tick() if d.has_process() else 0)
+		var heat := d.heat_out + (d.process.heat_per_tick if d.has_process() else 0)
+		if use > 0 or heat > 0:
+			users.append([[d.short_name, str(n), _kw(use * n), _kw(heat * n)], text])
+		if d.power_solar > 0:
+			gens.append([[d.short_name, str(n), _kw(d.power_solar * n),
+				_kw(d.power_solar * n * (1 if here.site_kind() == "nea" else Fixed.ORBIT_SUNLIT_TICKS) / (1 if here.site_kind() == "nea" else Fixed.ORBIT_TICKS))], text])
+		if d.battery_capacity > 0:
+			batts.append([[d.short_name, str(n), _kwh(d.battery_capacity * n), _kw(d.battery_rate * n)], text])
+		if d.heat_reject > 0:
+			rads.append([[d.short_name, str(n), "", _kw(d.heat_reject * n)], text])
+	users.sort_custom(func(a: Array, b: Array) -> bool: return _num(a[0][2]) > _num(b[0][2]))
+	rows.append([["Tüketim", "adet", "güç", "ısı"], C_ACCENT])
+	rows.append_array(users if not users.is_empty() else [[["  yok", "", "", ""], C_DIM]])
+	rows.append([["  toplam", "", _kw(cap["use"]), _kw(cap["heat"])], C_DIM])
+	rows.append([["Üretim", "adet", "güneşte", "ortalama"], C_ACCENT])
+	rows.append_array(gens if not gens.is_empty() else [[["  yok", "", "", ""], C_DIM]])
+	rows.append([["Batarya", "adet", "kapasite", "şarj hızı"], C_ACCENT])
+	rows.append_array(batts if not batts.is_empty() else [[["  yok", "", "", ""], C_DIM]])
+	rows.append([["Radyatör", "adet", "", "ısı atımı"], C_ACCENT])
+	rows.append_array(rads if not rads.is_empty() else [[["  yok", "", "", ""], C_DIM]])
+	_set_table(_energy_grid, rows)
+
+
+func _num(t: String) -> int:
+	return int(t.to_int())
+
+
+# --- Yorunge sekmesi
+
+func _build_orbit_page(box: VBoxContainer) -> void:
+	_orbit_summary = _label(FONT_BASE)
+	_orbit_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_orbit_summary)
+	var row := _hbox(10)
+	box.add_child(row)
+	_orbit_down = _button("▼", _on_info_altitude.bind(-1))
+	row.add_child(_orbit_down)
+	_orbit_up = _button("▲", _on_info_altitude.bind(1))
+	row.add_child(_orbit_up)
+	_orbit_grid = _info_grid(2)
+	box.add_child(_orbit_grid)
+	var note := _label(FONT_SMALL - 3, C_DIM)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.text = "Yukarısı sürüklenmeyi azaltır (her %d km'de yarıya), Dünya siparişini her 100 km'de %%%d pahalandırır. İticiler hedefe kadar yakar; hedef kontrol modülünden de ayarlanır." % [
+		content.scenario.scale_height / 1000, content.scenario.price_permille_per_100km / 10]
+	box.add_child(note)
+
+
+func _on_info_altitude(step: int) -> void:
+	var s := content.scenario
+	var alt := st().target_altitude + step * s.setpoint_step
+	if _do(_at({ "type": "set_altitude", "altitude": alt })):
+		_refresh_orbit_page()
+
+
+func _refresh_orbit_page() -> void:
+	var here := st()
+	var s := content.scenario
+	var leo := here.site_kind() == "leo"
+	_orbit_down.visible = leo
+	_orbit_up.visible = leo
+	if not leo:
+		_orbit_summary.text = "Asteroit istasyonu: yörünge kontrolü ve sürüklenme yok."
+		_set_table(_orbit_grid, [])
+		return
+	var tgt := here.target_altitude
+	_orbit_summary.text = "İrtifa %d km · hedef %d km" % [here.altitude / 1000, tgt / 1000]
+	_orbit_down.text = "▼ %d km" % ((tgt - s.setpoint_step) / 1000)
+	_orbit_down.disabled = tgt <= s.setpoint_min
+	_orbit_up.text = "▲ %d km" % ((tgt + s.setpoint_step) / 1000)
+	_orbit_up.disabled = tgt >= s.setpoint_max
+	var have := 0
+	for m in here.modules:
+		if m.is_built() and content.get_module(m.def_id).thrust_altitude > 0:
+			have += 1
+	var text := Color(0.91, 0.93, 0.96)
+	var drag := here.drag_per_tick
+	var thrust := here.thrust_per_tick
+	var state := ""
+	var state_color := C_OK
+	if thrust >= drag and drag > 0:
+		state = "itki yeterli · iticiler zamanın ~%%%d'inde çalışır" % mini(drag * 100 / maxi(thrust, 1), 100)
+	elif drag > 0:
+		var fall := drag - thrust
+		var left := maxi(here.altitude - s.deorbit_altitude, 0)
+		state = "İTİCİ YETMİYOR · irtifa %d m/dk düşüyor · en geç ~%s sonra %d km" % [
+			fall, _duration_text(left / maxi(fall, 1)), s.deorbit_altitude / 1000]
+		state_color = C_WARN
+	var pm := here.supplier_price_permille("earth")
+	var rows: Array = [
+		[["Durum", state], state_color],
+		[["Hava yoğunluğu", "×%.2f (%d km'de ×1)" % [here.air_density / 1000.0, s.drag_ref_altitude / 1000]], text],
+		[["Sürüklenme", "%d m/dk" % drag], text],
+		[["İtki", "%d m/dk" % thrust], text],
+		[["İtici", "%d var · %d gerek · biri %d m/dk" % [have, here.thrusters_needed(), here.thrust_unit()]],
+			C_WARN if have < here.thrusters_needed() else text],
+		[["İtki yakıtı", "%s · ~%s/gün" % [_fmt(here.amount_of(ContentDb.THRUST_RESOURCE), ContentDb.THRUST_RESOURCE),
+			_fmt(here.thrust_fuel_per_day(), ContentDb.THRUST_RESOURCE)]], text],
+		[["Dünya siparişi", "%s%%%d" % ["+" if pm >= 1000 else "−", absi(pm - 1000) / 10]], text],
+		[["Güneş", "%s · %d dk sonra değişir" % ["güneşte" if here.sunlit else "GÖLGEDE", here.ticks_to_orbit_change()]], text],
+		[["Kütle · alan", "%d t · sürüklenme alanı %d" % [here.station_mass / 1000000, here.station_drag_area()]], text],
+		[["Eşikler", "titreme %d km · kritik %d km · düşme %d km" % [
+			s.shake_altitude / 1000, s.critical_altitude / 1000, s.deorbit_altitude / 1000]], C_DIM],
+	]
+	_set_table(_orbit_grid, rows, 1)
+
+
+## "3 g 4 sa", "5 sa 20 dk", "12 dk".
+func _duration_text(ticks: int) -> String:
+	var d := ticks / Fixed.TICKS_PER_DAY
+	var h := (ticks % Fixed.TICKS_PER_DAY) / 60
+	if d > 0:
+		return "%d g %d sa" % [d, h]
+	if h > 0:
+		return "%d sa %d dk" % [h, ticks % 60]
+	return "%d dk" % ticks
+
+
+# --- Depo sekmesi
+
+func _build_store_page(box: VBoxContainer) -> void:
+	_store_grid = _info_grid(3)
+	box.add_child(_store_grid)
+	_store_bars = _vbox(8)
+	box.add_child(_store_bars)
+
+
+func _refresh_store_page() -> void:
+	var here := st()
+	var count := {}
+	for m in here.modules:
+		if m.is_built() and not content.get_module(m.def_id).storage.is_empty():
+			count[m.def_id] = int(count.get(m.def_id, 0)) + 1
+	var text := Color(0.91, 0.93, 0.96)
+	var rows: Array = [[["Depolar", "adet", "kapasite"], C_ACCENT]]
+	for mid in content.module_order:
+		if not count.has(mid):
+			continue
+		var d := content.get_module(mid)
+		var n: int = count[mid]
+		var parts: Array[String] = []
+		for rid in content.resource_order:
+			if d.storage.has(rid):
+				parts.append("%s %s" % [_res_name(rid), _fmt_short(int(d.storage[rid]) * n, rid)])
+		rows.append([[d.short_name, str(n), ", ".join(parts)], text])
+	_set_table(_store_grid, rows, 2)
+	# Doluluk cubuklari: ana ekrandaki gibi; yapi degisince kurulur.
+	var shown: Array = []
+	for rid in content.resource_order:
+		if here.capacity_of(rid) > 0 or here.amount_of(rid) > 0:
+			shown.append(rid)
+	var key := str(shown)
+	if key != _store_key:
+		_store_key = key
+		for c in _store_bars.get_children():
+			_store_bars.remove_child(c)
+			c.queue_free()
+		_store_bar_rows.clear()
+		var head := _label(FONT_SMALL, C_ACCENT)
+		head.text = "Doluluk"
+		_store_bars.add_child(head)
+		for rid in shown:
+			var val := _label(FONT_SMALL)
+			val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			var pb := ProgressBar.new()
+			pb.show_percentage = false
+			pb.custom_minimum_size = Vector2(0, 14)
+			_store_bars.add_child(val)
+			_store_bars.add_child(pb)
+			_store_bar_rows[rid] = [val, pb]
+	for rid in _store_bar_rows.keys():
+		var r: Array = _store_bar_rows[rid]
+		var capv := here.capacity_of(rid)
+		var amount := here.amount_of(rid)
+		(r[0] as Label).text = "%s  %s / %s · %%%d" % [_res_name(rid), _fmt_short(amount, rid), _fmt_short(capv, rid),
+			0 if capv <= 0 else amount * 100 / capv]
+		var pb: ProgressBar = r[1]
+		pb.max_value = maxi(capv, 1)
+		pb.value = amount
 
 
 const CASH_LABELS := {

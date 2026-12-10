@@ -141,3 +141,19 @@ düğmeleri metnin altına iner; sabit genişlikli paneller ekrana sığacak kad
 Bilgi kutusunun en altında "N modül durdu" için hep yer tutan bir satır vardır
 (gelip gidince üstteki yazılar kaymaz). Satıra dokununca "Duran modüller"
 penceresi açılır: modül ve durma sebebi; satıra dokununca o modülün incelemesi.
+
+## Bilgi penceresi (2026-12-10)
+
+Bilgi kutusundaki ayrıntılar sekmeli bir pencereye taşındı; kutuda depo çubukları
+kalır. Hangi sekmenin açılacağı dokunulan yere bağlı:
+
+- **Kasa** — Kredi satırı. Bakiye, kredi hattı, sabit giderler, 7 günlük döküm.
+- **Güç ve Isı** — Güç ya da Isı satırı. Şimdiki ve tam kapasite güç/ısı dengesi;
+  modül tipine göre adet, güç tüketimi ve ısı; üreticiler (güneşte/ortalama),
+  bataryalar (kapasite, şarj hızı), radyatörler (atım).
+- **Yörünge** — saat satırı. İrtifa ve hedef (▼/▲ ile ayarlanır), durum (itki
+  yeterli mi, değilse düşüşe kalan süre), hava yoğunluğu, sürüklenme, itki,
+  itici sayısı, itki yakıtı stoğu ve günlük tüketimi, Dünya fiyat farkı, gölge,
+  kütle ve sürüklenme alanı, eşikler.
+- **Depo** — depo çubukları. Depo modülü tipine göre adet ve kapasite, kaynak
+  başına doluluk çubukları.
