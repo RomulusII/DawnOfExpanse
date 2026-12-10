@@ -2105,8 +2105,11 @@ func _refresh_map() -> void:
 		var o := sim.outpost_at(target.id)
 		var green := target.is_green(sim.tick)
 		var sub := ""
+		var anomaly := content.anomaly_at(target.id)
 		if o != null:
 			sub = "asteroit istasyonu"
+		elif anomaly != null and not sim.anomaly_solved(anomaly.id):
+			sub = "anomali: %s" % anomaly.name.to_lower()
 		elif green:
 			sub = "pencere açık · %s" % _span_text(target.green_left(sim.tick))
 		else:
@@ -2195,6 +2198,13 @@ func _check_unlocks() -> void:
 		if lv > 0 and not _announced.has(rk):
 			_announced[rk] = true
 			done.append(content.get_science(nid).name + ("" if content.get_science(nid).kind == "K" else " Sv %d" % lv))
+	for aid in content.anomaly_order:
+		if sim.anomaly_solved(aid) and not _announced.has("anomaly:" + aid):
+			_announced["anomaly:" + aid] = true
+			var opened: Array[String] = []
+			for nid in content.anomaly_unlocks(aid):
+				opened.append(content.get_science(nid).name)
+			done.append("%s anomalisi çözüldü (açıldı: %s)" % [content.get_anomaly(aid).name, ", ".join(opened)])
 	if _unlocks_seeded and not done.is_empty():
 		_toast_msg("Araştırma tamamlandı: " + ", ".join(done))
 	var fresh: Array[String] = []
@@ -2299,11 +2309,17 @@ func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 			acts.append({ "text": "Gönder (yeşil pencerede)", "call": _launch.bind(ready.id, t.id, false),
 				"primary": true })
 			acts.append({ "text": "Hemen kalk (hızlı)", "call": _launch.bind(ready.id, t.id, true) })
+	var an := content.anomaly_at(t.id)
+	if an != null:
+		lines.append("Anomali: %s — %s" % [an.name, "çözüldü" if sim.anomaly_solved(an.id) else
+			"%s taşıyan araştırma gemisi %d saat kalmalı" % [content.get_instrument(an.instrument).name, an.hours]])
 	var studying := false
 	for rs in sim.ships:
 		if sim.is_research_ship(rs) and rs.target == t.id:
 			studying = true
 			lines.append("Araştırma gemisi #%d: %s" % [rs.id, _ship_status(rs)])
+			if rs.at < 0 and rs.state != Sim.ShipState.TRANSIT:
+				lines.append(_ship_anomaly_text(rs))
 	var idle := _idle_research_ship()
 	if idle != null and not studying:
 		acts.append({ "text": "Araştırma gemisi gönder", "call": _launch_research.bind(idle.id, t.id, false) })
@@ -2333,6 +2349,8 @@ func _map_ship(ship_id: int, acts: Array) -> void:
 		if sh.target != "":
 			lines.append("Hedef: %s%s" % [content.get_target(sh.target).name,
 				" · geri çağrıldı" if sh.recall else " · geri çağrılana kadar orada kalır"])
+			if sh.at < 0 and sh.state != Sim.ShipState.TRANSIT:
+				lines.append(_ship_anomaly_text(sh))
 			if not sh.recall:
 				acts.append({ "text": "Geri çağır", "call": _recall_ship.bind(sh.id) })
 		elif sh.state >= Sim.ShipState.READY and sh.state != Sim.ShipState.TRANSIT:
@@ -3322,7 +3340,7 @@ func _build_science() -> void:
 	head.add_child(_sci_status)
 	var tabs := _hbox(10)
 	vb.add_child(tabs)
-	for p in ContentDb.SCIENCE_PLACES:
+	for p in SCI_TAB_NAMES.keys():
 		var b := _button(SCI_TAB_NAMES[p], _set_sci_tab.bind(p))
 		b.toggle_mode = true
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3404,7 +3422,10 @@ func _science_idle() -> bool:
 		return true
 	if sim.has_rd_core() and not sim.research_active("Y"):
 		return true
-	return not sim.research_ships().is_empty() and not sim.research_active("G")
+	for sh in sim.research_ships():
+		if sim.ship_anomaly(sh) == null:
+			return true
+	return false
 
 
 func _refresh_science() -> void:
@@ -3412,21 +3433,27 @@ func _refresh_science() -> void:
 	for sh in sim.ships:
 		if sim.is_research_ship(sh):
 			ships.append("%d:%d:%s:%d:%s" % [sh.id, sh.state, sh.target, sh.at, sh.recall])
-	var key := "%s|%s|%s|%s|%s|%s|%d|%d|%d|%s|%d|%s|%s|%s|%s|%d" % [_sci_tab, _sci_selected,
+	var key := "%s|%s|%s|%s|%s|%s|%d|%d|%d|%s|%d|%s|%s|%s|%s|%d|%s|%s|%d" % [_sci_tab, _sci_selected,
 		str(sim.research), str(sim.research_progress), str(sim.research_stage), str(sim.research_queue),
 		sim.institute_level, sim.institute_budget, sim.institute_upgrade_at, sim.institute_unpaid,
 		sim.credits / 1000, sim.has_rd_core(), str(sim.rd_bonus_fields()), str(sim.research_rate),
-		",".join(ships), sim.orbit_points()]
+		",".join(ships), sim.orbit_points(), str(sim.anomalies_solved), str(sim.anomaly_progress),
+		sim.known_anomalies().size()]
 	if key == _sci_key:
 		return
 	_sci_key = key
 	for p in _sci_tabs.keys():
 		(_sci_tabs[p] as Button).set_pressed_no_signal(p == _sci_tab)
 	var rate := sim.research_rate
-	_sci_status.text = "%s\nsaatlik puan: Dünya %d · Yörünge %d · Gemi %d" % [_clock_text(sim.tick),
-		int(rate.get("D", 0)), int(rate.get("Y", 0)), int(rate.get("G", 0))]
+	_sci_status.text = "%s\nsaatlik puan: Dünya %d · Yörünge %d · anomali %d/%d" % [_clock_text(sim.tick),
+		int(rate.get("D", 0)), int(rate.get("Y", 0)), sim.anomalies_solved.size(), content.anomaly_order.size()]
 	_clear(_sci_body)
 	var lab := _sci_lab_box()
+	if _sci_tab == "G":
+		# Geminin agaci yok: anomaliler ve neyin kilidini actiklari.
+		_sci_anomaly_list(lab)
+		_sci_refresh_detail()
+		return
 	_sci_queue_box()
 	var tree := _vbox(10)
 	_sci_body.add_child(tree)
@@ -3485,6 +3512,8 @@ func _sci_state_text(nid: String) -> String:
 	var q: Array = sim.research_queue[stg.place]
 	if q.has(nid):
 		parts.append("sırada #%d" % (q.find(nid) + 1))
+	elif sim.research_blocker(nid) == "anomaly":
+		parts.append("anomali")
 	elif not sim.research_prereqs_met(nid):
 		parts.append("ön koşul")
 	return " · ".join(parts) if not parts.is_empty() else "%s puan" % _thousands(sim.research_cost(nid))
@@ -3569,7 +3598,7 @@ func _sci_lab_ship(text: Label, acts: HFlowContainer) -> bool:
 	var here := sim.research_ships()
 	if here.is_empty():
 		if mine.is_empty():
-			text.text = "Laboratuvar yok — hedefte bir araştırma gemisi yok.\nGemi inşaat kızağında yapılır; aletleri inşada seçilir ve her alet gemiyi ağırlaştırır."
+			text.text = "Laboratuvar yok — hedefte bir araştırma gemisi yok.\nGemi adaylardaki anomalileri çözer; çözülen anomali Dünya ve Yörünge ağacında bir araştırmanın kilidini açar. Gemi kızakta yapılır, aletleri inşada seçilir."
 			if sim.ship_unlocked("research_ship"):
 				var b := _flow_button("Kızağa git ▸", _sci_goto_slipway)
 				b.theme_type_variation = "PrimaryButton"
@@ -3586,12 +3615,68 @@ func _sci_lab_ship(text: Label, acts: HFlowContainer) -> bool:
 	var lines: Array[String] = []
 	for s in here:
 		var sh: Sim.Ship = s
-		lines.append("Araştırma gemisi #%d · %s · aletler: %s" % [sh.id,
-			content.get_target(sh.target).name, _instrument_names(sh.instruments)])
+		lines.append("Araştırma gemisi #%d · %s · %s" % [sh.id,
+			content.get_target(sh.target).name, _ship_anomaly_text(sh)])
 		acts.add_child(_flow_button("Gemi #%d ▸" % sh.id, _sci_show_ship.bind(sh.id)))
-	lines.append("Alet başına saatte %d puan, yalnızca o aleti isteyen araştırmalara." % content.science.instrument_per_hour)
 	text.text = "\n".join(lines)
 	return true
+
+
+## Gemi hedefte ne yapiyor: anomali cozuyor / anomali yok / alet yok / cozuldu.
+func _ship_anomaly_text(sh: Sim.Ship) -> String:
+	var a := content.anomaly_at(sh.target)
+	if a == null:
+		return "burada anomali yok"
+	if sim.anomaly_solved(a.id):
+		return "%s çözüldü — gemi geri çağrılabilir" % a.name
+	if not sh.instruments.has(a.instrument):
+		return "%s için %s gerekli, gemide yok" % [a.name, content.get_instrument(a.instrument).name]
+	return "%s çözülüyor: %d / %d saat" % [a.name, sim.anomaly_hours(a.id), a.hours]
+
+
+## Gemi sekmesi: bilinen anomaliler, gereken alet, ilerleme, actigi dugumler.
+func _sci_anomaly_list(lab: bool) -> void:
+	var known := sim.known_anomalies()
+	var h := _label(FONT_SMALL, C_DIM)
+	h.text = "Bilinen anomaliler"
+	_sci_body.add_child(h)
+	var box := _vbox(10)
+	_sci_body.add_child(box)
+	if not lab:
+		box.modulate = Color(1, 1, 1, 0.42)
+	for a in known:
+		var an: ContentDb.AnomalyDef = a
+		var t := content.anomaly_target(an)
+		var opens: Array[String] = []
+		for nid in content.anomaly_unlocks(an.id):
+			opens.append(content.get_science(nid).name)
+		var state := "✓ çözüldü"
+		if not sim.anomaly_solved(an.id):
+			state = "%s gerekli · %d / %d saat" % [content.get_instrument(an.instrument).name,
+				sim.anomaly_hours(an.id), an.hours]
+		var b := _flow_button("%s · %s\n%s\nAçar: %s" % [an.name, t.name, state, ", ".join(opens)],
+			_sci_show_target.bind(t.id))
+		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		b.custom_minimum_size = Vector2(0, TOUCH_HEIGHT + 60)
+		b.tooltip_text = an.description
+		if sim.anomaly_solved(an.id):
+			b.add_theme_color_override("font_color", C_OK)
+		box.add_child(b)
+	var hidden := content.anomaly_order.size() - known.size()
+	var foot := _label(FONT_SMALL, C_DIM)
+	foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	foot.text = "Bir anomaliye dokun: haritada adayı açar." + (
+		"\n%d anomali henüz görünmeyen adaylarda — NEA taraması ve spektroskopi menzili yeni adaylar gösterir." % hidden
+		if hidden > 0 else "")
+	_sci_body.add_child(foot)
+
+
+func _sci_show_target(target_id: String) -> void:
+	_close_science()
+	_open_map()
+	_map_selected = target_id
+	_map_key = ""
+	_refresh_map()
 
 
 ## Sekmenin kuyrugu: her satir dokunulunca o dugumu secer.
@@ -3642,14 +3727,15 @@ func _sci_refresh_detail() -> void:
 		var s: String = SCI_TAB_NAMES[stg.place]
 		if stg.addon != "":
 			s += " (%s)" % content.get_module(stg.addon).short_name
-		if stg.instrument != "":
-			s += " (%s%s)" % [content.get_instrument(stg.instrument).name,
-				", %s-tipi" % stg.target_class if stg.target_class != "" else ""]
 		stages.append(("▸ " if i == cur else "") + s)
 	lines.append("Aşamalar: " + " → ".join(stages))
 	if not sim.research_done(nid):
 		lines.append("Bu aşama: %s / %s puan" % [_thousands(sim.research_points(nid)),
 			_thousands(sim.research_cost(nid))])
+	if n.requires_anomaly != "":
+		var an := content.get_anomaly(n.requires_anomaly)
+		lines.append("Kilit: %s %s anomalisi (araştırma gemisi, %s)" % [
+			"✓" if sim.anomaly_solved(an.id) else "✗", an.name, content.get_instrument(an.instrument).name])
 	if not n.requires.is_empty():
 		var req: Array[String] = []
 		for r in n.requires:
@@ -3690,20 +3776,18 @@ func _sci_refresh_detail() -> void:
 func _blocker_text(nid: String) -> String:
 	var stg := sim.research_stage_of(nid)
 	match sim.research_blocker(nid):
+		"anomaly":
+			var an := content.get_anomaly(content.get_science(nid).requires_anomaly)
+			return "%s anomalisi çözülmeli (Gemi sekmesi)" % an.name
 		"prereq":
 			return "ön koşul araştırması bitmedi"
 		"no_lab":
 			match stg.place:
 				"D":
 					return "Dünya'da ARGE enstitüsü yok"
-				"Y":
-					return "yörüngede çalışan ARGE çekirdeği yok"
-			return "hedefte araştırma gemisi yok"
+			return "yörüngede çalışan ARGE çekirdeği yok"
 		"addon":
 			return "%s bir ARGE çekirdeğine bitişik kurulmalı" % content.get_module(stg.addon).display_name
-		"instrument":
-			return "%s taşıyan bir gemi %s bir adayda olmalı" % [content.get_instrument(stg.instrument).name,
-				"%s-tipi" % stg.target_class if stg.target_class != "" else "herhangi"]
 	return ""
 
 

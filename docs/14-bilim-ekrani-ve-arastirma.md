@@ -8,7 +8,7 @@
 docs/07 80 düğümlük bir taslak. Çoğu henüz oyunda olmayan teknolojilere bağlı (MRE,
 FFC, kütle sürücü…). Bu belge ilk oynanabilir sürümü tanımlar:
 
-- üç araştırma yerinin hepsi,
+- iki araştırma ağacı (Dünya, Yörünge) ve anomali çözen araştırma gemisi,
 - bugünkü oyun sistemlerine **gerçekten etki eden** 26 düğüm,
 - bilim ekranı.
 
@@ -26,6 +26,7 @@ Kalan düğümler, ilgili teknolojiler oyuna girdikçe aynı veri biçimiyle ekl
 | S4 | Dünya enstitüsü | **Krediyle kurulur.** Seviyesi parayla artar, bütçe ayarlanır (docs/07 §5.1). |
 | S5 | Kapsam | **Hepsi birden:** Dünya enstitüsü, yörünge ARGE çekirdeği + 8 eklenti, araştırma gemisi ve aletleri. |
 | S6 | Kilitlerle bağ | Bazı modüller araştırmaya bağlanır (docs/13 K6): metan ünitesi ve metan tankeri, kompozit atölyesi. |
+| S7 | Araştırma gemisi | **Yalnızca anomali çözer**, kendi ağacı yok. Adaylardaki anomaliler doğru aletle çözülünce Dünya/Yörünge ağacındaki özel düğümlerin kilidini açar (§2.3). Gemi sekmesi anomali listesidir. |
 
 ## 2. Araştırma yerleri
 
@@ -74,7 +75,30 @@ Kalan düğümler, ilgili teknolojiler oyuna girdikçe aynı veri biçimiyle ekl
 | Biyoloji laboratuvarı | yas | basınçlı | yas_physio, yas_eclss (Y) |
 | Dış deney platformu | rob + maruziyet | dış (kafes) | mal_exposure, enj_pv_rad |
 
-### 2.3 Araştırma gemisi (G)
+### 2.3 Araştırma gemisi ve anomaliler
+
+> **Değişiklik (2026-12-10, S7):** İlk sürümde geminin kendi puan havuzu ve G
+> aşamaları vardı. Gereksiz karmaşıklıktı: gemi artık **yalnızca anomali çözer**,
+> kendi ağacı yoktur. Çözülen anomali Dünya ya da Yörünge ağacındaki bir düğümün
+> kilidini açar (`requires_anomaly`). Aşağıdaki "G puanı" anlatımının yerine bu
+> kural geçerlidir; ayrıntı §10.
+
+- **Anomali:** bazı adayların üstünde durur (seed'den türetilen aday listesinde
+  sabit sıra). Her anomali bir alet ve bir süre ister:
+
+  | Anomali | Alet | Süre | Açtığı düğüm |
+  |---|---|---|---|
+  | Beklenmedik su izi | Spektrometre | 24 sa | kes_volatiles (D) |
+  | Düşük yoğunluk | Radar | 36 sa | kes_radar (Y, gözlemevi) |
+  | Akışkan yüzey | İniş aracı | 48 sa | mad_surface (D), mad_dig (Y) |
+  | Radyasyon zirvesi | Dozimetre | 30 sa | yas_deep_rad (Y, biyoloji lab.) |
+
+  Dördüncü anomali ilk üç adayın dışında: NEA taraması ya da spektroskopi menzili
+  onu haritada gösterir.
+- **Çözüm:** doğru aletli gemi adayda her saat bir saat ilerletir; süre dolunca
+  anomali çözülür ve ilerlemesi kalıcıdır. Yanlış aletli gemi bir şey yapmaz.
+
+Eski plan (yerine yukarıdaki geçti):
 
 - **İnşa:** Kızakta inşa edilir; kızak kurulunca açılır. Gemi tasarımcısı (docs/11
   adım 1) gelene kadar sabit bir gövdedir. İnşa sırasında **aletler** seçilir.
@@ -97,12 +121,12 @@ Kalan düğümler, ilgili teknolojiler oyuna girdikçe aynı veri biçimiyle ekl
 
 ## 3. Araştırma mekaniği
 
-- **Puan havuzları:** D (dünya), Y (dünya, bütün çekirdeklerin toplamı), G (gemi
-  başına).
+- **Puan havuzları:** D (dünya), Y (dünya, bütün çekirdeklerin toplamı). Gemi
+  puan üretmez, anomali çözer (§2.3).
 - **Kuyruklar:** Her yerin kendi kuyruğu var. Puan kuyruktaki **ilk araştırılabilir**
   aşamaya gider. Koşulu eksik olan (eklenti yok, önceki aşama bitmedi) atlanır ve
   sırada bekler.
-- **Aşamalar:** Çok aşamalı düğümün aşamaları sırayla gelir (D → Y → G). Düğüm son
+- **Aşamalar:** Çok aşamalı düğümün aşamaları sırayla gelir (D → Y). Düğüm son
   aşama bitince açılır.
 - **Düğüm türleri:**
   - **K (keşif):** bir kez araştırılır.
@@ -119,7 +143,8 @@ Kalan düğümler, ilgili teknolojiler oyuna girdikçe aynı veri biçimiyle ekl
 
 ## 4. Düğümler (ilk sürüm, 26)
 
-Yer sütunu: D = Dünya, Y = Yörünge, G = Gemi. Ok, aşama sırasını gösterir.
+Yer sütunu: D = Dünya, Y = Yörünge. Ok, aşama sırasını gösterir. Son beş düğüm
+(S7 değişikliği) önce bir anomalinin çözülmesini ister.
 
 | ID | Ad | Yer | Tür | Kad. | Ön koşul / gereken | Etkisi |
 |---|---|---|---|---|---|---|
@@ -144,18 +169,18 @@ Yer sütunu: D = Dünya, Y = Yörünge, G = Gemi. Ok, aşama sırasını göster
 | itk_engine | Motor verimi | Y | A ×3 | II | İtki lab. | Gemi yakıt tüketimi −%5/sv |
 | kes_range | Spektroskopi menzili | Y | A ×2 | I | Gözlemevi | Haritada +1 aday/sv |
 | yas_physio | Uzun süreli fizyoloji | Y | A ×3 | II | Biyoloji lab. | Ekip günlük maaşı −%10/sv |
-| mad_dig | Mikroyerçekiminde kazı | Y → G | K | II | mal_simulant; G: iniş aracı, C-tipi | Kazıcı enerjisi −%25 |
-| mad_surface | Yüzey mekaniği (C-tipi) | G | K | II | İniş aracı | Kazıcı çıktısı +%20 |
-| kes_volatiles | Uçucu madde ölçümü (C-tipi) | G | K | II | Spektrometre | Rafinerinin su verimi +%10 |
-| kes_radar | İç yapı radarı (C-tipi) | G | K | II | Radar | Kazıcının bakım aralığı +%25 |
-| yas_deep_rad | Derin uzay radyasyonu | G | K | II | Dozimetre | İş gemisi mürettebat maaşı −%20 |
+| mad_dig | Mikroyerçekiminde kazı | Y | K | II | mal_simulant; anomali: Akışkan yüzey | Kazıcı enerjisi −%25 |
+| mad_surface | Yüzey mekaniği (C-tipi) | D | K | II | anomali: Akışkan yüzey | Kazıcı çıktısı +%20 |
+| kes_volatiles | Uçucu madde ölçümü (C-tipi) | D | K | II | anomali: Beklenmedik su izi | Rafinerinin su verimi +%10 |
+| kes_radar | İç yapı radarı (C-tipi) | Y | K | II | Gözlemevi; anomali: Düşük yoğunluk | Kazıcının bakım aralığı +%25 |
+| yas_deep_rad | Derin uzay radyasyonu | Y | K | II | Biyoloji lab.; anomali: Radyasyon zirvesi | İş gemisi mürettebat maaşı −%20 |
 
 Her eklentinin en az bir düğümü var. Her yerin en az bir kilit açan ya da güçlü
 düğümü var:
 
 - D: itk_methane;
 - Y: mal_composite, kim_bubble;
-- G: mad_surface.
+- anomaliler: mad_surface, kes_volatiles.
 
 ## 5. Bilim ekranı
 
@@ -165,7 +190,9 @@ düğümü var:
 - **Durum şeridi:** her tabın üstünde o yerin durumu:
   - Dünya: seviye, bütçe kaydırıcısı, puan/saat, yükseltme düğmesi.
   - Yörünge: çekirdek sayısı, bitişik eklentiler, puan/saat.
-  - Gemi: gemiler ve konumları, aletleri, puan/saat.
+  - Gemi: ağaç yok; hedefteki gemiler ve ne yaptıkları, **bilinen anomaliler**
+    (aday, gereken alet, ilerleme, açtığı düğümler). Anomaliye dokunmak haritada
+    adayı açar.
 - **Lab yokken (S3):** tabın tüm ağacı gri. Şeritte "Laboratuvar yok" ve tek bir
   çıkış düğmesi:
   - Dünya: "Enstitü kur — 40.000 ₢";
@@ -224,7 +251,7 @@ düğümü var:
 - puan → kuyruk → seviye;
 - çok aşamalı düğüm (D → Y);
 - eklenti zorunluluğu ve bonusu;
-- araştırma gemisi alet/sınıf eşlemesi;
+- anomali: doğru alet, süre, kilit açma;
 - etkilerin gerçekten uygulanması (panel, elektroliz, yakıt);
 - `requires_research` kilidi;
 - kayıt ve determinizm.
@@ -261,10 +288,11 @@ Plandan ayrılan ya da plana eklenen noktalar:
 - **Yörünge:** ekip puanı istasyon başına sayılır (çekirdek sayısıyla çarpılmaz);
   yaşam desteği karşılanmayan ekip puan vermez. Arızalı (bakımı iki aralık geçmiş)
   çekirdek ve eklenti sayılmaz; yıpranmış çekirdek otonomi puanının yarısını verir.
-- **Gemi:**
+- **Gemi (S7, 2026-12-10):** kendi ağacı ve puanı kaldırıldı; yalnızca anomali
+  çözer (§2.3). Durum: `anomalies_solved`, `anomaly_progress` (saat).
   - Aletler inşada kızak denetçisinde aç/kapa düğmeleriyle seçilir; fatura ve kütle
     alet başına artar (`ship_cost_with`, `ship_mass_with`).
-  - Gemi geri çağrıldıktan sonra dönüş penceresini beklerken de araştırır.
+  - Gemi geri çağrıldıktan sonra dönüş penceresini beklerken de anomaliyi çözer.
     Kalkmadan geri çağrılan gemi görevini bırakır.
   - Araştırma gemisi adayda istasyon kurulmasını engellemez.
 - **Haritadaki adaylar:** seed'den `count + extra` (3 + 4) aday türetilir; ilk
@@ -273,4 +301,5 @@ Plandan ayrılan ya da plana eklenen noktalar:
 - **Etki önbelleği:** etkiler araştırma değişince bir kez toplanır ve kayda girmez;
   araştırma yokken sıcak döngüler hiç sorgu yapmaz.
 - **Bildirim:** biten araştırma "Araştırma tamamlandı: …" olarak duyurulur; Bilim
-  düğmesi bir lab boşta kalınca (kuyruğunda araştırılabilir iş yokken) ● alır.
+  düğmesi bir lab boşta kalınca (kuyruğunda araştırılabilir iş yokken ya da
+  hedefteki gemi çözecek anomali bulamazken) ● alır. Çözülen anomali de duyurulur.

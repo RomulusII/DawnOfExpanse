@@ -201,8 +201,11 @@ var research: Dictionary = {}
 ## Suren seviyenin asamasi (0'dan) ve o asamadaki puan.
 var research_stage: Dictionary = {}
 var research_progress: Dictionary = {}
-## Yer basina arastirma kuyrugu: "D" / "Y" / "G" -> [dugum id].
-var research_queue: Dictionary = { "D": [], "Y": [], "G": [] }
+## Yer basina arastirma kuyrugu: "D" / "Y" -> [dugum id].
+var research_queue: Dictionary = { "D": [], "Y": [] }
+## Anomaliler (docs/14 §2.3): cozulenler ve cozum ilerlemesi (saat).
+var anomalies_solved: Dictionary = {}
+var anomaly_progress: Dictionary = {}
 ## Dunya ARGE enstitusu: 0 = kurulmadi. Yukseltme bitis tick'i (0 = yok).
 var institute_level: int = 0
 var institute_budget: int = 0
@@ -826,6 +829,8 @@ func research_prereqs_met(node_id: String) -> bool:
 	var n := content.get_science(node_id)
 	if n == null:
 		return false
+	if n.requires_anomaly != "" and not anomaly_solved(n.requires_anomaly):
+		return false
 	for r in n.requires:
 		if research_level(String(r["node"])) < int(r["level"]):
 			return false
@@ -856,10 +861,13 @@ func research_cost(node_id: String) -> int:
 
 
 ## Dugumun suren asamasi SIMDI puan alabilir mi? Bos dize = evet; degilse
-## engelin kodu: done, prereq, no_lab, addon, instrument.
+## engelin kodu: done, anomaly, prereq, no_lab, addon.
 func research_blocker(node_id: String) -> String:
 	if research_done(node_id):
 		return "done"
+	var n := content.get_science(node_id)
+	if n.requires_anomaly != "" and not anomaly_solved(n.requires_anomaly):
+		return "anomaly"
 	if not research_prereqs_met(node_id):
 		return "prereq"
 	var st := research_stage_of(node_id)
@@ -872,12 +880,37 @@ func research_blocker(node_id: String) -> String:
 				return "no_lab"
 			if st.addon != "" and not rd_addon_ready(st.addon):
 				return "addon"
-		"G":
-			if research_ships().is_empty():
-				return "no_lab"
-			if _ships_for_stage(st).is_empty():
-				return "instrument"
 	return ""
+
+
+func anomaly_solved(anomaly_id: String) -> bool:
+	return world().anomalies_solved.has(anomaly_id)
+
+
+func anomaly_hours(anomaly_id: String) -> int:
+	return int(world().anomaly_progress.get(anomaly_id, 0))
+
+
+## Gemi hedefinde bir anomaliyi cozuyor mu? Cozdugu anomali (yoksa null):
+## adayda cozulmemis anomali olmali ve gemide onun aleti bulunmali.
+func ship_anomaly(sh: Ship) -> ContentDb.AnomalyDef:
+	if not is_research_ship(sh) or sh.at >= 0 or sh.state == ShipState.TRANSIT:
+		return null
+	var a := content.anomaly_at(sh.target)
+	if a == null or anomaly_solved(a.id) or not sh.instruments.has(a.instrument):
+		return null
+	return a
+
+
+## Gorunen adaylardaki anomaliler (haritada bilinenler).
+func known_anomalies() -> Array:
+	var out: Array = []
+	var seen := visible_targets()
+	for aid in content.anomaly_order:
+		var a := content.get_anomaly(aid)
+		if seen.has(content.anomaly_target(a)):
+			out.append(a)
+	return out
 
 
 ## Calisan (kurulu, arizasiz, acik) bir ARGE cekirdegi var mi?
@@ -949,18 +982,6 @@ func research_ships() -> Array:
 
 func is_research_ship(sh: Ship) -> bool:
 	return not content.get_ship(sh.def_id).instruments.is_empty()
-
-
-func _ships_for_stage(st: ContentDb.ScienceStage) -> Array:
-	var out: Array = []
-	for sh in research_ships():
-		if not sh.instruments.has(st.instrument):
-			continue
-		var t := content.get_target(sh.target)
-		if st.target_class != "" and (t == null or t.kind != st.target_class):
-			continue
-		out.append(sh)
-	return out
 
 
 func institute_max_budget() -> int:
@@ -1039,7 +1060,7 @@ func _do_unqueue_research(node_id: String) -> bool:
 
 ## Bu yerin kuyrugunda simdi puan alabilecek bir dugum var mi?
 func research_active(place: String) -> bool:
-	return world()._first_researchable(place, "") != ""
+	return world()._first_researchable(place) != ""
 
 
 func is_queued(node_id: String) -> bool:
@@ -1057,40 +1078,39 @@ func _step_research() -> void:
 	if institute_upgrade_at > 0 and tick >= institute_upgrade_at:
 		institute_upgrade_at = 0
 		institute_level += 1
-	research_rate = { "D": 0, "Y": 0, "G": 0 }
+	research_rate = { "D": 0, "Y": 0 }
 	# Dunya: butce odenir, puana doner. Arastirilacak bir sey yoksa harcanmaz.
 	institute_unpaid = false
-	if institute_level > 0 and institute_budget > 0 and _first_researchable("D", "") != "":
+	if institute_level > 0 and institute_budget > 0 and _first_researchable("D") != "":
 		var budget := mini(institute_budget, institute_max_budget())
 		if credits >= budget:
 			credits -= budget
-			research_rate["D"] = _spend_points("D", budget / sc.credits_per_point, "")
+			research_rate["D"] = _spend_points("D", budget / sc.credits_per_point)
 		else:
 			institute_unpaid = true
 	# Yorunge: cekirdekler; bitisik eklentinin alanina bonus.
 	var orbit := orbit_points()
 	if orbit > 0:
-		research_rate["Y"] = _spend_points("Y", orbit, "")
-	# Gemi: hedefteki her gemide alet basina puan, yalnizca o aleti isteyen
-	# dugumlere.
+		research_rate["Y"] = _spend_points("Y", orbit)
+	# Anomali: dogru aletli her gemi saatte bir saat ilerletir; sure dolunca
+	# cozulur ve bagli dugumlerin kilidi acilir.
 	for sh in research_ships():
-		for iid in sh.instruments:
-			research_rate["G"] = int(research_rate["G"]) + _spend_points("G", sc.instrument_per_hour, String(iid), sh)
+		var a := ship_anomaly(sh)
+		if a == null:
+			continue
+		anomaly_progress[a.id] = anomaly_hours(a.id) + 1
+		if anomaly_hours(a.id) >= a.hours:
+			anomaly_progress.erase(a.id)
+			anomalies_solved[a.id] = true
 
 
-## Kuyruktaki ilk arastirilabilir dugum ("" = yok). instrument doluysa yalnizca
-## o aleti isteyen G asamalari; ship doluysa o gemide yapilabilenler.
-func _first_researchable(place: String, instrument: String, ship: Ship = null) -> String:
+## Kuyruktaki ilk arastirilabilir dugum ("" = yok).
+func _first_researchable(place: String) -> String:
 	for nid in research_queue.get(place, []):
 		var id := String(nid)
 		if research_blocker(id) != "":
 			continue
-		var st := research_stage_of(id)
-		if st.place != place:
-			continue
-		if instrument != "" and st.instrument != instrument:
-			continue
-		if ship != null and not _ships_for_stage(st).has(ship):
+		if research_stage_of(id).place != place:
 			continue
 		return id
 	return ""
@@ -1098,13 +1118,13 @@ func _first_researchable(place: String, instrument: String, ship: Ship = null) -
 
 ## Puanlari kuyruga dagitir; artan puan siradaki dugume gecer. Dagitilan
 ## (bonus dahil) puani dondurur.
-func _spend_points(place: String, points: int, instrument: String, ship: Ship = null) -> int:
+func _spend_points(place: String, points: int) -> int:
 	var given := 0
 	var bonus := rd_bonus_fields() if place == "Y" else {}
 	var guard := 0
 	while points > 0 and guard < 32:
 		guard += 1
-		var id := _first_researchable(place, instrument, ship)
+		var id := _first_researchable(place)
 		if id == "":
 			break
 		var n := content.get_science(id)
@@ -2880,6 +2900,8 @@ func to_dict() -> Dictionary:
 		"institute_upgrade_at": institute_upgrade_at,
 		"institute_unpaid": institute_unpaid,
 		"research_rate": research_rate.duplicate(),
+		"anomalies_solved": _sorted_keys(anomalies_solved),
+		"anomaly_progress": anomaly_progress.duplicate(),
 		"station_id": station_id,
 		"site": site,
 		"outposts": outs,
@@ -2994,6 +3016,13 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.institute_upgrade_at = int(d.get("institute_upgrade_at", 0))
 	s.institute_unpaid = bool(d.get("institute_unpaid", false))
 	s.research_rate = _int_map(d.get("research_rate", {}))
+	for aid in d.get("anomalies_solved", []):
+		if content_db.get_anomaly(String(aid)) != null:
+			s.anomalies_solved[String(aid)] = true
+	var ap: Dictionary = d.get("anomaly_progress", {})
+	for aid in ap.keys():
+		if content_db.get_anomaly(String(aid)) != null:
+			s.anomaly_progress[String(aid)] = int(ap[aid])
 	for sid in d.get("unlocked", []):
 		if content_db.get_supplier(String(sid)) != null:
 			s.unlocked[String(sid)] = true

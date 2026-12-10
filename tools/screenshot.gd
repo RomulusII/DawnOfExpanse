@@ -118,8 +118,8 @@ func _process(_delta: float) -> bool:
 			_science_world()
 		main._sci_tab = science
 		main._open_science()
-		if lab:
-			main._select_sci("kim_electro" if science == "D" else ("kim_bubble" if science == "Y" else "mad_surface"))
+		if lab and science != "G":
+			main._select_sci("kim_electro" if science == "D" else "kim_bubble")
 	if frame == 5 and design:
 		main._enter_design()
 		_draft_some()
@@ -246,4 +246,14 @@ func _science_world() -> void:
 	sim._effects_valid = false
 	for nid in ["kim_bubble", "mal_vacweld"]:
 		sim.apply_action({ "type": "queue_research", "node": nid })
+	# Ilk adaydaki anomaliyi cozen bir arastirma gemisi; ikinci anomali cozulmus.
+	var sh := Sim.Ship.new()
+	sh.id = 99
+	sh.def_id = "research_ship"
+	sh.instruments = ["lander", "spectrometer"]
+	sh.target = main.content.nea_targets()[0].id
+	sh.at = -1
+	sh.state = Sim.ShipState.WAITING
+	sim.ships.append(sh)
+	sim.anomalies_solved["an_density"] = true
 	sim.run_ticks(60 * 5)

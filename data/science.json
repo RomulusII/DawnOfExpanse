@@ -2,15 +2,19 @@
   "_aciklama": [
     "Bilim (docs/14). Uc arastirma yeri: D = Dunya enstitusu (kredi -> puan),",
     "Y = yorunge ARGE cekirdekleri (otonomi + kalici ekip; bitisik eklenti kendi",
-    "alanina bonus), G = arastirma gemisi (hedefte alet basina puan).",
+    "alanina bonus). Arastirma gemisinin kendi agaci yoktur: adaylardaki",
+    "anomalileri cozer, cozulen anomali requires_anomaly ile bagli dugumlerin",
+    "kilidini acar.",
     "",
     "Dugum: kind K (bir kez) / A (levels seviye; seviye n bedeli taban x n) /",
     "T (sonsuz; her seviye bedeli repeat_growth_permille ile buyur). Taban bedel",
     "kademeden (tier_cost). Her seviye asamalarin hepsinden sirayla gecer",
-    "(stages: D -> Y -> G); her asama tam bedeli ister.",
+    "(stages: D -> Y); her asama tam bedeli ister.",
     "  stage.addon: Y asamasi icin bir cekirdege bitisik olmasi gereken eklenti.",
-    "  stage.instrument / stage.class: G asamasi icin alet ve aday sinifi.",
-    "  requires: [{ node, level }] on kosullar.",
+    "  requires: [{ node, level }] on kosullar. requires_anomaly: cozulmesi",
+    "  gereken anomali.",
+    "Anomali: target_index'teki adayda (seed'den turetilen aday listesi) durur;",
+    "instrument tasiyan arastirma gemisi orada hours saat kalinca cozulur.",
     "  effects: [{ kind, target, per_level }] binde (ya da mutlak) seviye basina.",
     "    solar, battery, radiator, energy(target modul | *), output(target modul),",
     "    refine_water, robot_rate, robot_complex_rate (mutlak), build_work,",
@@ -30,8 +34,7 @@
     ]
   },
   "orbit": { "autonomy_per_hour": 15, "crew_per_hour": 60, "addon_bonus_permille": 500 },
-  "ship": { "instrument_per_hour": 30 },
-  "places": { "D": "Dünya", "Y": "Yörünge", "G": "Gemi" },
+  "places": { "D": "Dünya", "Y": "Yörünge" },
   "fields": {
     "mal": "Malzeme ve imalat",
     "kim": "Kimya ve proses",
@@ -48,6 +51,24 @@
     { "id": "radar", "name": "Radar", "mass": 1000000, "cost": { "mech": 2, "elec": 5 } },
     { "id": "lander", "name": "İniş aracı", "mass": 3000000, "cost": { "struct": 4, "mech": 4, "elec": 3 } },
     { "id": "dosimeter", "name": "Dozimetre", "mass": 200000, "cost": { "elec": 2 } }
+  ],
+  "anomalies": [
+    {
+      "id": "an_water", "name": "Beklenmedik su izi", "target_index": 0, "instrument": "spectrometer", "hours": 24,
+      "description": "Yerden alınan tayfta yüzeyde beklenenden çok hidratlı mineral izi var. Yakından ölçülmeli."
+    },
+    {
+      "id": "an_density", "name": "Düşük yoğunluk", "target_index": 1, "instrument": "radar", "hours": 36,
+      "description": "Kütle ve hacim tutmuyor: içi boşluklu bir yığın olabilir. İç yapı radarla görülür."
+    },
+    {
+      "id": "an_surface", "name": "Akışkan yüzey", "target_index": 2, "instrument": "lander", "hours": 48,
+      "description": "Kraterlerin kenarı yumuşak: toz akıyor gibi. Yüzeye inip denemek gerek."
+    },
+    {
+      "id": "an_radiation", "name": "Radyasyon zirvesi", "target_index": 3, "instrument": "dosimeter", "hours": 30,
+      "description": "Bu adayın yörüngesinde parçacık akısı beklenenden yüksek. Derin uzay dozu ölçülmeli."
+    }
   ],
   "nodes": [
     {
@@ -179,32 +200,37 @@
     },
     {
       "id": "mad_dig", "name": "Mikroyerçekiminde kazı", "field": "mad", "kind": "K", "tier": 2,
-      "stages": [{ "place": "Y" }, { "place": "G", "instrument": "lander", "class": "C" }],
+      "stages": [{ "place": "Y" }],
       "requires": [{ "node": "mal_simulant", "level": 1 }],
+      "requires_anomaly": "an_surface",
       "effects": [{ "kind": "energy", "target": "regolith_digger", "per_level": -250 }],
-      "description": "Önce yörüngede toz akışı, sonra gerçek yüzeyde deneme: kazıcı daha az enerji harcar."
+      "description": "Akışkan yüzey anomalisinden sonra yörüngede toz akışı denenir: kazıcı daha az enerji harcar."
     },
     {
       "id": "mad_surface", "name": "Yüzey mekaniği (C-tipi)", "field": "mad", "kind": "K", "tier": 2,
-      "stages": [{ "place": "G", "instrument": "lander", "class": "C" }],
+      "stages": [{ "place": "D" }],
+      "requires_anomaly": "an_surface",
       "effects": [{ "kind": "output", "target": "regolith_digger", "per_level": 200, "class": "C" }],
       "description": "Gevşek yığın yüzeyde tutunma ve kazı yöntemi: C-tipi adaylarda kazıcı daha çok toplar."
     },
     {
       "id": "kes_volatiles", "name": "Uçucu madde ölçümü (C-tipi)", "field": "kes", "kind": "K", "tier": 2,
-      "stages": [{ "place": "G", "instrument": "spectrometer", "class": "C" }],
+      "stages": [{ "place": "D" }],
+      "requires_anomaly": "an_water",
       "effects": [{ "kind": "refine_water", "target": "refinery", "per_level": 100, "class": "C" }],
       "description": "Suyun hangi mineralde bağlı olduğu öğrenilir: rafineri C-tipi regolitten daha çok su ayırır."
     },
     {
       "id": "kes_radar", "name": "İç yapı radarı (C-tipi)", "field": "kes", "kind": "K", "tier": 2,
-      "stages": [{ "place": "G", "instrument": "radar", "class": "C" }],
+      "stages": [{ "place": "Y", "addon": "observatory" }],
+      "requires_anomaly": "an_density",
       "effects": [{ "kind": "maint_interval", "target": "regolith_digger", "per_level": 250, "class": "C" }],
       "description": "Yığın mı tek kaya mı: kazıcı doğru yerden kazar ve daha geç yıpranır."
     },
     {
       "id": "yas_deep_rad", "name": "Derin uzay radyasyonu", "field": "yas", "kind": "K", "tier": 2,
-      "stages": [{ "place": "G", "instrument": "dosimeter" }],
+      "stages": [{ "place": "Y", "addon": "lab_bio" }],
+      "requires_anomaly": "an_radiation",
       "effects": [{ "kind": "ship_crew_wage", "target": "*", "per_level": -200 }],
       "description": "Manyetosferin dışındaki doz ölçülür: iş gemisi mürettebatının risk primi düşer."
     }

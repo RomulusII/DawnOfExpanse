@@ -1,14 +1,15 @@
 extends TestCase
 ## Bilim (docs/14): Dunya enstitusu (kredi -> puan), yorunge ARGE cekirdegi
-## ve eklentileri, arastirma gemisi; yer basina kuyruklar, cok asamali
-## dugumler, seviyeler, etkiler, arastirma kilitleri ve kayit.
+## ve eklentileri; yer basina kuyruklar, cok asamali dugumler, seviyeler,
+## etkiler, arastirma kilitleri. Arastirma gemisinin agaci yok: adaylardaki
+## anomalileri cozer, cozulen anomali bagli dugumlerin kilidini acar.
 
 const LIMIT := 20000
 
 
 func expected_stages() -> Array[String]:
 	return ["icerik", "enstitu", "kuyruk", "seviyeler", "yorunge", "asamalar", "etkiler",
-		"kilitler", "gemi", "kayit"]
+		"kilitler", "anomali", "kayit"]
 
 
 func run() -> void:
@@ -79,6 +80,13 @@ func _rich(db: ContentDb) -> Sim:
 func _test_content(db: ContentDb) -> void:
 	gte(db.science_order.size(), 26, "bilim dugumleri eksik")
 	eq(db.instrument_order.size(), 4, "alet sayisi")
+	eq(db.anomaly_order.size(), 4, "anomali sayisi")
+	for nid in db.science_order:
+		for st in db.get_science(nid).stages:
+			check((st as ContentDb.ScienceStage).place != "G", "%s gemi asamasi tasiyor" % nid)
+	var a := db.get_anomaly("an_water")
+	eq(db.anomaly_at(db.anomaly_target(a).id), a, "adaydaki anomali bulunamadi")
+	eq(db.anomaly_unlocks("an_surface"), ["mad_dig", "mad_surface"] as Array[String], "anomalinin actiklari")
 	var n := db.get_science("kim_electro")
 	eq(db.stage_cost(db.get_science("mal_simulant"), 1), 200, "K kademe I bedeli")
 	eq(db.stage_cost(n, 2), 400, "A seviye 2 bedeli taban x 2 degil")
@@ -351,15 +359,29 @@ func _test_ship(db: ContentDb) -> Sim:
 	eq(sh.at, -1, "gemi hedefte degil")
 	eq(sh.state, Sim.ShipState.WAITING, "gemi hedefte beklemiyor")
 	eq(sim.research_ships().size(), 1, "hedefteki gemi sayilmadi")
-	# Gemi asamasi: iniş aracli dugum puan alir, spektrometreli kuyrukta yoksa bos.
-	sim.apply_action({ "type": "queue_research", "node": "mad_surface" })
-	sim.apply_action({ "type": "queue_research", "node": "yas_deep_rad" })
-	eq(sim.research_blocker("yas_deep_rad"), "instrument", "dozimetresiz engel")
+	var an := db.anomaly_at(t.id)
+	check(an != null and an.instrument == "spectrometer", "ilk adayda spektrometre anomalisi yok")
+	if an == null:
+		return sim
+	eq(sim.research_blocker("kes_volatiles"), "anomaly", "anomalisiz dugum engellenmedi")
+	check(not sim.apply_action({ "type": "queue_research", "node": "yok" }), "tanimsiz dugum")
+	# Yanlis alet: ilerleme yok.
+	sh.instruments = ["lander"]
 	_to_hour(sim)
-	eq(sim.research_points("mad_surface"), db.science.instrument_per_hour, "alet puani")
-	eq(sim.research_points("yas_deep_rad"), 0, "olmayan aletle puan")
-	_hours(sim, 600 / 30)
-	eq(sim.research_level("mad_surface"), 1, "gemi asamasi bitmedi")
+	eq(sim.anomaly_hours(an.id), 0, "aleti olmayan gemi anomaliyi ilerletti")
+	sh.instruments = ["lander", "spectrometer"]
+	_to_hour(sim)
+	eq(sim.anomaly_hours(an.id), 1, "anomali saatte bir ilerlemedi")
+	_hours(sim, an.hours - 1)
+	check(sim.anomaly_solved(an.id), "anomali cozulmedi")
+	eq(sim.anomaly_hours(an.id), 0, "cozulen anomalinin ilerlemesi kaldi")
+	eq(sim.research_blocker("kes_volatiles"), "no_lab", "anomali kilidi acilmadi")
+	check(sim.ship_anomaly(sh) == null, "cozulmus anomali hala cozuluyor")
+	# Anomali Dunya agacindaki dugumu acar: enstituyle arastirilir.
+	sim.apply_action({ "type": "found_institute" })
+	sim.apply_action({ "type": "queue_research", "node": "kes_volatiles" })
+	_hours(sim, 600 / 50)
+	eq(sim.research_level("kes_volatiles"), 1, "anomaliyle acilan dugum arastirilamadi")
 	# Geri cagirma: donus penceresinde kalkar, Safak'a varinca bos kalir.
 	check(sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "geri cagrilamadi")
 	check(not sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "ikinci geri cagirma")
@@ -368,12 +390,11 @@ func _test_ship(db: ContentDb) -> Sim:
 	eq(sh.target, "", "donen geminin hedefi kalkmadi")
 	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.WAITING)
 	check(sim.apply_action({ "type": "launch", "ship": sh.id, "target": t.id }), "donen gemi yeniden yollanamadi")
-	stage_done("gemi")
+	stage_done("anomali")
 	return sim
 
 
 func _test_save(db: ContentDb, sim: Sim) -> void:
-	sim.apply_action({ "type": "found_institute" })
 	sim.apply_action({ "type": "queue_research", "node": "kim_electro" })
 	_hours(sim, 2)
 	var data: Variant = JSON.parse_string(JSON.stringify(sim.to_dict()))
@@ -382,7 +403,8 @@ func _test_save(db: ContentDb, sim: Sim) -> void:
 	if loaded == null:
 		return
 	eq(loaded.fingerprint(), sim.fingerprint(), "yuklenen bilim durumu farkli")
-	eq(loaded.research_level("mad_surface"), 1, "arastirma kayittan donmedi")
+	eq(loaded.research_level("kes_volatiles"), 1, "arastirma kayittan donmedi")
+	check(loaded.anomaly_solved("an_water"), "anomali kayittan donmedi")
 	eq(loaded.ships[0].instruments, sim.ships[0].instruments, "aletler kayittan donmedi")
 	for _i in 300:
 		sim.step()

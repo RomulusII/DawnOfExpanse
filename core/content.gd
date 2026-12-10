@@ -284,12 +284,10 @@ class NeaTarget extends RefCounted:
 
 ## --- Bilim (docs/14) ---
 
-## Dugumun bir asamasi: yer (D/Y/G) ve o yerin ek kosulu.
+## Dugumun bir asamasi: yer (D/Y) ve o yerin ek kosulu.
 class ScienceStage extends RefCounted:
 	var place: String = "D"
 	var addon: String = ""           ## Y: cekirdege bitisik olmasi gereken eklenti
-	var instrument: String = ""      ## G: gemide olmasi gereken alet
-	var target_class: String = ""    ## G: adayin sinifi (bos = her sinif)
 
 class ScienceEffect extends RefCounted:
 	var kind: String
@@ -306,6 +304,8 @@ class ScienceNode extends RefCounted:
 	var levels: int = 1              ## T icin 0 = sonsuz
 	var stages: Array = []           ## ScienceStage
 	var requires: Array = []         ## [{ "node": id, "level": n }]
+	## Kilidi acan anomali (bos = gerekmez). Arastirma gemisi cozer.
+	var requires_anomaly: String = ""
 	var effects: Array = []          ## ScienceEffect
 	var description: String = ""
 
@@ -318,6 +318,16 @@ class ScienceNode extends RefCounted:
 			if not out.has((st as ScienceStage).place):
 				out.append((st as ScienceStage).place)
 		return out
+
+## Adaydaki anomali (docs/14 §2.3): dogru aletli arastirma gemisi orada
+## hours saat kalinca cozulur ve bagli dugumlerin kilidini acar.
+class AnomalyDef extends RefCounted:
+	var id: String
+	var name: String
+	var description: String = ""
+	var target_index: int = 0        ## seed'den turetilen aday listesinde sira
+	var instrument: String = ""
+	var hours: int = 1
 
 class InstrumentDef extends RefCounted:
 	var id: String
@@ -335,11 +345,10 @@ class ScienceConfig extends RefCounted:
 	var autonomy_per_hour: int = 0
 	var crew_per_hour: int = 0
 	var addon_bonus: int = 0
-	var instrument_per_hour: int = 0
 	var places: Dictionary = {}
 	var fields: Dictionary = {}
 
-const SCIENCE_PLACES: Array[String] = ["D", "Y", "G"]
+const SCIENCE_PLACES: Array[String] = ["D", "Y"]
 const EFFECT_KINDS: Array[String] = ["solar", "battery", "radiator", "energy", "output",
 	"refine_water", "robot_rate", "robot_complex_rate", "build_work", "maint_interval",
 	"crew_supply", "crew_wage", "ship_crew_wage", "ship_fuel", "nea_targets"]
@@ -397,6 +406,8 @@ var science_nodes: Dictionary = {}   ## id -> ScienceNode
 var science_order: Array[String] = []
 var instruments: Dictionary = {}     ## id -> InstrumentDef
 var instrument_order: Array[String] = []
+var anomalies: Dictionary = {}       ## id -> AnomalyDef
+var anomaly_order: Array[String] = []
 
 
 func get_ship(id: String) -> ShipDef:
@@ -413,6 +424,34 @@ func get_science(id: String) -> ScienceNode:
 
 func get_instrument(id: String) -> InstrumentDef:
 	return instruments.get(id, null)
+
+
+func get_anomaly(id: String) -> AnomalyDef:
+	return anomalies.get(id, null)
+
+
+## Adaydaki anomali (yoksa null).
+func anomaly_at(target_id: String) -> AnomalyDef:
+	var all := nea_targets()
+	for aid in anomaly_order:
+		var a: AnomalyDef = anomalies[aid]
+		if a.target_index < all.size() and (all[a.target_index] as NeaTarget).id == target_id:
+			return a
+	return null
+
+
+func anomaly_target(a: AnomalyDef) -> NeaTarget:
+	var all := nea_targets()
+	return all[a.target_index] if a.target_index < all.size() else null
+
+
+## Anomalinin kilidini actigi dugumler.
+func anomaly_unlocks(anomaly_id: String) -> Array[String]:
+	var out: Array[String] = []
+	for nid in science_order:
+		if (science_nodes[nid] as ScienceNode).requires_anomaly == anomaly_id:
+			out.append(nid)
+	return out
 
 
 ## Dugumun `level`. seviyesinin (1'den) BIR asamasinin bedeli (puan).
@@ -739,8 +778,8 @@ func _validate_science() -> Array[String]:
 				errors.append("bilim %s: '%s' bir ARGE eklentisi degil" % [nid, s.addon])
 			if s.addon != "" and s.place != "Y":
 				errors.append("bilim %s: eklenti yalnizca yorunge asamasinda" % nid)
-			if s.place == "G" and get_instrument(s.instrument) == null:
-				errors.append("bilim %s: gemi asamasinin aleti yok" % nid)
+		if n.requires_anomaly != "" and get_anomaly(n.requires_anomaly) == null:
+			errors.append("bilim %s: tanimsiz anomali '%s'" % [nid, n.requires_anomaly])
 		for r in n.requires:
 			if not science_nodes.has(String(r["node"])):
 				errors.append("bilim %s: tanimsiz on kosul '%s'" % [nid, r["node"]])
@@ -764,6 +803,20 @@ func _validate_science() -> Array[String]:
 		for iid in sh.instruments:
 			if get_instrument(iid) == null:
 				errors.append("gemi %s: tanimsiz alet '%s'" % [sid, iid])
+	var used := {}
+	for aid in anomaly_order:
+		var a: AnomalyDef = anomalies[aid]
+		if get_instrument(a.instrument) == null:
+			errors.append("anomali %s: tanimsiz alet '%s'" % [aid, a.instrument])
+		if a.target_index < 0 or a.target_index >= nea.count + nea.extra:
+			errors.append("anomali %s: aday sirasi aralik disinda" % aid)
+		if used.has(a.target_index):
+			errors.append("anomali %s: adayda zaten anomali var" % aid)
+		used[a.target_index] = true
+		if a.hours <= 0:
+			errors.append("anomali %s: sure pozitif olmali" % aid)
+		if anomaly_unlocks(aid).is_empty():
+			errors.append("anomali %s: hicbir dugumun kilidini acmiyor" % aid)
 	if not science_order.is_empty() and science.institute_levels.is_empty():
 		errors.append("bilim: enstitu seviyeleri yok")
 	return errors
