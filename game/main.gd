@@ -181,6 +181,11 @@ var _cash_days: Label
 var _cash_key := ""
 ## Kutunun en altinda sabit satir: duran moduller (yer tutar, kaydirmaz).
 var _stalled_line: Label
+## Duran moduller penceresi (alt satira dokununca): modul, sebep; satira
+## dokununca o modulun incelemesi acilir.
+var _stalled_popup: Control
+var _stalled_list: VBoxContainer
+var _stalled_key := ""
 var _orbit_detail: Label
 var _heat_detail: Label
 var _bars: GridContainer
@@ -436,6 +441,7 @@ func _build_ui() -> void:
 	_build_main_menu()
 	_build_builds()
 	_build_cash()
+	_build_stalled()
 	_build_confirm()    # en ustte: ana menudeki "Yeni oyun" onayi da bunu kullanir
 
 
@@ -627,7 +633,11 @@ func _build_stats() -> Control:
 	_stalled_line = _label(FONT_SMALL, C_WARN)
 	_stalled_line.text = " "
 	_stalled_line.clip_text = true
-	_stalled_line.mouse_filter = Control.MOUSE_FILTER_PASS
+	_stalled_line.mouse_filter = Control.MOUSE_FILTER_STOP
+	_stalled_line.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT \
+				and _stalled_line.text.strip_edges() != "":
+			_open_stalled())
 	box.add_child(_stalled_line)
 	return panel
 
@@ -3416,8 +3426,10 @@ func _refresh_stalled_line(here: Sim) -> void:
 	for m in here.modules:
 		if m.state == Sim.ModuleState.STALLED:
 			names.append("%s: %s" % [content.get_module(m.def_id).short_name, _stall_text(m.stall_reason)])
-	_stalled_line.text = " " if names.is_empty() else "%d modül durdu" % names.size()
+	_stalled_line.text = " " if names.is_empty() else "%d modül durdu ›" % names.size()
 	_stalled_line.tooltip_text = "\n".join(names)
+	if _stalled_popup.visible:
+		_refresh_stalled()
 
 
 ## Yorunge uyarilari (yalnizca LEO): kritik irtifa, itki yetmezligi, yakitsiz itici.
@@ -4357,6 +4369,93 @@ func _build_builds() -> void:
 	_builds_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_builds_list)
 	box.add_child(_button("Kapat ×", _close_builds))
+
+
+## Duran moduller penceresi: bilgi kutusunun alt satirina dokununca acilir.
+func _build_stalled() -> void:
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.55)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	shade.visible = false
+	shade.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed:
+			_close_stalled())
+	_ui.add_child(shade)
+	_stalled_popup = shade
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.add_child(center)
+	var panel := _panel()
+	panel.custom_minimum_size = Vector2(760, 0)
+	_fit_panels.append([panel, 760, 32])
+	center.add_child(panel)
+	var box := _vbox(12)
+	panel.add_child(_margin(box, 28, 24))
+	var title := _label(FONT_TITLE)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.text = "Duran modüller"
+	box.add_child(title)
+	var hint := _label(FONT_SMALL, C_DIM)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.text = "Dokun: modülün incelemesi açılır."
+	box.add_child(hint)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 640)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_fit_scrolls.append([scroll, 640, 520])
+	box.add_child(scroll)
+	_stalled_list = _vbox(10)
+	_stalled_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_stalled_list)
+	box.add_child(_button("Kapat ×", _close_stalled))
+
+
+func _open_stalled() -> void:
+	_stalled_key = ""
+	_stalled_popup.visible = true
+	_refresh_stalled()
+
+
+func _close_stalled() -> void:
+	if _stalled_popup != null:
+		_stalled_popup.visible = false
+
+
+## Liste yalnizca duran moduller ya da sebepleri degisince kurulur.
+func _refresh_stalled() -> void:
+	var here := st()
+	var rows: Array = []
+	for m in here.modules:
+		if m.state == Sim.ModuleState.STALLED:
+			rows.append([m.id, m.stall_reason])
+	var key := str(rows)
+	if key == _stalled_key:
+		return
+	_stalled_key = key
+	for c in _stalled_list.get_children():
+		_stalled_list.remove_child(c)
+		c.queue_free()
+	if rows.is_empty():
+		var none := _label(FONT_SMALL, C_DIM)
+		none.text = "Duran modül yok."
+		_stalled_list.add_child(none)
+		return
+	for r in rows:
+		var m := here.get_module(int(r[0]))
+		var b := _button("%s — %s" % [content.get_module(m.def_id).display_name, _stall_text(int(r[1]))],
+			_on_stalled_row.bind(m.id))
+		b.clip_text = false
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.add_theme_color_override("font_color", C_WARN if int(r[1]) == Sim.StallReason.BROKEN else Color(0.91, 0.93, 0.96))
+		_stalled_list.add_child(b)
+
+
+func _on_stalled_row(module_id: int) -> void:
+	_close_stalled()
+	_open_inspector(module_id)
 
 
 ## Kasa penceresi: Kredi satirina dokununca acilir.

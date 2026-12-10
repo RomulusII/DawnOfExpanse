@@ -139,4 +139,5 @@ Varsayılan 2×, ama mantıksal genişlik 600'ün altına inmesin diye dar telef
 1,75×. Dar ekranda (mantıksal < 760) alt çubuk 2×2 düğmeye, inşaat listesinin sıra
 düğmeleri metnin altına iner; sabit genişlikli paneller ekrana sığacak kadar daralır.
 Bilgi kutusunun en altında "N modül durdu" için hep yer tutan bir satır vardır
-(gelip gidince üstteki yazılar kaymaz; ipucunda hangileri ve neden).
+(gelip gidince üstteki yazılar kaymaz). Satıra dokununca "Duran modüller"
+penceresi açılır: modül ve durma sebebi; satıra dokununca o modülün incelemesi.

@@ -338,6 +338,25 @@ func _check_auto_water() -> void:
 	_check(main._cash_grid.get_child_count() >= 3 * 5, "kasa dokumu bos")
 	main._close_cash()
 	_check(not main._cash.visible, "kasa kapanmadi")
+	# Duran moduller: alt satira dokununca pencere; satira dokununca inceleme.
+	var stop_m: Sim.StationModule = sim.modules[sim.modules.size() - 1]
+	var keep_state := stop_m.state
+	var keep_reason := stop_m.stall_reason
+	stop_m.state = Sim.ModuleState.STALLED
+	stop_m.stall_reason = Sim.StallReason.POWER
+	main._refresh()
+	_check(main._stalled_line.text.begins_with("1 modül durdu"), "durdu satiri yok: %s" % main._stalled_line.text)
+	main._stalled_line.gui_input.emit(tap)
+	_check(main._stalled_popup.visible, "durdu satirina dokununca pencere acilmadi")
+	var row := _button_with(main._stalled_list, main.content.get_module(stop_m.def_id).display_name)
+	_check(row != null and row.text.contains("enerji yetmiyor"), "duran modul satiri yok")
+	if row != null:
+		row.pressed.emit()
+	_check(not main._stalled_popup.visible and main._inspector.visible, "satira dokununca inceleme acilmadi")
+	main._close_inspector()
+	stop_m.state = keep_state
+	stop_m.stall_reason = keep_reason
+	main._refresh()
 	var ctl: Sim.StationModule = null
 	for m in sim.modules:
 		if m.def_id == "control":
