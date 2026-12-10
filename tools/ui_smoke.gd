@@ -330,7 +330,32 @@ func _check_auto_water() -> void:
 	_check(main._credit_detail.text.begins_with("Kredi hattı"), "kredi hatti ayrintisi yok")
 	_check(not main._fuel_button.disabled, "kredi hatti varken yakit dugmesi kapali")
 	sim.credits = 195000
+	sim.step()
 	main._refresh()
+	# Yorunge: iticisiz baslangicta uyari; kontrol modulunde hedef irtifa.
+	_check(main._status.text.contains("İTİCİ YETMİYOR"), "iticisiz istasyonda itici uyarisi yok: %s" % main._status.text)
+	var root_m: Sim.StationModule = null
+	for m in sim.modules:
+		if main.content.get_module(m.def_id).is_root:
+			root_m = m
+	main._open_inspector(root_m.id)
+	var upb := _button_with(main._inspect_actions, "▲ Hedef")
+	_check(upb != null, "kontrol modulunde irtifa dugmesi yok")
+	if upb != null:
+		upb.pressed.emit()
+	_check(sim.target_altitude == main.content.scenario.thrust_setpoint + main.content.scenario.setpoint_step,
+		"hedef irtifa yukselmedi")
+	main._close_inspector()
+	main._refresh()
+	_check(main._orbit_detail.text.begins_with("Yörünge: hedef"), "yorunge ayrintisi yok")
+	# Dusus: ana menu acilir, devam et gizlenir.
+	sim.deorbited = true
+	main._refresh()
+	_check(main._main_menu.visible and not main._continue_button.visible, "dusen istasyonda oyun sonu menusu acilmadi")
+	_check(main._continue_info.text.begins_with("İstasyon yörüngeden düştü"), "dusus mesaji yok")
+	main._start_new_game()
+	_check(not main.sim.deorbited and not main._main_menu.visible, "yeni oyun dususten temiz baslamadi")
+	sim = main.sim
 	var tr := ShipTraffic.new()
 	tr.set_ports({ 7: { "xf": Transform3D.IDENTITY, "slots": [0, 1] } })
 	tr.arrive(7, "cargo", true)

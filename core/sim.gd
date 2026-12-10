@@ -81,6 +81,7 @@ class Order extends RefCounted:
 	var arrive_tick: int = 0
 	var state: int = OrderState.TRANSIT
 	var berth_module: int = 0        ## hangi dokta bagli
+	var price_permille: int = 1000   ## verildigi andaki irtifa fiyat carpani (iade icin)
 	var dock_tick: int = 0           ## yanasmaya basladigi tick (DOCKING)
 
 	func remaining() -> int:
@@ -184,6 +185,14 @@ var heat_limited: bool = false
 ## Yorunge
 var altitude: int = 0
 var drag_per_tick: int = 0
+## Oyuncunun hedef irtifasi: iticiler altinda calisir (docs/03 §4).
+var target_altitude: int = 0
+## Son tick'in hava yogunlugu (binde; ref irtifada 1000) ve calisabilir
+## iticilerin toplam itkisi (m/tick). Itki suruklemeden azsa irtifa duser.
+var air_density: int = 1000
+var thrust_per_tick: int = 0
+## Istasyon deorbit_altitude'a indi: yorungeden dustu, kosu bitti.
+var deorbited: bool = false
 ## Kurulu modullerin toplam kuru kutlesi (mili-kg).
 var station_mass: int = 0
 var sunlit: bool = true
@@ -284,6 +293,7 @@ func _init(content_db: ContentDb, outpost_site: String = "", world: Sim = null) 
 		_recalc_station()
 		return
 	altitude = content.scenario.start_altitude
+	target_altitude = content.scenario.thrust_setpoint
 	credits = content.scenario.start_credits
 	_place_start_modules()
 	_recalc_station()
@@ -406,6 +416,8 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _world == null
 			if ok:
 				auto_water = bool(action.get("on", false))
+		"set_altitude":
+			ok = _do_set_altitude(int(action.get("altitude", 0)))
 		"build_priority":
 			ok = _do_build_priority(int(action.get("module", 0)), int(action.get("to", 0)))
 		"contract_ship":
@@ -782,7 +794,7 @@ func _do_order(supplier_id: String, raw_items: Variant) -> bool:
 			items[String(k)] = amount
 	if items.is_empty():
 		return false
-	var cost := content.order_cost(supplier_id, items)
+	var cost := order_cost(supplier_id, items)
 	if cost < 0 or cost > spendable():
 		return false
 	# Roketin tasima kapasitesi: asan siparis hic verilemez.
@@ -796,6 +808,7 @@ func _do_order(supplier_id: String, raw_items: Variant) -> bool:
 	o.supplier_id = supplier_id
 	o.items = items
 	o.cost = cost
+	o.price_permille = supplier_price_permille(supplier_id)
 	o.arrive_tick = tick + s.transit_ticks
 	o.state = OrderState.TRANSIT
 	orders.append(o)
@@ -1439,7 +1452,7 @@ func return_refund(order_id: int) -> int:
 		var goods := content.order_cost(o.supplier_id, o.items)
 		if s == null or goods < 0:
 			return 0
-		return maxi(goods - s.cargo_fee, 0) / 2
+		return maxi(goods - s.cargo_fee, 0) * o.price_permille / 1000 / 2
 	return 0
 
 
@@ -1983,6 +1996,9 @@ func _found_outpost(sh: Ship) -> void:
 ## Simulasyonu bir tick ilerletir. delta ALMAZ: gercek zaman yalnizca sunum
 ## katmaninda, tick arasi gorsel interpolasyon icin kullanilir.
 func step() -> void:
+	# Yorungeden dusen istasyonda zaman durur: kosu bitti.
+	if world().deorbited:
+		return
 	tick += 1
 	# Asteroit istasyonunda yorunge golgesi yok: Gunes surekli gorunur.
 	sunlit = true if site != "" else Fixed.is_sunlit(tick)
@@ -2496,9 +2512,9 @@ func auto_water_plan(want: int) -> Dictionary:
 		var price := int(s.prices["water"])
 		if price > 0:
 			amount = mini(amount, maxi(spendable() - s.cargo_fee, 0) * scale / price)
-		if amount <= 0 or content.order_cost(sid, { "water": amount }) > spendable():
+		if amount <= 0 or order_cost(sid, { "water": amount }) > spendable():
 			continue
-		var unit := content.order_cost(sid, { "water": amount }) * 1000 / amount
+		var unit := order_cost(sid, { "water": amount }) * 1000 / amount
 		if best.is_empty() or unit < best_unit:
 			best = { "supplier": sid, "amount": amount }
 			best_unit = unit
@@ -2777,8 +2793,10 @@ func _step_altitude() -> void:
 			mass += content.ship_mass_with(sd, sh.instruments)
 	station_mass = maxi(mass, 1)
 	# Surukleme kuvveti alana, ondan dogan yavaslama kutleye baglidir.
-	drag_per_tick = _mass_scaled(s.drag_factor * area)
+	air_density = density_permille(altitude)
+	drag_per_tick = _mass_scaled(s.drag_factor_milli * area) * air_density / 1000000
 	altitude = maxi(0, altitude - drag_per_tick)
+	thrust_per_tick = 0
 
 	for m in modules:
 		if not m.is_built() or not m.enabled:
@@ -2789,7 +2807,8 @@ func _step_altitude() -> void:
 		if condition(m) == Condition.BROKEN:
 			_stall(m, StallReason.BROKEN)
 			continue
-		if altitude >= s.thrust_setpoint:
+		thrust_per_tick += _mass_scaled(d.thrust_altitude)
+		if altitude >= target_altitude:
 			m.state = ModuleState.IDLE
 			continue
 		var fuel := ContentDb.THRUST_RESOURCE
@@ -2801,6 +2820,70 @@ func _step_altitude() -> void:
 		altitude += _mass_scaled(d.thrust_altitude)
 		m.state = ModuleState.RUNNING
 		m.stall_reason = StallReason.NONE
+	if altitude <= s.deorbit_altitude:
+		deorbited = true
+
+
+## Hava yogunlugu (binde): ref irtifada 1000, her scale_height metrede yarisi.
+## Tam katlar kaydirmayla, aradaki kesir dogrusal (deterministik, tamsayi).
+func density_permille(alt: int) -> int:
+	var s := content.scenario
+	var h := maxi(s.scale_height, 1)
+	var d := s.drag_ref_altitude - alt
+	var n := Fixed.div_floor(d, h)
+	var r := d - n * h
+	n = clampi(n, -20, 20)
+	var base := (1000 << n) if n >= 0 else (1000 >> -n)
+	if n < 0 and base == 0:
+		return 0
+	return base + base * r / h
+
+
+## Hedef irtifayi ayarlar (adima yuvarlanir, sinirlara kisilir). Iticiler
+## altinda calisir; yukarisi suruklemeyi azaltir, Dunya siparisini pahalandirir.
+func _do_set_altitude(alt: int) -> bool:
+	var s := content.scenario
+	if _world != null or alt <= 0:
+		return false
+	var step_m := maxi(s.setpoint_step, 1)
+	alt = clampi(Fixed.div_floor(alt + step_m / 2, step_m) * step_m, s.setpoint_min, s.setpoint_max)
+	target_altitude = alt
+	return true
+
+
+## Irtifa fiyatli tedarikcinin (Dunya) bedel carpani (binde): ref irtifada
+## 1000, her 100 km yukarisi binde price_permille_per_100km fazla.
+func supplier_price_permille(supplier_id: String) -> int:
+	var sup := content.get_supplier(supplier_id)
+	if sup == null or not sup.altitude_priced:
+		return 1000
+	var s := content.scenario
+	var w := world()
+	var above := w.target_altitude - s.drag_ref_altitude
+	return maxi(1000 + above * s.price_permille_per_100km / 100000, 100)
+
+
+## Siparisin bedeli: icerik fiyati * irtifa carpani (yukari yuvarlanir).
+func order_cost(supplier_id: String, items: Dictionary) -> int:
+	var base := content.order_cost(supplier_id, items)
+	if base < 0:
+		return base
+	return Fixed.div_ceil(base * supplier_price_permille(supplier_id), 1000)
+
+
+## Bir iticinin bu kutlede itkisi (m/tick); itici tanimi yoksa 0.
+func thrust_unit() -> int:
+	for mid in content.module_order:
+		var d := content.get_module(mid)
+		if d.thrust_altitude > 0:
+			return _mass_scaled(d.thrust_altitude)
+	return 0
+
+
+## Surukleme icin gereken itici sayisi (calisan iticilerin bu kadari olmali).
+func thrusters_needed() -> int:
+	var unit := thrust_unit()
+	return 0 if unit <= 0 else Fixed.div_ceil(drag_per_tick, unit)
 
 
 # ------------------------------------------------------------- sorgulamalar ---
@@ -3021,6 +3104,7 @@ func to_dict() -> Dictionary:
 			"state": o.state,
 			"berth_module": o.berth_module,
 			"dock_tick": o.dock_tick,
+			"price_permille": o.price_permille,
 		})
 	var outs: Array = []
 	for o in outposts:
@@ -3081,6 +3165,10 @@ func to_dict() -> Dictionary:
 		"power_limited": power_limited,
 		"heat_limited": heat_limited,
 		"altitude": altitude,
+		"target_altitude": target_altitude,
+		"air_density": air_density,
+		"thrust_per_tick": thrust_per_tick,
+		"deorbited": deorbited,
 		"drag_per_tick": drag_per_tick,
 		"station_mass": station_mass,
 		"sunlit": sunlit,
@@ -3179,6 +3267,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			o.state = int(e.get("state", OrderState.TRANSIT))
 			o.berth_module = int(e.get("berth_module", 0))
 			o.dock_tick = int(e.get("dock_tick", 0))
+			o.price_permille = int(e.get("price_permille", 1000))
 			s.orders.append(o)
 	s._next_order_id = int(d.get("_next_order_id", s._next_order_id))
 	s.port_locked = bool(d.get("port_locked", s.port_locked))
@@ -3193,6 +3282,10 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.power_limited = bool(d.get("power_limited", s.power_limited))
 	s.heat_limited = bool(d.get("heat_limited", s.heat_limited))
 	s.altitude = int(d.get("altitude", s.altitude))
+	s.target_altitude = int(d.get("target_altitude", s.target_altitude))
+	s.air_density = int(d.get("air_density", s.air_density))
+	s.thrust_per_tick = int(d.get("thrust_per_tick", s.thrust_per_tick))
+	s.deorbited = bool(d.get("deorbited", false))
 	s.drag_per_tick = int(d.get("drag_per_tick", s.drag_per_tick))
 	s.station_mass = int(d.get("station_mass", s.station_mass))
 	s.sunlit = bool(d.get("sunlit", s.sunlit))

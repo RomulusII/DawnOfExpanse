@@ -22,6 +22,17 @@
   "start_credits": 195000,
   "_dock_ticks": "Kargo gemisinin iskeleye yanasma suresi (tick = oyun dakikasi). Kargo kenetlenme bitince aktarilir; animasyon da bu sureye gore oynar.",
   "dock_ticks": 40,
+  "orbit": {
+    "_aciklama": "Hava yogunlugu her scale_height metrede yariya iner (drag_ref_altitude'da 1x). Oyuncu hedef irtifayi setpoint_min..max arasinda ayarlar; Dunya siparisleri ref irtifadan her 100 km icin binde price_permille_per_100km pahalanir/ucuzlar. critical_altitude altinda kritik uyari, deorbit_altitude'da istasyon duser (oyun sonu).",
+    "drag_ref_altitude": 410000,
+    "scale_height": 40000,
+    "critical_altitude": 300000,
+    "deorbit_altitude": 200000,
+    "setpoint_min": 350000,
+    "setpoint_max": 600000,
+    "setpoint_step": 10000,
+    "price_permille_per_100km": 200
+  },
   "credit_line": {
     "_aciklama": "Esnek hesap: bakiye bu limite kadar eksiye iner. Faiz yillik oran (binde), her dakikanin borcundan birikir, gun sonunda odenir.",
     "limit": 1000000,
@@ -54,7 +65,8 @@
     }
   ],
   "start_altitude": 420000,
-  "drag_factor": 3,
+  "_drag_factor_milli": "Surukleme (m/tick, binde) ref irtifa ve ref kutlede: alan * bu / 1000. 2026-12-10: 3000'den 320'ye indi; itici olmayan baslangic istasyonu ~3 gunde yorungeden duser.",
+  "drag_factor_milli": 320,
   "base_drag": 10,
   "thrust_setpoint": 410000,
   "_reference_mass": "surukleme ve itici degerleri bu kutle icin (mili-kg, 91 t = referans us); gercek kutleyle ters orantili olceklenir",
@@ -92,6 +104,7 @@
       "delta_v": 9400,
       "transit_ticks": 30,
       "cargo_fee": 5000,
+      "altitude_priced": true,
       "_fiyat_birimi": "gosterim birimi basina kredi (su: kg, yapi tasi: adet)",
       "prices": {
         "water": 160,

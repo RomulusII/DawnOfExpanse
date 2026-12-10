@@ -78,6 +78,23 @@ bir hesap değil, bir ritimdir.**
 itki yakıtı yakar — yani **ürettiğin şey aynı zamanda tükettiğin şeydir.** Zafer, irtifa
 eşiğinin üstünde olmayı gerektirir: yörüngeden düşen bir istasyon başarılı sayılmaz.
 
+**İrtifa ve yörüngeden düşme (2026-12-10).** Ayarlar `scenario.json` `orbit`.
+- **Hava yoğunluğu** her 40 km'de yarıya iner; 410 km'de 1×. Sürükleme = alan ×
+  `drag_factor_milli` (320) / 1000 × yoğunluk, kütleyle ölçeklenir (eskiden 3000:
+  sonucu olmadığı için çok hızlıydı). İticisiz başlangıç istasyonu ~3 günde düşer;
+  referans istasyonda tek itici zamanın ~%6'sında çalışır.
+- **Uyarılar:** itki sürüklemeye yetmezse "İTİCİ YETMİYOR · n itici gerek (m var)";
+  yakıtsız itici; 300 km altında "İRTİFA KRİTİK". Ayrıntılarda yörünge satırı (hedef,
+  sürükleme, itki, gereken itici, Dünya fiyatı). Tek iticinin sınırı toplam alan
+  ~1250'dir; itici sayısı sınırsız, hepsi birlikte ateşlenir.
+- **Düşme:** 200 km'de istasyon yörüngeden düşer, koşu biter (zaman durur, ana menü
+  "Yeni oyun" ister; kayıtta `deorbited`).
+- **Hedef irtifa:** kontrol modülünün incelemesinde ▼/▲ ile 350–600 km, 10 km adım
+  (eylem `set_altitude`). İticiler hedefe kadar yakar. Yukarısı sürüklemeyi azaltır;
+  Dünya siparişi (`altitude_priced`) 410 km'den her 100 km için %20 pahalanır, aşağısı
+  ucuzlar. Fiyat hedef irtifaya bağlıdır; sipariş verildiği andaki çarpanı saklar
+  (iade onunla hesaplanır). Ay hattı etkilenmez.
+
 ---
 
 ## 5. Modül Listesi

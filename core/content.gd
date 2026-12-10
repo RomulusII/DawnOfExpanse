@@ -152,6 +152,7 @@ class SupplierDef extends RefCounted:
 	var transit_ticks: int = 0
 	## Sevkiyat basina sabit kargo ucreti — parti halinde siparisi odullendirir.
 	var cargo_fee: int = 0
+	var altitude_priced: bool = false  ## bedel istasyonun hedef irtifasiyla degisir (Dunya)
 	## Bir sevkiyatin tasiyabilecegi azami kargo hacmi. Buyuk tedarik tek
 	## seferde gelmez — parti bolmek bu yuzden bir karardir, kayip degil.
 	var max_payload: int = 0
@@ -370,9 +371,21 @@ class Scenario extends RefCounted:
 	var credit_limit: int = 0
 	var credit_annual_permille: int = 0
 	var start_altitude: int = 0      ## metre
-	var drag_factor: int = 0         ## surukleme = drag_factor * (taban + alan)
+	## Surukleme (m/tick, binde): ref irtifa ve ref kutlede drag_factor_milli * alan / 1000.
+	var drag_factor_milli: int = 0
 	var base_drag: int = 0
-	var thrust_setpoint: int = 0     ## iticiler bu irtifanin altinda calisir
+	var thrust_setpoint: int = 0     ## varsayilan hedef irtifa: iticiler altinda calisir
+	## Irtifa (docs/03 §4): hava yogunlugu her scale_height metrede yariya iner;
+	## drag_ref_altitude'da surukleme drag_factor_milli * alan / 1000'dir.
+	var drag_ref_altitude: int = 410000
+	var scale_height: int = 40000
+	var critical_altitude: int = 300000  ## altinda kritik uyari
+	var deorbit_altitude: int = 200000   ## burada istasyon yorungeden duser
+	var setpoint_min: int = 350000
+	var setpoint_max: int = 600000
+	var setpoint_step: int = 10000
+	## Irtifa fiyatli tedarikcide (Dunya) bedel, ref irtifadan her 100 km icin binde bu kadar degisir.
+	var price_permille_per_100km: int = 200
 	## Surukleme ve itici degerleri bu kutledeki (mili-kg) bir istasyon icin
 	## yazilmistir; gercek kutleyle ters orantili olceklenir.
 	var reference_mass: int = 0

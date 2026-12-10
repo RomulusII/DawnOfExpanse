@@ -231,14 +231,15 @@ func _test_mass_scales_altitude() -> void:
 	for m in sim.modules:
 		if m.is_built():
 			area += db.get_module(m.def_id).drag_area
-	eq(sim.drag_per_tick, db.scenario.drag_factor * area, "referans kutlede surukleme olceklendi")
+	eq(sim.drag_per_tick, db.scenario.drag_factor_milli * area * sim.air_density / 1000000,
+		"referans kutlede surukleme olceklendi")
 
 	var light := Sim.new(db)
 	light.step()
 	var light_area := db.scenario.base_drag
 	for m in light.modules:
 		light_area += db.get_module(m.def_id).drag_area
-	gte(light.drag_per_tick, db.scenario.drag_factor * light_area + 1,
+	gte(light.drag_per_tick, db.scenario.drag_factor_milli * light_area * light.air_density / 1000000 + 1,
 		"hafif istasyon referans kutledekinden hizli dusmuyor")
 	stage_done("kutle")
 

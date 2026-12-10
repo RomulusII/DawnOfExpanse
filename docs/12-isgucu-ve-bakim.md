@@ -162,7 +162,9 @@ Durum: **uygulandı** (kayıt sürümü 2; eski kayıtlar açılmaz). Sayılar
 **Denge ölçümü** (referans yerleşim, dilim çözümü):
 
 - Yalnızca robotla her şey ~5.200 tickte kurulur; bu sürede itici yoksa istasyon
-  yörüngeden düşer.
+  yörüngeden düşer. (2026-12-10: düşme artık gerçek: iticisiz istasyon ~3 günde
+  200 km'ye iner ve koşu biter, docs/03 §4. İlk seviye modülleri basit olduğu için
+  itici robotlarla erken kurulabilir.)
 - İş gemisi kiralanınca her şey 262. tickte biter, yakıt hedefi 459. tickte gelir.
 
 İlk büyük karar budur: önce itici mi, yoksa iş gemisi mi?

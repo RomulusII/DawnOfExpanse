@@ -151,6 +151,7 @@ var _details: Control                ## istatistik kutusunun acilir kismi
 var _details_button: Button
 var _power_detail: Label
 var _credit_detail: Label
+var _orbit_detail: Label
 var _heat_detail: Label
 var _bars: GridContainer
 var _bar_rows: Dictionary = {}       ## kaynak_id -> [Label, ProgressBar]
@@ -185,6 +186,7 @@ var _main_menu: Control
 var _version_label: Label            ## ana menude surum + build (meta/build_info.gd)
 var _continue_button: Button
 var _continue_info: Label
+var _deorbit_shown := false
 
 var _confirm: Control                ## evet/hayir onayi (tasarimi at, yeni oyun)
 var _confirm_title: Label
@@ -294,6 +296,7 @@ func _new_run() -> void:
 	if design:
 		_exit_design()
 	sim = Sim.new(content)
+	_deorbit_shown = false
 	replay = Replay.new()
 	replay.scenario_id = content.scenario.id
 	replay.seed_value = content.scenario.seed_value
@@ -468,6 +471,9 @@ func _build_stats() -> Control:
 	_credit_detail = _label(FONT_SMALL - 2, C_DIM)
 	_credit_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_details.add_child(_credit_detail)
+	_orbit_detail = _label(FONT_SMALL - 2, C_DIM)
+	_orbit_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_details.add_child(_orbit_detail)
 	_power_detail = _label(FONT_SMALL - 2, C_DIM)
 	_power_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_details.add_child(_power_detail)
@@ -1376,6 +1382,8 @@ func _open_inspector(module_id: int) -> void:
 	var d: ContentDb.ModuleDef = null if m == null else content.get_module(m.def_id)
 	if m != null and m.is_built() and not d.is_root and not d.outpost_root:
 		_inspect_actions.add_child(_flow_button("Durdur" if m.enabled else "Çalıştır", _on_toggle.bind(module_id)))
+	if m != null and d.is_root and st().site_kind() == "leo":
+		_altitude_actions(module_id)
 	if m != null and _auto_water_module(m.def_id) and st().site_kind() == "leo":
 		var b := _flow_button("Otomatik su: " + ("Açık ✓" if st().auto_water else "Kapalı"),
 			_on_auto_water.bind(module_id))
@@ -1389,6 +1397,32 @@ func _open_inspector(module_id: int) -> void:
 	_inspect_actions.add_child(_flow_button("Kapat ×", _close_inspector))
 	_inspect_key = _inspector_key(module_id)
 	_refresh_inspector()
+
+
+## Kontrol modulunde hedef irtifa: asagi/yukari 10 km. Yukarisi suruklemeyi
+## azaltir, Dunya siparisini pahalandirir; iticiler hedefe kadar yakar.
+func _altitude_actions(module_id: int) -> void:
+	var s := content.scenario
+	var tgt := st().target_altitude
+	var tip := "Yükseğe çıktıkça sürüklenme azalır (her 40 km'de yarıya), Dünya siparişi her 100 km'de %%%d pahalanır. İticiler hedefe kadar yakıt yakar." % (
+		s.price_permille_per_100km / 10)
+	var down := _flow_button("▼ Hedef %d km" % ((tgt - s.setpoint_step) / 1000), _on_set_altitude.bind(module_id, tgt - s.setpoint_step))
+	down.disabled = tgt <= s.setpoint_min
+	down.tooltip_text = tip
+	_inspect_actions.add_child(down)
+	var up := _flow_button("▲ Hedef %d km" % ((tgt + s.setpoint_step) / 1000), _on_set_altitude.bind(module_id, tgt + s.setpoint_step))
+	up.disabled = tgt >= s.setpoint_max
+	up.tooltip_text = tip
+	_inspect_actions.add_child(up)
+
+
+func _on_set_altitude(module_id: int, alt: int) -> void:
+	if _do(_at({ "type": "set_altitude", "altitude": alt })):
+		var here := st()
+		var pm := here.supplier_price_permille("earth")
+		_toast_msg("Hedef irtifa %d km · sürüklenme ×%.2f · Dünya siparişi %s%%%d" % [here.target_altitude / 1000,
+			here.density_permille(here.target_altitude) / 1000.0, "+" if pm >= 1000 else "−", absi(pm - 1000) / 10])
+	_open_inspector(module_id)
 
 
 ## Otomatik su siparisi dok ve su tanklarinda acilip kapanir (istasyon ayari).
@@ -1760,6 +1794,11 @@ func _refresh() -> void:
 		_clock.text = "%s · LEO %d km · %s %d dk" % [_clock_text(sim.tick), sim.altitude / 1000,
 			"güneşte" if sim.sunlit else "GÖLGEDE", sim.ticks_to_orbit_change()]
 	_check_windows()
+	if sim.deorbited and not _deorbit_shown:
+		# Kosu bitti: ana menu acilir, "Devam et" yerine dusus yazar.
+		_deorbit_shown = true
+		_autosave(true)
+		_open_main_menu()
 	_refresh_build_box()
 	if map_open:
 		_refresh_map()
@@ -1775,6 +1814,8 @@ func _refresh() -> void:
 		_credits.text = "%s ₢" % _thousands(sim.credits)
 		_credits.remove_theme_color_override("font_color")
 	_credit_detail.text = _credit_line_text()
+	_orbit_detail.text = _orbit_line_text(here)
+	_orbit_detail.visible = _orbit_detail.text != ""
 
 	# Tasarim modunda taslagin, izleme modunda kurulu usun tam kapasite dengesi.
 	var shown: Array = _dst().modules if design else here.modules
@@ -1825,6 +1866,7 @@ func _refresh() -> void:
 		flags.append("%d modül bakım bekliyor" % due)
 	if here.crew > 0 and not here.crew_supplied:
 		flags.append("EKİBE O₂/SU YETMİYOR")
+	flags.append_array(_orbit_flags(here))
 	_status.text = " · ".join(flags)
 	_status.visible = not flags.is_empty()
 
@@ -1897,7 +1939,7 @@ func _refresh_supply() -> void:
 		_orders_label.text = _outpost_line()
 		return
 	var items := _plan_block_order()
-	var cost := content.order_cost(_block_supplier(), items) if not items.is_empty() else -1
+	var cost := sim.order_cost(_block_supplier(), items) if not items.is_empty() else -1
 	if items.is_empty():
 		_order_button.text = "Sipariş Ver"
 		_order_button.disabled = true
@@ -1909,7 +1951,7 @@ func _refresh_supply() -> void:
 
 	var water := _plan_water_order()
 	var water_from := _supplier_for(["water"])
-	var water_cost := content.order_cost(water_from, water) if not water.is_empty() else -1
+	var water_cost := sim.order_cost(water_from, water) if not water.is_empty() else -1
 	if water.is_empty():
 		_water_button.text = "Su Siparişi"
 		_water_button.disabled = true
@@ -1922,7 +1964,7 @@ func _refresh_supply() -> void:
 		_water_button.tooltip_text = _order_tooltip(water, water_cost, water_from)
 
 	var fuel := _plan_fuel_order()
-	var fuel_cost := content.order_cost(_supplier_for(["propellant"]), fuel) if not fuel.is_empty() else -1
+	var fuel_cost := sim.order_cost(_supplier_for(["propellant"]), fuel) if not fuel.is_empty() else -1
 	if fuel.is_empty():
 		_fuel_button.text = "Hazır Yakıt Siparişi"
 		_fuel_button.disabled = true
@@ -2963,9 +3005,15 @@ func _open_main_menu() -> void:
 	_close_map()
 	_on_speed_selected(0)
 	_close_inspector()
-	_continue_button.visible = _has_run
-	_continue_info.visible = _has_run
+	_continue_button.visible = _has_run and not sim.deorbited
+	_continue_info.visible = _has_run or sim.deorbited
 	_continue_info.text = "Oyun saati %s" % _clock_text(sim.tick)
+	if sim.deorbited:
+		_continue_info.text = "İstasyon yörüngeden düştü (%d km) · oyun saati %s.\nİtici ve yakıt irtifayı korur; yeni oyun başlat." % [
+			content.scenario.deorbit_altitude / 1000, _clock_text(sim.tick)]
+		_continue_info.add_theme_color_override("font_color", C_WARN)
+	else:
+		_continue_info.remove_theme_color_override("font_color")
 	_main_menu.visible = true
 
 
@@ -3178,6 +3226,38 @@ func _order_tooltip(items: Dictionary, cost: int, supplier_id: String) -> String
 
 
 ## Ayrintilardaki kredi hatti satiri: kullanilan/limit, oran, odenen faiz.
+## Yorunge uyarilari (yalnizca LEO): kritik irtifa, itki yetmezligi, yakitsiz itici.
+func _orbit_flags(here: Sim) -> Array[String]:
+	var out: Array[String] = []
+	if here.site_kind() != "leo":
+		return out
+	var s := content.scenario
+	if here.altitude < s.critical_altitude:
+		out.append("İRTİFA KRİTİK %d km · %d km'de yörüngeden düşer" % [here.altitude / 1000, s.deorbit_altitude / 1000])
+	var have := 0
+	var dry := false
+	for m in here.modules:
+		if m.is_built() and content.get_module(m.def_id).thrust_altitude > 0:
+			have += 1
+			if m.state == Sim.ModuleState.STALLED and m.stall_reason == Sim.StallReason.NO_FUEL:
+				dry = true
+	if here.thrust_per_tick < here.drag_per_tick:
+		out.append("İTİCİ YETMİYOR · irtifa düşüyor · %d itici gerek (%d var)" % [here.thrusters_needed(), have])
+	if dry and here.altitude < here.target_altitude:
+		out.append("İTİCİ YAKITSIZ · irtifa düşüyor")
+	return out
+
+
+## Ayrintilardaki yorunge satiri: hedef, surukleme/itki, gereken itici, fiyat.
+func _orbit_line_text(here: Sim) -> String:
+	if here.site_kind() != "leo":
+		return ""
+	var pm := here.supplier_price_permille("earth")
+	return "Yörünge: hedef %d km · sürüklenme %d m/dk · itki %d m/dk · gereken %d itici · Dünya siparişi %s%%%d" % [
+		here.target_altitude / 1000, here.drag_per_tick, here.thrust_per_tick, here.thrusters_needed(),
+		"+" if pm >= 1000 else "−", absi(pm - 1000) / 10]
+
+
 func _credit_line_text() -> String:
 	var limit := content.scenario.credit_limit
 	if limit <= 0:

@@ -142,6 +142,16 @@ func _process(_delta: float) -> bool:
 		main.sim.interest_last = 343
 		main.sim.interest_total = 343
 		main._toggle_details()
+	# "yorunge": itici uyarisi, acik ayrintilar ve kontrol modulunun irtifa
+	# dugmeleri. "dusus": yorungeden dusen istasyonun oyun sonu menusu.
+	if frame == 5 and OS.get_cmdline_user_args().has("yorunge"):
+		main.sim.run_ticks(30)
+		main._toggle_details()
+		for m in main.sim.modules:
+			if main.content.get_module(m.def_id).is_root:
+				main._open_inspector(m.id)
+	if frame == 5 and OS.get_cmdline_user_args().has("dusus"):
+		main.sim.deorbited = true
 	if frame == 5 and builds:
 		_queue_builds()
 	if frame == 8 and builds_list:

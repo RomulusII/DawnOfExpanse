@@ -9,7 +9,7 @@ const MAX_TICKS := 600
 
 func expected_stages() -> Array[String]:
 	return ["tasari_bedava", "kismi_tedarik", "sokum_iadesi", "siparis_tavanlari",
-		"liman_kilidi", "iki_agizli_dok", "oto_su", "kredi_hatti", "butce", "ay_hatti"]
+		"liman_kilidi", "iki_agizli_dok", "oto_su", "kredi_hatti", "yorunge", "butce", "ay_hatti"]
 
 
 func run() -> void:
@@ -21,6 +21,7 @@ func run() -> void:
 	_test_two_port_dock()
 	_test_auto_water()
 	_test_credit_line()
+	_test_orbit()
 	_test_budget_is_binding()
 	_test_moon_line()
 
@@ -301,6 +302,61 @@ func _test_credit_line() -> void:
 	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(day.to_dict())))
 	check(loaded != null and loaded.interest_total == 500, "faiz kaydi kayboldu")
 	stage_done("kredi_hatti")
+
+
+## Yorunge (docs/03 §4): hava yogunlugu her 40 km'de yariya iner; hedef
+## irtifa ayarlanir, Dunya siparisi irtifayla pahalanir; itici yetmezse
+## istasyon duser ve deorbit_altitude'da kosu biter.
+func _test_orbit() -> void:
+	var db := ContentLoader.new().load_all()
+	var s := db.scenario
+	var sim := Sim.new(db)
+	var ref := s.drag_ref_altitude
+	eq(sim.density_permille(ref), 1000, "ref irtifada yogunluk 1x degil")
+	eq(sim.density_permille(ref + s.scale_height), 500, "bir olcek yukarida yarisi degil")
+	eq(sim.density_permille(ref - s.scale_height), 2000, "bir olcek asagida iki kati degil")
+	eq(sim.density_permille(ref - s.scale_height / 2), 1500, "ara deger dogrusal degil")
+	# Hedef irtifa: adima yuvarlanir, sinirlara kisilir.
+	eq(sim.target_altitude, s.thrust_setpoint, "varsayilan hedef irtifa")
+	check(sim.apply_action({ "type": "set_altitude", "altitude": 455000 }), "hedef irtifa ayarlanamadi")
+	eq(sim.target_altitude, 460000, "hedef irtifa adima yuvarlanmadi")
+	sim.apply_action({ "type": "set_altitude", "altitude": 900000 })
+	eq(sim.target_altitude, s.setpoint_max, "ust sinir")
+	sim.apply_action({ "type": "set_altitude", "altitude": 100000 })
+	eq(sim.target_altitude, s.setpoint_min, "alt sinir")
+	# Fiyat: Dunya siparisi ref irtifadan her 100 km icin %20.
+	sim.apply_action({ "type": "set_altitude", "altitude": ref + 100000 })
+	eq(sim.supplier_price_permille("earth"), 1000 + s.price_permille_per_100km, "100 km yukarida carpan")
+	eq(sim.supplier_price_permille("moon"), 1000, "Ay hatti irtifayla degisti")
+	var items := { "struct": 10 }
+	var base := db.order_cost("earth", items)
+	eq(sim.order_cost("earth", items), Fixed.div_ceil(base * (1000 + s.price_permille_per_100km), 1000),
+		"Dunya siparisi irtifayla pahalanmadi")
+	var credits := sim.credits
+	check(sim.apply_action({ "type": "order", "supplier": "earth", "items": items }), "siparis verilemedi")
+	eq(credits - sim.credits, sim.order_cost("earth", items), "siparise irtifa fiyati yansimadi")
+	var o: Sim.Order = sim.orders[sim.orders.size() - 1]
+	eq(sim.return_refund(o.id), (base - db.get_supplier("earth").cargo_fee) * o.price_permille / 1000 / 2,
+		"iade verildigi andaki fiyattan hesaplanmadi")
+	# Itici sayisi ve dusus: iticisiz istasyon ~3 gunde duser, zaman durur.
+	var idle := Sim.new(db)
+	idle.step()
+	eq(idle.thrusters_needed(), Fixed.div_ceil(idle.drag_per_tick, idle.thrust_unit()), "gereken itici sayisi")
+	eq(idle.thrust_per_tick, 0, "iticisiz istasyonda itki var")
+	var t := 0
+	while not idle.deorbited and t < Fixed.TICKS_PER_DAY * 10:
+		idle.step()
+		t += 1
+	check(idle.deorbited, "iticisiz istasyon yorungeden dusmedi")
+	gte(t, Fixed.TICKS_PER_DAY * 2, "iticisiz istasyon 2 gunden once dustu")
+	lte(t, Fixed.TICKS_PER_DAY * 4, "iticisiz istasyon 4 gunde dusmedi")
+	lte(idle.altitude, s.deorbit_altitude, "dusen istasyon esigin ustunde")
+	var frozen := idle.tick
+	idle.step()
+	eq(idle.tick, frozen, "dusen istasyonda zaman ilerledi")
+	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(idle.to_dict())))
+	check(loaded != null and loaded.deorbited, "dusus kayitta kayboldu")
+	stage_done("yorunge")
 
 
 func _test_budget_is_binding() -> void:

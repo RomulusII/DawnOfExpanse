@@ -13,6 +13,8 @@ func expected_stages() -> Array[String]:
 
 func run() -> void:
 	var db := ContentLoader.new().load_all()
+	# Bu paket gunlerce kosar; yorungeden dusme (test_economy) konusu degil.
+	db.scenario.drag_factor_milli = 0
 	_test_targets(db)
 	var sim := _test_ship_build(db)
 	if sim == null:
@@ -94,11 +96,15 @@ func _test_ship_build(db: ContentDb) -> Sim:
 	eq(sim.remove_error(slip.id), Sim.RemoveError.SHIP_ON_SLIPWAY, "uzerinde gemi olan kizak sokulebilir")
 	# Surukleme yavaslamasi kutleyle ters orantili; yakit bedeli ise ALANLA
 	# orantili (kutle iki yonde sadelesir). Alanin etkisi: dusus x kutle.
-	var drag_before := sim.drag_per_tick * sim.station_mass
+	# Bu pakette surukleme kapali; bu olcum icin iki tick acilir. Irtifa adimi
+	# gemi adimindan once kosar: ilk tick gemisiz olcer, ikinci gemiyle.
+	db.scenario.drag_factor_milli = 3000
 	var struct_before := sim.amount_of("struct")
 	sim.step()
+	var drag_before := sim.drag_per_tick * sim.station_mass
 	var sh: Sim.Ship = sim.ships[0]
-	sim.step()    # irtifa adimi gemi adimindan once kosar: etki bir tick sonra
+	sim.step()
+	db.scenario.drag_factor_milli = 0
 	eq(sh.state, Sim.ShipState.BUILDING, "malzeme varken gemi insaati baslamadi")
 	eq(sim.amount_of("struct"), struct_before - int(db.get_ship("core_ship").cost["struct"]),
 		"gemi faturasi odenmedi")

@@ -14,6 +14,8 @@ func expected_stages() -> Array[String]:
 
 func run() -> void:
 	var db := ContentLoader.new().load_all()
+	# Bu paket gunlerce kosar; yorungeden dusme (test_economy) konusu degil.
+	db.scenario.drag_factor_milli = 0
 	_test_content(db)
 	_test_institute(db)
 	_test_queue(db)
