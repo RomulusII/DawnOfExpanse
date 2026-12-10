@@ -1,0 +1,242 @@
+# Bilim: Laboratuvarlar, Araştırma Gemisi ve Bilim Ekranı
+
+> Tarih: 2026-12-10. Durum: **Karar + uygulama planı.** Ön koşul:
+> `06-teknoloji-bilim-ve-arastirma.md` (yerler, olgunluk zinciri, gemi),
+> `07-bilim-agaci.md` (80 düğümlük taslak, §5 mekanik), `12-isgucu-ve-bakim.md`
+> (ekip), `13-kilitler.md` (K6: bazı kilitler araştırmaya döner).
+
+docs/07 80 düğümlük bir taslak. Çoğu henüz oyunda olmayan teknolojilere bağlı (MRE,
+FFC, kütle sürücü…). Bu belge ilk oynanabilir sürümü tanımlar:
+
+- üç araştırma yerinin hepsi,
+- bugünkü oyun sistemlerine **gerçekten etki eden** 26 düğüm,
+- bilim ekranı.
+
+Kalan düğümler, ilgili teknolojiler oyuna girdikçe aynı veri biçimiyle eklenir.
+
+---
+
+## 1. Kararlar (2026-12-10)
+
+| # | Konu | Karar |
+|---|---|---|
+| S1 | Başlangıç | **Hiç laboratuvar yok.** Bilim ekranı açılır ama ağaç gri. |
+| S2 | Ekran düzeni | **Yerlere göre tablar:** Dünya · Yörünge · Gemi. Çok aşamalı düğüm her tabda kendi aşamasıyla görünür. |
+| S3 | Lab yokken | O tabın **tüm ağacı gri**, üstte "Laboratuvar yok" mesajı ve kurma düğmesi. |
+| S4 | Dünya enstitüsü | **Krediyle kurulur.** Seviyesi parayla artar, bütçe ayarlanır (docs/07 §5.1). |
+| S5 | Kapsam | **Hepsi birden:** Dünya enstitüsü, yörünge ARGE çekirdeği + 8 eklenti, araştırma gemisi ve aletleri. |
+| S6 | Kilitlerle bağ | Bazı modüller araştırmaya bağlanır (docs/13 K6): metan ünitesi ve metan tankeri, kompozit atölyesi. |
+
+## 2. Araştırma yerleri
+
+### 2.1 Dünya ARGE enstitüsü (D)
+
+- **Kuruluş:** Dünya panelinden ya da bilim ekranından, 40.000 ₢.
+- **Bütçe:** Seviye 1–3, her seviyenin en yüksek bütçesi var. Bütçe 0 ile bu değer
+  arasında ayarlanır. Her saat (60 tick) bütçe düşülür ve **D puanı = bütçe / 10**
+  eklenir: doğrusal, hesaplanabilir.
+
+  | Seviye | En yüksek bütçe | Yükseltme bedeli | Yükseltme süresi |
+  |---|---|---|---|
+  | 1 | 500 ₢/saat | (kuruluş) | — |
+  | 2 | 1.200 ₢/saat | 50.000 ₢ | 1 gün |
+  | 3 | 2.500 ₢/saat | 100.000 ₢ | 2 gün |
+
+- **Kesinti ve boşta kalma:**
+  - Kredi bütçeye yetmezse bütçe o saat ödenmez, puan gelmez ve uyarı çıkar.
+    İlerleme silinmez.
+  - Kuyruk boşsa enstitü para harcamaz.
+
+### 2.2 Yörünge ARGE çekirdeği (Y)
+
+- **Modül `rd_core`:** basınçlı, karmaşık iş. Başlangıçta kurulabilir (yaşam birimi
+  gibi). Asteroitte de kurulabilir.
+- **Puan:** Her çalışan çekirdek **saatte 15 puan (otonomi) + istasyondaki kalıcı
+  ekip başına 60 puan** üretir. Ekip kurulum ve bakım havuzundan ayrı sayılır
+  (docs/12): yaşam birimindeki kişi hem bakıma koşar hem labda çalışır. Bu bir
+  sadeleştirme; ileride ayrılabilir.
+  - Güç ister, ısı üretir.
+  - Bozuksa (docs/12 arıza) puan üretmez.
+- **Eklentiler:** 8 modül, çekirdeğe **bitişik** kurulunca sayılır (docs/07 §2).
+  - Kendi alanının düğümlerine **%50 ek puan** verir.
+  - Bazı düğümler eklentiyi **zorunlu** tutar.
+  - Zorunluluk dünya genelinde aranır: herhangi bir istasyonda bitişik eklentisi
+    olan bir çekirdek yeter.
+
+| Eklenti | Alan | Tür | Zorunlu tuttuğu düğümler |
+|---|---|---|---|
+| Malzeme laboratuvarı | mal | basınçlı | mal_composite (Y) |
+| Proses deney ünitesi | kim | basınçlı | kim_bubble |
+| Güç test platformu | enj | dış (kafes) | enj_bus |
+| Akışkan fiziği rafı | isi | basınçlı | isi_twophase |
+| İtki laboratuvarı | itk | dış (kafes) | itk_engine |
+| Gözlemevi | kes, mad | dış (kafes) | kes_range |
+| Biyoloji laboratuvarı | yas | basınçlı | yas_physio, yas_eclss (Y) |
+| Dış deney platformu | rob + maruziyet | dış (kafes) | mal_exposure, enj_pv_rad |
+
+### 2.3 Araştırma gemisi (G)
+
+- **İnşa:** Kızakta inşa edilir; kızak kurulunca açılır. Gemi tasarımcısı (docs/11
+  adım 1) gelene kadar sabit bir gövdedir. İnşa sırasında **aletler** seçilir.
+- **Aletler:** her biri fatura ve kütle ekler; kütle yakıt tüketimini artırır.
+
+  | Alet | Gerçek karşılığı | Açtığı araştırma |
+  |---|---|---|
+  | Spektrometre | Hayabusa2 NIRS3 | kes_volatiles |
+  | Radar | — | kes_radar |
+  | İniş aracı | MASCOT | mad_surface, mad_dig (G) |
+  | Dozimetre | — | yas_deep_rad |
+
+- **Görev:** Gemi haritadan bir adaya gönderilir (çekirdek gemisi gibi). Vardığında
+  oyuncu geri çağırana kadar kalır. Orada **alet başına saatte 30 G puanı** üretir.
+  - Bu puan yalnızca o aleti ve o adayın sınıfını isteyen düğümlere gider.
+  - Bugün bütün adaylar C-tipi; "sınıf başına" düğümler şimdilik yalnızca C için var.
+- **Dönüş:** Gemi dönüş penceresiyle Şafak'a döner, yakıt alır, yeniden gönderilir.
+- **Ertelenenler:** Hedef bilgisi (kesin bileşim, iç yapı) sonraki adımda gelecek.
+  Bugün adayların bileşimi zaten biliniyor.
+
+## 3. Araştırma mekaniği
+
+- **Puan havuzları:** D (dünya), Y (dünya, bütün çekirdeklerin toplamı), G (gemi
+  başına).
+- **Kuyruklar:** Her yerin kendi kuyruğu var. Puan kuyruktaki **ilk araştırılabilir**
+  aşamaya gider. Koşulu eksik olan (eklenti yok, önceki aşama bitmedi) atlanır ve
+  sırada bekler.
+- **Aşamalar:** Çok aşamalı düğümün aşamaları sırayla gelir (D → Y → G). Düğüm son
+  aşama bitince açılır.
+- **Düğüm türleri:**
+  - **K (keşif):** bir kez araştırılır.
+  - **A (alt teknik):** birkaç seviyesi var; seviye n'nin bedeli taban × n.
+  - **T (tekrarlanabilir):** sonu yok; bedel her seviyede %50 artar.
+- **Taban bedeller (puan):** kademe I 200 · II 600 · III 1.500 · IV 4.000.
+- **Etkiler:** tamsayı binde oranlarla (‰) hesaplanır, çekirdekte kayan nokta
+  kullanılmaz. Etki türleri:
+  - modül çıktısı, enerjisi, kapasitesi;
+  - robot hızı, bakım aralığı, kurulum işi;
+  - ekip tüketimi ve maaşı, gemi yakıtı;
+  - haritadaki aday sayısı;
+  - kilit açma (`requires_research`).
+
+## 4. Düğümler (ilk sürüm, 26)
+
+Yer sütunu: D = Dünya, Y = Yörünge, G = Gemi. Ok, aşama sırasını gösterir.
+
+| ID | Ad | Yer | Tür | Kad. | Ön koşul / gereken | Etkisi |
+|---|---|---|---|---|---|---|
+| mal_simulant | Regolit simülantı | D | K | I | — | Kimya ve madencilik dallarının kapısı |
+| kim_electro | Elektrokimya temelleri | D | A ×3 | I | — | Elektroliz enerjisi −%5/sv |
+| kim_catalyst | Katalizör geliştirme | D | T | I | kim_electro | Yakıt tesisi enerjisi −%3/sv |
+| enj_pv | Güneş hücresi verimi | D | T | II | — | Panel çıktısı +%4/sv |
+| enj_battery | Batarya kimyası | D | A ×3 | I | — | Batarya kapasitesi +%10/sv |
+| isi_heatpump | Isı pompası | D | A ×3 | II | — | Radyatör kapasitesi +%8/sv |
+| kes_survey | NEA tarama kapsamı | D | A ×2 | I | — | Haritada +1 aday/sv |
+| itk_methane | Metan motorları | D | K | II | mal_simulant | **Açar:** metan ünitesi, metan tankeri |
+| rob_autonomy | Gecikmeye dayanıklı otonomi | D | A ×3 | II | — | Robotun karmaşık iş hızı +1/sv |
+| mal_composite | Karbon kompozit | D → Y | K | II | mal_simulant; Y: Malzeme lab. | **Açar:** kompozit atölyesi |
+| yas_eclss | Kapalı döngü yaşam desteği | D → Y | A ×3 | II | Y: Biyoloji lab. | Ekip O₂ ve su tüketimi −%15/sv |
+| kim_bubble | Mikroyerçekiminde gaz ayrıştırma | Y | K | II | kim_electro; Proses ünitesi | Elektroliz çıktısı +%10 |
+| isi_twophase | İki fazlı akış ve kaynama | Y | K | II | Akışkan rafı | Radyatör kapasitesi +%15 |
+| enj_bus | Güç dağıtımı | Y | A ×2 | II | Güç test platformu | Tüm modüllerin güç tüketimi −%5/sv |
+| mal_exposure | Uzay ortamı maruziyeti | Y | A ×3 | II | Dış deney platformu | Bakım aralığı +%10/sv |
+| enj_pv_rad | Hücre radyasyon dayanımı | Y | A ×2 | II | Dış deney platformu | Panel çıktısı +%3/sv |
+| mal_vacweld | Vakumda kaynak | Y | K | II | — | Kurulum işi −%10 |
+| rob_dexterity | İnce manipülasyon | Y | A ×2 | II | — | Robotun basit iş hızı +2/sv |
+| itk_engine | Motor verimi | Y | A ×3 | II | İtki lab. | Gemi yakıt tüketimi −%5/sv |
+| kes_range | Spektroskopi menzili | Y | A ×2 | I | Gözlemevi | Haritada +1 aday/sv |
+| yas_physio | Uzun süreli fizyoloji | Y | A ×3 | II | Biyoloji lab. | Ekip günlük maaşı −%10/sv |
+| mad_dig | Mikroyerçekiminde kazı | Y → G | K | II | mal_simulant; G: iniş aracı, C-tipi | Kazıcı enerjisi −%25 |
+| mad_surface | Yüzey mekaniği (C-tipi) | G | K | II | İniş aracı | Kazıcı çıktısı +%20 |
+| kes_volatiles | Uçucu madde ölçümü (C-tipi) | G | K | II | Spektrometre | Rafinerinin su verimi +%10 |
+| kes_radar | İç yapı radarı (C-tipi) | G | K | II | Radar | Kazıcının bakım aralığı +%25 |
+| yas_deep_rad | Derin uzay radyasyonu | G | K | II | Dozimetre | İş gemisi mürettebat maaşı −%20 |
+
+Her eklentinin en az bir düğümü var. Her yerin en az bir kilit açan ya da güçlü
+düğümü var:
+
+- D: itk_methane;
+- Y: mal_composite, kim_bubble;
+- G: mad_surface.
+
+## 5. Bilim ekranı
+
+- **Giriş:** üst çubukta **Bilim** düğmesi (Harita'nın yanında). Bir araştırma
+  bitince düğme işaretlenir (Harita ● gibi).
+- **Tablar:** **Dünya · Yörünge · Gemi.**
+- **Durum şeridi:** her tabın üstünde o yerin durumu:
+  - Dünya: seviye, bütçe kaydırıcısı, puan/saat, yükseltme düğmesi.
+  - Yörünge: çekirdek sayısı, bitişik eklentiler, puan/saat.
+  - Gemi: gemiler ve konumları, aletleri, puan/saat.
+- **Lab yokken (S3):** tabın tüm ağacı gri. Şeritte "Laboratuvar yok" ve tek bir
+  çıkış düğmesi:
+  - Dünya: "Enstitü kur — 40.000 ₢";
+  - Yörünge: "ARGE çekirdeği ekle" (tasarım modunu açar, araç seçili);
+  - Gemi: "Kızakta araştırma gemisi inşa et" (kızak yoksa kızağın kilidini
+    söyler).
+- **Ağaç (telefon dikey):** kademe I → IV satırları, dikey kaydırma. Düğüm kartında:
+  - ad ve tür;
+  - aşama noktaları `D ✓ → Y ●` (bu tabın aşaması vurgulu);
+  - seviye, ilerleme çubuğu;
+  - durum: *araştırıldı · araştırılıyor · sırada · ön koşul eksik · eklenti gerekli
+    · alet gerekli*.
+- **Kart ayrıntısı:** karta dokununca açılır; ön koşullar, etkisi, bedeli,
+  "Sıraya ekle / Sıradan çıkar" düğmeleri.
+- **Kuyruk:** tabın altında sıralı şerit; yukarı/aşağı taşınabilir.
+- **Bildirim:** "kim_electro sv 2 tamamlandı · elektroliz enerjisi −%10" gibi.
+
+## 6. Veri ve çekirdek
+
+- **`data/science.json`:**
+  - Düğümler: id, ad, alan, tür, kademe, seviye sayısı, aşamalar
+    `[{yer, eklenti?, alet?, sınıf?}]`, ön koşullar `[{düğüm, seviye}]`, etkiler.
+  - Eklenti ↔ alan eşlemesi.
+  - Enstitü seviyeleri, puan oranları, alet tanımları.
+- **Modüller:** `rd_core` ve 8 eklenti `data/modules.json`'a; eklentilerde
+  `rd_addon: alan`. Kilitli modüllerde `requires_research`.
+- **Gemiler:** `research_ship` `data/ships.json`'a; aletler gemi kaydında
+  `instruments` olarak.
+- **Durum** (dünya, kayda girer):
+  - `institute_level`, `institute_budget`, yükseltme bitiş tick'i;
+  - `points` (D, Y), `queues` (yer → aşama listesi);
+  - `research` (düğüm → tamamlanan seviye, sürdürülen aşama ve ilerleme);
+  - gemide `instruments` ve G ilerlemesi.
+- **Eylemler:**
+  - `found_institute`, `institute_budget {budget}`, `upgrade_institute`;
+  - `queue_research {node, place, index}`, `unqueue_research`;
+  - `build_ship` alet listesi alır.
+- **Etkiler:** tek bir `effect_permille(tür, hedef)` sorgusuyla, ilgili hesap
+  noktasında uygulanır: çevrim çıktısı, güç, kapasite, yakıt, iş hızı, bakım.
+  Deterministik; replay ve kayıt testleri bunu kapsar.
+
+## 7. 3D ve arayüz parçaları
+
+- **3D modeller:**
+  - ARGE çekirdeği: kubbeli laboratuvar gövdesi.
+  - 8 eklenti: basınçlılar raf/kubbe modülleri, dışlar kafes üstünde platformlar.
+  - Araştırma gemisi: aletler görünür bölmeler olarak.
+- **Palet:** "Bilim" grubu (kategori `science`).
+- **Harita:** Araştırma gemisi paneli; "Görev: aday X", "Geri çağır".
+
+## 8. Testler
+
+`tests/test_science.gd`:
+
+- enstitü kuruluş, bütçe, kesinti;
+- puan → kuyruk → seviye;
+- çok aşamalı düğüm (D → Y);
+- eklenti zorunluluğu ve bonusu;
+- araştırma gemisi alet/sınıf eşlemesi;
+- etkilerin gerçekten uygulanması (panel, elektroliz, yakıt);
+- `requires_research` kilidi;
+- kayıt ve determinizm.
+
+`tools/ui_smoke.gd`: gri ağaç, enstitü kur düğmesi, kuyruğa ekle.
+
+## 9. Hâlâ açık
+
+- [ ] Sayılar ilk değerler: puan oranları, bedeller, enstitü fiyatları oynanışla
+      ayarlanacak.
+- [ ] Ekibin labda mı inşaatta mı çalışacağı şimdilik ayrı sayılıyor (§2.2).
+- [ ] Hedef bilgisi (adayın kesin bileşimi) ve "uzaktan tahmin" belirsizliği.
+- [ ] Rakiplerle lisans alışverişi (docs/07 §5.3): sonraki adım.
+- [ ] Araştırma gemisi tasarımcıya taşınınca aletler parça olur (docs/11).
+- [ ] docs/07'deki diğer 54 düğüm, ilgili teknolojiler geldikçe eklenecek.
