@@ -390,7 +390,62 @@ func _test_orbit() -> void:
 	eq(idle.tick, frozen, "dusen istasyonda zaman ilerledi")
 	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(idle.to_dict())))
 	check(loaded != null and loaded.deorbited, "dusus kayitta kayboldu")
+	_test_thrust_burn(db)
 	stage_done("yorunge")
+
+
+## Iticiler yalniz calisirken yakar: yukselirken ve alcalirken tam guc,
+## hedefte suruklemeyi karsilayacak kadar kisik; yakit itkiyle orantili.
+func _test_thrust_burn(db: ContentDb) -> void:
+	var sim := Sim.new(db)
+	_place_built(sim, "truss")
+	var th := _place_built(sim, "thruster")
+	check(th != null, "itici konamadi")
+	if th == null:
+		return
+	var fuel := ContentDb.THRUST_RESOURCE
+	var prop := db.get_module("thruster").thrust_propellant
+	sim.store[fuel] = sim.capacity_of(fuel)
+	sim.step()
+	var unit := sim.thrust_unit()
+	var tgt := sim.target_altitude
+	# Yukselis: hedef cok yukarida, itici tam guc calisir.
+	sim.apply_action({ "type": "set_altitude", "altitude": db.scenario.setpoint_max })
+	sim.altitude = sim.target_altitude - 50 * unit
+	var before := sim.amount_of(fuel)
+	sim.step()
+	eq(sim.thrust_used, unit, "yukselirken itici tam guc degil")
+	eq(before - sim.amount_of(fuel), prop, "yukselirken tam yakit yanmadi")
+	# Alcalis: hedef asagida, itici ters yonde tam guc.
+	sim.apply_action({ "type": "set_altitude", "altitude": db.scenario.setpoint_min })
+	sim.altitude = sim.target_altitude + 50 * unit
+	var high := sim.altitude
+	before = sim.amount_of(fuel)
+	sim.step()
+	eq(sim.thrust_used, -unit, "alcalirken itici ters yonde tam guc degil")
+	eq(before - sim.amount_of(fuel), prop, "alcalirken yakit yanmadi")
+	eq(sim.altitude, high - sim.drag_per_tick - unit, "alcalis suruklemeyle itkinin toplami degil")
+	# Hedefte: itki suruklemeye esit, irtifa sabit, yakit itkiyle orantili.
+	sim.apply_action({ "type": "set_altitude", "altitude": tgt })
+	sim.altitude = tgt
+	sim.thrust_fuel_milli = 0
+	before = sim.amount_of(fuel)
+	var used := 0
+	for _i in 600:
+		sim.step()
+		used += sim.thrust_used
+		eq(sim.altitude, tgt, "hedefte irtifa kaydi")
+	eq(used, sim.drag_per_tick * 600, "hedefte itki suruklemeden farkli")
+	var burned := before - sim.amount_of(fuel)
+	lte(absi(burned - used * prop / unit), 1, "hedefte yakit itkiyle orantili degil")
+	check(burned < prop * 600 / 4, "hedefte iticiler tam guc yakti")
+	eq(th.state, Sim.ModuleState.RUNNING, "hedefte kisik itici calisiyor gorunmuyor")
+	# Surukleme yoksa hedefte hic yakit yanmaz.
+	db.scenario.drag_factor_milli = 0
+	before = sim.amount_of(fuel)
+	sim.step()
+	eq(sim.amount_of(fuel), before, "suruklemesiz hedefte yakit yandi")
+	eq(th.state, Sim.ModuleState.IDLE, "suruklemesiz hedefte itici calisiyor")
 
 
 ## Satis rezervi: yakit satan surecler (ikmal kolu, romorkor) yakitin %10'unu

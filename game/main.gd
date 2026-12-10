@@ -4753,8 +4753,16 @@ func _refresh_orbit_page() -> void:
 	var thrust := here.thrust_per_tick
 	var state := ""
 	var state_color := C_OK
-	if thrust >= drag and drag > 0:
-		state = "itki yeterli · iticiler zamanın ~%%%d'inde çalışır" % mini(drag * 100 / maxi(thrust, 1), 100)
+	var net := here.thrust_used - drag
+	if here.altitude < tgt and net > 0:
+		state = "YÜKSELİYOR · iticiler tam güç · %d m/dk · ~%s sonra hedefte" % [
+			net, _duration_text((tgt - here.altitude) / net)]
+	elif here.altitude > tgt and here.thrust_used < 0:
+		state = "ALÇALIYOR · iticiler ters yönde · %d m/dk · ~%s sonra hedefte" % [
+			-net, _duration_text((here.altitude - tgt) / maxi(-net, 1))]
+	elif thrust >= drag and drag > 0:
+		state = "hedefte · iticiler sürüklenmeyi karşılayacak kadar kısık (güç %%%d)" % mini(
+			drag * 100 / maxi(thrust, 1), 100)
 	elif drag > 0:
 		var fall := drag - thrust
 		var left := maxi(here.altitude - s.deorbit_altitude, 0)
@@ -4766,10 +4774,12 @@ func _refresh_orbit_page() -> void:
 		[["Durum", state], state_color],
 		[["Hava yoğunluğu", "×%.2f (%d km'de ×1)" % [here.air_density / 1000.0, s.drag_ref_altitude / 1000]], text],
 		[["Sürüklenme", "%d m/dk" % drag], text],
-		[["İtki", "%d m/dk" % thrust], text],
+		[["İtki", "%d m/dk kullanılan · %d m/dk en çok" % [absi(here.thrust_used), thrust]], text],
 		[["İtici", "%d var · %d gerek · biri %d m/dk" % [have, here.thrusters_needed(), here.thrust_unit()]],
 			C_WARN if have < here.thrusters_needed() else text],
-		[["İtki yakıtı", "%s · ~%s/gün" % [_fmt(here.amount_of(ContentDb.THRUST_RESOURCE), ContentDb.THRUST_RESOURCE),
+		[["İtki yakıtı", "%s · şimdi ~%s/gün · hedefte ~%s/gün" % [
+			_fmt(here.amount_of(ContentDb.THRUST_RESOURCE), ContentDb.THRUST_RESOURCE),
+			_fmt(here.thrust_fuel_now_per_day(), ContentDb.THRUST_RESOURCE),
 			_fmt(here.thrust_fuel_per_day(), ContentDb.THRUST_RESOURCE)]], text],
 		[["Dünya siparişi", "%s%%%d" % ["+" if pm >= 1000 else "−", absi(pm - 1000) / 10]], text],
 		[["Güneş", "%s · %d dk sonra değişir" % ["güneşte" if here.sunlit else "GÖLGEDE", here.ticks_to_orbit_change()]], text],

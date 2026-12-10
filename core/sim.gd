@@ -199,6 +199,12 @@ var target_altitude: int = 0
 ## iticilerin toplam itkisi (m/tick). Itki suruklemeden azsa irtifa duser.
 var air_density: int = 1000
 var thrust_per_tick: int = 0
+## Iticilerin bu tick'te kullandigi itki (m; + yukari, - asagi) ve yaktigi
+## yakit (ic birim). Hedefte itki tam suruklemeyi karsilar (docs/03 §4).
+var thrust_used: int = 0
+var thrust_burn: int = 0
+## Kismi itkinin yakit kesri (binde ic birim): kisilmis atesleme deterministik.
+var thrust_fuel_milli: int = 0
 ## Istasyon deorbit_altitude'a indi: yorungeden dustu, kosu bitti.
 var deorbited: bool = false
 ## Kurulu modullerin toplam kuru kutlesi (mili-kg).
@@ -2904,7 +2910,14 @@ func _step_altitude() -> void:
 	drag_per_tick = _mass_scaled(s.drag_factor_milli * area) * air_density / 1000000
 	altitude = maxi(0, altitude - drag_per_tick)
 	thrust_per_tick = 0
+	thrust_used = 0
+	thrust_burn = 0
 
+	# Iticiler hedefe dogru ateslenir: altindaysa yukari, ustundeyse asagi
+	# (retro). Her itici gerekenden fazlasini vermez; hedefteyken tek is
+	# suruklemeyi karsilamaktir, iticiler o kadar kisik calisir ve yakit
+	# kullanilan itkiyle orantili yanar. Surukleme yoksa yakit da yanmaz.
+	var fuel := ContentDb.THRUST_RESOURCE
 	for m in modules:
 		if not m.is_built() or not m.enabled:
 			continue
@@ -2914,17 +2927,25 @@ func _step_altitude() -> void:
 		if condition(m) == Condition.BROKEN:
 			_stall(m, StallReason.BROKEN)
 			continue
-		thrust_per_tick += _mass_scaled(d.thrust_altitude)
-		if altitude >= target_altitude:
+		var unit := _mass_scaled(d.thrust_altitude)
+		thrust_per_tick += unit
+		var gap := target_altitude - altitude
+		var push := clampi(gap, -unit, unit)
+		if push == 0 or unit <= 0:
 			m.state = ModuleState.IDLE
+			m.stall_reason = StallReason.NONE
 			continue
-		var fuel := ContentDb.THRUST_RESOURCE
-		if int(store.get(fuel, 0)) < d.thrust_propellant:
+		var milli := thrust_fuel_milli + absi(push) * d.thrust_propellant * 1000 / unit
+		var burn := milli / 1000
+		if int(store.get(fuel, 0)) < burn:
 			_stall(m, StallReason.NO_FUEL)
 			continue
-		store[fuel] = int(store.get(fuel, 0)) - d.thrust_propellant
-		# Ayni itki agir istasyonu daha az yukseltir.
-		altitude += _mass_scaled(d.thrust_altitude)
+		thrust_fuel_milli = milli - burn * 1000
+		store[fuel] = int(store.get(fuel, 0)) - burn
+		thrust_burn += burn
+		thrust_used += push
+		# Ayni itki agir istasyonu daha az yukseltir (unit kutleyle olceklidir).
+		altitude += push
 		m.state = ModuleState.RUNNING
 		m.stall_reason = StallReason.NONE
 	if altitude <= s.deorbit_altitude:
@@ -2943,9 +2964,19 @@ func station_drag_area() -> int:
 	return area
 
 
-## Itki yakiti tuketimi (gunluk, tahmini): iticiler suruklemeyi karsilamak icin
-## ateslenir; itici sayisindan bagimsizdir (cok itici daha seyrek yakar).
+## Hedefte irtifa tutmanin yakiti (gunluk): iticiler suruklemeyi karsilayacak
+## kadar kisik calisir; itici sayisindan bagimsizdir. Yukselip alcalirken
+## iticiler tam guc calisir ve daha cok yakar (thrust_burn).
 func thrust_fuel_per_day() -> int:
+	return _thrust_fuel_day(drag_per_tick)
+
+
+## Su anki itkiyle (thrust_used) gunluk yakit: yukselis/alcalista tam guc.
+func thrust_fuel_now_per_day() -> int:
+	return _thrust_fuel_day(absi(thrust_used))
+
+
+func _thrust_fuel_day(meters_per_tick: int) -> int:
 	var unit := thrust_unit()
 	if unit <= 0:
 		return 0
@@ -2955,7 +2986,7 @@ func thrust_fuel_per_day() -> int:
 		if d.thrust_altitude > 0:
 			prop = d.thrust_propellant
 			break
-	return drag_per_tick * prop * Fixed.TICKS_PER_DAY / unit
+	return meters_per_tick * prop * Fixed.TICKS_PER_DAY / unit
 
 
 ## Hava yogunlugu (binde): ref irtifada 1000, her scale_height metrede yarisi.
@@ -3305,6 +3336,9 @@ func to_dict() -> Dictionary:
 		"target_altitude": target_altitude,
 		"air_density": air_density,
 		"thrust_per_tick": thrust_per_tick,
+		"thrust_used": thrust_used,
+		"thrust_burn": thrust_burn,
+		"thrust_fuel_milli": thrust_fuel_milli,
 		"deorbited": deorbited,
 		"drag_per_tick": drag_per_tick,
 		"station_mass": station_mass,
@@ -3427,6 +3461,9 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.target_altitude = int(d.get("target_altitude", s.target_altitude))
 	s.air_density = int(d.get("air_density", s.air_density))
 	s.thrust_per_tick = int(d.get("thrust_per_tick", s.thrust_per_tick))
+	s.thrust_used = int(d.get("thrust_used", 0))
+	s.thrust_burn = int(d.get("thrust_burn", 0))
+	s.thrust_fuel_milli = int(d.get("thrust_fuel_milli", 0))
 	s.deorbited = bool(d.get("deorbited", false))
 	s.drag_per_tick = int(d.get("drag_per_tick", s.drag_per_tick))
 	s.station_mass = int(d.get("station_mass", s.station_mass))

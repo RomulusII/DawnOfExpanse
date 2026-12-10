@@ -82,7 +82,14 @@ eşiğinin üstünde olmayı gerektirir: yörüngeden düşen bir istasyon başa
 - **Hava yoğunluğu** her 40 km'de yarıya iner; 410 km'de 1×. Sürükleme = alan ×
   `drag_factor_milli` (320) / 1000 × yoğunluk, kütleyle ölçeklenir (eskiden 3000:
   sonucu olmadığı için çok hızlıydı). İticisiz başlangıç istasyonu ~3 günde düşer;
-  referans istasyonda tek itici zamanın ~%6'sında çalışır.
+  referans istasyonda tek itici hedefte ~%6 güçte çalışır.
+- **İtici yakıtı yalnız kullanılan itkiyle yanar (2026-12-10).** Hedefin altındayken
+  iticiler tam güç yukarı, üstündeyken tam güç ters yönde ateşlenir (alçalış artık
+  yalnız sürüklenmeye bırakılmaz). Hedefteyken her tick tam sürüklenme kadar itki
+  verir: irtifa sabit kalır, yakıt itkiyle orantılı yanar (kesir `thrust_fuel_milli`
+  ile birikir; sürüklenme yoksa hiç yanmaz). Bilgi penceresinin Yörünge sekmesi
+  durumu (YÜKSELİYOR / ALÇALIYOR / hedefte, güç %) ve "şimdi ~/gün · hedefte ~/gün"
+  yakıtını gösterir.
 - **Uyarılar:** itki sürüklemeye yetmezse "İTİCİ YETMİYOR · n itici gerek (m var)";
   yakıtsız itici; 300 km altında "İRTİFA KRİTİK". Ayrıntılarda yörünge satırı (hedef,
   sürükleme, itki, gereken itici, Dünya fiyatı). Tek iticinin sınırı toplam alan
@@ -95,7 +102,7 @@ eşiğinin üstünde olmayı gerektirir: yörüngeden düşen bir istasyon başa
 - **Düşme:** 200 km'de istasyon yörüngeden düşer, koşu biter (zaman durur, ana menü
   "Yeni oyun" ister; kayıtta `deorbited`).
 - **Hedef irtifa:** kontrol modülünün incelemesinde ▼/▲ ile 350–600 km, 10 km adım
-  (eylem `set_altitude`). İticiler hedefe kadar yakar. Yukarısı sürüklemeyi azaltır;
+  (eylem `set_altitude`). İticiler hedefe varana dek tam güç yakar. Yukarısı sürüklemeyi azaltır;
   Dünya siparişi (`altitude_priced`) 410 km'den her 100 km için %20 pahalanır, aşağısı
   ucuzlar. Fiyat hedef irtifaya bağlıdır; sipariş verildiği andaki çarpanı saklar
   (iade onunla hesaplanır). Ay hattı etkilenmez.
