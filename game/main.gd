@@ -229,6 +229,19 @@ var _sci_detail: PanelContainer
 var _sci_detail_label: Label
 var _sci_detail_actions: HFlowContainer
 var _sci_msg: Label
+## Insaat kutucugu ve sirasi (ust panelde; dokununca acilan liste).
+var _build_box: Button
+var _builds: Control
+var _builds_key := ""
+var _builds_title: Label
+var _builds_dot: Button
+var _builds_summary: Label
+var _builds_detail: Control
+var _builds_detail_text: Label
+var _builds_order: Button
+var _builds_list: VBoxContainer
+var _builds_show_total := false
+var _builds_open_row := 0                ## eksik listesi acik satirin modul id'si
 ## Arastirma gemisinin kizakta secilen aletleri.
 var _ship_instruments: Array = []
 var _strip: Control                  ## secili adayin takvim seridi
@@ -381,6 +394,7 @@ func _build_ui() -> void:
 	_build_science()
 
 	_build_main_menu()
+	_build_builds()
 	_build_confirm()    # en ustte: ana menudeki "Yeni oyun" onayi da bunu kullanir
 
 
@@ -430,6 +444,12 @@ func _build_stats() -> Control:
 	_power = _stat_row(grid, "Güç")
 	_heat = _stat_row(grid, "Isı")
 	_work = _stat_row(grid, "İşgücü")
+	_build_box = _button("", _open_builds, Vector2(0, TOUCH_HEIGHT - 16))
+	_build_box.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_build_box.add_theme_font_size_override("font_size", FONT_SMALL)
+	_build_box.tooltip_text = "İnşaat sırası: dokun, sırayı ve eksik yapı taşlarını gör."
+	_build_box.visible = false
+	box.add_child(_build_box)
 
 	_status = _label(FONT_SMALL, C_WARN)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1149,6 +1169,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_design_redo()
 	elif map_open and k.keycode == KEY_ESCAPE:
 		_close_map()
+	elif _builds.visible and k.keycode == KEY_ESCAPE:
+		_close_builds()
 	elif _sci_open and k.keycode == KEY_ESCAPE:
 		_close_science()
 	elif design and k.keycode == KEY_ESCAPE:
@@ -1427,6 +1449,7 @@ func _toast_msg(text: String) -> void:
 ## erimesin. Cikista onceki hiz geri gelir.
 func _enter_design() -> void:
 	_close_science()
+	_close_builds()
 	_speed_before_design = _speed
 	_on_speed_selected(0)
 	design = true
@@ -1723,6 +1746,7 @@ func _refresh() -> void:
 		_clock.text = "%s · LEO %d km · %s %d dk" % [_clock_text(sim.tick), sim.altitude / 1000,
 			"güneşte" if sim.sunlit else "GÖLGEDE", sim.ticks_to_orbit_change()]
 	_check_windows()
+	_refresh_build_box()
 	if map_open:
 		_refresh_map()
 	if _sci_open:
@@ -3959,3 +3983,230 @@ func _toggle_instrument(module_id: int, iid: String) -> void:
 	else:
 		_ship_instruments.append(iid)
 	_open_inspector(module_id)
+
+
+# ------------------------------------------------------------ insaat sirasi ---
+# Ust paneldeki kutucuk suren insaati gosterir; dokununca istasyonun insaat
+# sirasi acilir. Kirmizi nokta: eksik yapi tasi (stokta ve sipariste yok).
+# Yesil: tamam ya da siparisi verilmis. Sira ▲▼ ve "en one al" ile degisir.
+
+func _build_builds() -> void:
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.55)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	shade.visible = false
+	shade.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed:
+			_close_builds())
+	_ui.add_child(shade)
+	_builds = shade
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.add_child(center)
+	var panel := _panel()
+	panel.custom_minimum_size = Vector2(900, 0)
+	center.add_child(panel)
+	var box := _vbox(14)
+	panel.add_child(_margin(box, 28, 24))
+	_builds_title = _label(FONT_TITLE)
+	box.add_child(_builds_title)
+	var supply := _hbox(12)
+	box.add_child(supply)
+	_builds_dot = _dot_button(_toggle_builds_total)
+	supply.add_child(_builds_dot)
+	_builds_summary = _label(FONT_SMALL)
+	_builds_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_builds_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_builds_summary.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	supply.add_child(_builds_summary)
+	var detail := _vbox(8)
+	detail.visible = false
+	box.add_child(detail)
+	_builds_detail = detail
+	_builds_detail_text = _label(FONT_SMALL, C_DIM)
+	_builds_detail_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail.add_child(_builds_detail_text)
+	_builds_order = _button("Sipariş ver", _order_from_builds)
+	_builds_order.theme_type_variation = "PrimaryButton"
+	detail.add_child(_builds_order)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 760)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	_builds_list = _vbox(10)
+	_builds_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_builds_list)
+	box.add_child(_button("Kapat ×", _close_builds))
+
+
+## Yuvarlak durum dugmeciği: yesil tamam, kirmizi eksik.
+func _dot_button(cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = "●"
+	b.custom_minimum_size = Vector2(TOUCH_HEIGHT - 8, TOUCH_HEIGHT - 8)
+	b.add_theme_font_size_override("font_size", FONT_TITLE)
+	b.pressed.connect(cb)
+	return b
+
+
+func _set_dot(b: Button, ok: bool) -> void:
+	var c := C_OK if ok else Color(1.0, 0.3, 0.27)
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(k, c)
+	b.tooltip_text = "Yapı taşları tamam ya da yolda" if ok else "Eksik yapı taşı var — dokun, listeyi gör"
+
+
+## Suren insaat: is havuzunun ilk isi; yoksa sirada ilk bekleyen.
+func _refresh_build_box() -> void:
+	var q := st().build_queue()
+	_build_box.visible = not q.is_empty() and not design
+	if q.is_empty():
+		if _builds.visible:
+			_refresh_builds()
+		return
+	var cur: Sim.StationModule = q[0]
+	for m in q:
+		if m.state == Sim.ModuleState.BUILDING:
+			cur = m
+			break
+	var d := content.get_module(cur.def_id)
+	var what := "%%%d" % _pct(cur.build_progress, d.build_work) if cur.state == Sim.ModuleState.BUILDING \
+		else "malzeme bekliyor"
+	var more := "" if q.size() < 2 else "  · +%d sırada" % (q.size() - 1)
+	var warn := "" if st().shortfall().is_empty() else "  ●"
+	_build_box.text = "⚒ %s %s%s%s" % [d.short_name, what, more, warn]
+	_build_box.add_theme_color_override("font_color", C_WARN if warn != "" else Color(0.91, 0.93, 0.96))
+	if _builds.visible:
+		_refresh_builds()
+
+
+func _open_builds() -> void:
+	if design:
+		return
+	_builds_key = ""
+	_builds_show_total = false
+	_builds_open_row = 0
+	_builds.visible = true
+	_refresh_builds()
+
+
+func _close_builds() -> void:
+	if _builds != null:
+		_builds.visible = false
+
+
+func _toggle_builds_total() -> void:
+	_builds_show_total = not _builds_show_total
+	_builds_key = ""
+	_refresh_builds()
+
+
+func _toggle_build_row(module_id: int) -> void:
+	_builds_open_row = 0 if _builds_open_row == module_id else module_id
+	_builds_key = ""
+	_refresh_builds()
+
+
+func _move_build(module_id: int, to: int) -> void:
+	_do(_at({ "type": "build_priority", "module": module_id, "to": to }))
+	_builds_key = ""
+	_refresh_builds()
+
+
+func _order_from_builds() -> void:
+	_on_order_pressed()
+	_builds_key = ""
+	_refresh_builds()
+
+
+func _refresh_builds() -> void:
+	var here := st()
+	var q := here.build_queue()
+	var needs := here.build_needs()
+	var short := here.shortfall()
+	var rows: Array[String] = []
+	for m in q:
+		rows.append("%d:%d:%d" % [m.id, m.state, _pct(m.build_progress, content.get_module(m.def_id).build_work)])
+	var key := "%s|%s|%s|%s|%d|%s|%d|%d" % [",".join(rows), str(needs), str(short), _builds_show_total,
+		_builds_open_row, here.site_kind(), here.orders.size(), sim.credits / 1000]
+	if key == _builds_key:
+		return
+	_builds_key = key
+	_builds_title.text = "İnşaat sırası · %s" % _station_name(_focus)
+	var ok := short.is_empty()
+	_set_dot(_builds_dot, ok)
+	_builds_summary.text = "Yapı taşları tamam (yolda olanlar dahil)." if ok else \
+		"Eksik yapı taşı var: %s" % _items_text(short)
+	_builds_detail.visible = _builds_show_total
+	if _builds_show_total:
+		var pending := here.pending_bill()
+		var lines: Array[String] = ["Bekleyen modüllerin faturası: %s" % ("—" if pending.is_empty() else _items_text(pending))]
+		lines.append("Eksik (stokta ve siparişte yok): %s" % ("yok" if ok else _items_text(short)))
+		var earth := here.site_kind() == "leo"
+		var plan := _plan_block_order() if earth else {}
+		_builds_order.visible = earth and not ok
+		_builds_order.disabled = plan.is_empty()
+		if not earth and not ok:
+			lines.append("Asteroite Dünya'dan sipariş verilemez: yapı taşını tanker ya da iş gemisi götürür.")
+		elif earth and not ok and plan.is_empty():
+			lines.append("Sipariş şu an verilemiyor (depoda yer ya da kredi yok).")
+		_builds_detail_text.text = "\n".join(lines)
+	_clear(_builds_list)
+	if q.is_empty():
+		var l := _label(FONT_SMALL, C_DIM)
+		l.text = "Sırada inşaat yok."
+		_builds_list.add_child(l)
+	for i in q.size():
+		_builds_list.add_child(_build_row(q[i], i, q.size(), needs))
+
+
+func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> Control:
+	var d := content.get_module(m.def_id)
+	var row := _vbox(4)
+	var line := _hbox(8)
+	row.add_child(line)
+	var need: Dictionary = needs.get(m.id, {})
+	var missing: Dictionary = need.get("missing", {})
+	var coming: Dictionary = need.get("coming", {})
+	var dot := _dot_button(_toggle_build_row.bind(m.id))
+	_set_dot(dot, missing.is_empty())
+	dot.disabled = missing.is_empty()
+	line.add_child(dot)
+	var text := _label(FONT_SMALL)
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var state := ""
+	if m.state == Sim.ModuleState.BUILDING:
+		state = "inşa %%%d · %s" % [_pct(m.build_progress, d.build_work),
+			_eta_text(d.build_work - m.build_progress, d.complex)]
+	elif not missing.is_empty():
+		state = "eksik yapı taşı"
+	elif not coming.is_empty():
+		state = "yapı taşı yolda"
+	else:
+		state = "sırada ön modüller bekliyor"
+	text.text = "%d. %s\n%s" % [i + 1, d.display_name, state]
+	line.add_child(text)
+	var small := Vector2(TOUCH_HEIGHT - 8, TOUCH_HEIGHT - 8)
+	var top := _button("⇈", _move_build.bind(m.id, 0), small)
+	top.tooltip_text = "En öne al"
+	top.disabled = i == 0
+	line.add_child(top)
+	var up := _button("▲", _move_build.bind(m.id, i - 1), small)
+	up.tooltip_text = "Yukarı"
+	up.disabled = i == 0
+	line.add_child(up)
+	var down := _button("▼", _move_build.bind(m.id, i + 1), small)
+	down.tooltip_text = "Aşağı"
+	down.disabled = i == total - 1
+	line.add_child(down)
+	if _builds_open_row == m.id and not missing.is_empty():
+		var detail := _label(FONT_SMALL, C_WARN)
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		detail.text = "Eksik: %s" % _items_text(missing) + (
+			"\nYolda: %s" % _items_text(coming) if not coming.is_empty() else "")
+		row.add_child(detail)
+	return row

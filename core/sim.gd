@@ -248,6 +248,10 @@ var crew_incoming: Array = []
 var crew_supplied: bool = true
 ## Is havuzu once bakima gider; true ise once kuruluma.
 var build_first: bool = false
+## Oyuncunun insaat sirasi (modul id'leri). Listede olmayan bekleyen moduller
+## id sirasiyla sona eklenir. Sira hem malzemenin hem isgucunun once kime
+## gidecegini belirler.
+var build_order: Array = []
 ## Son tick'te havuzun gucu (gosterim): robot ve insan sayisi.
 var work_robots: int = 0
 var work_crew: int = 0
@@ -386,6 +390,8 @@ func apply_action(action: Dictionary) -> bool:
 		"work_priority":
 			build_first = bool(action.get("build_first", false))
 			ok = true
+		"build_priority":
+			ok = _do_build_priority(int(action.get("module", 0)), int(action.get("to", 0)))
 		"contract_ship":
 			ok = _do_contract_ship(String(action.get("ship", "")))
 		"dismiss_ship":
@@ -2029,12 +2035,20 @@ func _effective(m: StationModule, value: int) -> int:
 func _step_builds() -> void:
 	# 1) Malzemesi tamamlanan tasarilar insaata gecer. KISMI TEDARIK: her modul
 	#    KENDI faturasi karsilandiginda baslar. Aksi halde tek eksik elektronik
-	#    butun tasarimi dondurur ve bu can sikici olur.
-	for m in modules:
+	#    butun tasarimi dondurur ve bu can sikici olur. Insaat sirasinda one
+	#    alinmis bir modulu bekleyen yapi taslari ondan sonrakilere verilmez.
+	var reserved := {}
+	for m in build_queue():
 		if m.state != ModuleState.AWAITING:
 			continue
 		var d := content.get_module(m.def_id)
-		if not _can_afford_build(d):
+		var ok := true
+		for rid in d.cost.keys():
+			if int(store.get(rid, 0)) - int(reserved.get(rid, 0)) < int(d.cost[rid]):
+				ok = false
+		if not ok:
+			for rid in d.cost.keys():
+				reserved[rid] = int(reserved.get(rid, 0)) + int(d.cost[rid])
 			continue
 		for rid in d.cost.keys():
 			store[rid] = int(store.get(rid, 0)) - int(d.cost[rid])
@@ -2206,7 +2220,7 @@ func _work_tasks() -> Array:
 	for m in due:
 		maint.append({ "kind": "maint", "ref": m, "complex": content.get_module(m.def_id).complex })
 	var build: Array = []
-	for m in modules:
+	for m in build_queue():
 		if m.state == ModuleState.BUILDING:
 			build.append({ "kind": "build", "ref": m, "complex": content.get_module(m.def_id).complex })
 	for sh in world().ships:
@@ -2254,6 +2268,75 @@ func _apply_work(t: Dictionary, amount: int) -> void:
 			sh.progress += amount
 			if sh.progress >= content.get_ship(sh.def_id).build_work:
 				sh.state = ShipState.READY
+
+
+## Insaat sirasi: malzeme bekleyen ve kurulmakta olan moduller, oyuncunun
+## sirasinda; sirada olmayanlar id sirasiyla sonda.
+func build_queue() -> Array:
+	var waiting: Array = []
+	for m in modules:
+		if m.state == ModuleState.AWAITING or m.state == ModuleState.BUILDING:
+			waiting.append(m)
+	var out: Array = []
+	for mid in build_order:
+		for m in waiting:
+			if m.id == int(mid):
+				out.append(m)
+				waiting.erase(m)
+				break
+	out.append_array(waiting)
+	return out
+
+
+## Modulu insaat sirasinda `to` sirasina tasir (0 = en on).
+func _do_build_priority(module_id: int, to: int) -> bool:
+	var ids: Array = []
+	for m in build_queue():
+		ids.append(m.id)
+	if not ids.has(module_id) or to < 0:
+		return false
+	ids.erase(module_id)
+	ids.insert(mini(to, ids.size()), module_id)
+	build_order = ids
+	return true
+
+
+## Sirayla bekleyen modullerin eksik yapi taslari: modul id -> { "missing":
+## stokta da sipariste de olmayan, "coming": sipariste yolda olan }. Malzeme
+## once sirada ondekine ayrilir (insaattaki modul zaten odemistir).
+func build_needs() -> Dictionary:
+	var stock := {}
+	var coming := {}
+	for rid in content.block_order:
+		stock[rid] = amount_of(rid)
+		coming[rid] = 0
+	for o in orders:
+		for rid in o.items.keys():
+			if coming.has(rid):
+				coming[rid] = int(coming[rid]) + int(o.items[rid])
+	var out := {}
+	for m in build_queue():
+		if m.state != ModuleState.AWAITING:
+			continue
+		var cost := content.get_module(m.def_id).cost
+		var missing := {}
+		var incoming := {}
+		for rid in content.block_order:
+			var need := int(cost.get(rid, 0))
+			if need <= 0:
+				continue
+			var from_stock := mini(need, int(stock[rid]))
+			stock[rid] = int(stock[rid]) - from_stock
+			need -= from_stock
+			var from_order := mini(need, int(coming[rid]))
+			coming[rid] = int(coming[rid]) - from_order
+			need -= from_order
+			if from_order > 0:
+				incoming[rid] = from_order
+			if need > 0:
+				missing[rid] = need
+		out[m.id] = { "missing": missing, "coming": incoming }
+	return out
 
 
 func _can_afford_build(d: ContentDb.ModuleDef) -> bool:
@@ -2915,6 +2998,7 @@ func to_dict() -> Dictionary:
 		"crew_incoming": crew_incoming.duplicate(true),
 		"crew_supplied": crew_supplied,
 		"build_first": build_first,
+		"build_order": build_order.duplicate(),
 		"work_robots": work_robots,
 		"work_crew": work_crew,
 	}
@@ -3035,6 +3119,8 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		s.crew_incoming.append({ "n": int(e.get("n", 0)), "arrive": int(e.get("arrive", 0)) })
 	s.crew_supplied = bool(d.get("crew_supplied", true))
 	s.build_first = bool(d.get("build_first", false))
+	for mid in d.get("build_order", []):
+		s.build_order.append(int(mid))
 	s.work_robots = int(d.get("work_robots", 0))
 	s.work_crew = int(d.get("work_crew", 0))
 	s._next_station_id = int(d.get("_next_station_id", s._next_station_id))

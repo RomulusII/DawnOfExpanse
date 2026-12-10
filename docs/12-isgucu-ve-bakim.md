@@ -98,6 +98,20 @@ Gemi bakımı ilk sürümde yok.
 - Modül incelemesinde bakım çubuğu ve durum (bakım gerekli / verim düşük / arıza).
 - İstasyon panelinde iş havuzu: günlük iş kapasitesi ↔ bakım talebi ↔ kurulum kuyruğu.
   "Bakım yükü %120: robotlar yetişmiyor" gibi uyarı; ileride danışman (docs/11 F9) önerir.
+- **İnşaat sırası (2026-12-10):** üst panelde bir kutucuk süren inşaatı gösterir
+  (modül adı ve %; sırada başka modül varsa "+n sırada"; eksik yapı taşı varsa ●).
+  Dokununca istasyonun inşaat sırası açılır:
+  - satır başına modül, durum (inşa %, eksik yapı taşı, yapı taşı yolda) ve sıra
+    düğmeleri ⇈ (en öne al) ▲ ▼. Sürükle-bırak yerine düğme seçildi: telefonda
+    kaydırmayla çakışmaz, yanlış dokunuşa dayanıklıdır;
+  - satırdaki kırmızı nokta o modülün eksik yapı taşlarını açar;
+  - listenin üstündeki nokta yeşilse bütün yapı taşları stokta ya da siparişte,
+    kırmızıysa eksik var; dokununca toplam eksik ve **Sipariş ver** düğmesi görünür
+    (yalnızca Dünya yörüngesinde; asteroitte yapı taşını gemi götürür).
+  - Sıra çekirdekte durur (`build_order`, kayda girer; eylem `build_priority`).
+    Malzeme ve işgücü önce sıradaki öndeki modüle gider: öndeki modülün beklediği
+    yapı taşı arkadakilere verilmez. Eksik hesabı (`build_needs`) stoku ve
+    siparişleri sırayla öndekilere ayırır.
 
 ## 3. Etkiler
 
@@ -144,4 +158,4 @@ Durum: **uygulandı** (kayıt sürümü 2; eski kayıtlar açılmaz). Sayılar
 İlk büyük karar budur: önce itici mi, yoksa iş gemisi mi?
 
 Testler: `tests/test_work.gd` (robot hızı, iş gemisi, bakım, robot üretimi, kalıcı ekip,
-maaş, Şafak üzerinden rota, sığınak, kayıt).
+maaş, Şafak üzerinden rota, sığınak, inşaat sırası, kayıt).

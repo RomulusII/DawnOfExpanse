@@ -9,7 +9,7 @@ const LIMIT := 20000
 
 func expected_stages() -> Array[String]:
 	return ["robot_hizi", "is_gemisi", "bakim", "robot_uretimi", "kalici_ekip", "maas",
-		"rota_safak_uzerinden", "siginak", "kayit"]
+		"rota_safak_uzerinden", "siginak", "insaat_sirasi", "kayit"]
 
 
 func run() -> void:
@@ -22,6 +22,7 @@ func run() -> void:
 	_test_payroll(db)
 	_test_route_via_home(db)
 	_test_shelter(db)
+	_test_build_order(db)
 	_test_save(db)
 
 
@@ -255,6 +256,55 @@ func _test_shelter(db: ContentDb) -> void:
 	eq(o.remove_error(o.module_at(2, 0).id), Sim.RemoveError.SPLITS_STATION, "aradaki siginak sokulebildi")
 	eq(o.remove_error(o.module_at(3, 0).id), Sim.RemoveError.OK, "uctaki yasam birimi sokulemedi")
 	stage_done("siginak")
+
+
+## Insaat sirasi: oyuncu sirayi degistirir; malzeme ve isgucu once ondekine
+## gider. Ondeki modulun bekledigi yapi taslari arkadakilere verilmez.
+func _test_build_order(db: ContentDb) -> void:
+	var sim := Sim.new(db)
+	for rid in ["struct", "mech", "elec"]:
+		sim.store[rid] = 0
+	for p in [[1, 0, "truss"], [2, 0, "truss"], [3, 0, "warehouse"]]:
+		check(sim.apply_action({ "type": "place", "x": p[0], "y": p[1], "module": p[2] }), "%s konamadi" % p[2])
+	sim.apply_action({ "type": "commit" })
+	var a := sim.module_at(1, 0)
+	var b := sim.module_at(2, 0)
+	var w := sim.module_at(3, 0)
+	eq(sim.build_queue(), [a, b, w], "varsayilan sira eklenme sirasi degil")
+	check(sim.apply_action({ "type": "build_priority", "module": w.id, "to": 0 }), "sira degistirilemedi")
+	eq(sim.build_queue(), [w, a, b], "en one alinan modul onde degil")
+	check(not sim.apply_action({ "type": "build_priority", "module": 999, "to": 0 }), "olmayan modul siraya girdi")
+	check(not sim.apply_action({ "type": "build_priority", "module": a.id, "to": -1 }), "eksi sira kabul edildi")
+	# Depoda yalnizca bir kafeslik yapi elemani: onde bekleyen depo mekanizma
+	# bekliyor, yapi elemani ona ayrilir; arkadaki kafes baslamaz.
+	sim.store["struct"] = 8
+	var needs := sim.build_needs()
+	eq(needs[w.id]["missing"], { "mech": 1 }, "ondeki modulun eksigi")
+	eq(needs[a.id]["missing"], { "struct": 8 }, "arkadaki modulun eksigi (malzeme ondekine ayrilmali)")
+	sim.step()
+	eq(a.state, Sim.ModuleState.AWAITING, "arkadaki kafes ondekinin malzemesini aldi")
+	sim.store["mech"] = 1
+	sim.step()
+	eq(w.state, Sim.ModuleState.BUILDING, "malzemesi gelen ondeki modul baslamadi")
+	# Siparis yoldaysa eksik degil, "yolda".
+	sim.credits = 1000000
+	check(sim.apply_action({ "type": "order", "supplier": db.supplier_order[0], "items": { "struct": 16 } }),
+		"yapi elemani siparisi verilemedi")
+	needs = sim.build_needs()
+	eq(needs[a.id]["missing"], {}, "siparisi verilen yapi taslari eksik sayildi")
+	eq(needs[a.id]["coming"], { "struct": 8 }, "yoldaki yapi taslari gorunmuyor")
+	# Isgucu sirayla: hepsi kurulurken en one alinan ilerler.
+	for rid in ["struct", "mech", "elec"]:
+		sim.store[rid] = sim.capacity_of(rid)
+	sim.step()
+	eq(b.state, Sim.ModuleState.BUILDING, "malzemeli kafes baslamadi")
+	sim.apply_action({ "type": "build_priority", "module": b.id, "to": 0 })
+	var before_a := a.build_progress
+	var before_b := b.build_progress
+	sim.step()
+	gte(b.build_progress, before_b + 1, "en one alinan modul is almadi")
+	eq(a.build_progress, before_a, "sirada arkadaki modul is aldi")
+	stage_done("insaat_sirasi")
 
 
 func _test_save(db: ContentDb) -> void:

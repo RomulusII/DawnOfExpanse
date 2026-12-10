@@ -17,6 +17,8 @@ extends SceneTree
 ## "asteroit": ayni dunyada asteroit istasyonuna gecer (kazici, rafineri, silo).
 ## "bilim" / "bilim=Y" / "bilim=G": bilim ekranini o sekmede acar. "lab" ile
 ## enstitu kurulur, bir cekirdek ve eklenti eklenir, birkac dugum ilerletilir.
+## "insaat": birkac modul insaat sirasina girer; "insaat=liste" listeyi acar
+## (eksik listesi ve bir satirin eksikleri acik).
 ##
 ## --headless ile CALISMAZ: cizim olmadan yakalanacak bir kare de yoktur.
 ## Sunucuda: xvfb-run -a godot --rendering-driver opengl3 --path . --script ...
@@ -36,6 +38,8 @@ var lock := false
 var nea := false
 var asteroid := false
 var science := ""
+var builds := false
+var builds_list := false
 var lab := false
 
 
@@ -55,6 +59,8 @@ func _initialize() -> void:
 	nea = args.has("nea")
 	asteroid = args.has("asteroit")
 	lab = args.has("lab")
+	builds = args.has("insaat") or args.has("insaat=liste")
+	builds_list = args.has("insaat=liste")
 	for a in args:
 		if a == "bilim":
 			science = "D"
@@ -113,6 +119,13 @@ func _process(_delta: float) -> bool:
 		main._set_focus(1)
 		main.view.dist = 70.0
 		main.view._update_camera()
+	if frame == 5 and builds:
+		_queue_builds()
+	if frame == 8 and builds_list:
+		main._open_builds()
+		main._toggle_builds_total()
+		var q: Array = main.sim.build_queue()
+		main._toggle_build_row((q[q.size() - 1] as Sim.StationModule).id)
 	if frame == 5 and science != "":
 		if lab:
 			_science_world()
@@ -257,3 +270,21 @@ func _science_world() -> void:
 	sim.ships.append(sh)
 	sim.anomalies_solved["an_density"] = true
 	sim.run_ticks(60 * 5)
+
+
+## Uc modul insaat sirasinda: biri kuruluyor, ikisi malzeme bekliyor.
+func _queue_builds() -> void:
+	var sim: Sim = main.sim
+	for rid in ["struct", "mech", "elec"]:
+		sim.store[rid] = 0
+	sim.store["struct"] = 8
+	for def_id in ["truss", "truss", "radiator", "battery", "warehouse"]:
+		var placed := false
+		for r in range(1, 5):
+			for y in range(-r, r + 1):
+				for x in range(-r, r + 1):
+					if not placed and sim.apply_action({ "type": "place", "x": x, "y": y, "module": def_id }):
+						placed = true
+	sim.apply_action({ "type": "commit" })
+	sim.run_ticks(200)
+	print("insaat sirasi: ", sim.build_queue().size())

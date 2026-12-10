@@ -303,6 +303,43 @@ func _button_with(root: Node, prefix: String) -> Button:
 	return null
 
 
+## Insaat kutucugu ve sirasi: kutucuk suren insaati, liste sirayi ve eksik
+## yapi taslarini gosterir; ▲▼ sirayi degistirir, kirmizi nokta eksigi acar.
+func _check_builds() -> void:
+	var sim: Sim = main.sim
+	main._refresh()
+	_check(not main._build_box.visible, "insaat yokken kutucuk gorunuyor")
+	for rid in ["struct", "mech", "elec"]:
+		sim.store[rid] = 0
+	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
+	sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "truss" })
+	sim.apply_action({ "type": "commit" })
+	main._refresh()
+	_check(main._build_box.visible and main._build_box.text.contains("Omurga") or main._build_box.text.contains(
+		main.content.get_module("truss").short_name), "kutucuk suren insaati gostermiyor: %s" % main._build_box.text)
+	main._open_builds()
+	_check(main._builds.visible, "insaat listesi acilmadi")
+	_check(main._builds_summary.text.begins_with("Eksik"), "eksik yapi tasi ozeti yok")
+	main._toggle_builds_total()
+	_check(main._builds_detail.visible and main._builds_order.visible, "eksik listesi ve siparis dugmesi acilmadi")
+	var q: Array = sim.build_queue()
+	var second: Sim.StationModule = q[1]
+	var up := _button_with(main._builds_list, "▲")
+	_check(up != null and up.disabled, "ilk satirin yukari dugmesi acik")
+	main._move_build(second.id, 0)
+	_check(sim.build_queue()[0] == second, "liste sirayi degistirmedi")
+	var last: Dictionary = main.replay.actions[main.replay.actions.size() - 1]
+	_check(String((last["action"] as Dictionary)["type"]) == "build_priority", "sira degisikligi kayda girmedi")
+	main._toggle_build_row(second.id)
+	_check(_texts(main._builds_list).any(func(s: String) -> bool: return s.begins_with("Eksik:")),
+		"kirmizi nokta eksik yapi taslarini acmadi")
+	main._order_from_builds()
+	main._refresh_builds()
+	_check(main._builds_summary.text.begins_with("Yapı taşları tamam"), "siparisten sonra nokta yesile donmedi")
+	main._close_builds()
+	_check(not main._builds.visible, "insaat listesi kapanmadi")
+
+
 ## Depolari doldurarak kosul saglanana kadar ilerler (ust sinirli).
 func _fill_until(cond: Callable) -> void:
 	var sim: Sim = main.sim
@@ -326,6 +363,8 @@ func _drive() -> void:
 	_check_return()
 	main._start_new_game()
 	_check_unlocks()
+	main._start_new_game()
+	_check_builds()
 	main._start_new_game()
 	_check_science()
 	main._start_new_game()
