@@ -2787,7 +2787,7 @@ func _step_systems() -> void:
 					if t != null:
 						_mix_grade(amount, t.water_permille, t.carbon_permille, t.metal_permille,
 							t.pgm_permille, t.ree_permille)
-				if p.refines != "":
+				if p.refines != "" or p.vent_outputs.has(rid):
 					amount = mini(amount, maxi(capacity_of(rid) - int(store.get(rid, 0)), 0))
 				store[rid] = int(store.get(rid, 0)) + amount
 				produced[rid] = int(produced.get(rid, 0)) + amount
@@ -2839,6 +2839,8 @@ func _start_blocker(p: ContentDb.ProcessDef, def_id: String = "") -> int:
 				return StallReason.NONE
 		return StallReason.OUTPUT_FULL
 	for rid in outs.keys():
+		if p.vent_outputs.has(rid):
+			continue    # deposu dolarsa fazlasi atilir
 		if int(store.get(rid, 0)) + int(outs[rid]) > capacity_of(rid):
 			return StallReason.OUTPUT_FULL
 	return StallReason.NONE

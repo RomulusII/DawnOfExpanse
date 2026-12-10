@@ -3468,7 +3468,7 @@ func _shake_strength() -> float:
 func _refresh_stalled_line(here: Sim) -> void:
 	var names: Array[String] = []
 	for m in here.modules:
-		if m.state == Sim.ModuleState.STALLED:
+		if _really_stalled(m):
 			names.append("%s: %s" % [content.get_module(m.def_id).short_name, _stall_text(m.stall_reason)])
 	_stalled_line.text = " " if names.is_empty() else "%d modül durdu ›" % names.size()
 	_stalled_line.tooltip_text = "\n".join(names)
@@ -4458,12 +4458,17 @@ func _close_stalled() -> void:
 		_stalled_popup.visible = false
 
 
+## Rezervde bekleyen (satis kolu, O2 tahliyesi) bilerek bekler: "durdu" sayilmaz.
+func _really_stalled(m: Sim.StationModule) -> bool:
+	return m.state == Sim.ModuleState.STALLED and m.stall_reason != Sim.StallReason.RESERVE
+
+
 ## Liste yalnizca duran moduller ya da sebepleri degisince kurulur.
 func _refresh_stalled() -> void:
 	var here := st()
 	var rows: Array = []
 	for m in here.modules:
-		if m.state == Sim.ModuleState.STALLED:
+		if _really_stalled(m):
 			rows.append([m.id, m.stall_reason])
 	var key := str(rows)
 	if key == _stalled_key:

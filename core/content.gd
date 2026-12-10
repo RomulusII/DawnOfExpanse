@@ -32,6 +32,9 @@ class ProcessDef extends RefCounted:
 	## Tenore gore ayrilan ciktilar (su, karbon, Fe-Ni). Bos birakilirsa
 	## rafineri gibi su ve karbon. Manyetik ayirici yalnizca "feni" ayirir.
 	var grade_outputs: Array[String] = []
+	## Deposu doluysa disari atilan ciktilar: surec bunlar yuzunden durmaz.
+	## Elektrolizorde H2 — yoksa O2 bitince H2 dolup zincir kilitlenir.
+	var vent_outputs: Array[String] = []
 
 	func refined() -> Array[String]:
 		if not grade_outputs.is_empty():

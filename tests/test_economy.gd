@@ -9,7 +9,7 @@ const MAX_TICKS := 600
 
 func expected_stages() -> Array[String]:
 	return ["tasari_bedava", "kismi_tedarik", "sokum_iadesi", "siparis_tavanlari",
-		"liman_kilidi", "iki_agizli_dok", "oto_su", "kredi_hatti", "yorunge", "rezerv", "kasa_defteri", "butce", "ay_hatti"]
+		"liman_kilidi", "iki_agizli_dok", "oto_su", "kredi_hatti", "yorunge", "rezerv", "gaz_kilidi", "kasa_defteri", "butce", "ay_hatti"]
 
 
 func run() -> void:
@@ -23,6 +23,7 @@ func run() -> void:
 	_test_credit_line()
 	_test_orbit()
 	_test_sale_reserve()
+	_test_gas_lock()
 	_test_ledger()
 	_test_budget_is_binding()
 	_test_moon_line()
@@ -446,6 +447,29 @@ func _test_thrust_burn(db: ContentDb) -> void:
 	sim.step()
 	eq(sim.amount_of(fuel), before, "suruklemesiz hedefte yakit yandi")
 	eq(th.state, Sim.ModuleState.IDLE, "suruklemesiz hedefte itici calisiyor")
+
+
+## H2 dolu, O2 bos kilidi: tahliye O2'yi yarinin altina indirmez; H2 deposu
+## dolsa da elektrolizor durmaz, fazla H2'yi atar ve O2 uretmeye devam eder.
+func _test_gas_lock() -> void:
+	var db := ContentLoader.new().load_all()
+	var sim := Sim.new(db)
+	_place_built(sim, "truss")
+	_place_built(sim, "tank_gas")
+	sim.step()
+	var elec := db.get_module("electrolyzer").process
+	sim.store["water"] = 100000
+	sim.store["h2"] = sim.capacity_of("h2")
+	sim.store["o2"] = 0
+	eq(sim._start_blocker(elec, "electrolyzer"), Sim.StallReason.NONE, "dolu H2 elektrolizoru durdurdu")
+	sim.store["o2"] = sim.capacity_of("o2")
+	eq(sim._start_blocker(elec, "electrolyzer"), Sim.StallReason.OUTPUT_FULL, "dolu O2 elektrolizoru durdurmadi")
+	var vent := db.get_module("o2_vent").process
+	sim.store["o2"] = sim.capacity_of("o2") * 2 / 5
+	eq(sim._start_blocker(vent, "o2_vent"), Sim.StallReason.RESERVE, "tahliye O2'yi yarinin altina indiriyor")
+	sim.store["o2"] = sim.capacity_of("o2")
+	eq(sim._start_blocker(vent, "o2_vent"), Sim.StallReason.NONE, "dolu O2 tahliye edilmiyor")
+	stage_done("gaz_kilidi")
 
 
 ## Satis rezervi: yakit satan surecler (ikmal kolu, romorkor) yakitin %10'unu

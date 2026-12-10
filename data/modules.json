@@ -230,6 +230,7 @@
       "process": {
         "inputs": { "water": 9000 },
         "outputs": { "h2": 1000, "o2": 8000 },
+        "vent_outputs": ["h2"],
         "cycle_ticks": 10,
         "energy_per_cycle": 50000,
         "heat_per_tick": 1200
@@ -274,6 +275,7 @@
       "process": {
         "inputs": { "o2": 2000 },
         "outputs": {},
+        "reserve_permille": 500,
         "cycle_ticks": 10,
         "energy_per_cycle": 0,
         "heat_per_tick": 0

@@ -109,6 +109,8 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 			p.refines = String(p_doc.get("refines", ""))
 			for rid in p_doc.get("grade_outputs", []):
 				p.grade_outputs.append(String(rid))
+			for rid in p_doc.get("vent_outputs", []):
+				p.vent_outputs.append(String(rid))
 			m.process = p
 		if m.id == "":
 			errors.append("modules.json: id'siz kayit")
