@@ -59,7 +59,7 @@ func observe(sim: Sim) -> void:
 ## Replay.execute gibi kaydi bastan kosturur; hedefe ulasilinca DURUR (denge
 ## olculeri hedef anindaki durumu ister). Kosuyu dondurur, sonuc bu nesnededir.
 func run(content: ContentDb, rep: Replay, max_ticks: int) -> Sim:
-	var sim := Sim.new(content)
+	var sim := Sim.new(content, "", null, rep.start_id)
 	var idx := 0
 	while sim.tick < max_ticks and not reached:
 		while idx < rep.actions.size() and int(rep.actions[idx]["tick"]) <= sim.tick:

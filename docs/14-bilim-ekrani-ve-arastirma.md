@@ -58,10 +58,11 @@ Kalan düğümler, ilgili teknolojiler oyuna girdikçe aynı veri biçimiyle ekl
   sadeleştirme; ileride ayrılabilir.
   - Güç ister, ısı üretir.
   - Bozuksa (docs/12 arıza) puan üretmez.
-- **Eklentiler:** 8 modül, çekirdeğe **bitişik** kurulunca sayılır (docs/07 §2).
+- **Eklentiler:** 8 modül, çekirdeğe **basınçlı gövdeyle bağlı** kurulunca sayılır (docs/07 §2;
+  2026-12-10'a kadar bitişiklik şarttı).
   - Kendi alanının düğümlerine **%50 ek puan** verir.
   - Bazı düğümler eklentiyi **zorunlu** tutar.
-  - Zorunluluk dünya genelinde aranır: herhangi bir istasyonda bitişik eklentisi
+  - Zorunluluk dünya genelinde aranır: herhangi bir istasyonda bağlı eklentisi
     olan bir çekirdek yeter.
 
 | Eklenti | Alan | Tür | Zorunlu tuttuğu düğümler |
@@ -125,7 +126,11 @@ Eski plan (yerine yukarıdaki geçti):
   puan üretmez, anomali çözer (§2.3).
 - **Kuyruklar:** Her yerin kendi kuyruğu var. Puan kuyruktaki **ilk araştırılabilir**
   aşamaya gider. Koşulu eksik olan (eklenti yok, önceki aşama bitmedi) atlanır ve
-  sırada bekler.
+  sırada **kırmızı**, nedeniyle bekler.
+- **Sıraya alma** (karar 2026-12-10): şu an puan alamayacak düğüm sıraya alınmaz
+  (laboratuvar/eklenti yok, anomali çözülmedi); düğme kapalıdır, nedeni ayrıntıda
+  yazar. Ön koşulu eksik düğüm, eksik ön koşulları zaten sıradaysa alınır
+  ("önce X, sonra Y" planı).
 - **Aşamalar:** Çok aşamalı düğümün aşamaları sırayla gelir (D → Y). Düğüm son
   aşama bitince açılır.
 - **Düğüm türleri:**

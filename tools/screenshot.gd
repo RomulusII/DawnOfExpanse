@@ -84,16 +84,20 @@ func _process(_delta: float) -> bool:
 	if frame == 1 and not main_menu:
 		main._on_continue_pressed()
 	# "olcek=1.5": arayuz olcegi (varsayilan main'in kendi degeri).
+	# "yenioyun": ana menude baslangic secimi acik ("anamenu" ile).
+	if frame == 2 and OS.get_cmdline_user_args().has("yenioyun"):
+		main._show_start_choice(true)
 	if frame == 2:
 		for a in OS.get_cmdline_user_args():
 			if String(a).begins_with("olcek="):
 				main.ui_scale = float(String(a).substr(6))
 				main._apply_ui_scale()
 	if frame == 3 and populate:
-		# Referans cozumu kurup uretime kadar isletir: dolu bir istasyonun
-		# ekranda nasil gorundugunu kontrol etmek icin.
-		for entry in SliceSolution.build().actions:
-			main.sim.apply_action(entry["action"])
+		# Kolay baslangic: referans yerlesim kurulu gelir (dolu bir istasyonun
+		# ekranda nasil gorundugunu kontrol etmek icin). Kayit yazilmaz.
+		main._new_run("easy")
+		main._has_run = true
+		main._sync_view(true)
 		if slipway:
 			for a in [{ "type": "buy_license", "license": "shipbuilding" },
 					{ "type": "place", "x": 1, "y": -1, "module": "truss" },
@@ -207,6 +211,11 @@ func _process(_delta: float) -> bool:
 		main._open_science()
 		if lab and science != "G":
 			main._select_sci("kim_electro" if science == "D" else "kim_bubble")
+		# "secim=<dugum>": ayrintida bu dugum acik.
+		for a in OS.get_cmdline_user_args():
+			if String(a).begins_with("secim="):
+				main._sci_selected = ""
+				main._select_sci(String(a).substr(6))
 	if frame == 5 and design:
 		main._enter_design()
 		_draft_some()
@@ -262,8 +271,8 @@ func _nea_world() -> void:
 			{ "type": "place", "x": 1, "y": 0, "module": "truss" },
 			{ "type": "place", "x": 2, "y": 0, "module": "slipway" }, { "type": "commit" }]:
 		sim.apply_action(a)
-	# Kurulum is ister (docs/12): is gemisi kiralanir.
-	sim.apply_action({ "type": "contract_ship", "ship": "work_ship" })
+	# Kurulum is ister (docs/12): is gemisi Dunya'dan gelir (arac kisayolu).
+	sim.spawn_ship_from_earth("work_ship")
 	var worker: Sim.Ship = sim.ships[0]
 	var fill_until := func(cond: Callable) -> void:
 		var guard := 0
@@ -334,6 +343,8 @@ func _science_world() -> void:
 	sim._effects_valid = false
 	for nid in ["kim_bubble", "mal_vacweld"]:
 		sim.apply_action({ "type": "queue_research", "node": nid })
+	# Eski kayittan kalan, simdi puan alamayan dugum: sirada kirmizi gorunur.
+	sim.research_queue["Y"].append("kes_range")
 	# Ilk adaydaki anomaliyi cozen bir arastirma gemisi; ikinci anomali cozulmus.
 	var sh := Sim.Ship.new()
 	sh.id = 99

@@ -12,7 +12,6 @@
     "  requires_anywhere: dunyada kurulu olmasi gereken modul (B5).",
     "  build_work: kizaktaki insaat isi (docs/12; gemiler karmasik istir).",
     "  crew: murettebat (is gemisi); yanastigi ussun is havuzuna katilir.",
-    "  contract_credits: Dunya'dan kontrat bedeli (0 = kontratla gelmez).",
     "  instruments: arastirma gemisine insada secilebilen aletler (science.json).",
     "  requires_research: kilidi acan bilim dugumu (docs/14)."
   ],
@@ -78,8 +77,7 @@
       "fuel_capacity": 2500000,
       "fuel_per_kms": 120000,
       "cargo_capacity": 600,
-      "crew": 6,
-      "contract_credits": 40000
+      "crew": 6
     },
     {
       "id": "research_ship",

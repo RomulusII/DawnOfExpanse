@@ -278,6 +278,8 @@ var grade_metal: int = 0
 ## H2 deposu doluyken durmaz, yalniz yer kalmayan H2'yi uzaya atar. O2 H2'den
 ## hizli tukendiginde gerekir; kapaliyken dolu H2 elektrolizi durdurur.
 var vent_excess: bool = false
+## Kosunun baslangic duzeni (scenario.json "starts"; yalnizca bilgi).
+var start_id: String = ""
 var grade_pgm: int = 0
 var grade_ree: int = 0
 
@@ -303,7 +305,8 @@ var work_robots: int = 0
 var work_crew: int = 0
 
 
-func _init(content_db: ContentDb, outpost_site: String = "", world: Sim = null) -> void:
+func _init(content_db: ContentDb, outpost_site: String = "", world: Sim = null,
+		start: String = "") -> void:
 	content = content_db
 	rng = DetRng.new(content.scenario.seed_value)
 	site = outpost_site
@@ -320,11 +323,20 @@ func _init(content_db: ContentDb, outpost_site: String = "", world: Sim = null) 
 	altitude = content.scenario.start_altitude
 	target_altitude = content.scenario.thrust_setpoint
 	credits = content.scenario.start_credits
+	start_id = start if content.scenario.starts.has(start) else content.scenario.base_start
+	var sd: ContentDb.StartDef = content.scenario.starts.get(start_id)
 	_place_start_modules()
+	if sd != null:
+		_place_start_layout(sd)
 	_recalc_station()
+	if sd == null:
+		return
+	robots_built = mini(sd.robots, robot_slots())
 	# Baslangic stogu kapasite hesaplandiktan SONRA konur, yoksa kirpilir.
-	for rid in content.scenario.start_store.keys():
-		store[rid] = mini(int(content.scenario.start_store[rid]), capacity_of(rid))
+	for rid in sd.store.keys():
+		store[rid] = mini(int(sd.store[rid]), capacity_of(rid))
+	for rid in sd.fill:
+		store[rid] = capacity_of(rid)
 
 
 ## Oyun bos bir izgarada baslamaz: kontrol modulu merkezde, yaninda en az bir
@@ -346,6 +358,22 @@ func _place_start_modules() -> void:
 				continue
 			_spawn_built(mid, nx, ny)
 			break
+
+
+## Baslangic duzeninin modulleri kurulu gelir. Yerlesim kurallarina uymayan
+## (ya da henuz kilitli olmayan halde konamayacak) giris atlanir; test bunu yakalar.
+func _place_start_layout(sd: ContentDb.StartDef) -> void:
+	for e in sd.layout:
+		var parent := get_module(int(e["parent"]))
+		if parent == null:
+			continue
+		var dir := String(e["dir"])
+		var x := parent.x + Fixed.dir_delta_x(dir)
+		var y := parent.y + Fixed.dir_delta_y(dir)
+		var err := place_error(x, y, String(e["module"]))
+		if err != PlaceError.OK and err != PlaceError.LOCKED:
+			continue
+		_spawn_built(String(e["module"]), x, y)
 
 
 func _spawn_built(def_id: String, x: int, y: int) -> void:
@@ -447,8 +475,6 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_set_altitude(int(action.get("altitude", 0)))
 		"build_priority":
 			ok = _do_build_priority(int(action.get("module", 0)), int(action.get("to", 0)))
-		"contract_ship":
-			ok = _do_contract_ship(String(action.get("ship", "")))
 		"dismiss_ship":
 			ok = _do_dismiss_ship(int(action.get("ship", 0)))
 	if ok:
@@ -941,6 +967,12 @@ func research_blocker(node_id: String) -> String:
 		return "anomaly"
 	if not research_prereqs_met(node_id):
 		return "prereq"
+	return _stage_blocker(node_id)
+
+
+## Suren asamanin yeri hazir mi: Dunya'da enstitu, yorungede calisan ARGE
+## cekirdegi ve gerekiyorsa ona bagli eklenti.
+func _stage_blocker(node_id: String) -> String:
 	var st := research_stage_of(node_id)
 	match st.place:
 		"D":
@@ -952,6 +984,36 @@ func research_blocker(node_id: String) -> String:
 			if st.addon != "" and not rd_addon_ready(st.addon):
 				return "addon"
 	return ""
+
+
+## Dugum kuyruga alinabilir mi? Bos dize = evet; degilse research_blocker
+## kodlari. On kosulu eksik dugum ancak eksik on kosullarin hepsi kuyruktaysa
+## alinir (once X, sonra Y plani); laboratuvari olmayan alinmaz.
+func queue_blocker(node_id: String) -> String:
+	var n := content.get_science(node_id)
+	if n == null:
+		return "unknown"
+	if research_done(node_id):
+		return "done"
+	if n.requires_anomaly != "" and not anomaly_solved(n.requires_anomaly):
+		return "anomaly"
+	for r in n.requires:
+		var rid := String(r["node"])
+		if research_level(rid) < int(r["level"]) and not is_queued(rid):
+			return "prereq"
+	return _stage_blocker(node_id)
+
+
+## On kosullardan henuz bitmemis olanlar (sirayla).
+func missing_prereqs(node_id: String) -> Array[String]:
+	var out: Array[String] = []
+	var n := content.get_science(node_id)
+	if n == null:
+		return out
+	for r in n.requires:
+		if research_level(String(r["node"])) < int(r["level"]):
+			out.append(String(r["node"]))
+	return out
 
 
 func anomaly_solved(anomaly_id: String) -> bool:
@@ -997,19 +1059,44 @@ func _rd_working(m: StationModule) -> bool:
 	return m.is_built() and m.enabled and condition(m) != Condition.BROKEN
 
 
-## Bu eklenti calisan bir ARGE cekirdegine bitisik olarak kurulu mu?
+## Bu eklenti calisan bir ARGE cekirdegine bagli olarak kurulu mu?
 func rd_addon_ready(addon_id: String) -> bool:
 	for stn in all_stations():
+		var body: Dictionary = stn._core_body()
 		for m in stn.modules:
-			if m.def_id == addon_id and stn._rd_working(m) and stn._next_to_core(m):
+			if m.def_id == addon_id and stn._rd_working(m) and stn._linked_to_core(m, body):
 				return true
 	return false
 
 
-func _next_to_core(m: StationModule) -> bool:
+## Calisan bir ARGE cekirdegini iceren basincli govde(ler)in kurulu modulleri
+## (id -> true). Basincli moduller arasinda tunel vardir; eklenti bu govdeden
+## cekirdege ulasir (karar 2026-12-10: bitisiklik sart degil).
+func _core_body() -> Dictionary:
+	var body := {}
+	var todo: Array[StationModule] = []
+	for m in modules:
+		if content.get_module(m.def_id).rd_core and _rd_working(m):
+			body[m.id] = true
+			todo.append(m)
+	while not todo.is_empty():
+		var cur: StationModule = todo.pop_back()
+		for nid in neighbors_of(cur.x, cur.y):
+			var n := get_module(nid)
+			if body.has(nid) or not n.is_built() or not content.get_module(n.def_id).pressurized:
+				continue
+			body[nid] = true
+			todo.append(n)
+	return body
+
+
+## Basincli eklenti govdenin parcasiysa, basincsiz (platform) eklenti govdenin
+## bir modulune bitisikse cekirdege baglidir.
+func _linked_to_core(m: StationModule, body: Dictionary) -> bool:
+	if body.has(m.id):
+		return true
 	for nid in neighbors_of(m.x, m.y):
-		var c := get_module(nid)
-		if content.get_module(c.def_id).rd_core and _rd_working(c):
+		if body.has(nid):
 			return true
 	return false
 
@@ -1018,9 +1105,10 @@ func _next_to_core(m: StationModule) -> bool:
 func rd_bonus_fields() -> Dictionary:
 	var out := {}
 	for stn in all_stations():
+		var body: Dictionary = stn._core_body()
 		for m in stn.modules:
 			var d := content.get_module(m.def_id)
-			if not d.rd_addon.is_empty() and stn._rd_working(m) and stn._next_to_core(m):
+			if not d.rd_addon.is_empty() and stn._rd_working(m) and stn._linked_to_core(m, body):
 				for f in d.rd_addon:
 					out[f] = true
 	return out
@@ -1103,10 +1191,13 @@ func _do_upgrade_institute() -> bool:
 
 
 ## Dugumu suren asamasinin yerinin kuyruguna koyar (index -1 = sona). Zaten
-## kuyruktaysa yeri degisir. On kosulu eksik dugum de kuyruga girebilir: on
-## kosul bitene kadar atlanir.
+## kuyruktaysa yeri degisir. On kosulu eksik dugum ancak on kosulu kuyruktaysa
+## girer (queue_blocker); on kosul bitene kadar atlanir.
 func _do_queue_research(node_id: String, index: int) -> bool:
 	if _world != null or content.get_science(node_id) == null or research_done(node_id):
+		return false
+	# Kuyruktaki dugum her zaman yer degistirir; yenisi ancak alinabilirse girer.
+	if not is_queued(node_id) and queue_blocker(node_id) != "":
 		return false
 	var place := research_stage_of(node_id).place
 	for p in research_queue.keys():
@@ -1649,18 +1740,12 @@ func _do_hurry(ship_id: int) -> bool:
 	return true
 
 
-## Is gemisini Dunya'dan kontratla getirir (docs/12 W10). Yalnizca ilki: dunyada
-## murettebatli gemi varken kontrat yapilmaz; sonrakiler kizakta insa edilir.
-## Gemi Dunya roketinin suresinde Safak'a varir, tanki dolu gelir.
-func _do_contract_ship(def_id: String) -> bool:
+## Testler ve araclar icin: bir gemiyi Dunya'dan Safak'a yola cikarir (bedelsiz,
+## tanki dolu). Oyuncu eylemi DEGILDIR; oyunda gemiler kizakta insa edilir.
+func spawn_ship_from_earth(def_id: String) -> Ship:
 	var sd := content.get_ship(def_id)
-	if _world != null or sd == null or sd.contract_credits <= 0 or sd.contract_credits > spendable():
-		return false
-	for other in ships:
-		if ship_def(other).crew > 0:
-			return false
-	credits -= sd.contract_credits
-	_book("contract", -sd.contract_credits)
+	if _world != null or sd == null:
+		return null
 	var sh := Ship.new()
 	sh.id = _next_ship_id
 	_next_ship_id += 1
@@ -1673,10 +1758,10 @@ func _do_contract_ship(def_id: String) -> bool:
 	sh.phase = ShipPhase.UNLOAD
 	sh.fuel = sd.fuel_capacity
 	ships.append(sh)
-	return true
+	return sh
 
 
-## Murettebatli gemiyi gorevden alir (kontrat biter / gemi hizmet disi):
+## Murettebatli gemiyi gorevden alir (gemi hizmet disi):
 ## yalnizca Safak'tayken ve kargosu bosken. Bedel iade edilmez.
 func _do_dismiss_ship(ship_id: int) -> bool:
 	var sh := get_ship(ship_id)
@@ -3420,6 +3505,7 @@ func to_dict() -> Dictionary:
 		"grade_carbon": grade_carbon,
 		"grade_metal": grade_metal,
 		"vent_excess": vent_excess,
+		"start_id": start_id,
 		"grade_pgm": grade_pgm,
 		"grade_ree": grade_ree,
 		"robots_built": robots_built,
@@ -3561,6 +3647,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.grade_carbon = int(d.get("grade_carbon", 0))
 	s.grade_metal = int(d.get("grade_metal", 0))
 	s.vent_excess = bool(d.get("vent_excess", false))
+	s.start_id = String(d.get("start_id", s.start_id))
 	s.grade_pgm = int(d.get("grade_pgm", 0))
 	s.grade_ree = int(d.get("grade_ree", 0))
 	s.robots_built = int(d.get("robots_built", 0))

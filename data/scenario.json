@@ -2,7 +2,7 @@
   "_aciklama": [
     "Dikey dilim senaryosu: Şafak İstasyonu, alçak Dünya yörüngesi.",
     "",
-    "Oyun kontrol modulu + bir dok ile baslar. Dok olmadan hicbir siparis inemez.",
+    "Oyun kontrol modulu + bir dok ile baslar (zorlukta), daha fazlasi starts ile gelir.",
     "Dunya'dan HAMMADDE ismarlanamaz — yalnizca su ve yapi taslari satilir.",
     "Metal zinciri ve yerinde yapi tasi uretimi ileriki fazlarin isidir.",
     "",
@@ -72,12 +72,78 @@
   "thrust_setpoint": 410000,
   "_reference_mass": "surukleme ve itici degerleri bu kutle icin (mili-kg, 91 t = referans us); gercek kutleyle ters orantili olceklenir",
   "reference_mass": 91000000,
-  "start_store": {
-    "water": 5000,
-    "struct": 40,
-    "mech": 8,
-    "elec": 8
-  },
+  "_starts": [
+    "Baslangic duzenleri (yeni oyunda secilir). Kontrol ve dok her birinde kurulu gelir",
+    "(modules.json starts_built). layout: sirayla eklenen kurulu moduller; parent",
+    "modul id'sidir (kontrol 1, dok 2, sonra listedeki sira 3, 4, ...). fill: depoyu",
+    "tam dolduran kaynaklar. robots: robot istasyonunda hazir robot sayisi.",
+    "base_start: oyun disi kurulan simulasyonlarin (testler, araclar) baslangici."
+  ],
+  "base_start": "hard",
+  "default_start": "normal",
+  "starts": [
+    {
+      "id": "easy",
+      "name": "Kolay",
+      "description": "Yakıt üretimi dahil her şey kurulu: paneller, bataryalar, radyatörler, tanklar, elektroliz, yakıt işleme, itici ve robot istasyonu. Yakıt ve su depoları dolu.",
+      "store": { "water": 5000, "struct": 40, "mech": 8, "elec": 8 },
+      "fill": ["propellant", "water"],
+      "robots": 4,
+      "layout": [
+        { "parent": 1, "dir": "e", "module": "truss" },
+        { "parent": 3, "dir": "s", "module": "truss" },
+        { "parent": 1, "dir": "w", "module": "truss" },
+        { "parent": 4, "dir": "e", "module": "warehouse" },
+        { "parent": 5, "dir": "w", "module": "truss" },
+        { "parent": 7, "dir": "w", "module": "truss" },
+        { "parent": 8, "dir": "n", "module": "solar" },
+        { "parent": 8, "dir": "s", "module": "solar" },
+        { "parent": 9, "dir": "n", "module": "solar" },
+        { "parent": 10, "dir": "s", "module": "solar" },
+        { "parent": 5, "dir": "s", "module": "battery" },
+        { "parent": 4, "dir": "s", "module": "battery" },
+        { "parent": 8, "dir": "w", "module": "thruster" },
+        { "parent": 3, "dir": "e", "module": "truss" },
+        { "parent": 16, "dir": "n", "module": "radiator" },
+        { "parent": 17, "dir": "n", "module": "radiator" },
+        { "parent": 6, "dir": "e", "module": "tank_water" },
+        { "parent": 19, "dir": "e", "module": "tank_gas" },
+        { "parent": 16, "dir": "e", "module": "electrolyzer" },
+        { "parent": 21, "dir": "e", "module": "propellant_plant" },
+        { "parent": 22, "dir": "e", "module": "o2_vent" },
+        { "parent": 20, "dir": "e", "module": "tank_cryo" },
+        { "parent": 5, "dir": "n", "module": "robot_station" }
+      ]
+    },
+    {
+      "id": "normal",
+      "name": "Normal",
+      "description": "Kontrol, dok, robot istasyonu, bir güneş paneli, bir batarya, bir radyatör, itici ve dolu yakıt deposu. Yakıt üretimini sen kurarsın.",
+      "store": { "water": 5000, "struct": 40, "mech": 8, "elec": 8 },
+      "fill": ["propellant"],
+      "robots": 2,
+      "layout": [
+        { "parent": 1, "dir": "e", "module": "truss" },
+        { "parent": 1, "dir": "w", "module": "truss" },
+        { "parent": 4, "dir": "w", "module": "truss" },
+        { "parent": 5, "dir": "n", "module": "solar" },
+        { "parent": 5, "dir": "w", "module": "thruster" },
+        { "parent": 4, "dir": "s", "module": "battery" },
+        { "parent": 3, "dir": "s", "module": "robot_station" },
+        { "parent": 3, "dir": "e", "module": "tank_cryo" },
+        { "parent": 3, "dir": "n", "module": "radiator" }
+      ]
+    },
+    {
+      "id": "hard",
+      "name": "Zor",
+      "description": "Yalnızca kontrol ve dok. Enerji, itki ve yakıt üretimini baştan sen kurarsın; istasyon birkaç günde yörüngeden düşer.",
+      "store": { "water": 5000, "struct": 40, "mech": 8, "elec": 8 },
+      "fill": [],
+      "robots": 0,
+      "layout": []
+    }
+  ],
   "nea": {
     "_aciklama": [
       "C-tipi yakin asteroit adaylari (docs/10 §2.2). Adaylar seed'den bu",

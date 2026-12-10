@@ -51,9 +51,11 @@ func _run_until(sim: Sim, cond: Callable) -> void:
 
 ## Modulu ilk uygun hucreye (near verilirse onun yanina) koyar ve kurulmus
 ## sayar: testin konusu insaat degil.
-func _place_built(sim: Sim, def_id: String, near: Sim.StationModule = null) -> Sim.StationModule:
+func _place_built(sim: Sim, def_id: String, near: Sim.StationModule = null, at: Array = []) -> Sim.StationModule:
 	var cells: Array = []
-	if near != null:
+	if not at.is_empty():
+		cells.append(at)
+	elif near != null:
 		for dir in Fixed.DIRS:
 			cells.append([near.x + Fixed.dir_delta_x(dir), near.y + Fixed.dir_delta_y(dir)])
 	else:
@@ -68,6 +70,21 @@ func _place_built(sim: Sim, def_id: String, near: Sim.StationModule = null) -> S
 			var m := sim.module_at(c[0], c[1])
 			m.state = Sim.ModuleState.IDLE
 			return m
+	return null
+
+
+## Cekirdege bitisik OLMAYAN, ama basincli bir modulun yanindaki hucreye kurar.
+func _place_away(sim: Sim, def_id: String, core: Sim.StationModule) -> Sim.StationModule:
+	for p in sim.modules:
+		if not sim.content.get_module(p.def_id).pressurized or p.id == core.id:
+			continue
+		for dir in Fixed.DIRS:
+			var x: int = p.x + Fixed.dir_delta_x(dir)
+			var y: int = p.y + Fixed.dir_delta_y(dir)
+			if absi(x - core.x) + absi(y - core.y) <= 1:
+				continue
+			if sim.place_error(x, y, def_id) == Sim.PlaceError.OK:
+				return _place_built(sim, def_id, null, [x, y])
 	return null
 
 
@@ -155,9 +172,14 @@ func _test_queue(db: ContentDb) -> void:
 	var sim := _rich(db)
 	sim.apply_action({ "type": "found_institute" })
 	check(not sim.apply_action({ "type": "queue_research", "node": "yok" }), "tanimsiz dugum kuyruga girdi")
-	# On kosulu eksik dugum kuyrukta atlanir; puan siradakine gider.
-	sim.apply_action({ "type": "queue_research", "node": "kim_catalyst" })
+	# On kosulu kuyrukta olmayan dugum siraya alinmaz (karar 2026-12-10).
+	check(not sim.apply_action({ "type": "queue_research", "node": "kim_catalyst" }),
+		"on kosulu sirada olmayan dugum kuyruga girdi")
+	eq(sim.queue_blocker("kim_catalyst"), "prereq", "siraya alma engeli on kosul degil")
+	# On kosulu siradaysa alinir; one cekilirse atlanir, puan siradakine gider.
 	sim.apply_action({ "type": "queue_research", "node": "kim_electro" })
+	check(sim.apply_action({ "type": "queue_research", "node": "kim_catalyst", "index": 0 }),
+		"on kosulu sirada olan dugum kuyruga girmedi")
 	eq(sim.research_queue["D"], ["kim_catalyst", "kim_electro"], "kuyruk sirasi")
 	eq(sim.research_blocker("kim_catalyst"), "prereq", "on kosul engeli")
 	_to_hour(sim)
@@ -167,7 +189,11 @@ func _test_queue(db: ContentDb) -> void:
 	eq(sim.research_queue["D"], ["kim_electro", "kim_catalyst"], "yer degistirme")
 	check(sim.apply_action({ "type": "unqueue_research", "node": "kim_catalyst" }), "kuyruktan cikarilamadi")
 	eq(sim.research_queue["D"], ["kim_electro"], "cikarma")
-	# Yorunge dugumu yorunge kuyruguna girer.
+	# Yorunge dugumu laboratuvarsiz siraya alinmaz; cekirdekle yorunge kuyruguna girer.
+	check(not sim.apply_action({ "type": "queue_research", "node": "mal_vacweld" }),
+		"cekirdeksiz yorunge dugumu kuyruga girdi")
+	eq(sim.queue_blocker("mal_vacweld"), "no_lab", "laboratuvarsiz siraya alma engeli")
+	_place_built(sim, "rd_core")
 	sim.apply_action({ "type": "queue_research", "node": "mal_vacweld" })
 	eq(sim.research_queue["Y"], ["mal_vacweld"], "yorunge kuyrugu")
 	# Artan puan siradaki dugume gecer.
@@ -206,15 +232,14 @@ func _test_levels(db: ContentDb) -> void:
 
 func _test_orbit(db: ContentDb) -> void:
 	var sim := _rich(db)
-	sim.apply_action({ "type": "queue_research", "node": "mal_vacweld" })
-	_to_hour(sim)
-	eq(sim.research_points("mal_vacweld"), 0, "cekirdeksiz yorunge puani")
+	check(not sim.apply_action({ "type": "queue_research", "node": "mal_vacweld" }), "cekirdeksiz siraya alindi")
 	eq(sim.research_blocker("mal_vacweld"), "no_lab", "cekirdeksiz engel")
 	var core := _place_built(sim, "rd_core")
 	check(core != null, "ARGE cekirdegi konamadi")
 	if core == null:
 		return
 	check(sim.has_rd_core(), "kurulu cekirdek sayilmadi")
+	check(sim.apply_action({ "type": "queue_research", "node": "mal_vacweld" }), "cekirdekle siraya alinmadi")
 	_to_hour(sim)
 	eq(sim.research_points("mal_vacweld"), db.science.autonomy_per_hour, "otonomi puani")
 	# Kalici ekip: kisi basina ek puan.
@@ -223,12 +248,21 @@ func _test_orbit(db: ContentDb) -> void:
 	eq(sim.orbit_points(), db.science.autonomy_per_hour + 2 * db.science.crew_per_hour, "ekip puani")
 	sim.crew = 0
 	# Eklenti: cekirdege bitisikse alanina bonus; uzaksa yok.
-	sim.apply_action({ "type": "queue_research", "node": "kim_bubble", "index": 0 })
 	sim.research["kim_electro"] = 1
+	check(not sim.apply_action({ "type": "queue_research", "node": "kim_bubble" }), "eklentisiz siraya alindi")
 	eq(sim.research_blocker("kim_bubble"), "addon", "eklentisiz engel")
 	var lab := _place_built(sim, "lab_process", core)
 	check(lab != null, "proses unitesi cekirdege bitisik konamadi")
 	check(sim.rd_addon_ready("lab_process"), "bitisik eklenti sayilmadi")
+	check(sim.apply_action({ "type": "queue_research", "node": "kim_bubble", "index": 0 }), "eklentiyle siraya alinmadi")
+	# Bitisiklik sart degil: basincli govde uzerinden cekirdege ulasan eklenti
+	# (basincli) ya da govdeye degen platform eklenti de baglidir.
+	var far := _place_away(sim, "lab_materials", core)
+	check(far != null, "cekirdekten uzak malzeme lab. konamadi")
+	check(sim.rd_addon_ready("lab_materials"), "basincli govdeyle bagli uzak eklenti sayilmadi")
+	var obs := _place_away(sim, "observatory", core)
+	check(obs != null, "cekirdekten uzak gozlemevi konamadi")
+	check(sim.rd_addon_ready("observatory"), "govdeye degen platform eklenti sayilmadi")
 	check(sim.rd_bonus_fields().has("kim"), "kimya bonusu yok")
 	eq(sim.research_blocker("kim_bubble"), "", "eklentili dugum hala engelli")
 	_to_hour(sim)

@@ -15,10 +15,13 @@ extends RefCounted
 ##   y -1:            [Panel]                [Docking]       [Rad]
 ##   y  0:   [Itici][Omurga][Omurga][Omurga][KONTROL][Omurga][Omurga][Elektr][Yakit][Tahliye]
 ##   y  1:            [Panel]        [Bat]           [Omurga][Ambar] [Su]    [Gaz]   [Kriyo]
-##   y  2:            [Panel]                        [Bat]
+##   y  2:            [Panel]                        [Bat]           [Robot]
 ##
 ## Montaj tezgahi gemi insa lisansiyla acilir (docs/13); baslangicta guney
 ## kolu duz bir omurgadir. Ambar ve batarya ona asilir.
+##
+## Isgucu robottur (kontrat 2026-12-10'da kalkti): robot istasyonu once kurulur,
+## sonra dort robot uretilir; us ~820 tick'te yakit hedefine varir.
 ##
 ## Siparisler parti halinde verilir. Tek seferde hepsini ismarlamak ise yaramaz:
 ## kargo depoya sigmazsa dok kilitlenir ve arkadaki siparisler de bekler.
@@ -41,6 +44,13 @@ const ELECTROLYZER := 21
 const PLANT := 22
 const VENT := 23
 const CRYO := 24
+## Robot istasyonu kurulup robot partisi indikten sonra dort robotun uretildigi tick.
+const ROBOTS_AT := 250
+
+
+## Robot istasyonunun id'si (tahliyesiz cozumde bir eksik).
+static func robots_id(with_vent: bool = true) -> int:
+	return 25 if with_vent else 24
 
 
 static func build(with_vent: bool = true) -> Replay:
@@ -76,13 +86,14 @@ static func build(with_vent: bool = true) -> Replay:
 	if with_vent:
 		_attach(r, PLANT, "e", "o2_vent")            # 23
 	_attach(r, TANK_GAS, "e", "tank_cryo")           # 24 (tahliyesizde 23)
+	# Isgucu (docs/12 W6): kontrolun 2 robotu yalniz yavas kurar. Robot
+	# istasyonu en sona eklenir (id'ler degismesin) ama insaatta one alinir;
+	# kurulunca dort robot uretilir.
+	_attach(r, TANK_WATER, "s", "robot_station")     # 25 (tahliyesizde 24)
 
 	# --- tasarimi onayla: moduller malzeme kuyruguna girer
 	r.record(0, { "type": "commit" })
-	# Is gemisi (docs/12 W10): robotlar tek basina karmasik modulleri gunlerce
-	# kurar ve istasyon o arada yorungeden duser. Kontratli murettebat ayni usu
-	# birkac saatte kurar.
-	r.record(0, { "type": "contract_ship", "ship": "work_ship" })
+	r.record(0, { "type": "build_priority", "module": robots_id(with_vent), "to": 0 })
 
 	# --- tedarik takvimi
 	#
@@ -94,7 +105,12 @@ static func build(with_vent: bool = true) -> Replay:
 	# Su ancak tanki kurulduktan sonra ismarlanir, yoksa inecek yer bulamaz.
 	# Sevkiyat basina sabit kargo ucreti buyuk parti ismarlamayi odullendirir.
 	_order(r, 55, { "water": 120000 })
+	# Robot istasyonu ve dort robotun bedeli (kucuk parti, kontrol ambarina sigar).
+	_order(r, 120, { "struct": 6, "mech": 12, "elec": 12 })
 	_order(r, 175, { "water": 120000 })
+	# Eylemler tick sirasiyla kaydedilir (replay oynaticisi sirayi bozmaz).
+	for _i in 4:
+		r.record(ROBOTS_AT, { "type": "build_robot" })
 	return r
 
 

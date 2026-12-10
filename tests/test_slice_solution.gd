@@ -5,13 +5,14 @@ extends TestCase
 ## Bu test data/ icindeki sayilarin bekcisidir. Bir oran degistiginde once
 ## burasi kirilir — denge regresyonlarinin erken uyarisi (docs/02, §5).
 
-const MAX_TICKS := 600
+## Kontrat kalkti (2026-12-10): referans us robotlarla kurulur, ~820 tick.
+const MAX_TICKS := 1200
 
 
 func expected_stages() -> Array[String]:
 	return ["referans_cozum", "o2_kilitlenmesi", "golge_dongusu", "bitisiklik",
 		"parcalanmaz", "yerlesim_kurallari", "basincli_govde", "kutle",
-		"insaat_bolgesi"]
+		"insaat_bolgesi", "baslangiclar"]
 
 
 func run() -> void:
@@ -24,6 +25,7 @@ func run() -> void:
 	_test_pressurized_body()
 	_test_mass_scales_altitude()
 	_test_build_zone()
+	_test_starts()
 
 
 func _test_reference_solution_wins() -> void:
@@ -157,7 +159,7 @@ func _test_placement_classes() -> void:
 		sim.apply_action(entry["action"])
 
 	# Referans yerlesimin kendisi kurallara uymali (her takma kabul edildi).
-	eq(sim.modules.size(), 24, "referans yerlesimin bir modulu kurallara takildi")
+	eq(sim.modules.size(), 25, "referans yerlesimin bir modulu kurallara takildi")
 	for m in sim.modules:
 		var d := db.get_module(m.def_id)
 		for nid in sim.neighbors_of(m.x, m.y):
@@ -221,18 +223,22 @@ func _test_pressurized_body() -> void:
 
 
 func _test_mass_scales_altitude() -> void:
-	# Surukleme ve itici referans kutle (91 t) icin yazildi. Referans us tam
-	# kuruldugunda kutle tam o degerdir ve surukleme olceklenmeden uygulanir;
-	# yarim kurulu (hafif) us ayni alanla daha hizli duser.
+	# Surukleme ve itici referans kutle (91 t) icin yazildi: referans usun yakit
+	# zinciri tam o kutlededir (robot istasyonu ayrica eklenir). Agir us ayni
+	# alanla daha yavas, yarim kurulu (hafif) us daha hizli duser.
 	var db := ContentLoader.new().load_all()
-	var sim := Replay.execute(db, SliceSolution.build(true), 400)
-	eq(sim.station_mass, db.scenario.reference_mass, "referans usun kutlesi referans kutle degil")
+	var sim := Replay.execute(db, SliceSolution.build(true), 900)
+	eq(sim.station_mass, db.scenario.reference_mass + db.get_module("robot_station").mass,
+		"referans usun kutlesi (robot istasyonu haric) referans kutle degil")
 	var area := db.scenario.base_drag
 	for m in sim.modules:
 		if m.is_built():
 			area += db.get_module(m.def_id).drag_area
-	eq(sim.drag_per_tick, db.scenario.drag_factor_milli * area * sim.air_density / 1000000,
-		"referans kutlede surukleme olceklendi")
+	var scaled := Fixed.div_floor(db.scenario.drag_factor_milli * area * db.scenario.reference_mass
+		+ sim.station_mass / 2, sim.station_mass)
+	eq(sim.drag_per_tick, scaled * sim.air_density / 1000000, "surukleme kutleyle olceklenmedi")
+	lte(sim.drag_per_tick, db.scenario.drag_factor_milli * area * sim.air_density / 1000000,
+		"referanstan agir us daha hizli dusuyor")
 
 	var light := Sim.new(db)
 	light.step()
@@ -287,3 +293,36 @@ func _test_build_zone() -> void:
 	eq(sim.zone_owner_at(4, 0), 0, "sokulen kizagin bolgesi kaldi")
 	eq(sim.place_error(3, 0, "truss"), Sim.PlaceError.OK, "bosalan hucreye omurga konamadi")
 	stage_done("insaat_bolgesi")
+
+
+## Baslangic duzenleri (scenario.json "starts"): her modul kurallara uyarak
+## kurulu gelir; kolay ve normal istasyon kendi basina yorungede kalir, isinmaz,
+## karartmaya girmez. Zor yalnizca kontrol ve dokla baslar.
+func _test_starts() -> void:
+	var db := ContentLoader.new().load_all()
+	var base := Sim.new(db)
+	eq(base.start_id, db.scenario.base_start, "oyun disi simulasyon base_start ile baslamadi")
+	for stid in db.scenario.start_order:
+		var sd: ContentDb.StartDef = db.scenario.starts[stid]
+		var sim := Sim.new(db, "", null, stid)
+		eq(sim.start_id, stid, "%s: baslangic kaydedilmedi" % stid)
+		eq(sim.modules.size(), base.modules.size() + sd.layout.size(),
+			"%s: duzenin bir modulu kurallara takildi" % stid)
+		for m in sim.modules:
+			check(m.is_built(), "%s: %s kurulu gelmedi" % [stid, m.def_id])
+		for rid in sd.fill:
+			eq(sim.amount_of(rid), sim.capacity_of(rid), "%s: %s dolu gelmedi" % [stid, rid])
+		if sd.layout.is_empty():
+			continue
+		check(sim.robot_count() > base.robot_count(), "%s: robot istasyonunda robot yok" % stid)
+		var bad := 0
+		for _i in Fixed.TICKS_PER_DAY * 2:
+			sim.step()
+			if sim.brownout or sim.overheat:
+				bad += 1
+		eq(bad, 0, "%s: bos istasyon karartmaya ya da asiri isinmaya girdi" % stid)
+		gte(sim.altitude, db.scenario.thrust_setpoint, "%s: itici irtifayi tutmadi" % stid)
+		# Kaydin yuklenmesi baslangici korur.
+		var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+		check(loaded != null and loaded.start_id == stid, "%s: kayit baslangici kaybetti" % stid)
+	stage_done("baslangiclar")

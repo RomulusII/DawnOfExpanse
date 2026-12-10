@@ -8,6 +8,8 @@ extends RefCounted
 
 var scenario_id: String = ""
 var seed_value: int = 0
+## Baslangic duzeni (scenario.json "starts"; bos = base_start, eski kayitlar).
+var start_id: String = ""
 ## Kosunun basladigi icerigin ozeti (ContentLoader.content_hash).
 var content_hash: String = ""
 ## Kosu bastan sona tek bir icerikle mi oynandi? Kayit baska bir icerikle
@@ -24,6 +26,7 @@ func to_dict() -> Dictionary:
 	return {
 		"scenario_id": scenario_id,
 		"seed": seed_value,
+		"start_id": start_id,
 		"content_hash": content_hash,
 		"verifiable": verifiable,
 		"actions": actions,
@@ -34,6 +37,7 @@ static func from_dict(d: Dictionary) -> Replay:
 	var r := Replay.new()
 	r.scenario_id = String(d.get("scenario_id", ""))
 	r.seed_value = int(d.get("seed", 0))
+	r.start_id = String(d.get("start_id", ""))
 	r.content_hash = String(d.get("content_hash", ""))
 	r.verifiable = bool(d.get("verifiable", true))
 	for entry in d.get("actions", []):
@@ -64,7 +68,7 @@ static func load_from(path: String) -> Replay:
 ## Kaydi bastan kosturur. Skor dogrulamasinin ve determinizm testlerinin cekirdegi.
 ## Eylemler, kaydedildikleri tick'te ve o tick'in step()'inden ONCE uygulanir.
 static func execute(content: ContentDb, rep: Replay, max_ticks: int) -> Sim:
-	var sim := Sim.new(content)
+	var sim := Sim.new(content, "", null, rep.start_id)
 	var idx := 0
 	while sim.tick < max_ticks:
 		while idx < rep.actions.size() and int(rep.actions[idx]["tick"]) <= sim.tick:

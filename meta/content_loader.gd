@@ -173,7 +173,25 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	s.setpoint_step = int(orbit.get("setpoint_step", 10000))
 	s.price_permille_per_100km = int(orbit.get("price_permille_per_100km", 0))
 	s.reference_mass = int(scen_doc.get("reference_mass", 0))
-	s.start_store = _int_map(scen_doc.get("start_store", {}))
+	for entry in scen_doc.get("starts", []):
+		var st := ContentDb.StartDef.new()
+		st.id = String(entry.get("id", ""))
+		st.display_name = String(entry.get("name", st.id))
+		st.description = String(entry.get("description", ""))
+		st.store = _int_map(entry.get("store", {}))
+		for rid in entry.get("fill", []):
+			st.fill.append(String(rid))
+		st.robots = int(entry.get("robots", 0))
+		for e in entry.get("layout", []):
+			st.layout.append({ "parent": int(e.get("parent", 0)), "dir": String(e.get("dir", "")),
+				"module": String(e.get("module", "")) })
+		if st.id == "" or s.starts.has(st.id):
+			errors.append("scenario.json: id'siz ya da tekrar eden baslangic '%s'" % st.id)
+			continue
+		s.starts[st.id] = st
+		s.start_order.append(st.id)
+	s.base_start = String(scen_doc.get("base_start", s.start_order[0] if not s.start_order.is_empty() else ""))
+	s.default_start = String(scen_doc.get("default_start", s.base_start))
 	db.scenario = s
 	for entry in scen_doc.get("licenses", []):
 		var lic := ContentDb.LicenseDef.new()
@@ -216,7 +234,6 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		sh.description = String(entry.get("description", ""))
 		sh.build_work = int(entry.get("build_work", 0))
 		sh.crew = int(entry.get("crew", 0))
-		sh.contract_credits = int(entry.get("contract_credits", 0))
 		sh.mass = int(entry.get("mass", 0))
 		sh.drag_area = int(entry.get("drag_area", 0))
 		sh.cost = _int_map(entry.get("cost", {}))

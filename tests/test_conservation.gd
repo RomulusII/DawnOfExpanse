@@ -5,7 +5,7 @@ extends TestCase
 ## Kaynak/yutak (logistics/sink) kategorileri bilerek muaftir: docking sisteme
 ## disaridan kutle sokar, tahliye disari atar. Donusum surecleri muaf DEGILDIR.
 
-const MAX_TICKS := 500
+const MAX_TICKS := 1200
 
 
 func expected_stages() -> Array[String]:

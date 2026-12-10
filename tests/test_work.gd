@@ -77,13 +77,10 @@ func _test_robot_speed(db: ContentDb) -> void:
 func _test_work_ship(db: ContentDb) -> void:
 	var sim := Sim.new(db)
 	var sd := db.get_ship("work_ship")
-	var credits := sim.credits
-	check(sim.apply_action({ "type": "contract_ship", "ship": "work_ship" }), "is gemisi kontrati yapilamadi")
-	eq(sim.credits, credits - sd.contract_credits, "kontrat bedeli dusulmedi")
-	check(not sim.apply_action({ "type": "contract_ship", "ship": "work_ship" }), "ikinci kontrat yapildi")
-	check(not sim.apply_action({ "type": "contract_ship", "ship": "tanker" }), "tanker kontratla geldi")
-	var sh: Sim.Ship = sim.ships[0]
-	eq(sh.state, Sim.ShipState.TRANSIT, "kontratli gemi yolda degil")
+	# Kontrat kalkti: oyuncu eylemi yok, gemi kizakta insa edilir.
+	check(not sim.apply_action({ "type": "contract_ship", "ship": "work_ship" }), "kontrat eylemi hala var")
+	var sh := sim.spawn_ship_from_earth("work_ship")
+	eq(sh.state, Sim.ShipState.TRANSIT, "Dunya'dan gelen gemi yolda degil")
 	eq(sim.crew_working(), 0, "yoldaki murettebat calisiyor")
 	_ticks_until(sim, func() -> bool: return sim.ship_works_at(sh, 0))
 	eq(sim.crew_working(), sd.crew, "varan murettebat calismiyor")
@@ -217,7 +214,7 @@ func _test_crew(db: ContentDb) -> void:
 
 func _test_payroll(db: ContentDb) -> void:
 	var sim := Sim.new(db)
-	sim.apply_action({ "type": "contract_ship", "ship": "work_ship" })
+	sim.spawn_ship_from_earth("work_ship")
 	while sim.tick % Fixed.TICKS_PER_DAY != Fixed.TICKS_PER_DAY - 1:
 		sim.step()
 	var credits := sim.credits
@@ -324,7 +321,7 @@ func _test_build_order(db: ContentDb) -> void:
 func _test_save(db: ContentDb) -> void:
 	var sim := Sim.new(db)
 	_fill_blocks(sim)
-	sim.apply_action({ "type": "contract_ship", "ship": "work_ship" })
+	sim.spawn_ship_from_earth("work_ship")
 	sim.apply_action({ "type": "place", "x": 0, "y": 1, "module": "habitat" })
 	sim.apply_action({ "type": "commit" })
 	sim.run_ticks(400)

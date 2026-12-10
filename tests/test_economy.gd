@@ -4,7 +4,7 @@ extends TestCase
 ## Bu katman oyunun omurgasi: modullerin bedava olmasi, konsept dokumunun
 ## "Dunya'ya bagimliliktan kurtulma" yayini anlamsiz kiliyordu.
 
-const MAX_TICKS := 600
+const MAX_TICKS := 1200
 
 
 func expected_stages() -> Array[String]:

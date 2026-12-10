@@ -77,12 +77,20 @@ func _check_main_menu() -> void:
 	_check(version != "" and main._version_label.text.begins_with("Sürüm " + version),
 		"ana menude surum yazmiyor: '%s'" % main._version_label.text)
 	main._on_new_game_pressed()
-	_check(not main._main_menu.visible and not main._confirm.visible, "Yeni oyun menuyu kapatmadi")
+	_check(main._main_menu.visible and main._start_box.visible and not main._menu_box.visible,
+		"Yeni oyun baslangic secimini acmadi")
+	_check(_button_with(main._start_box, "Normal") != null and _button_with(main._start_box, "Kolay") != null
+		and _button_with(main._start_box, "Zor") != null, "baslangic secimi dugmeleri eksik")
+	main._on_start_chosen(main.content.scenario.base_start)
+	_check(not main._main_menu.visible and not main._confirm.visible, "baslangic secimi menuyu kapatmadi")
+	_check(main.replay.start_id == main.content.scenario.base_start, "replay baslangici kaydetmedi")
 	main._on_speed_selected(2)
 	main._on_main_menu_pressed()
 	_check(main._main_menu.visible and main._speed == 0, "Ana menu oyunu durdurup acilmadi")
 	_check(main._continue_button.visible, "kosu varken Devam et yok")
 	main._on_new_game_pressed()
+	_check(not main._confirm.visible, "secim yapilmadan Yeni oyun sordu")
+	main._on_start_chosen("normal")
 	_check(main._confirm.visible, "kosu varken Yeni oyun sormadi")
 	main._close_confirm()
 	main._on_continue_pressed()
@@ -164,8 +172,8 @@ func _check_nea() -> void:
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
 	sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" })
 	sim.apply_action({ "type": "commit" })
-	# Kurulum is ister (docs/12): is gemisi kiralanir, gelince kizagi kurar.
-	_check(sim.apply_action({ "type": "contract_ship", "ship": "work_ship" }), "is gemisi kiralanamadi")
+	# Kurulum is ister (docs/12): is gemisi gelince kizagi hizla kurar.
+	_check(sim.spawn_ship_from_earth("work_ship") != null, "is gemisi gelmedi")
 	var slip := sim.module_at(2, 0)
 	_fill_until(func() -> bool: return slip != null and slip.is_built())
 	_check(slip != null and slip.is_built(), "kizak kurulmadi")

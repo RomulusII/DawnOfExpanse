@@ -158,7 +158,7 @@ static func restore(content: ContentDb, content_hash: String, data: Dictionary) 
 static func replay_to_save_point(content: ContentDb, data: Dictionary) -> Sim:
 	var rep := Replay.from_dict(data.get("replay", {}))
 	var target := int(data.get("tick", 0))
-	var sim := Sim.new(content)
+	var sim := Sim.new(content, "", null, rep.start_id)
 	var idx := 0
 	while true:
 		# Eylemler kaydedildikleri tick'te, o tick'in step()'inden ONCE uygulanir

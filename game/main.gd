@@ -242,6 +242,8 @@ var _speed_before_design := 0        ## tasarimdan cikinca geri gelen hiz
 var _main_menu: Control
 var _version_label: Label            ## ana menude surum + build (meta/build_info.gd)
 var _continue_button: Button
+var _menu_box: Control                 ## ana menunun dugmeleri
+var _start_box: Control                ## yeni oyun: baslangic duzeni secimi
 var _continue_info: Label
 var _deorbit_shown := false
 
@@ -365,14 +367,15 @@ func _ready() -> void:
 	_open_main_menu()
 
 
-func _new_run() -> void:
+func _new_run(start_id := "") -> void:
 	if design:
 		_exit_design()
-	sim = Sim.new(content)
+	sim = Sim.new(content, "", null, start_id)
 	_deorbit_shown = false
 	replay = Replay.new()
 	replay.scenario_id = content.scenario.id
 	replay.seed_value = content.scenario.seed_value
+	replay.start_id = sim.start_id
 	replay.content_hash = _content_hash
 	_saved_mark = _save_mark()
 	_autosave_left = AUTOSAVE_SECONDS
@@ -764,8 +767,14 @@ func _build_main_menu() -> void:
 	panel.custom_minimum_size = Vector2(760, 0)
 	_fit_panels.append([panel, 760, 32])
 	center.add_child(panel)
+	var stack := _vbox(14)
+	panel.add_child(_margin(stack, 40, 40))
 	var box := _vbox(14)
-	panel.add_child(_margin(box, 40, 40))
+	_menu_box = box
+	stack.add_child(box)
+	_start_box = _build_start_choice()
+	_start_box.visible = false
+	stack.add_child(_start_box)
 	var title := _label(FONT_TITLE + 24)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.text = String(ProjectSettings.get_setting("application/config/name", "Dawn of Expanse"))
@@ -807,6 +816,36 @@ func _build_main_menu() -> void:
 	_version_label.text = BuildInfo.label()
 	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_version_label)
+
+
+## Yeni oyun: baslangic duzenleri (scenario.json "starts"), her biri dugme ve
+## altinda ne kurulu geldigi. Onerilen duzen birincil dugmedir.
+func _build_start_choice() -> Control:
+	var box := _vbox(10)
+	var title := _label(FONT_TITLE)
+	title.text = "Yeni oyun"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	for stid in content.scenario.start_order:
+		var sd: ContentDb.StartDef = content.scenario.starts[stid]
+		var b := _button(sd.display_name, _on_start_chosen.bind(stid), Vector2(0, TOUCH_HEIGHT + 16))
+		if stid == content.scenario.default_start:
+			b.theme_type_variation = "PrimaryButton"
+		box.add_child(b)
+		var desc := _label(FONT_SMALL, C_DIM)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.text = sd.description
+		box.add_child(desc)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 8)
+	box.add_child(gap)
+	box.add_child(_button("Geri", _show_start_choice.bind(false), Vector2(0, TOUCH_HEIGHT)))
+	return box
+
+
+func _show_start_choice(on: bool) -> void:
+	_start_box.visible = on
+	_menu_box.visible = not on
 
 
 ## Tasarim modu cubugu: ↶ ↷ | ozet | ✗ ✓, altinda fatura ve modul paleti.
@@ -2467,7 +2506,6 @@ func _refresh_map() -> void:
 		_map_supplier()
 		if _map_selected == home:
 			_map_licenses(acts)
-			_map_contract(acts)
 	_set_map_actions(acts)
 
 
@@ -2545,44 +2583,8 @@ func _check_unlocks() -> void:
 	_unlocks_seeded = true
 
 
-## Dunya: murettebatli is gemisi kontrati (docs/12 W10). Yalnizca ilki.
-func _map_contract(acts: Array) -> void:
-	for sid in content.ship_order:
-		var sd := content.get_ship(sid)
-		if sd.contract_credits <= 0:
-			continue
-		var has_crew_ship := false
-		for sh in sim.ships:
-			if sim.ship_def(sh).crew > 0:
-				has_crew_ship = true
-		var line := "\n%s: %d kişilik mürettebat; yanaştığı üssü kurar ve ağır modüllerin bakımını yapar. Kontrat %s ₢, maaş günde %s ₢." % [
-			sd.display_name, sd.crew, _thousands(sd.contract_credits),
-			_thousands(sd.crew * content.scenario.crew_daily_credits)]
-		if has_crew_ship:
-			line += " (Filoda zaten mürettebatlı gemi var; sonrakiler kızakta inşa edilir.)"
-		_map_text.text += line
-		if not has_crew_ship:
-			acts.append({ "text": "%s kirala — %s ₢" % [sd.short_name, _thousands(sd.contract_credits)],
-				"call": _contract_ship.bind(sid), "primary": true })
-
-
-func _contract_ship(def_id: String) -> void:
-	var sd := content.get_ship(def_id)
-	if sd.contract_credits > sim.spendable():
-		_toast_msg("Kredi yetmiyor")
-		return
-	_ask("%s kiralansın mı?" % sd.display_name,
-		"Kontrat %s ₢. Gemi Dünya roketiyle %s içinde Şafak'a gelir ve orada çalışmaya başlar. Mürettebatın maaşı her gün %s ₢." % [
-			_thousands(sd.contract_credits), _span_text(content.get_supplier(content.supplier_order[0]).transit_ticks),
-			_thousands(sd.crew * content.scenario.crew_daily_credits)],
-		"Kirala", func() -> void:
-			if _do({ "type": "contract_ship", "ship": def_id }):
-				_toast_msg("%s yolda" % sd.short_name)
-			_map_key = "")
-
-
 func _dismiss_ship(ship_id: int) -> void:
-	_ask("Gemi görevden alınsın mı?", "Mürettebat Dünya'ya döner, maaş durur. Kontrat bedeli geri gelmez.",
+	_ask("Gemi görevden alınsın mı?", "Mürettebat Dünya'ya döner, maaş durur. Gemi geri gelmez.",
 		"Görevden al", func() -> void:
 			_do({ "type": "dismiss_ship", "ship": ship_id })
 			_map_selected = ""
@@ -3248,6 +3250,7 @@ func _open_main_menu() -> void:
 	_close_map()
 	_on_speed_selected(0)
 	_close_inspector()
+	_show_start_choice(false)
 	_continue_button.visible = _has_run and not sim.deorbited
 	_continue_info.visible = _has_run or sim.deorbited
 	_continue_info.text = "Oyun saati %s" % _clock_text(sim.tick)
@@ -3273,17 +3276,22 @@ func _on_continue_pressed() -> void:
 ## Devam edilebilecek bir kosu varken once sorar: ana menuden yalnizca en
 ## yeni kosuya donulebilir, eskisi geri gelmez.
 func _on_new_game_pressed() -> void:
+	_show_start_choice(true)
+
+
+func _on_start_chosen(start_id: String) -> void:
 	if not _has_run:
-		_start_new_game()
+		_start_new_game(start_id)
 		return
 	_ask("Yeni oyun başlasın mı?",
 		"Şu anki koşuya (oyun saati %s) geri dönülemez." % _clock_text(sim.tick),
-		"Yeni oyun", _start_new_game)
+		"Yeni oyun", _start_new_game.bind(start_id))
 
 
 ## Yeni kosu hemen kaydedilir: boylece bir sonraki acilista o yuklenir.
-func _start_new_game() -> void:
-	_new_run()
+## start_id bos: senaryonun base_start'i (testler).
+func _start_new_game(start_id := "") -> void:
+	_new_run(start_id)
 	_has_run = true
 	_close_inspector()
 	_sync_view(true)
@@ -3891,7 +3899,10 @@ func _sci_card(nid: String) -> Button:
 	b.add_theme_font_size_override("font_size", FONT_SMALL)
 	if sim.research_done(nid):
 		b.add_theme_color_override("font_color", C_OK)
-	elif not sim.research_prereqs_met(nid):
+	elif sim.is_queued(nid) and sim.research_blocker(nid) != "":
+		# Sirada ama puan alamiyor: kirmizi, nedeni ayrintida.
+		b.add_theme_color_override("font_color", C_WARN)
+	elif not sim.is_queued(nid) and sim.queue_blocker(nid) != "":
 		b.add_theme_color_override("font_color", C_DIM)
 	return b
 
@@ -3919,6 +3930,8 @@ func _sci_state_text(nid: String) -> String:
 		parts.append("anomali")
 	elif not sim.research_prereqs_met(nid):
 		parts.append("ön koşul")
+	elif sim.queue_blocker(nid) != "":
+		parts.append("laboratuvar yok")
 	return " · ".join(parts) if not parts.is_empty() else "%s puan" % _thousands(sim.research_cost(nid))
 
 
@@ -3986,7 +3999,7 @@ func _sci_lab_orbit(text: Label, acts: HFlowContainer) -> bool:
 		if d.rd_addon.is_empty():
 			continue
 		addons.append(("✓ " if sim.rd_addon_ready(mid) else "– ") + d.short_name)
-	lines.append("Eklentiler (çekirdeğe bitişik): " + " · ".join(addons))
+	lines.append("Eklentiler (basınçlı gövdeyle çekirdeğe bağlı): " + " · ".join(addons))
 	if not sim.research_active("Y"):
 		lines.append("Sırada araştırılabilir bir şey yok.")
 	text.text = "\n".join(lines)
@@ -4094,15 +4107,18 @@ func _sci_queue_box() -> void:
 	_sci_body.add_child(flow)
 	for i in q.size():
 		var nid := String(q[i])
-		var why := sim.research_blocker(nid)
+		var why := _blocker_text(nid)
 		var txt := "%d. %s · %%%d" % [i + 1, content.get_science(nid).name,
 			_pct(sim.research_points(nid), sim.research_cost(nid))]
 		if why != "":
-			txt += " · bekliyor"
+			txt += "\n✗ " + why
 		var b := _flow_button(txt, _select_sci.bind(nid))
 		b.add_theme_font_size_override("font_size", FONT_SMALL)
 		if why != "":
-			b.add_theme_color_override("font_color", C_DIM)
+			b.add_theme_color_override("font_color", C_WARN)
+			# Neden uzun olabilir: dugme genisleyip ekrani tasirmasin.
+			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			b.custom_minimum_size.x = 300
 		flow.add_child(b)
 
 
@@ -4160,7 +4176,9 @@ func _sci_refresh_detail() -> void:
 	if not opens.is_empty():
 		lines.append("Açar: " + ", ".join(opens))
 	var why := _blocker_text(nid)
-	if why != "":
+	if not sim.research_done(nid) and not sim.is_queued(nid) and sim.queue_blocker(nid) != "":
+		lines.append("Sıraya alınamaz: " + _queue_blocker_text(nid))
+	elif why != "":
 		lines.append("Bekliyor: " + why)
 	_sci_detail_label.text = "\n".join(lines)
 	if not sim.research_done(nid):
@@ -4169,6 +4187,11 @@ func _sci_refresh_detail() -> void:
 			if (sim.research_queue[place] as Array).find(nid) > 0:
 				_sci_detail_actions.add_child(_flow_button("Öne al", _queue_research.bind(nid, 0)))
 			_sci_detail_actions.add_child(_flow_button("Sıradan çıkar", _unqueue_research.bind(nid)))
+		elif sim.queue_blocker(nid) != "":
+			# Simdi puan alamayacak dugum siraya alinmaz; neden dugmede yazar.
+			var b := _flow_button("Sıraya alınamaz", func() -> void: pass)
+			b.disabled = true
+			_sci_detail_actions.add_child(b)
 		else:
 			var b := _flow_button("Sıraya ekle", _queue_research.bind(nid, -1))
 			b.theme_type_variation = "PrimaryButton"
@@ -4183,14 +4206,38 @@ func _blocker_text(nid: String) -> String:
 			var an := content.get_anomaly(content.get_science(nid).requires_anomaly)
 			return "%s anomalisi çözülmeli (Gemi sekmesi)" % an.name
 		"prereq":
-			return "ön koşul araştırması bitmedi"
+			return "önce %s bitmeli" % _prereq_names(nid)
+	return _stage_text(nid, stg)
+
+
+## Siraya alma engelinin metni (queue_blocker).
+func _queue_blocker_text(nid: String) -> String:
+	match sim.queue_blocker(nid):
+		"anomaly":
+			var an := content.get_anomaly(content.get_science(nid).requires_anomaly)
+			return "%s anomalisi çözülmeli" % an.name
+		"prereq":
+			return "önce %s sıraya alınmalı" % _prereq_names(nid)
+	return _stage_text(nid, sim.research_stage_of(nid))
+
+
+func _prereq_names(nid: String) -> String:
+	var names: Array[String] = []
+	for rid in sim.missing_prereqs(nid):
+		names.append(content.get_science(rid).name)
+	return ", ".join(names)
+
+
+func _stage_text(nid: String, stg: ContentDb.ScienceStage) -> String:
+	if stg == null:
+		return ""
+	match sim._stage_blocker(nid):
 		"no_lab":
-			match stg.place:
-				"D":
-					return "Dünya'da ARGE enstitüsü yok"
+			if stg.place == "D":
+				return "Dünya'da ARGE enstitüsü yok"
 			return "yörüngede çalışan ARGE çekirdeği yok"
 		"addon":
-			return "%s bir ARGE çekirdeğine bitişik kurulmalı" % content.get_module(stg.addon).display_name
+			return "%s yok ya da ARGE çekirdeğine basınçlı gövdeyle bağlı değil" % content.get_module(stg.addon).display_name
 	return ""
 
 
@@ -4296,7 +4343,7 @@ func _sci_build_core() -> void:
 		_set_focus(0)
 	_enter_design()
 	_pick_module("rd_core")
-	_toast_msg("ARGE çekirdeğini basınçlı gövdeye bitişik koy; eklentiler onun yanına")
+	_toast_msg("ARGE çekirdeğini basınçlı gövdeye bitişik koy; eklentiler de gövdeye")
 
 
 func _sci_goto_slipway() -> void:

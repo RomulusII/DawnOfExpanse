@@ -42,7 +42,7 @@ imzalanmış, lisansı alınmış ya da araştırılmış).
 ## 2. Alanlar ve yörünge eklentileri
 
 Her bilim düğümü bir **alana** aittir. Her alanın bir yörünge **eklentisi** vardır;
-eklenti, ARGE çekirdeğine bitişik kurulduğunda o alandaki Y araştırmalarına bonus
+eklenti, ARGE çekirdeğine basınçlı gövde üzerinden bağlı olduğunda o alandaki Y araştırmalarına bonus
 verir. Bazı Y düğümleri belirli bir eklentiyi **zorunlu** tutar (tablolarda yazılı).
 
 | Alan | Kod | Yörünge eklentisi | Tür | Gerçek karşılığı |
@@ -224,10 +224,10 @@ Ayrı ayrı tabloya yazılmadı.
 
 - Üste kurulan bir **ARGE çekirdeği** (basınçlı) yörünge puanı üretir; hızını
   mürettebat belirler, otonomi daha yavaş bir alternatiftir.
-- **Eklentiler** (§2 tablosu) yalnızca **çekirdeğe bitişik** kurulduğunda kendi
-  alanına bonus verir. Bir hücrenin en fazla 4 komşusu olduğu ve biri üsse
-  bağlantıya gittiği için bir çekirdeğin yanına 3–4 eklenti sığar: oyuncu
-  uzmanlaşır, daha fazlası için ikinci, pahalı bir çekirdek kurar.
+- **Eklentiler** (§2 tablosu) çekirdeğe **basınçlı gövde üzerinden** bağlıyken
+  kendi alanına bonus verir (karar 2026-12-10; önceden bitişiklik şarttı ve
+  çekirdeğin yanına yalnızca 3 eklenti sığıyordu). Basınçlı eklenti gövdenin
+  parçasıysa, platform eklenti gövdenin bir basınçlı modülüne değiyorsa bağlıdır.
 - Basınçlı eklentiler çekirdeğe tünelle, dış platformlar kafesle bağlanır
   (docs/08). Laboratuvarlar güç harcar ve ısı üretir.
 

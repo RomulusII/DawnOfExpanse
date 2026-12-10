@@ -213,8 +213,6 @@ class ShipDef extends RefCounted:
 	## Murettebat (is gemisi, docs/12 W9): gemi bir istasyondayken insanlari
 	## o istasyonun is havuzuna katilir.
 	var crew: int = 0
-	## Dunya'dan kontrat bedeli (0 = kontratla gelmez; docs/12 W10).
-	var contract_credits: int = 0
 	var fuel: String = ""            ## yaktigi kaynak
 	var fuel_capacity: int = 0       ## mili-kg
 	var fuel_per_kms: int = 0        ## 1 km/s icin mili-kg
@@ -420,6 +418,17 @@ class LicenseDef extends RefCounted:
 	var description: String = ""
 	var credits: int = 0
 
+## Yeni oyunun baslangic duzeni (scenario.json "starts").
+class StartDef extends RefCounted:
+	var id: String
+	var display_name: String
+	var description: String = ""
+	var store: Dictionary = {}        ## kaynak_id -> baslangic miktari
+	var fill: Array[String] = []      ## depoyu tam dolduran kaynaklar
+	var robots: int = 0               ## robot istasyonunda hazir robot
+	## Sirayla kurulu eklenen moduller: { parent (modul id), dir, module }.
+	var layout: Array = []
+
 class Scenario extends RefCounted:
 	var id: String
 	var display_name: String
@@ -449,7 +458,10 @@ class Scenario extends RefCounted:
 	## Surukleme ve itici degerleri bu kutledeki (mili-kg) bir istasyon icin
 	## yazilmistir; gercek kutleyle ters orantili olceklenir.
 	var reference_mass: int = 0
-	var start_store: Dictionary = {} ## kaynak_id -> baslangic miktari
+	var starts: Dictionary = {}      ## id -> StartDef
+	var start_order: Array[String] = []
+	var base_start: String = ""      ## oyun disi simulasyonlarin baslangici
+	var default_start: String = ""   ## yeni oyunda onerilen
 	## Isgucu (docs/12): hizlar is/tick.
 	## Kargo gemisinin iskeleye yanasma suresi (tick): kargo ancak sonra aktarilir.
 	var dock_ticks: int = 40
@@ -521,7 +533,7 @@ func ship_variant(def_id: String, inst: Array, parts: Dictionary) -> ShipDef:
 		return null
 	var v := ShipDef.new()
 	for prop in ["id", "display_name", "short_name", "description", "build_work", "mass", "drag_area",
-			"crew", "contract_credits", "fuel", "fuel_capacity", "fuel_per_kms", "cargo_capacity",
+			"crew", "fuel", "fuel_capacity", "fuel_per_kms", "cargo_capacity",
 			"founds", "requires_anywhere", "requires_license", "requires_research", "instruments"]:
 		v.set(prop, sd.get(prop))
 	v.cost = ship_cost_with(sd, inst)
@@ -863,9 +875,35 @@ func validate() -> Array[String]:
 	for mid in module_order:
 		if modules[mid].thrust_propellant > 0 and not resources.has(THRUST_RESOURCE):
 			errors.append("%s: itici yakiti '%s' kaynaklarda yok" % [mid, THRUST_RESOURCE])
-	for rid in scenario.start_store.keys():
-		if not resources.has(rid):
-			errors.append("senaryo: tanimsiz baslangic kaynagi '%s'" % rid)
+	if not scenario.starts.has(scenario.base_start):
+		errors.append("senaryo: base_start '%s' tanimsiz" % scenario.base_start)
+	if not scenario.starts.has(scenario.default_start):
+		errors.append("senaryo: default_start '%s' tanimsiz" % scenario.default_start)
+	for stid in scenario.start_order:
+		var sd: StartDef = scenario.starts[stid]
+		for rid in sd.store.keys():
+			if not resources.has(rid):
+				errors.append("baslangic %s: tanimsiz kaynak '%s'" % [stid, rid])
+		for rid in sd.fill:
+			if not resources.has(rid):
+				errors.append("baslangic %s: tanimsiz doldurulan kaynak '%s'" % [stid, rid])
+		if sd.robots < 0:
+			errors.append("baslangic %s: robot sayisi negatif" % stid)
+		# Ust modul id'leri: kontrol + kurulu gelenler, sonra listedeki sira.
+		var placed := 1
+		for mid in module_order:
+			if modules[mid].starts_built and not modules[mid].is_root:
+				placed += 1
+		for e in sd.layout:
+			var mid := String(e.get("module", ""))
+			if not modules.has(mid):
+				errors.append("baslangic %s: tanimsiz modul '%s'" % [stid, mid])
+			var parent := int(e.get("parent", 0))
+			if parent < 1 or parent > placed:
+				errors.append("baslangic %s: %s icin ust modul %d henuz yok" % [stid, mid, parent])
+			if not Fixed.DIRS.has(String(e.get("dir", ""))):
+				errors.append("baslangic %s: %s icin gecersiz yon" % [stid, mid])
+			placed += 1
 	for lid in license_order:
 		if (licenses[lid] as LicenseDef).credits <= 0:
 			errors.append("lisans %s: bedel pozitif olmali" % lid)
@@ -885,10 +923,8 @@ func validate() -> Array[String]:
 		for rid in sh.cost.keys():
 			if not block_order.has(rid):
 				errors.append("gemi %s: '%s' yapi tasi degil" % [sid, rid])
-		if sh.build_work < 0 or sh.crew < 0 or sh.contract_credits < 0:
-			errors.append("gemi %s: is, murettebat ve kontrat negatif olamaz" % sid)
-		if sh.contract_credits > 0 and sh.crew <= 0:
-			errors.append("gemi %s: kontratla gelen gemi murettebatli olmali" % sid)
+		if sh.build_work < 0 or sh.crew < 0:
+			errors.append("gemi %s: is ve murettebat negatif olamaz" % sid)
 	for rid in scenario.robot_cost.keys():
 		if not block_order.has(rid):
 			errors.append("senaryo: robot faturasinda '%s' yapi tasi degil" % rid)

@@ -20,11 +20,11 @@ iş gemisi** ve mürettebatı yapar; üslerde küçük kapasiteli robotlar çal�
 | W3 | Bakım | Her modül belli aralıkla bakım ister. **Bakım robotları** basit bakımı otomatik yapar; büyük modüller çok bakım ister ve onlarda insan büyük avantajdır. |
 | W4 | Eğri | **Oyun ortası insan ister**, oyun sonu **yüksek zekâlı robotlar** (otonomi araştırması) insanı gereksiz kılar: "insanları kapı dışarı et" = tam otonom zafer (docs/05 D5b). |
 | W5 | Gecikme | Deterministik: süre dolunca **bakım gerekli**; bir aralık daha geçerse **verim yarıya** iner; bir aralık daha geçerse **arıza**, modül durur ve onarım bakımdan pahalıdır. Oyuncu ne olacağını önceden görür. |
-| W6 | Başlangıç | Şafak **yalnızca robotla** başlar. Yaşam birimi pahalı ama **erken** kurulabilir: insan getirmek oyuncunun ilk büyük kararlarından biri. |
+| W6 | Başlangıç | Şafak **yalnızca robotla** başlar. Yeni oyunda üç başlangıç seçilir (`scenario.json` → `starts`, karar 2026-12-10): **Kolay** yakıt üretimi dahil kurulu bir üs (dolu yakıt ve su, robot istasyonunda 4 robot); **Normal** kontrol, dok, robot istasyonu (2 robot), bir panel, bir batarya, bir radyatör, itici ve dolu yakıt deposu; **Zor** yalnızca kontrol ve dok. Yaşam birimi pahalı ama **erken** kurulabilir: insan getirmek oyuncunun ilk büyük kararlarından biri. |
 | W7 | İnsan bedeli | Kişi başı **O₂ + su** tüketir, yaşam birimi **güç ve ısı** yükü getirir, maaş + Dünya rotasyonu **günlük kredi** olarak düşer. Asteroitte ayrıca **radyasyon sığınağı** şart. |
 | W8 | Sıra | Yol haritasında **en başa**: işgücü ve bakım → gemi tasarımcısı → lojistik → Fe-Ni (docs/11). |
 | W9 | İş gemisi | **Derin uzay iş gemisi:** kalkanlı, yaşam destekli, mürettebatlı ağır inşaat gemisi. Üsleri asıl o kurar. Oyuncu gemiyi bir üsse **gönderir** (takvim ve yakıtla, tanker gibi); yanaşıkken mürettebatı o üsün **kurulumunu ve ağır modüllerin bakımını** hızla yapar. Büyük modüller onu bekler; bakım turunu planlamak oyuncunun işidir. |
-| W10 | İlk iş gemisi | **Dünya'dan kontratla**, standart model olarak gelir (docs/07 §5.4'teki römorkör kontratı). Sonrakileri oyuncu kızakta inşa eder, gemi tasarımcısı gelince kendi tasarımıyla. |
+| W10 | İlk iş gemisi | ~~Dünya'dan kontratla gelir~~ — **kaldırıldı (2026-12-10):** kontrat çok pahalıydı ve kullanılmıyordu; erken işgücü robottur. İş gemisini oyuncu kızakta inşa eder, gemi tasarımcısı gelince kendi tasarımıyla. |
 | W11 | Üs robotları | Üste **robot istasyonu** modülü kurulur (birkaç robot barındırır, güç yer); robotlar orada mekanizma + elektronikle inşa edilir. Her robot **küçük** kurulum ve bakım kapasitesi ekler; karmaşık işte çok yavaştır. |
 | W12 | İnsan nerede | **Her yerde:** iş gemisinin mürettebatı gezer; ayrıca herhangi bir üsse **yaşam birimi** (asteroitte + **radyasyon sığınağı**) kurulup kalıcı ekip konabilir. Kalkan gemide hazırdır; üste kalıcı ekip daha pahalıdır ama gemiyi beklemez. |
 
@@ -88,7 +88,7 @@ işi büyüktür: robotla kurulumu günler, insanla saatler sürer.
 - **İş gemisi** (W9, W10): kalkan, yaşam desteği, mürettebat kabini, robot kolları ve
   ambar taşır. Bir üsse gönderilir (Şafak üzerinden, pencereye göre); yanaşınca
   mürettebatın işi o üsün havuzuna katılır, ayrılınca çekilir. O₂ ve suyunu yanaştığı
-  üsten ikmal eder. İlki Dünya'dan kontratla gelir; sonra kızakta inşa edilir. Çekirdek
+  üsten ikmal eder. Kızakta inşa edilir (Dünya kontratı 2026-12-10'da kalktı). Çekirdek
   gemisi (docs/10) yeni üsün kökünü kurar; büyük modülleri iş gemisi gelip kurar.
 - **Yaşam birimi** (basınçlı) kişi kapasitesi verir; **ECLSS** O₂ ve suyu kısmen geri kazanır.
 - Kişi başı günlük O₂ ve su tüketimi istasyonun deposundan düşer; yoksa insanlar
@@ -146,7 +146,7 @@ Durum: **uygulandı** (kayıt sürümü 2; eski kayıtlar açılmaz). Sayılar
 | Ekip | getirme 4.000 ₢/kişi, maaş 1.000 ₢/gün, saatte 35 O₂ + 100 su |
 | Bakım aralığı | karmaşık 10.080 tick (iş = kurulum/2), basit 14.400 (iş = kurulum/4), kafes yok |
 | Arıza onarımı | bakım işi × 3 |
-| İş gemisi | 6 kişi, kontrat 40.000 ₢, kızakta 90.000 iş |
+| İş gemisi | 6 kişi, kızakta 90.000 iş |
 
 - **İş havuzu** her tick: önce bakım (en gecikmiş önce), sonra kurulum (modüller, sonra
   kızaktaki gemiler); "Öncelik: kurulum" sırayı çevirir. Robotlar basit işi, insanlar
