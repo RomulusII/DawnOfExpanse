@@ -30,6 +30,15 @@ const FONT_TITLE := 40
 const FONT_SMALL := 25
 const TOUCH_HEIGHT := 84
 const STATS_WIDTH := 640
+## Arayuz olcegi (yazi, dugme, panel birlikte; 3B gorunum etkilenmez). Ana
+## menuden degisir, cihazda saklanir (kayda/tekrara girmez).
+const UI_SCALES := [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5]
+const UI_SCALE_DEFAULT := 2.0
+const SETTINGS_PATH := "user://ayarlar.cfg"
+## Bu mantiksal genisligin altinda dugme satirlari sutun azaltir.
+const NARROW_WIDTH := 760.0
+## Varsayilan olcek secilirken mantiksal genislik bunun altina inmez.
+const MIN_LOGICAL_WIDTH := 600.0
 const MAX_CELL_LINES := 4
 const UNDO_LIMIT := 200
 
@@ -118,6 +127,17 @@ var _autosave_left := AUTOSAVE_SECONDS
 ## false: kayit ne okunur ne yazilir. Testler ve araclar sahneyi eklemeden
 ## once kapatir; oyuncunun gercek kayitlari onlardan etkilenmez.
 var persist := true
+var ui_scale := UI_SCALE_DEFAULT
+var _scale_saved := false
+## Dar ekranda kisilan paneller: [panel, tasarim genisligi, kenar payi].
+var _fit_panels: Array = []
+## Dar ekranda sutunu azalan dugme satirlari: [grid, genis, dar].
+var _fit_grids: Array = []
+## Ekran yuksekligine kisilan kaydirma alanlari: [scroll, tasarim yuks., pay].
+var _fit_scrolls: Array = []
+## Dar ekranda kisa metne gecen dugmeler: [dugme, genis, dar].
+var _narrow_texts: Array = []
+var _ui_scale_label: Label
 ## Devam edilebilecek bir kosu var mi (kayittan yuklendi ya da yeni baslatildi).
 var _has_run := false
 
@@ -150,7 +170,17 @@ var _status: Label
 var _details: Control                ## istatistik kutusunun acilir kismi
 var _details_button: Button
 var _power_detail: Label
-var _credit_detail: Label
+## Kasa penceresi (Kredi satirina dokununca): bakiye, kredi hatti, sabit
+## giderler, son 7 gunun gelir/gider dokumu.
+var _cash: Control
+var _cash_balance: Label
+var _cash_line: Label
+var _cash_fixed: Label
+var _cash_grid: GridContainer
+var _cash_days: Label
+var _cash_key := ""
+## Kutunun en altinda sabit satir: duran moduller (yer tutar, kaydirmaz).
+var _stalled_line: Label
 var _orbit_detail: Label
 var _heat_detail: Label
 var _bars: GridContainer
@@ -280,7 +310,13 @@ func _ready() -> void:
 	view.camera_turned.connect(_on_camera_turned)
 
 	_new_run()
+	if persist:
+		_load_settings()
 	_build_ui()
+	if not _scale_saved:
+		ui_scale = _default_ui_scale()
+	_apply_ui_scale()
+	get_viewport().size_changed.connect(_fit_widths)
 	# Acilista son kayit hemen yuklenir; ana menu onun ustunde acilir ve
 	# "Devam et" yalnizca menuyu kapatir.
 	if persist:
@@ -399,7 +435,86 @@ func _build_ui() -> void:
 
 	_build_main_menu()
 	_build_builds()
+	_build_cash()
 	_build_confirm()    # en ustte: ana menudeki "Yeni oyun" onayi da bunu kullanir
+
+
+## Arayuz olcegini uygular: kok pencerenin icerik olcegi (yalnizca 2B).
+func _apply_ui_scale() -> void:
+	get_tree().root.content_scale_factor = ui_scale
+	if _ui_scale_label != null:
+		_ui_scale_label.text = "%%%d" % roundi(ui_scale * 100.0)
+	_fit_widths()
+
+
+## Sabit genislikli paneller mantiksal ekrandan genis olmasin; dugme
+## satirlari dar ekranda iki (ya da bir) sutuna iner.
+func _fit_widths() -> void:
+	var w := get_viewport().get_visible_rect().size.x
+	for e in _fit_panels:
+		var panel: Control = e[0]
+		if is_instance_valid(panel):
+			panel.custom_minimum_size.x = minf(float(e[1]), maxf(w - float(e[2]), 200.0))
+	for e in _fit_grids:
+		var g: GridContainer = e[0]
+		if is_instance_valid(g):
+			g.columns = int(e[1]) if w >= NARROW_WIDTH else int(e[2])
+	for e in _narrow_texts:
+		var b: Button = e[0]
+		if is_instance_valid(b):
+			b.text = String(e[1]) if w >= NARROW_WIDTH else String(e[2])
+	var h := get_viewport().get_visible_rect().size.y
+	for e in _fit_scrolls:
+		var sc: Control = e[0]
+		if is_instance_valid(sc):
+			sc.custom_minimum_size.y = minf(float(e[1]), maxf(h - float(e[2]), 200.0))
+
+
+## Dugme satiri: genis ekranda `wide`, dar ekranda `narrow` sutun.
+func _grid_row(wide: int, narrow: int) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = wide
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	_fit_grids.append([g, wide, narrow])
+	return g
+
+
+func _on_ui_scale(step: int) -> void:
+	var i := UI_SCALES.find(ui_scale)
+	if i < 0:
+		i = UI_SCALES.find(UI_SCALE_DEFAULT)
+	ui_scale = float(UI_SCALES[clampi(i + step, 0, UI_SCALES.size() - 1)])
+	_scale_saved = true
+	_apply_ui_scale()
+	if persist:
+		_save_settings()
+
+
+## Kayitli olcek yoksa: 2x, ama dar telefonda arayuz sahneyi tamamen
+## kapatmasin diye mantiksal genislik MIN_LOGICAL_WIDTH'in altina inmez.
+func _default_ui_scale() -> float:
+	var w1 := get_viewport().get_visible_rect().size.x * get_tree().root.content_scale_factor
+	for v in [2.0, 1.75, 1.5, 1.25]:
+		if w1 / v >= MIN_LOGICAL_WIDTH:
+			return v
+	return 1.0
+
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) != OK:
+		return
+	_scale_saved = cfg.has_section_key("arayuz", "olcek")
+	var v := float(cfg.get_value("arayuz", "olcek", UI_SCALE_DEFAULT))
+	ui_scale = v if UI_SCALES.has(v) else UI_SCALE_DEFAULT
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("arayuz", "olcek", ui_scale)
+	cfg.save(SETTINGS_PATH)
 
 
 ## Sol ustteki istasyon kutusu: yalnizca karar verdiren degerler. Depolar ve
@@ -407,6 +522,7 @@ func _build_ui() -> void:
 func _build_stats() -> Control:
 	var panel := _panel()
 	panel.custom_minimum_size = Vector2(STATS_WIDTH, 0)
+	_fit_panels.append([panel, STATS_WIDTH, TOUCH_HEIGHT + 12 + 16 * 3])
 	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var box := _vbox(4)
 	panel.add_child(_margin(box, 24, 16))
@@ -416,7 +532,7 @@ func _build_stats() -> Control:
 	_title = Label.new()
 	_title.text = content.scenario.station_name
 	_title.add_theme_font_size_override("font_size", FONT_TITLE)
-	_title.clip_text = true
+	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_title)
 	_mode_tag = Label.new()
@@ -437,6 +553,7 @@ func _build_stats() -> Control:
 	head.add_child(_details_button)
 
 	_clock = _label(FONT_SMALL, C_DIM)
+	_clock.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_clock)
 
 	var grid := GridContainer.new()
@@ -445,6 +562,14 @@ func _build_stats() -> Control:
 	grid.add_theme_constant_override("v_separation", 2)
 	box.add_child(grid)
 	_credits = _stat_row(grid, "Kredi")
+	# Kredi satiri dokunulur: kasa penceresi.
+	for c in [grid.get_child(grid.get_child_count() - 2), _credits]:
+		var l: Label = c
+		l.mouse_filter = Control.MOUSE_FILTER_STOP
+		l.tooltip_text = "Kasa: kredi hattı, giderler, son 7 günün geliri"
+		l.gui_input.connect(func(e: InputEvent) -> void:
+			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+				_open_cash())
 	_power = _stat_row(grid, "Güç")
 	_heat = _stat_row(grid, "Isı")
 	_work = _stat_row(grid, "İşgücü")
@@ -468,9 +593,6 @@ func _build_stats() -> Control:
 	_details = _vbox(6)
 	_details.visible = false
 	box.add_child(_details)
-	_credit_detail = _label(FONT_SMALL - 2, C_DIM)
-	_credit_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_details.add_child(_credit_detail)
 	_orbit_detail = _label(FONT_SMALL - 2, C_DIM)
 	_orbit_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_details.add_child(_orbit_detail)
@@ -500,6 +622,13 @@ func _build_stats() -> Control:
 		_bar_rows[rid] = [val, pb]
 	_fps = _label(FONT_SMALL - 4, C_DIM)
 	_details.add_child(_fps)
+	# En altta, hep yer tutan satir: duran moduller gelip gidince ustteki
+	# yazilar kaymaz.
+	_stalled_line = _label(FONT_SMALL, C_WARN)
+	_stalled_line.text = " "
+	_stalled_line.clip_text = true
+	_stalled_line.mouse_filter = Control.MOUSE_FILTER_PASS
+	box.add_child(_stalled_line)
 	return panel
 
 
@@ -511,7 +640,8 @@ func _stat_row(grid: GridContainer, name: String) -> Label:
 	var v := _label(FONT_BASE - 2)
 	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.clip_text = true
+	# Dar ekranda (buyuk yazi) kirpilmaz, ikinci satira iner.
+	v.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	grid.add_child(v)
 	return v
 
@@ -529,24 +659,28 @@ func _build_view_bar() -> Control:
 	_bill = _label(FONT_SMALL, C_DIM)
 	_bill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_bill)
-	var r1 := _hbox(10)
+	var r1 := _grid_row(2, 2)
 	vb.add_child(r1)
 	_order_row = r1
 	_order_button = _button("Sipariş Ver", _on_order_pressed)
 	r1.add_child(_order_button)
 	_water_button = _button("Su Siparişi", _on_water_pressed)
 	r1.add_child(_water_button)
+	# Buyuk yazida bedel kirpilmasin: metin dugme icinde iki satira iner.
+	for b in [_order_button, _water_button]:
+		(b as Button).clip_text = false
+		(b as Button).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_orders_label = _label(FONT_SMALL, C_DIM)
 	_orders_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_orders_label)
 	_return_button = _button("Kargoyu iade et", _on_return_pressed)
 	_return_button.visible = false
 	vb.add_child(_return_button)
-	var r2 := _hbox(10)
+	var r2 := _grid_row(4, 2)
 	vb.add_child(r2)
 	var design_b := _button("Tasarım modu", _enter_design)
+	_narrow_texts.append([design_b, "Tasarım modu", "Tasarım"])
 	design_b.theme_type_variation = "PrimaryButton"
-	design_b.size_flags_stretch_ratio = 2.0
 	design_b.tooltip_text = "Oyun durur, kamera tepeye geçer; modül ekle/sök, sonra ✓ ile kabul et."
 	r2.add_child(design_b)
 	_map_button = _button("Harita", _open_map)
@@ -556,6 +690,7 @@ func _build_view_bar() -> Control:
 	_sci_button.tooltip_text = "Araştırma: Dünya enstitüsü, yörünge laboratuvarı, araştırma gemisi."
 	r2.add_child(_sci_button)
 	var menu_b := _button("☰ Ana menü", _on_main_menu_pressed)
+	_narrow_texts.append([menu_b, "☰ Ana menü", "☰ Menü"])
 	menu_b.tooltip_text = "Koşuyu kaydeder ve ana menüye döner."
 	r2.add_child(menu_b)
 	return _view_bar
@@ -576,10 +711,12 @@ func _build_main_menu() -> void:
 	_main_menu.add_child(center)
 	var panel := _panel()
 	panel.custom_minimum_size = Vector2(760, 0)
+	_fit_panels.append([panel, 760, 32])
 	center.add_child(panel)
 	var box := _vbox(14)
 	panel.add_child(_margin(box, 40, 40))
 	var title := _label(FONT_TITLE + 24)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.text = String(ProjectSettings.get_setting("application/config/name", "Dawn of Expanse"))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
@@ -597,10 +734,25 @@ func _build_main_menu() -> void:
 	_continue_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_continue_info)
 	box.add_child(_button("Yeni oyun", _on_new_game_pressed, Vector2(0, TOUCH_HEIGHT + 16)))
+	# Yazi boyutu: tum arayuz birlikte buyur/kuculur.
+	var scale_title := _label(FONT_BASE, C_DIM)
+	scale_title.text = "Yazı boyutu"
+	scale_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(scale_title)
+	var scale_row := _hbox(12)
+	scale_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(scale_row)
+	scale_row.add_child(_button("A−", _on_ui_scale.bind(-1), Vector2(TOUCH_HEIGHT + 16, TOUCH_HEIGHT)))
+	_ui_scale_label = _label(FONT_BASE)
+	_ui_scale_label.custom_minimum_size = Vector2(110, 0)
+	_ui_scale_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	scale_row.add_child(_ui_scale_label)
+	scale_row.add_child(_button("A+", _on_ui_scale.bind(1), Vector2(TOUCH_HEIGHT + 16, TOUCH_HEIGHT)))
 	var gap2 := Control.new()
 	gap2.custom_minimum_size = Vector2(0, 12)
 	box.add_child(gap2)
 	_version_label = _label(FONT_SMALL, C_DIM)
+	_version_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_version_label.text = BuildInfo.label()
 	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_version_label)
@@ -958,10 +1110,12 @@ func _build_confirm() -> void:
 	_confirm.add_child(center)
 	var panel := _panel()
 	panel.custom_minimum_size = Vector2(760, 0)
+	_fit_panels.append([panel, 760, 32])
 	center.add_child(panel)
 	var box := _vbox(16)
 	panel.add_child(_margin(box, 32, 28))
 	_confirm_title = _label(FONT_TITLE)
+	_confirm_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_confirm_title)
 	_confirm_text = _label(FONT_BASE, C_DIM)
 	_confirm_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1813,12 +1967,13 @@ func _refresh() -> void:
 		_speed_buttons[i].set_pressed_no_signal(i == _speed)
 	# Kredi hatti: eksi bakiye borctur; faizi gunluk odenir.
 	if sim.credits < 0:
-		_credits.text = "%s ₢ · faiz %s/gün" % [_thousands(sim.credits), _thousands(sim.interest_per_day())]
+		_credits.text = "%s ₢ · faiz %s/gün ›" % [_thousands(sim.credits), _thousands(sim.interest_per_day())]
 		_credits.add_theme_color_override("font_color", C_WARN)
 	else:
-		_credits.text = "%s ₢" % _thousands(sim.credits)
+		_credits.text = "%s ₢ ›" % _thousands(sim.credits)
 		_credits.remove_theme_color_override("font_color")
-	_credit_detail.text = _credit_line_text()
+	if _cash.visible:
+		_refresh_cash()
 	_orbit_detail.text = _orbit_line_text(here)
 	_orbit_detail.visible = _orbit_detail.text != ""
 
@@ -1857,8 +2012,7 @@ func _refresh() -> void:
 	for m in here.modules:
 		if m.state == Sim.ModuleState.STALLED:
 			stalled += 1
-	if stalled > 0:
-		flags.append("%d modül durdu" % stalled)
+	_refresh_stalled_line(here)
 	var due := 0
 	var broken := 0
 	for m in here.modules:
@@ -3255,6 +3409,17 @@ func _shake_strength() -> float:
 	return clampf(float(s.shake_altitude - here.altitude) / span, 0.0, 1.0)
 
 
+## Duran moduller: sayi ve (ipucunda) hangileri, neden. Bos da olsa satir
+## yer tutar.
+func _refresh_stalled_line(here: Sim) -> void:
+	var names: Array[String] = []
+	for m in here.modules:
+		if m.state == Sim.ModuleState.STALLED:
+			names.append("%s: %s" % [content.get_module(m.def_id).short_name, _stall_text(m.stall_reason)])
+	_stalled_line.text = " " if names.is_empty() else "%d modül durdu" % names.size()
+	_stalled_line.tooltip_text = "\n".join(names)
+
+
 ## Yorunge uyarilari (yalnizca LEO): kritik irtifa, itki yetmezligi, yakitsiz itici.
 func _orbit_flags(here: Sim) -> Array[String]:
 	var out: Array[String] = []
@@ -3378,6 +3543,7 @@ func _stall_text(reason: int) -> String:
 		Sim.StallReason.NO_FUEL: return "yakıt yok"
 		Sim.StallReason.NO_BERTH: return "iskele dolu"
 		Sim.StallReason.BROKEN: return "ARIZA, onarım bekliyor"
+		Sim.StallReason.RESERVE: return "rezerv: depoda %10 kalır"
 		_: return "bilinmiyor"
 
 
@@ -3503,6 +3669,7 @@ func _build_science() -> void:
 	var head := _hbox(12)
 	vb.add_child(head)
 	var title := _label(FONT_TITLE)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.text = "Bilim"
 	head.add_child(title)
 	_sci_status = _label(FONT_SMALL, C_DIM)
@@ -4155,10 +4322,12 @@ func _build_builds() -> void:
 	shade.add_child(center)
 	var panel := _panel()
 	panel.custom_minimum_size = Vector2(900, 0)
+	_fit_panels.append([panel, 900, 32])
 	center.add_child(panel)
 	var box := _vbox(14)
 	panel.add_child(_margin(box, 28, 24))
 	_builds_title = _label(FONT_TITLE)
+	_builds_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_builds_title)
 	var supply := _hbox(12)
 	box.add_child(supply)
@@ -4182,11 +4351,173 @@ func _build_builds() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 760)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_fit_scrolls.append([scroll, 760, 560])
 	box.add_child(scroll)
 	_builds_list = _vbox(10)
 	_builds_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_builds_list)
 	box.add_child(_button("Kapat ×", _close_builds))
+
+
+## Kasa penceresi: Kredi satirina dokununca acilir.
+func _build_cash() -> void:
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.55)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	shade.visible = false
+	shade.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed:
+			_close_cash())
+	_ui.add_child(shade)
+	_cash = shade
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.add_child(center)
+	var panel := _panel()
+	panel.custom_minimum_size = Vector2(820, 0)
+	_fit_panels.append([panel, 820, 32])
+	center.add_child(panel)
+	var box := _vbox(12)
+	panel.add_child(_margin(box, 28, 24))
+	var title := _label(FONT_TITLE)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.text = "Kasa"
+	box.add_child(title)
+	_cash_balance = _label(FONT_BASE)
+	_cash_balance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_cash_balance)
+	_cash_line = _label(FONT_SMALL, C_DIM)
+	_cash_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_cash_line)
+	_cash_fixed = _label(FONT_SMALL)
+	_cash_fixed.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_cash_fixed)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 520)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_fit_scrolls.append([scroll, 520, 600])
+	box.add_child(scroll)
+	_cash_grid = GridContainer.new()
+	_cash_grid.columns = 3
+	_cash_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cash_grid.add_theme_constant_override("h_separation", 18)
+	_cash_grid.add_theme_constant_override("v_separation", 4)
+	scroll.add_child(_cash_grid)
+	_cash_days = _label(FONT_SMALL, C_DIM)
+	_cash_days.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_cash_days)
+	box.add_child(_button("Kapat ×", _close_cash))
+
+
+func _open_cash() -> void:
+	_cash_key = ""
+	_cash.visible = true
+	_refresh_cash()
+
+
+func _close_cash() -> void:
+	if _cash != null:
+		_cash.visible = false
+
+
+const CASH_LABELS := {
+	"order": "Siparişler", "invest": "Yatırım", "license": "Lisans", "institute": "Enstitü",
+	"research": "Araştırma bütçesi", "refund": "Kargo iadesi", "contract": "Gemi kiralama",
+	"hire": "İşe alım", "interest": "Faiz", "wages": "Maaşlar",
+}
+
+
+func _cash_label(cat: String) -> String:
+	if cat.begins_with("sale:"):
+		var d := content.get_module(cat.substr(5))
+		return "Satış: " + (d.short_name if d != null else cat.substr(5))
+	return String(CASH_LABELS.get(cat, cat))
+
+
+## Kasa penceresinin icerigi; yalnizca bakiye ya da defter degisince kurulur.
+func _refresh_cash() -> void:
+	var w := sim
+	var today := w.ledger_totals(1)
+	var week := w.ledger_totals()
+	var key := "%d|%d|%s|%s" % [w.credits, w.ledger_day, str(week), str(today)]
+	if key == _cash_key:
+		return
+	_cash_key = key
+	_cash_balance.text = "Bakiye: %s ₢ · harcanabilir %s ₢" % [_thousands(w.credits), _thousands(w.spendable())]
+	if w.credits < 0:
+		_cash_balance.add_theme_color_override("font_color", C_WARN)
+	else:
+		_cash_balance.remove_theme_color_override("font_color")
+	_cash_line.text = _credit_line_text()
+	var fixed: Array[String] = []
+	var wages := w.wages_per_day()
+	if wages > 0:
+		fixed.append("maaşlar %s ₢" % _thousands(wages))
+	var interest := w.interest_per_day()
+	if interest > 0:
+		fixed.append("faiz ~%s ₢" % _thousands(interest))
+	if w.institute_level > 0 and w.institute_budget > 0:
+		fixed.append("araştırma %s ₢" % _thousands(mini(w.institute_budget, w.institute_max_budget()) * 24))
+	_cash_fixed.text = "Günlük sabit giderler: " + ("yok" if fixed.is_empty() else " · ".join(fixed))
+	for c in _cash_grid.get_children():
+		_cash_grid.remove_child(c)
+		c.queue_free()
+	var cats := week.keys()
+	for k in today.keys():
+		if not cats.has(k):
+			cats.append(k)
+	var incomes: Array = cats.filter(func(k: String) -> bool: return int(week.get(k, 0)) > 0)
+	var costs: Array = cats.filter(func(k: String) -> bool: return int(week.get(k, 0)) <= 0)
+	incomes.sort_custom(func(a: String, b: String) -> bool: return int(week[a]) > int(week[b]))
+	costs.sort_custom(func(a: String, b: String) -> bool: return int(week.get(a, 0)) < int(week.get(b, 0)))
+	_cash_row("", "Bugün", "Son 7 gün", C_DIM)
+	var in_t := [0, 0]
+	var out_t := [0, 0]
+	_cash_row("Gelir", "", "", C_OK)
+	for k in incomes:
+		_cash_row("  " + _cash_label(k), _thousands(int(today.get(k, 0))), _thousands(int(week[k])), Color(0.91, 0.93, 0.96))
+		in_t[0] += int(today.get(k, 0))
+		in_t[1] += int(week[k])
+	if incomes.is_empty():
+		_cash_row("  henüz yok", "", "", C_DIM)
+	_cash_row("Gider", "", "", C_WARN)
+	for k in costs:
+		_cash_row("  " + _cash_label(k), _thousands(-int(today.get(k, 0))), _thousands(-int(week.get(k, 0))), Color(0.91, 0.93, 0.96))
+		out_t[0] -= int(today.get(k, 0))
+		out_t[1] -= int(week.get(k, 0))
+	if costs.is_empty():
+		_cash_row("  henüz yok", "", "", C_DIM)
+	_cash_row("Toplam gelir", _thousands(in_t[0]), _thousands(in_t[1]), C_OK)
+	_cash_row("Toplam gider", _thousands(out_t[0]), _thousands(out_t[1]), C_WARN)
+	var net0: int = in_t[0] - out_t[0]
+	var net1: int = in_t[1] - out_t[1]
+	_cash_row("Net", _signed(net0), _signed(net1), C_OK if net1 >= 0 else C_WARN)
+	var days: Array[String] = []
+	for i in range(w.ledger.size() - 1, -1, -1):
+		var n := 0
+		for v in (w.ledger[i] as Dictionary).values():
+			n += int(v)
+		days.append("%s %s" % ["bugün" if i == 0 else "T+%d" % (w.ledger_day - i), _signed(n)])
+	_cash_days.text = "Günlük net: " + " · ".join(days)
+
+
+func _signed(v: int) -> String:
+	return ("+" if v > 0 else "") + _thousands(v)
+
+
+func _cash_row(name: String, a: String, b: String, color: Color) -> void:
+	var k := _label(FONT_SMALL, color)
+	k.text = name
+	k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	k.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cash_grid.add_child(k)
+	for t in [a, b]:
+		var v := _label(FONT_SMALL, color)
+		v.text = t
+		v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_cash_grid.add_child(v)
 
 
 ## Yuvarlak durum dugmeciği: yesil tamam, kirmizi eksik.
@@ -4339,18 +4670,24 @@ func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> 
 	text.text = "%d. %s\n%s" % [i + 1, d.display_name, state]
 	line.add_child(text)
 	var small := Vector2(TOUCH_HEIGHT - 8, TOUCH_HEIGHT - 8)
+	# Dar ekranda (buyuk yazi) sira dugmeleri metnin altina iner.
+	var moves := line
+	if get_viewport().get_visible_rect().size.x < NARROW_WIDTH:
+		moves = _hbox(8)
+		moves.alignment = BoxContainer.ALIGNMENT_END
+		row.add_child(moves)
 	var top := _button("⇈", _move_build.bind(m.id, 0), small)
 	top.tooltip_text = "En öne al"
 	top.disabled = i == 0
-	line.add_child(top)
+	moves.add_child(top)
 	var up := _button("▲", _move_build.bind(m.id, i - 1), small)
 	up.tooltip_text = "Yukarı"
 	up.disabled = i == 0
-	line.add_child(up)
+	moves.add_child(up)
 	var down := _button("▼", _move_build.bind(m.id, i + 1), small)
 	down.tooltip_text = "Aşağı"
 	down.disabled = i == total - 1
-	line.add_child(down)
+	moves.add_child(down)
 	if _builds_open_row == m.id and not missing.is_empty():
 		var detail := _label(FONT_SMALL, C_WARN)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

@@ -327,7 +327,17 @@ func _check_auto_water() -> void:
 	sim.credits = -200000
 	main._refresh()
 	_check(main._credits.text.contains("faiz"), "borc faizi gorunmuyor: %s" % main._credits.text)
-	_check(main._credit_detail.text.begins_with("Kredi hattı"), "kredi hatti ayrintisi yok")
+	# Kasa penceresi: kredi satirina dokununca acilir; kredi hatti ve defter orada.
+	var tap := InputEventMouseButton.new()
+	tap.button_index = MOUSE_BUTTON_LEFT
+	tap.pressed = true
+	main._credits.gui_input.emit(tap)
+	_check(main._cash.visible, "kredi satirina dokununca kasa acilmadi")
+	_check(main._cash_line.text.begins_with("Kredi hattı"), "kasada kredi hatti yok")
+	_check(main._cash_fixed.text.begins_with("Günlük sabit giderler"), "kasada sabit giderler yok")
+	_check(main._cash_grid.get_child_count() >= 3 * 5, "kasa dokumu bos")
+	main._close_cash()
+	_check(not main._cash.visible, "kasa kapanmadi")
 	var ctl: Sim.StationModule = null
 	for m in sim.modules:
 		if m.def_id == "control":

@@ -39,6 +39,7 @@ enum StallReason {
 	NO_FUEL,        ## itici yakacak yakit bulamadi
 	NO_BERTH,       ## bos iskele yok (tanker yanasamiyor)
 	BROKEN,         ## bakimsizliktan arizali (docs/12 W5)
+	RESERVE,        ## satis stoku rezerve indirirdi (ornek: yakitin %10'u kalir)
 }
 
 ## Bakim durumu (docs/12 W5): araligi dolan modul bakim ister; bir aralik daha
@@ -157,6 +158,12 @@ var credits: int = 0
 var debt_minutes: int = 0        ## bu gun biriken borc * dakika
 var interest_last: int = 0       ## son tahsil edilen gunluk faiz
 var interest_total: int = 0      ## bugune dek odenen faiz
+## Kasa defteri (dunya kokunde): son LEDGER_DAYS gunun gelir/giderleri,
+## [0] bugun. Her gun { kategori: kredi } (+ gelir, - gider). Kategoriler:
+## order, invest, license, institute, research, refund, contract, hire,
+## interest, wages, "sale:<modul>".
+var ledger: Array = []
+var ledger_day: int = 0          ## ledger[0]'in oyun gunu
 var orders: Array = []               ## Order, id sirasinda
 var _next_order_id: int = 1
 ## Depo dolu oldugu icin bosaltilamayan siparis var mi (dok kilitli)?
@@ -802,6 +809,7 @@ func _do_order(supplier_id: String, raw_items: Variant) -> bool:
 		return false
 
 	credits -= cost
+	_book("order", -cost)
 	var o := Order.new()
 	o.id = _next_order_id
 	_next_order_id += 1
@@ -825,6 +833,7 @@ func _do_invest(supplier_id: String) -> bool:
 	if cost < 0 or cost > spendable():
 		return false
 	credits -= cost
+	_book("invest", -cost)
 	unlocked[supplier_id] = true
 	return true
 
@@ -835,6 +844,7 @@ func _do_buy_license(license_id: String) -> bool:
 	if lic == null or _world != null or licenses.has(license_id) or lic.credits > spendable():
 		return false
 	credits -= lic.credits
+	_book("license", -lic.credits)
 	licenses[license_id] = true
 	return true
 
@@ -1041,6 +1051,7 @@ func _do_found_institute() -> bool:
 	if _world != null or institute_level > 0 or cost <= 0 or spendable() < cost:
 		return false
 	credits -= cost
+	_book("institute", -cost)
 	institute_level = 1
 	institute_budget = institute_max_budget()
 	return true
@@ -1060,6 +1071,7 @@ func _do_upgrade_institute() -> bool:
 	if spendable() < int(nxt["upgrade_credits"]):
 		return false
 	credits -= int(nxt["upgrade_credits"])
+	_book("institute", -int(nxt["upgrade_credits"]))
 	institute_upgrade_at = tick + maxi(int(nxt["upgrade_ticks"]), 1)
 	return true
 
@@ -1120,6 +1132,7 @@ func _step_research() -> void:
 		var budget := mini(institute_budget, institute_max_budget())
 		if spendable() >= budget:
 			credits -= budget
+			_book("research", -budget)
 			research_rate["D"] = _spend_points("D", budget / sc.credits_per_point)
 		else:
 			institute_unpaid = true
@@ -1437,7 +1450,9 @@ func _do_return_order(order_id: int) -> bool:
 	for i in orders.size():
 		if orders[i].id != order_id:
 			continue
-		credits += return_refund(order_id)
+		var refund := return_refund(order_id)
+		credits += refund
+		_book("refund", refund)
 		orders.remove_at(i)
 		return true
 	return false
@@ -1600,6 +1615,7 @@ func _do_contract_ship(def_id: String) -> bool:
 		if content.get_ship(other.def_id).crew > 0:
 			return false
 	credits -= sd.contract_credits
+	_book("contract", -sd.contract_credits)
 	var sh := Ship.new()
 	sh.id = _next_ship_id
 	_next_ship_id += 1
@@ -1651,6 +1667,7 @@ func _do_hire_crew(count: int) -> bool:
 	if cost > world().spendable():
 		return false
 	world().credits -= cost
+	_book("hire", -cost)
 	var t := content.get_target(site)
 	var travel := _earth_transit() + (t.transit_eco if t != null else 0)
 	crew_incoming.append({ "n": count, "arrive": tick + travel })
@@ -2011,6 +2028,7 @@ func step() -> void:
 	if site == "":
 		_step_altitude()
 	if _world == null:
+		_ledger_roll()
 		for o in outposts:
 			o.step()
 		_step_ships()
@@ -2216,6 +2234,7 @@ func _step_interest() -> void:
 	interest_last = daily_interest(debt_minutes)
 	debt_minutes = 0
 	credits -= interest_last
+	_book("interest", -interest_last)
 	interest_total += interest_last
 
 
@@ -2232,10 +2251,61 @@ func interest_per_day() -> int:
 	return daily_interest(maxi(-world().credits, 0) * Fixed.TICKS_PER_DAY)
 
 
+const LEDGER_DAYS := 7
+
+
+## Kasa defterine yazar (her zaman dunya kokune). amount: + gelir, - gider.
+func _book(cat: String, amount: int) -> void:
+	var w := world()
+	if w != self:
+		w._book(cat, amount)
+		return
+	if amount == 0:
+		return
+	_ledger_roll()
+	var today: Dictionary = ledger[0]
+	today[cat] = int(today.get(cat, 0)) + amount
+
+
+## Gun donunce deftere yeni bir gun acar; LEDGER_DAYS'ten eskisi duser.
+func _ledger_roll() -> void:
+	var day := tick / Fixed.TICKS_PER_DAY
+	if ledger.is_empty() or day - ledger_day >= LEDGER_DAYS:
+		ledger = [{}]
+		ledger_day = day
+		return
+	while ledger_day < day:
+		ledger.push_front({})
+		ledger_day += 1
+	if ledger.size() > LEDGER_DAYS:
+		ledger.resize(LEDGER_DAYS)
+
+
+## Son `days` gunun (bugun dahil) kategori toplamlari.
+func ledger_totals(days: int = LEDGER_DAYS) -> Dictionary:
+	var out := {}
+	var w := world()
+	for i in mini(days, w.ledger.size()):
+		var day: Dictionary = w.ledger[i]
+		for k in day.keys():
+			out[k] = int(out.get(k, 0)) + int(day[k])
+	return out
+
+
 ## Her oyun gununde maas: kalici ekip + murettebatli gemiler (dunya kasasindan).
 func _step_payroll() -> void:
 	if tick % Fixed.TICKS_PER_DAY != 0:
 		return
+	var wages := wages_per_day()
+	credits -= wages
+	_book("wages", -wages)
+
+
+## Bir gunluk maas: kalici ekip + murettebatli gemiler.
+func wages_per_day() -> int:
+	var w := world()
+	if w != self:
+		return w.wages_per_day()
 	var station_people := 0
 	for stn in all_stations():
 		station_people += stn.crew
@@ -2243,8 +2313,9 @@ func _step_payroll() -> void:
 	for sh in ships:
 		ship_people += content.get_ship(sh.def_id).crew
 	var wage := content.scenario.crew_daily_credits
-	credits -= station_people * wage * effect_pm("crew_wage", "*") / 1000
-	credits -= ship_people * wage * maxi(1000 + effect("crew_wage", "*") + effect("ship_crew_wage", "*"), 100) / 1000
+	var wages := station_people * wage * effect_pm("crew_wage", "*") / 1000
+	wages += ship_people * wage * maxi(1000 + effect("crew_wage", "*") + effect("ship_crew_wage", "*"), 100) / 1000
+	return wages
 
 
 ## Is havuzu (docs/12 §2.1). Modullerin asinmasi ilerler; sonra robotlar ve
@@ -2700,6 +2771,7 @@ func _step_systems() -> void:
 				store[rid] = int(store.get(rid, 0)) + amount
 				produced[rid] = int(produced.get(rid, 0)) + amount
 			world().credits += p.credits_per_cycle
+			_book("sale:" + m.def_id, p.credits_per_cycle)
 			m.running = false
 			m.cycle_progress = 0
 			_release_berth(m)
@@ -2730,6 +2802,11 @@ func _start_blocker(p: ContentDb.ProcessDef, def_id: String = "") -> int:
 	for rid in p.inputs.keys():
 		if int(store.get(rid, 0)) < int(p.inputs[rid]):
 			return StallReason.INPUT
+	if p.reserve_permille > 0:
+		for rid in p.inputs.keys():
+			var left := int(store.get(rid, 0)) - int(p.inputs[rid])
+			if left * 1000 < capacity_of(rid) * p.reserve_permille:
+				return StallReason.RESERVE
 	# Ortak stokta yer yoksa cevrim baslamaz -> geri basinc (backpressure).
 	# Oksijen fazlasi gerilimi buradan dogar.
 	var outs := _outputs_of(p, def_id)
@@ -3167,6 +3244,8 @@ func to_dict() -> Dictionary:
 		"debt_minutes": debt_minutes,
 		"interest_last": interest_last,
 		"interest_total": interest_total,
+		"ledger": ledger.duplicate(true),
+		"ledger_day": ledger_day,
 		"orders": ords,
 		"_next_order_id": _next_order_id,
 		"port_locked": port_locked,
@@ -3271,6 +3350,10 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.debt_minutes = int(d.get("debt_minutes", 0))
 	s.interest_last = int(d.get("interest_last", 0))
 	s.interest_total = int(d.get("interest_total", 0))
+	s.ledger = []
+	for e in d.get("ledger", []):
+		s.ledger.append(_int_map(e))
+	s.ledger_day = int(d.get("ledger_day", 0))
 	if d.has("orders"):
 		s.orders = []
 		for e in d["orders"]:

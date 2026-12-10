@@ -81,6 +81,12 @@ func _process(_delta: float) -> bool:
 	# _ready ilk karede calisir; ana menu ondan once kapatilamaz.
 	if frame == 1 and not main_menu:
 		main._on_continue_pressed()
+	# "olcek=1.5": arayuz olcegi (varsayilan main'in kendi degeri).
+	if frame == 2:
+		for a in OS.get_cmdline_user_args():
+			if String(a).begins_with("olcek="):
+				main.ui_scale = float(String(a).substr(6))
+				main._apply_ui_scale()
 	if frame == 3 and populate:
 		# Referans cozumu kurup uretime kadar isletir: dolu bir istasyonun
 		# ekranda nasil gorundugunu kontrol etmek icin.
@@ -150,6 +156,11 @@ func _process(_delta: float) -> bool:
 		for m in main.sim.modules:
 			if main.content.get_module(m.def_id).is_root:
 				main._open_inspector(m.id)
+	# "kasa": birkac gunluk dolu kosu, borcla; kasa penceresi acik.
+	if frame == 5 and OS.get_cmdline_user_args().has("kasa"):
+		main.sim.credits -= 400000
+		main.sim.run_ticks(Fixed.TICKS_PER_DAY * 2 + 300)
+		main._open_cash()
 	if frame == 5 and OS.get_cmdline_user_args().has("dusus"):
 		main.sim.deorbited = true
 	if frame == 5 and builds:

@@ -23,6 +23,9 @@ class ProcessDef extends RefCounted:
 	## Cevrim tamamlaninca kasaya giren kredi. Yorungede uretileni yerinde
 	## satmanin karsiligi: kaynak stoktan cikar, para stoga girmez.
 	var credits_per_cycle: int = 0
+	## Satis rezervi: girdi, cevrimden sonra stokta kapasitenin binde bu
+	## kadari kalmayacaksa cevrim baslamaz (itici yakiti satilip bitmesin).
+	var reserve_permille: int = 0
 	## Rafineri (docs/10 §2.3): bu kaynagi girdiden alir ve TENORUNE gore su ile
 	## karbona ayirir; outputs bos kalir, cikti istasyonun tenorunden hesaplanir.
 	var refines: String = ""

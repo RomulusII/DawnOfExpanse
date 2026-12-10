@@ -9,7 +9,7 @@ const MAX_TICKS := 600
 
 func expected_stages() -> Array[String]:
 	return ["tasari_bedava", "kismi_tedarik", "sokum_iadesi", "siparis_tavanlari",
-		"liman_kilidi", "iki_agizli_dok", "oto_su", "kredi_hatti", "yorunge", "butce", "ay_hatti"]
+		"liman_kilidi", "iki_agizli_dok", "oto_su", "kredi_hatti", "yorunge", "rezerv", "kasa_defteri", "butce", "ay_hatti"]
 
 
 func run() -> void:
@@ -22,6 +22,8 @@ func run() -> void:
 	_test_auto_water()
 	_test_credit_line()
 	_test_orbit()
+	_test_sale_reserve()
+	_test_ledger()
 	_test_budget_is_binding()
 	_test_moon_line()
 
@@ -389,6 +391,53 @@ func _test_orbit() -> void:
 	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(idle.to_dict())))
 	check(loaded != null and loaded.deorbited, "dusus kayitta kayboldu")
 	stage_done("yorunge")
+
+
+## Satis rezervi: yakit satan surecler (ikmal kolu, romorkor) yakitin %10'unu
+## depoda birakir; itici icin yakit kalir.
+func _test_sale_reserve() -> void:
+	var db := ContentLoader.new().load_all()
+	var sim := Sim.new(db)
+	sim.step()
+	var p := db.get_module("fuel_depot").process
+	eq(p.reserve_permille, 100, "ikmal kolunda rezerv yok")
+	eq(db.get_module("tug").process.reserve_permille, 100, "romorkorde rezerv yok")
+	var cap := sim.capacity_of("propellant")
+	var need := int(p.inputs["propellant"])
+	sim.store["propellant"] = need + cap / 10
+	eq(sim._start_blocker(p, "fuel_depot"), Sim.StallReason.NONE, "rezerv kalirken satis durdu")
+	sim.store["propellant"] = need + cap / 10 - 1
+	eq(sim._start_blocker(p, "fuel_depot"), Sim.StallReason.RESERVE, "rezerv bozularak satildi")
+	stage_done("rezerv")
+
+
+## Kasa defteri: her para akisi kategorisiyle bugune yazilir, gun donunce yeni
+## gun acilir, 7 gunden eskisi duser, kayda girer.
+func _test_ledger() -> void:
+	var db := ContentLoader.new().load_all()
+	db.scenario.drag_factor_milli = 0    # 9 gun kosar; iticisiz istasyon duserdi
+	var sim := Sim.new(db)
+	sim.step()
+	var items := { "struct": 5 }
+	var cost := sim.order_cost("earth", items)
+	check(sim.apply_action({ "type": "order", "supplier": "earth", "items": items }), "siparis verilemedi")
+	eq(int(sim.ledger_totals(1).get("order", 0)), -cost, "siparis deftere yazilmadi")
+	sim.credits = -500000
+	sim.run_ticks(Fixed.TICKS_PER_DAY)
+	var interest := int(sim.ledger_totals().get("interest", 0))
+	check(interest < 0, "faiz deftere yazilmadi")
+	eq(-interest, sim.interest_total, "defterdeki faiz odenene esit degil")
+	gte(sim.ledger.size(), 2, "gun donunce yeni gun acilmadi")
+	eq(int(sim.ledger_totals(1).get("order", 0)), 0, "dunku siparis bugune yazili")
+	# Satis geliri modul adiyla yazilir.
+	sim._book("sale:fuel_depot", 1140)
+	eq(int(sim.ledger_totals(1).get("sale:fuel_depot", 0)), 1140, "satis deftere yazilmadi")
+	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	eq(loaded.ledger_totals(), sim.ledger_totals(), "defter kayitta bozuldu")
+	sim.run_ticks(Fixed.TICKS_PER_DAY * 8)
+	lte(sim.ledger.size(), Sim.LEDGER_DAYS, "defter 7 gunden uzun")
+	eq(int(sim.ledger_totals().get("order", 0)), 0, "8 gun onceki siparis dusmedi")
+	stage_done("kasa_defteri")
 
 
 ## Modulu ilk uygun hucreye koyar ve kurulmus sayar (testin konusu insaat degil).

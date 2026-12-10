@@ -346,7 +346,8 @@
         "cycle_ticks": 10,
         "energy_per_cycle": 800,
         "heat_per_tick": 40,
-        "credits_per_cycle": 1140
+        "credits_per_cycle": 1140,
+        "reserve_permille": 100
       }
     },
     {
@@ -374,7 +375,8 @@
         "cycle_ticks": 40,
         "energy_per_cycle": 2000,
         "heat_per_tick": 40,
-        "credits_per_cycle": 10000
+        "credits_per_cycle": 10000,
+        "reserve_permille": 100
       }
     },
     {

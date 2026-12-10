@@ -125,7 +125,7 @@ Fatura: yapı elemanı / mekanizma / elektronik.
 | Oksijen Tahliyesi | küçük | 2 kg O₂ / 10 tick uzaya; bedava ama boşa. Bir yanı boş kalmalı. | 2/1/– |
 | Oksijen Transfer Modülü | küçük | 2 kg O₂ / 10 tick tankere satar, 70 ₢; enerji ister. Sembolik gelir. | 3/2/1 |
 | İtici Bloğu | küçük | Reboost: yakıt yakarak irtifayı korur. Bir yanı boş kalmalı. | 4/6/2 |
-| Yakıt İkmal Kolu | ağır | 3 kg yakıt / 10 tick satar, 1140 ₢. İskele ister. Asıl gelir kaynağı. | 4/3/2 |
+| Yakıt İkmal Kolu | ağır | 3 kg yakıt / 10 tick satar, 1140 ₢. İskele ister. Asıl gelir kaynağı. Yakıtın %10'unu depoda bırakır (`reserve_permille`; römorkör de), itici aç kalmasın. | 4/3/2 |
 | Montaj Tezgâhı | ağır | +1 eşzamanlı inşaat; 150 Wh/tick. Römorkörün ön koşulu. | 10/5/5 |
 | Yörünge Römorkörü | ağır | Görev başına 15 kg yakıt, 40 tick, 10.000 ₢. Tezgâh gerekir, iskele ister. | 12/10/6 |
 | İnşaat Kızağı | ağır | Ucunda 11×20 hücrelik inşaat bölgesi ayırır (docs/08 §7). | 14/6/2 |
@@ -192,7 +192,12 @@ Alt panel "n yanaşıyor" gösterir.
   eksiye iner, esnek hesap gibi; ayrı bir işlem gerekmez. Borcun faizi yıllık %50:
   her dakikanın borcu birikir, gün sonunda günlük faiz (ortalama borç × %50 / 365)
   tahsil edilir. Limiti aşan harcama yapılmaz; maaş ve faiz limiti aşabilir.
-  Ayarlar `scenario.json` `credit_line`. Eskiden:
+  Ayarlar `scenario.json` `credit_line`.
+  **Kasa penceresi:** üst kutudaki Kredi satırına dokununca açılır: bakiye ve
+  harcanabilir para, kredi hattı, günlük sabit giderler (maaş, faiz, araştırma),
+  bugün ve son 7 günün kategori bazında gelir/gideri ve günlük net. Kaynağı sim'in
+  kasa defteri (`ledger`, dünya kökünde, 7 gün, kayda girer). Kredi hattı ayrıntısı
+  artık bilgi kutusunda değil. Eskiden:
   sabit bütçe. Referans koşu 195.000 ₢'nin 100.800'ünü harcar (2026-12: bütçe 130.000'den %50 arttı; Dünya suyu 200 → 160 ₢/kg, docs/09 §5).
 - **Depo** — sığmayan kargo dokta bekler ve o **liman kilitlenir**; arkadaki
   siparişler de inemez. Depo kapasitesi bir sayı değil, zamanlama problemidir.

@@ -127,3 +127,16 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
 - Anten modülü (prototipte vardı, simülasyonda yok).
 - Kayıt/yükleme (docs/04 §2.2) ve "çevrimdışı ilerleme yok" kuralının kayıtla birlikte
   uygulanması.
+
+
+## Arayüz ölçeği (2026-12-10)
+
+Yazılar mobilde çok küçüktü (1080 mantıksal genişlikte 30 px ≈ 390 px'lik telefonda
+11 px). Kök pencerenin `content_scale_factor`'ı tüm 2B arayüzü (yazı, düğme, panel)
+birlikte büyütür; 3B görünüm etkilenmez. Ana menüde "Yazı boyutu" A−/A+ ile
+%100–%250; cihazda `user://ayarlar.cfg`'de saklanır (kayda/tekrara girmez).
+Varsayılan 2×, ama mantıksal genişlik 600'ün altına inmesin diye dar telefonda
+1,75×. Dar ekranda (mantıksal < 760) alt çubuk 2×2 düğmeye, inşaat listesinin sıra
+düğmeleri metnin altına iner; sabit genişlikli paneller ekrana sığacak kadar daralır.
+Bilgi kutusunun en altında "N modül durdu" için hep yer tutan bir satır vardır
+(gelip gidince üstteki yazılar kaymaz; ipucunda hangileri ve neden).

@@ -105,6 +105,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 			p.energy_per_cycle = int(p_doc.get("energy_per_cycle", 0))
 			p.heat_per_tick = int(p_doc.get("heat_per_tick", 0))
 			p.credits_per_cycle = int(p_doc.get("credits_per_cycle", 0))
+			p.reserve_permille = int(p_doc.get("reserve_permille", 0))
 			p.refines = String(p_doc.get("refines", ""))
 			m.process = p
 		if m.id == "":
