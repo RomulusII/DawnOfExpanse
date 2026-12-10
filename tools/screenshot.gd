@@ -112,18 +112,13 @@ func _process(_delta: float) -> bool:
 		var n := 2 if dock_shot == "kenetli" else 1
 		for _i in n:
 			main.sim.apply_action({ "type": "order", "supplier": "earth", "items": { "water": 100000 } })
-		main._ship_watch_ready = dock_shot == "yaklas"
-		main.sim.run_ticks(main.content.get_supplier("earth").transit_ticks + 2)
-	if frame == 20 and dock_shot == "yaklas":
-		# Oyun duraklatilmis; animasyonu elle son yaklasmanin ortasina sar.
-		var tr: ShipTraffic = main.view._traffic
-		tr.time_scale = 1.0
-		for dt in [10.0, 2.5, 3.0]:
-			tr._process(dt)
-		tr.time_scale = 0.0
+		# Yanasma oyun saatine bagli: "yaklas" yanasmanin %85'inde durur.
+		var dock: int = main.content.scenario.dock_ticks
+		main.sim.run_ticks(main.content.get_supplier("earth").transit_ticks + 1
+			+ (dock * 85 / 100 if dock_shot == "yaklas" else dock + 1))
 	if frame == 5 and lock:
 		main.sim.apply_action({ "type": "order", "supplier": "earth", "items": { "water": 100000 } })
-		main.sim.run_ticks(main.content.get_supplier("earth").transit_ticks + 2)
+		main.sim.run_ticks(main.content.get_supplier("earth").transit_ticks + main.content.scenario.dock_ticks + 2)
 	if frame == 5 and map:
 		main.sim.tick = main.content.get_supplier("moon").opens_tick
 		main._open_map()

@@ -1253,6 +1253,7 @@ func _sync_view(force := false) -> void:
 		view.set_valid_cells(_valid_cells() if design else [])
 	view.set_sunlit(st().sunlit)
 	view.set_ground_track(sim.tick + _tick_fraction())
+	view.set_ship_clock(sim.tick + _tick_fraction(), content.scenario.dock_ticks)
 	_sync_ships()
 
 
@@ -1267,14 +1268,13 @@ func _sync_ships() -> void:
 		var w: Dictionary = _ship_watch.get(o.id, {})
 		if w.is_empty():
 			w = { "kind": _ship_kind(o), "shown": false, "earth": o.supplier_id == "earth" }
-		if o.state == Sim.OrderState.BERTHED:
+		if o.state == Sim.OrderState.BERTHED or o.state == Sim.OrderState.DOCKING:
 			busy[o.berth_module] = int(busy.get(o.berth_module, 0)) + 1
 			if not w["shown"]:
+				# Yanasma oyun saatine bagli: kayittan acilista da gemi yolun
+				# kaldigi yerinden (ya da kenetli) baslar.
 				w["shown"] = true
-				if _ship_watch_ready:
-					view.ship_arrive(o.berth_module, w["kind"], w["earth"])
-				else:
-					view.ship_docked(o.berth_module, w["kind"], w["earth"])
+				view.ship_arrive(o.berth_module, w["kind"], w["earth"], float(o.dock_tick))
 		now[o.id] = w
 	if _ship_watch_ready:
 		for id in _ship_watch.keys():
@@ -1923,14 +1923,17 @@ func _refresh_supply() -> void:
 		_fuel_button.tooltip_text = "Elektrolize gerek kalmadan hazır yakıt. Kilogramı pahalı ve kargo hacmi üç kat — zincir kurmak uzun vadede ucuzdur."
 
 	var in_transit := 0
+	var docking := 0
 	var berthed := 0
 	for o in st().orders:
 		if o.state == Sim.OrderState.BERTHED:
 			berthed += 1
+		elif o.state == Sim.OrderState.DOCKING:
+			docking += 1
 		else:
 			in_transit += 1
-	var line := "sipariş: %d yolda · %d dokta  ·  iskele %d" % [
-		in_transit, berthed, st().berth_total()]
+	var line := "sipariş: %d yolda · %s%d dokta  ·  iskele %d" % [
+		in_transit, "" if docking == 0 else "%d yanaşıyor · " % docking, berthed, st().berth_total()]
 	if st().auto_water:
 		line += "  ·  oto su ✓"
 	if st().port_locked:

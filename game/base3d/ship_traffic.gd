@@ -45,6 +45,10 @@ class Ship extends RefCounted:
 	var dock := 0                     ## dok modul id'si
 	var xf := Transform3D.IDENTITY    ## agiz cercevesinin dunya donusumu
 	var docked := Vector3.ZERO        ## kenetli gemi merkezi, agiz cercevesinde
+	## Yanasmanin basladigi oyun ani (tick). >= 0 ise yaklasma, hizalama ve son
+	## yaklasma oyun saatine baglidir: kenetlenme ani kargonun aktarildigi
+	## tick'e denk gelir. < 0: eski gibi gercek zamanla oynar.
+	var start := -1.0
 	var phase: int = Phase.APPROACH
 	var t := 0.0                      ## fazin icindeki gecen sure
 	var side := 1.0                   ## yaklasma/ayrilma hangi yandan
@@ -52,12 +56,16 @@ class Ship extends RefCounted:
 
 
 ## Oyun hizina gore animasyon carpani. 0 = durur (oyun duraklatildi).
+## Yalnizca ayrilma ve oyun saatine bagli olmayan gemiler icin.
 var time_scale := 1.0
+## Oyun saati (tick + kesir) ve yanasma suresi (tick): yanasma bunlara gore.
+var sim_now := 0.0
+var dock_ticks := 40.0
 
 var _ports: Dictionary = {}           ## agiz anahtari -> { "xf": Transform3D, "face": float, "dock": id }
 var _busy: Dictionary = {}            ## dok id -> dokta bekleyen kargo sayisi
 var _active: Dictionary = {}          ## agiz anahtari -> Ship (gelen, kenetli, geri cekilen)
-var _queues: Dictionary = {}          ## agiz anahtari -> Array[String] (gemi turu)
+var _queues: Dictionary = {}          ## agiz anahtari -> Array[{ kind, start }]
 var _ships: Array[Ship] = []
 var _spawned := 0
 var _clock := 0.0
@@ -108,17 +116,19 @@ func set_busy(ids: Dictionary) -> void:
 ## Bir siparis indi: gemi gelip kenetlenir. dock 0 ise en bos agiz secilir.
 ## from_earth: Dunya'dan gelen gemi bossa alt agiza (Dunya'ya bakan nadir),
 ## disaridan (Ay, asteroit) gelen bossa ust agiza (zenit) yanasir.
-func arrive(dock: int, kind: String, from_earth := true) -> void:
+## start: yanasmanin basladigi oyun ani (tick); verilirse yaklasma oyun
+## saatine gore oynar ve gec gelen gemi yolun ortasindan baslar.
+func arrive(dock: int, kind: String, from_earth := true, start := -1.0) -> void:
 	var port := _pick_port(dock, 1 if from_earth else 0)
 	if port == 0:
 		return
 	if _active.has(port):
 		var q: Array = _queues.get(port, [])
 		if q.size() < MAX_QUEUE:
-			q.append(kind)
+			q.append({ "kind": kind, "start": start })
 		_queues[port] = q
 		return
-	_spawn(port, kind, Phase.APPROACH)
+	_spawn(port, kind, Phase.APPROACH, start)
 
 
 ## Yukleme/acilis: zaten kenetli kargo icin gemiyi animasyonsuz yerine koyar.
@@ -177,8 +187,9 @@ func _must_stay(s: Ship) -> bool:
 	return docked.find(s.port) < n
 
 
-func _spawn(port: int, kind: String, phase: int) -> void:
+func _spawn(port: int, kind: String, phase: int, start := -1.0) -> void:
 	var s := Ship.new()
+	s.start = start
 	s.port = port
 	s.dock = int(_ports[port]["dock"])
 	s.xf = _ports[port]["xf"]
@@ -227,6 +238,7 @@ func _spawn(port: int, kind: String, phase: int) -> void:
 	add_child(s.node)
 	_ships.append(s)
 	_active[port] = s
+	_sync_phase(s)
 	_pose(s)
 
 
@@ -245,9 +257,9 @@ func _release(s: Ship) -> void:
 	s.port = 0
 	var q: Array = _queues.get(port, [])
 	if not q.is_empty() and _ports.has(port):
-		var kind: String = q.pop_front()
+		var next: Dictionary = q.pop_front()
 		_queues[port] = q
-		_spawn(port, kind, Phase.APPROACH)
+		_spawn(port, String(next["kind"]), Phase.APPROACH, float(next["start"]))
 
 
 func _process(delta: float) -> void:
@@ -256,6 +268,9 @@ func _process(delta: float) -> void:
 	var dt := delta * time_scale
 	_clock += dt
 	for s in _ships.duplicate():
+		if _sync_phase(s):
+			_pose(s)
+			continue
 		s.t += dt
 		match s.phase:
 			Phase.DOCKED:
@@ -276,6 +291,30 @@ func _next(s: Ship) -> void:
 	s.phase += 1
 	if s.phase == Phase.DEPART:
 		_release(s)
+
+
+## Yanasan gemi oyun saatine bagliysa fazini ve faz icindeki suresini oyun
+## saatinden hesaplar (yaklasma + hizalama + son yaklasma = dock_ticks).
+## Kenetlendigi an DOCKED'a gecer; oradan sonrasi gercek zamanla. Fazi saat
+## belirlediyse true.
+func _sync_phase(s: Ship) -> bool:
+	if s.start < 0.0 or s.phase >= Phase.DOCKED:
+		return false
+	var total: float = DURATION[Phase.APPROACH] + DURATION[Phase.ALIGN] + DURATION[Phase.FINAL]
+	var u := clampf((sim_now - s.start) / maxf(dock_ticks, 0.001), 0.0, 1.0)
+	if u >= 1.0:
+		s.phase = Phase.DOCKED
+		s.t = 0.0
+		return true
+	var e := u * total
+	for ph in [Phase.APPROACH, Phase.ALIGN, Phase.FINAL]:
+		var d: float = DURATION[ph]
+		if e < d or ph == Phase.FINAL:
+			s.phase = ph
+			s.t = minf(e, d)
+			break
+		e -= d
+	return true
 
 
 # ------------------------------------------------------------------ yol ---

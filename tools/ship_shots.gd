@@ -19,6 +19,10 @@ const STOPS := [
 ]
 var _stop := 0
 var _elapsed := 0.0
+## Yanasma oyun saatine bagli: kareler arasinda oyun saati de, yanasma
+## STOPS'taki 19 saniyeye yayilacak hizla ilerletilir.
+var _dock_start := 0.0
+const APPROACH_SECONDS := 19.0
 
 
 func _initialize() -> void:
@@ -54,8 +58,11 @@ func _process(_delta: float) -> bool:
 		print("gemi sayisi: %d, dok: %s, kuyruk: %s, dolu: %s" % [t.ship_count(), str(t._ports.keys()), str(t._queues), str(t._busy)])
 		for o in main.sim.orders:
 			print("  siparis %d durum %d kalan %d %s" % [o.id, o.state, o.remaining(), str(o.items)])
-		var port: Transform3D = t._ports.values()[0]
-		main.view.target = port.origin + port.basis * Vector3(0, 0, -25 if not far else -120)
+		var port: Transform3D = t._ports.values()[0]["xf"]
+		for o in main.sim.orders:
+			_dock_start = float(o.dock_tick)
+		# Agiz cercevesinin -Z'si agzin disari baktigi yon (ust ya da alt).
+		main.view.target = port.origin + port.basis * Vector3(0, 0, -8 if not far else -60)
 		main.view.dist = 70.0 if not far else 420.0
 		main.view.yaw = 0.9
 		main.view._update_camera()
@@ -68,10 +75,12 @@ func _process(_delta: float) -> bool:
 		var goal: float = STOPS[_stop][0]
 		while _elapsed < goal:
 			var dt := minf(0.05, goal - _elapsed)
+			_elapsed += dt
+			_set_clock(_dock_start + minf(_elapsed, APPROACH_SECONDS + 1.0)
+				* main.content.scenario.dock_ticks / APPROACH_SECONDS)
 			t.time_scale = 1.0
 			t._process(dt)
 			t.time_scale = 0.0
-			_elapsed += dt
 		return false
 	if frame % 4 == 2 and _stop < STOPS.size() and _elapsed >= STOPS[_stop][0]:
 		var img := root.get_texture().get_image()
@@ -85,3 +94,12 @@ func _process(_delta: float) -> bool:
 		quit(0)
 		return true
 	return false
+
+
+## Duraklatilmis oyunun saatini verilen ana getirir: tam tick'lere kadar sim
+## ilerler, kesir main'in duraklatma kesrine yazilir.
+func _set_clock(at: float) -> void:
+	while main.sim.tick < int(floor(at)):
+		main.sim.step()
+	main._held_fraction = at - floor(at)
+	main.view.set_ship_clock(at, main.content.scenario.dock_ticks)

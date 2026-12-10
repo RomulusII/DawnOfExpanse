@@ -155,7 +155,14 @@ ve speedrun oyununda tam istenmeyen şey odur.
 ### Sipariş → transit → dok
 
 Dünya'dan **hammadde ısmarlanamaz** — yalnızca su ve yapı taşları satılır. Sipariş
-kredi harcar, transit süresi sonunda doka iner, oradan ortak stoğa boşalır.
+kredi harcar, transit süresi sonunda doka varır, oradan ortak stoğa boşalır.
+
+**Yanaşma (2026-12-10):** Gemi doka varınca iskeleyi tutar ve **yanaşır**
+(`dock_ticks`, 40 tick = 40 oyun dakikası; sipariş durumu `DOCKING`). Kargo ancak
+kenetlenme bitince aktarılır. Yanaşma animasyonu (yaklaşma, hizalama, son
+yaklaşma) gerçek zamana değil oyun saatine bağlıdır; kenetlenme anı her oyun
+hızında kargonun aktarıldığı tick'e denk gelir. Ayrılma kendi saatiyle oynar.
+Alt panel "n yanaşıyor" gösterir.
 
 Üç tavan birden vardır:
 

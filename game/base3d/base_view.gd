@@ -328,8 +328,15 @@ func show_layout(entries: Array) -> void:
 ## Siparis indi: gemi gelir, kenetlenir, bekler, gider. berth = dok modul id'si
 ## (0 = bilinmiyor, en bos agiz); dokun bos agzi (ust, sonra alt) secilir.
 ## kind: "cargo" ya da "tanker".
-func ship_arrive(berth: int, kind: String, from_earth := true) -> void:
-	_traffic.arrive(berth, kind, from_earth)
+func ship_arrive(berth: int, kind: String, from_earth := true, start := -1.0) -> void:
+	_traffic.arrive(berth, kind, from_earth, start)
+
+
+## Oyun saati (tick + kesir) ve yanasma suresi: yanasma animasyonu bunlara
+## baglidir, kargo kenetlenme aninda aktarilir.
+func set_ship_clock(now: float, dock_ticks: int) -> void:
+	_traffic.sim_now = now
+	_traffic.dock_ticks = float(dock_ticks)
 
 
 ## Acilista / yuklemede zaten dokta olan kargo: gemi kenetli durur.

@@ -375,6 +375,8 @@ class Scenario extends RefCounted:
 	var reference_mass: int = 0
 	var start_store: Dictionary = {} ## kaynak_id -> baslangic miktari
 	## Isgucu (docs/12): hizlar is/tick.
+	## Kargo gemisinin iskeleye yanasma suresi (tick): kargo ancak sonra aktarilir.
+	var dock_ticks: int = 40
 	var robot_rate: int = 10          ## robot basina, basit iste
 	var robot_complex_rate: int = 2   ## robot basina, karmasik iste
 	var crew_rate: int = 30           ## kisi basina, her iste

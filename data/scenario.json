@@ -20,6 +20,8 @@
   "station_name": "Şafak İstasyonu",
   "seed": 20260823,
   "start_credits": 195000,
+  "_dock_ticks": "Kargo gemisinin iskeleye yanasma suresi (tick = oyun dakikasi). Kargo kenetlenme bitince aktarilir; animasyon da bu sureye gore oynar.",
+  "dock_ticks": 40,
   "workforce": {
     "_aciklama": [
       "Isgucu (docs/12). Hizlar is/tick: robot basit iste robot_rate, karmasik",

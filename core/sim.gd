@@ -19,7 +19,10 @@ extends RefCounted
 enum ModuleState { PLANNED, AWAITING, BUILDING, IDLE, RUNNING, STALLED }
 
 ## Siparisin yolculugu: yolda -> dok bekliyor -> dokta bosaltiliyor.
-enum OrderState { TRANSIT, WAITING_BERTH, BERTHED }
+## DOCKING: gemi iskeleyi tuttu, yanasiyor; kargo kenetlenme bitince
+## (dock_ticks sonra) BERTHED'da aktarilir. Kayittaki sayilar degismesin
+## diye sona eklendi.
+enum OrderState { TRANSIT, WAITING_BERTH, BERTHED, DOCKING }
 
 ## Bir modulun NEDEN durdugu. Sadece "DURDU" demek yetmez: istasyonun toplam
 ## isi/guc gostergesi saglikli gorunurken bir surec yine de durabilir, cunku
@@ -78,6 +81,7 @@ class Order extends RefCounted:
 	var arrive_tick: int = 0
 	var state: int = OrderState.TRANSIT
 	var berth_module: int = 0        ## hangi dokta bagli
+	var dock_tick: int = 0           ## yanasmaya basladigi tick (DOCKING)
 
 	func remaining() -> int:
 		var total := 0
@@ -2372,9 +2376,15 @@ func _step_logistics() -> void:
 			var berth := _find_free_berth(occupied)
 			if berth == 0:
 				continue
-			o.state = OrderState.BERTHED
+			o.state = OrderState.DOCKING
 			o.berth_module = berth
+			o.dock_tick = tick
 			occupied[berth] = int(occupied.get(berth, 0)) + 1
+		# Yanasma: gemi kenetlenene kadar kargo aktarilmaz (animasyonla esit).
+		if o.state == OrderState.DOCKING:
+			if tick < o.dock_tick + content.scenario.dock_ticks:
+				continue
+			o.state = OrderState.BERTHED
 		# Bosaltma: sigan kadari aktarilir, gerisi dokta bekler.
 		var keys: Array = o.items.keys()
 		keys.sort()
@@ -2481,7 +2491,7 @@ func _release_berth(m: StationModule) -> void:
 func _occupied_berths() -> Dictionary:
 	var occupied := {}
 	for o in orders:
-		if o.state == OrderState.BERTHED:
+		if o.state == OrderState.BERTHED or o.state == OrderState.DOCKING:
 			occupied[o.berth_module] = int(occupied.get(o.berth_module, 0)) + 1
 	for m in modules:
 		if m.berth_id != 0:
@@ -2971,6 +2981,7 @@ func to_dict() -> Dictionary:
 			"arrive_tick": o.arrive_tick,
 			"state": o.state,
 			"berth_module": o.berth_module,
+			"dock_tick": o.dock_tick,
 		})
 	var outs: Array = []
 	for o in outposts:
@@ -3122,6 +3133,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			o.arrive_tick = int(e.get("arrive_tick", 0))
 			o.state = int(e.get("state", OrderState.TRANSIT))
 			o.berth_module = int(e.get("berth_module", 0))
+			o.dock_tick = int(e.get("dock_tick", 0))
 			s.orders.append(o)
 	s._next_order_id = int(d.get("_next_order_id", s._next_order_id))
 	s.port_locked = bool(d.get("port_locked", s.port_locked))

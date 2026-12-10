@@ -119,7 +119,7 @@ func _check_return() -> void:
 	_check(not main._return_button.visible, "liman acikken iade dugmesi gorunuyor")
 	_check(main.sim.apply_action({ "type": "order", "supplier": "earth",
 		"items": { "water": 100000 } }), "kilit denemesi icin siparis verilemedi")
-	for _i in main.content.get_supplier("earth").transit_ticks + 2:
+	for _i in main.content.get_supplier("earth").transit_ticks + main.content.scenario.dock_ticks + 2:
 		main.sim.step()
 	main._refresh()
 	_check(main.sim.port_locked and main._return_button.visible, "kilitli limanda iade dugmesi yok")
@@ -517,7 +517,7 @@ func _drive() -> void:
 	main._do({ "type": "order", "supplier": "earth", "items": { "struct": 10 } })
 	_check(sim.credits < credits_before, "siparis kredi harcamadi")
 	var arrived_struct: int = sim.amount_of("struct")
-	for _i in main.content.get_supplier("earth").transit_ticks + 2:
+	for _i in main.content.get_supplier("earth").transit_ticks + main.content.scenario.dock_ticks + 2:
 		sim.step()
 	_check(sim.amount_of("struct") > arrived_struct, "siparis transit sonunda inmedi")
 

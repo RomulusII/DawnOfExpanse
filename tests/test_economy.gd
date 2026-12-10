@@ -108,16 +108,24 @@ func _test_order_ceilings() -> void:
 		"items": { "struct": 10 } }), "butceyi asan siparis kabul edildi")
 	sim.credits = credits
 
-	# Gecerli siparis kredi harcar ve TAM transit suresi sonunda iner.
+	# Gecerli siparis kredi harcar; transit sonunda doka varir, iskeleyi tutar
+	# ve kargo ancak kenetlenme (dock_ticks) bitince aktarilir.
 	sim.store["struct"] = 0
 	check(sim.apply_action({ "type": "order", "supplier": "earth",
 		"items": { "struct": 10 } }), "gecerli siparis reddedildi")
 	lte(sim.credits, credits - 1, "siparis kredi harcamadi")
-	for _i in s.transit_ticks - 1:
+	var o: Sim.Order = sim.orders[sim.orders.size() - 1]
+	for _i in s.transit_ticks:
 		sim.step()
-	eq(sim.amount_of("struct"), 0, "siparis transit suresi dolmadan indi")
+	eq(o.state, Sim.OrderState.DOCKING, "transit sonunda gemi yanasmaya baslamadi")
+	eq(int(sim._occupied_berths().get(o.berth_module, 0)), 1, "yanasan gemi iskeleyi tutmuyor")
+	var dock := db.scenario.dock_ticks
+	gte(dock, 1, "yanasma suresi yok")
+	for _i in dock - 1:
+		sim.step()
+	eq(sim.amount_of("struct"), 0, "kargo kenetlenme bitmeden aktarildi")
 	sim.step()
-	gte(sim.amount_of("struct"), 10, "siparis transit sonunda inmedi")
+	gte(sim.amount_of("struct"), 10, "kargo kenetlenme bitince aktarilmadi")
 	stage_done("siparis_tavanlari")
 
 
@@ -133,7 +141,7 @@ func _test_port_locks_when_full() -> void:
 	eq(sim.amount_of("water"), sim.capacity_of("water"), "baslangicta su tanki dolu degil")
 	check(sim.apply_action({ "type": "order", "supplier": "earth",
 		"items": { "water": 100000 } }), "su siparisi verilemedi")
-	for _i in s.transit_ticks + 2:
+	for _i in s.transit_ticks + db.scenario.dock_ticks + 2:
 		sim.step()
 	check(sim.port_locked, "bosaltilamayan kargo limani kilitlemedi")
 
@@ -154,7 +162,7 @@ func _test_port_locks_when_full() -> void:
 	check(sim2.apply_action({ "type": "order", "supplier": "earth",
 		"items": { "water": 100000 } }), "ikinci su siparisi verilemedi")
 	check(sim2.apply_action({ "type": "purge", "module": 1 }), "kontrol modulu bosaltilamadi")
-	for _i in s.transit_ticks + 2:
+	for _i in s.transit_ticks + db.scenario.dock_ticks + 2:
 		sim2.step()
 	var left: int = int(sim2.stuck_order().items["water"])
 	eq(left, 100000 - sim2.capacity_of("water"), "bos tanka sigan kadar inmedi")
@@ -179,7 +187,7 @@ func _test_two_port_dock() -> void:
 	for _i in 3:
 		check(sim.apply_action({ "type": "order", "supplier": "earth", "items": { "water": 100000 } }),
 			"su siparisi verilemedi")
-	for _i in s.transit_ticks + 2:
+	for _i in s.transit_ticks + db.scenario.dock_ticks + 2:
 		sim.step()
 	var berthed := 0
 	var waiting := 0
