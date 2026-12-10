@@ -439,7 +439,7 @@
       "heat_reject": 1500,
       "berths": 1,
       "drag_area": 0,
-      "storage": { "water": 30000, "carbon": 30000, "regolith": 60000, "feni": 30000, "propellant": 30000, "methalox": 30000, "struct": 60, "mech": 30, "elec": 30 }
+      "storage": { "water": 30000, "carbon": 30000, "regolith": 60000, "feni": 30000, "pgm": 5000, "ree": 10000, "propellant": 30000, "methalox": 30000, "struct": 60, "mech": 30, "elec": 30 }
     },
     {
       "id": "regolith_digger",
@@ -660,7 +660,7 @@
       "maint_work": 300,
       "mass": 3000000,
       "drag_area": 2,
-      "storage": { "feni": 200000, "metal": 200000 },
+      "storage": { "feni": 200000, "metal": 200000, "pgm": 20000, "ree": 40000 },
       "cost": { "struct": 6, "mech": 1 }
     },
     {
@@ -715,6 +715,118 @@
         "cycle_ticks": 40,
         "energy_per_cycle": 14000,
         "heat_per_tick": 300
+      }
+    },
+    {
+      "id": "pgm_refinery",
+      "requires_research": "kim_pgm",
+      "requires_anywhere": "carbonyl_refinery",
+      "class": "agir",
+      "display_name": "PGM Ayrıştırıcı",
+      "short_name": "PGM",
+      "category": "refining",
+      "description": "Regolitteki metal taneyi karbonille uçurur; geride kalan platin grubu artığını süzer. M-tipi adayın regolitinde binde birkaç PGM vardır.",
+      "build_work": 12000,
+      "work_tier": "karmasik",
+      "maint_interval": 10080,
+      "maint_work": 4800,
+      "mass": 8000000,
+      "power_use": 60,
+      "heat_out": 60,
+      "drag_area": 2,
+      "storage": { "pgm": 5000 },
+      "cost": { "struct": 10, "mech": 8, "elec": 6 },
+      "process": {
+        "inputs": { "regolith": 20000, "carbon": 200 },
+        "outputs": {},
+        "refines": "regolith",
+        "grade_outputs": ["pgm"],
+        "cycle_ticks": 20,
+        "energy_per_cycle": 18000,
+        "heat_per_tick": 500
+      }
+    },
+    {
+      "id": "ree_refinery",
+      "requires_research": "kim_ree",
+      "requires_anywhere": "mag_separator",
+      "class": "agir",
+      "display_name": "Nadir Toprak Ayrıştırıcı",
+      "short_name": "Nadir Toprak",
+      "category": "refining",
+      "description": "Metali alınmış regolitin silikat kısmını derin ötektik çözücüyle (DES) ve mikroplarla süzer; nadir toprak oksitleri çöker.",
+      "build_work": 12000,
+      "work_tier": "karmasik",
+      "maint_interval": 10080,
+      "maint_work": 4800,
+      "mass": 8000000,
+      "power_use": 50,
+      "heat_out": 50,
+      "drag_area": 2,
+      "storage": { "ree": 10000 },
+      "cost": { "struct": 10, "mech": 6, "elec": 6 },
+      "process": {
+        "inputs": { "regolith": 20000, "water": 500 },
+        "outputs": {},
+        "refines": "regolith",
+        "grade_outputs": ["ree"],
+        "cycle_ticks": 20,
+        "energy_per_cycle": 14000,
+        "heat_per_tick": 400
+      }
+    },
+    {
+      "id": "electronics_fab",
+      "requires_research": "enj_circuits",
+      "requires_anywhere": "pgm_refinery",
+      "class": "basincli",
+      "display_name": "Elektronik Fabrikası",
+      "short_name": "Elektronik",
+      "category": "manufacture",
+      "description": "Temiz odada devre kartı, güç yarı iletkeni ve sensör: elektroniği yerinde üretir. Metal, PGM (kontak ve katalizör) ve nadir toprak (mıknatıs, fosfor) ister.",
+      "build_work": 16000,
+      "work_tier": "karmasik",
+      "maint_interval": 10080,
+      "maint_work": 6000,
+      "mass": 10000000,
+      "power_use": 80,
+      "heat_out": 80,
+      "drag_area": 2,
+      "storage": { "metal": 10000, "pgm": 1000, "ree": 2000 },
+      "cost": { "struct": 10, "mech": 8, "elec": 10 },
+      "process": {
+        "inputs": { "metal": 1000, "pgm": 20, "ree": 100 },
+        "outputs": { "elec": 1 },
+        "cycle_ticks": 60,
+        "energy_per_cycle": 30000,
+        "heat_per_tick": 400
+      }
+    },
+    {
+      "id": "pgm_export",
+      "requires_anywhere": "pgm_refinery",
+      "class": "kucuk",
+      "display_name": "PGM Satış Modülü",
+      "short_name": "PGM Satış",
+      "category": "trade",
+      "sites": ["leo"],
+      "description": "Platin grubu metalleri Dünya pazarına satar; yalnızca Şafak'ta kurulur (PGM tankerle gelir). Az ama çok değerlidir.",
+      "build_work": 1200,
+      "maint_interval": 14400,
+      "maint_work": 300,
+      "mass": 1000000,
+      "power_use": 20,
+      "heat_out": 10,
+      "drag_area": 1,
+      "storage": { "pgm": 2000 },
+      "cost": { "struct": 3, "mech": 2, "elec": 2 },
+      "process": {
+        "inputs": { "pgm": 50 },
+        "outputs": {},
+        "cycle_ticks": 10,
+        "energy_per_cycle": 600,
+        "heat_per_tick": 20,
+        "credits_per_cycle": 1500
       }
     },
     {

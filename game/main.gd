@@ -96,6 +96,10 @@ const MODULE_SYMBOLS := {
 	"metal_silo": "▥",
 	"foundry": "▣",
 	"machine_shop": "⚒",
+	"pgm_refinery": "◇",
+	"ree_refinery": "◎",
+	"electronics_fab": "⌬",
+	"pgm_export": "◆",
 	"carbon_export": "◆",
 	"robot_station": "⚙",
 	"habitat": "⌂",
@@ -116,7 +120,7 @@ const CORE_KIT := { "struct": 30, "mech": 16, "elec": 8 }
 ## Tankerin "yapi tasi gotur" secenegi: her sefer en fazla bu kadar.
 const TANKER_DELIVER := { "struct": 30, "mech": 15, "elec": 10 }
 ## Tankerin getirebilecegi kaynaklar (sirali).
-const BRING_CHOICES := ["water", "carbon", "regolith", "feni", "metal"]
+const BRING_CHOICES := ["water", "carbon", "regolith", "feni", "metal", "pgm", "ree"]
 const MENU_WIDTH := 560
 
 var content: ContentDb
@@ -2574,6 +2578,10 @@ func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 	if t.kind == "M":
 		comp = "Regolit: Fe-Ni %s · su %s · karbon %s (gerisi cüruf)" % [_permille(t.metal_permille),
 			_permille(t.water_permille), _permille(t.carbon_permille)]
+		if sim.research_level("kes_spec_pgm") > 0:
+			comp += "\nİz: PGM ‰%d · nadir toprak ‰%d" % [t.pgm_permille, t.ree_permille]
+		else:
+			comp += "\nPGM ve nadir toprak izi için Spektroskopi III gerekir."
 	elif sim.research_level("kes_spec_water") > 0:
 		comp = "Regolit: su %s · karbon %s (gerisi cüruf)" % [_permille(t.water_permille), _permille(t.carbon_permille)]
 	var lines: Array[String] = [
@@ -2681,6 +2689,8 @@ func _map_ship(ship_id: int, acts: Array) -> void:
 			for rid in BRING_CHOICES:
 				if (rid == "feni" or rid == "metal") and sim.research_level("mad_magsep") < 1:
 					continue    # Fe-Ni zinciri acilmadan gosterme
+				if (rid == "pgm" or rid == "ree") and sim.research_level("kes_spec_pgm") < 1:
+					continue
 				acts.append({ "text": "Getir: %s" % _res_name(rid), "call": _toggle_bring.bind(sh.id, rid),
 					"toggled": sh.bring.has(rid) })
 			acts.append({ "text": "Götür: yapı taşı", "call": _toggle_deliver.bind(sh.id),

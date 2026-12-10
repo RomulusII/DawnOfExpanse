@@ -346,6 +346,19 @@ Saf Metal" seçeneklerini manyetik ayırma araştırılınca gösterir. Rafineri
 metal tenörünü görmez; ayırıcı su ve karbonu görmez (ikisi aynı regoliti ayrı
 ayrı işler, kalan cüruftur).
 
-**C aşaması.** Spektroskopi III; PGM ayrıştırma (karbonil yan ürünü) ve nadir
-toprak ayrıştırma (çözücü ya da mikrop); devre ve yarı iletken üretimi
-(Elektronik Fabrikası → elektronik); PGM satışı.
+**C aşaması (yapıldı).** M-tipi adaylar binde 1–4 PGM ve 3–10 nadir toprak izi
+taşır (oyun için abartılı; ayrı RNG akışı, `nea.pgm_permille` / `ree_permille`).
+Regolit iki tenör daha taşır (`grade_pgm`, `grade_ree`; gemi kargosunda da).
+Spektroskopi III olmadan haritada yalnızca "Spektroskopi III gerekir" yazar.
+
+| Düğüm | Kad. | Yer | İster | Açtığı modül (ayrıca kilometre taşı) |
+|---|---|---|---|---|
+| `kes_spec_pgm` Spektroskopi III | III | Y gözlemevi | Spektroskopi II | haritada PGM/nadir toprak izi |
+| `kim_pgm` PGM ayrıştırma | III | Y proses lab. | Spek. III + Karbonil | PGM Ayrıştırıcı (karbonil kurulmuşsa): 20 kg regolit + 0,2 kg karbon → PGM; PGM Satış Modülü (ayrıştırıcı kurulmuşsa, Şafak'ta): 50 g → 1500 ₢ |
+| `kim_ree` Nadir toprak ayrıştırma | III | Y proses lab. | Spek. III + Manyetik ayırma | Nadir Toprak Ayrıştırıcı (ayırıcı kurulmuşsa): 20 kg regolit + 0,5 kg su → nadir toprak |
+| `enj_circuits` Devre ve yarı iletken üretimi | IV | Y güç lab. | PGM + nadir toprak ayrıştırma | Elektronik Fabrikası (PGM ayrıştırıcı kurulmuşsa): 1 kg metal + 20 g PGM + 100 g nadir toprak → 1 elektronik / 60 dk |
+
+Metal Silosu ve Madencilik Çekirdeği PGM ve nadir toprak da depolar. Tanker
+"Getir: PGM / Nadir Toprak" seçeneklerini Spektroskopi III ile gösterir.
+Böylece üç yapı taşının üçü de yerinde üretilebilir: yapı elemanı (kompozit
+ya da döküm), mekanizma (makine atölyesi), elektronik (fabrika).

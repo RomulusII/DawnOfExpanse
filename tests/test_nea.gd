@@ -7,7 +7,7 @@ const LIMIT := 40000
 
 
 func expected_stages() -> Array[String]:
-	return ["adaylar", "feni", "yer_kurallari", "gemi_insasi", "cekirdek", "asteroit_uretim",
+	return ["adaylar", "feni", "pgm", "yer_kurallari", "gemi_insasi", "cekirdek", "asteroit_uretim",
 		"b5_kilidi", "tanker", "kayit", "kurallar"]
 
 
@@ -108,6 +108,54 @@ func _test_feni(db: ContentDb) -> void:
 	sim._mix_grade(20000, 0, 0, 0)
 	eq(sim.grade_metal, 200, "metal tenoru karismadi")
 	stage_done("feni")
+	_test_pgm(db)
+
+
+## C asamasi (docs/14): Spektroskopi III; PGM ve nadir toprak ayrisitirma;
+## elektronik fabrikasi; PGM satisi.
+func _test_pgm(db: ContentDb) -> void:
+	for t in db.nea_targets():
+		var a: ContentDb.NeaTarget = t
+		if a.kind == "M":
+			gte(a.pgm_permille, db.nea.pgm_permille[0], "PGM orani araligin altinda")
+			lte(a.pgm_permille, db.nea.pgm_permille[1], "PGM orani araligin ustunde")
+			gte(a.ree_permille, db.nea.ree_permille[0], "nadir toprak araligin altinda")
+		else:
+			check(a.pgm_permille == 0 and a.ree_permille == 0, "C-tipi adayda PGM/nadir toprak var")
+	var sim := Sim.new(db)
+	sim.research["kes_spec_water"] = 1
+	sim.research["kes_spec_feni"] = 1
+	eq(sim.research_blocker("kim_pgm"), "prereq", "Spektroskopi III'suz PGM ayristirma acildi")
+	sim.research["kes_spec_pgm"] = 1
+	sim.research["mad_magsep"] = 1
+	sim.research["kim_mond"] = 1
+	eq(sim.research_blocker("enj_circuits"), "prereq", "ayristirmasiz devre uretimi acildi")
+	sim.research["kim_pgm"] = 1
+	sim.research["kim_ree"] = 1
+	sim.ever_built["regolith_digger"] = true
+	sim.ever_built["mag_separator"] = true
+	check(sim.module_unlocked("ree_refinery"), "nadir toprak ayristirici acilmadi")
+	check(not sim.module_unlocked("pgm_refinery"), "karbonilsiz PGM ayristirici acildi")
+	sim.ever_built["carbonyl_refinery"] = true
+	check(sim.module_unlocked("pgm_refinery"), "PGM ayristirici acilmadi")
+	check(not sim.module_unlocked("pgm_export"), "PGM ayristiricisiz satis acildi")
+	sim.ever_built["pgm_refinery"] = true
+	check(sim.module_unlocked("pgm_export"), "PGM satisi acilmadi")
+	check(not sim.module_unlocked("electronics_fab"), "devre uretimsiz fabrika acildi")
+	sim.research["enj_circuits"] = 1
+	check(sim.module_unlocked("electronics_fab"), "elektronik fabrikasi acilmadi")
+
+	# Tenor: PGM ve nadir toprak regolitle karisir, ayristiricilar ayirir.
+	sim.store["regolith"] = 0
+	sim._mix_grade(20000, 10, 10, 400, 3, 8)
+	eq([sim.grade_pgm, sim.grade_ree], [3, 8], "PGM/nadir toprak tenoru karismadi")
+	eq(sim._outputs_of(db.get_module("pgm_refinery").process, "pgm_refinery"), { "pgm": 60 },
+		"PGM ayristirici tenoru ayirmadi")
+	eq(sim._outputs_of(db.get_module("ree_refinery").process, "ree_refinery"), { "ree": 160 },
+		"nadir toprak ayristirici tenoru ayirmadi")
+	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(loaded != null and loaded.grade_pgm == 3 and loaded.grade_ree == 8, "tenor kayittan donmedi")
+	stage_done("pgm")
 
 
 ## Kosul saglanana dek (en cok LIMIT tick) ilerletir: kurulum is ister.

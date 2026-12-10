@@ -242,6 +242,9 @@ class NeaConfig extends RefCounted:
 	var m_water_permille: Array[int] = [0, 0]
 	var m_carbon_permille: Array[int] = [0, 0]
 	var metal_permille: Array[int] = [0, 0]
+	## M-tipinde PGM ve nadir toprak izi (binde); Spektroskopi III ile gorunur.
+	var pgm_permille: Array[int] = [0, 0]
+	var ree_permille: Array[int] = [0, 0]
 	var green_div: int = 5
 	var fast_dv_extra: int = 0
 	var home_name: String = ""
@@ -257,6 +260,8 @@ class NeaTarget extends RefCounted:
 	var water_permille: int = 0
 	var carbon_permille: int = 0
 	var metal_permille: int = 0    ## Fe-Ni tanesi (M-tipi)
+	var pgm_permille: int = 0      ## platin grubu (M-tipi)
+	var ree_permille: int = 0      ## nadir toprak (M-tipi)
 	var dv_min: int = 0
 	var dv_span: int = 0
 	var period: int = 1
@@ -372,7 +377,7 @@ const EFFECT_KINDS: Array[String] = ["solar", "battery", "radiator", "energy", "
 	"refine_water", "robot_rate", "robot_complex_rate", "build_work", "maint_interval",
 	"crew_supply", "crew_wage", "ship_crew_wage", "ship_fuel", "nea_targets", "nea_m_targets"]
 ## Regolit tenorunden ayrilabilen kaynaklar (Sim.grade_*).
-const GRADE_RESOURCES: Array[String] = ["water", "carbon", "feni"]
+const GRADE_RESOURCES: Array[String] = ["water", "carbon", "feni", "pgm", "ree"]
 
 ## Dunya'dan kredi ile alinan izin (docs/13): bir kez alinir, kalicidir.
 class LicenseDef extends RefCounted:
@@ -580,6 +585,12 @@ func nea_targets() -> Array:
 		t.green_div = nea.green_div
 		t.fast_dv_extra = nea.fast_dv_extra
 		_nea_targets.append(t)
+	# PGM ve nadir toprak ayri akistan: B asamasinin degerleri degismez.
+	var rrng := DetRng.new(scenario.seed_value * 31 + 17)
+	for t in _nea_targets:
+		if (t as NeaTarget).kind == "M":
+			t.pgm_permille = rrng.next_range(nea.pgm_permille[0], nea.pgm_permille[1])
+			t.ree_permille = rrng.next_range(nea.ree_permille[0], nea.ree_permille[1])
 	return _nea_targets
 
 
@@ -796,7 +807,8 @@ func validate() -> Array[String]:
 			errors.append("senaryo nea: periyot en az 60 tick olmali")
 		if nea.water_permille[1] + nea.carbon_permille[1] > 1000:
 			errors.append("senaryo nea: su + karbon binde 1000'i asamaz")
-		if nea.m_water_permille[1] + nea.m_carbon_permille[1] + nea.metal_permille[1] > 1000:
+		if nea.m_water_permille[1] + nea.m_carbon_permille[1] + nea.metal_permille[1] \
+				+ nea.pgm_permille[1] + nea.ree_permille[1] > 1000:
 			errors.append("senaryo nea: M-tipi su + karbon + metal binde 1000'i asamaz")
 	if supplier_order.is_empty():
 		errors.append("en az bir tedarikci gerekir")

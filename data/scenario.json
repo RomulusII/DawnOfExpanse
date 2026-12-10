@@ -99,6 +99,9 @@
     "m_water_permille": [0, 30],
     "m_carbon_permille": [5, 30],
     "metal_permille": [250, 450],
+    "_pgm_permille": "M-tipinde PGM ve nadir toprak izi (oyun icin abartili); Spektroskopi III ile gorunur",
+    "pgm_permille": [1, 4],
+    "ree_permille": [3, 10],
     "green_div": 5,
     "fast_dv_extra": 2000,
     "home_name": "Şafak"

@@ -139,6 +139,7 @@ func _process(_delta: float) -> bool:
 		elif OS.get_cmdline_user_args().has("feni"):
 			# Spektroskopi II: M-tipi adaylar haritada; ilkini sec.
 			main.sim.research["kes_spec_feni"] = 1
+			main.sim.research["kes_spec_pgm"] = 1
 			main.sim._rebuild_effects()
 			main._open_map()
 			main._on_map_node(main.content.nea_targets()[main.content.c_target_total()].id)

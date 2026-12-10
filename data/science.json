@@ -151,6 +151,30 @@
       "description": "Robotlu talaşlı işleme ve montaj: Makine Atölyesi mekanizma üretir."
     },
     {
+      "id": "kes_spec_pgm", "name": "Spektroskopi III: PGM ve nadir toprak", "field": "kes", "kind": "K", "tier": 3,
+      "stages": [{ "place": "Y", "addon": "observatory" }],
+      "requires": [{ "node": "kes_spec_feni", "level": 1 }],
+      "description": "Uzun pozlamalı tayf ve nötron sayımı: M-tipi adayların PGM ve nadir toprak izi haritada görünür."
+    },
+    {
+      "id": "kim_pgm", "name": "PGM ayrıştırma", "field": "kim", "kind": "K", "tier": 3,
+      "stages": [{ "place": "Y", "addon": "lab_process" }],
+      "requires": [{ "node": "kes_spec_pgm", "level": 1 }, { "node": "kim_mond", "level": 1 }],
+      "description": "Karbonil artığından platin grubu metallerin süzülmesi. PGM Ayrıştırıcı ve PGM Satış Modülü açılır."
+    },
+    {
+      "id": "kim_ree", "name": "Nadir toprak ayrıştırma", "field": "kim", "kind": "K", "tier": 3,
+      "stages": [{ "place": "Y", "addon": "lab_process" }],
+      "requires": [{ "node": "kes_spec_pgm", "level": 1 }, { "node": "mad_magsep", "level": 1 }],
+      "description": "Derin ötektik çözücü (DES) ve biyoliç: silikattan nadir toprak oksitleri. Nadir Toprak Ayrıştırıcı açılır."
+    },
+    {
+      "id": "enj_circuits", "name": "Devre ve yarı iletken üretimi", "field": "enj", "kind": "K", "tier": 4,
+      "stages": [{ "place": "Y", "addon": "lab_power" }],
+      "requires": [{ "node": "kim_pgm", "level": 1 }, { "node": "kim_ree", "level": 1 }],
+      "description": "Mikroyerçekiminde temiz oda, ince film ve güç yarı iletkeni. Elektronik Fabrikası elektronik üretir."
+    },
+    {
       "id": "itk_methane", "name": "Metan motorları", "field": "itk", "kind": "K", "tier": 2,
       "stages": [{ "place": "D" }],
       "requires": [{ "node": "mal_simulant", "level": 1 }],
