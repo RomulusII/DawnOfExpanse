@@ -209,7 +209,8 @@ func _test_two_port_dock() -> void:
 
 
 ## Otomatik su siparisi: su (stok + yoldaki) kapasitenin %20'sine inince
-## depoyu dolduracak kadar, en ucuz acik hattan, kredinin yettigi kadar.
+## depoyu dolduracak kadar, en ucuz acik hattan, kredinin yettigi kadar;
+## esik ustunde tam bir roket dolusu sigip kredi yetiyorsa da.
 func _test_auto_water() -> void:
 	var db := ContentLoader.new().load_all()
 	var sim := Sim.new(db)
@@ -260,6 +261,37 @@ func _test_auto_water() -> void:
 	# Ayar kayda girer.
 	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
 	check(loaded != null and loaded.auto_water, "otomatik su ayari kayitta kayboldu")
+	# Buyuk depo: tam bir roket dolusu sigar sigmaz ismarlanir, %20 beklenmez.
+	var big := Sim.new(db)
+	big.credits = 10000000
+	for i in 6:
+		_place_built(big, "truss")
+		check(_place_built(big, "tank_water") != null, "su tanki konamadi")
+	big.step()    # kapasite adimda yeniden hesaplanir
+	big.apply_action({ "type": "auto_water", "on": true })
+	var bcap := big.capacity_of("water")
+	var full := big.water_full_load("earth")
+	eq(full, earth.max_payload * 1000, "roket dolusu su")
+	big.store["water"] = bcap - full + 1
+	big.step()
+	eq(big.orders.size(), 0, "roket dolusu sigmadan ismarlandi")
+	big.store["water"] = bcap - full
+	big.step()
+	eq(big.orders.size(), 1, "roket dolusu sigdigi halde ismarlanmadi")
+	if big.orders.size() == 1:
+		eq(int(big.orders[0].items["water"]), full, "tam roket dolusu ismarlanmadi")
+	gte(big.store["water"] * 100, bcap * 21, "test esigin ustunde degil")
+	# Esik ustunde roket dolusuna kredi yetmiyorsa beklenir.
+	var thin := Sim.new(db)
+	for i in 6:
+		_place_built(thin, "truss")
+		_place_built(thin, "tank_water")
+	thin.step()
+	thin.apply_action({ "type": "auto_water", "on": true })
+	thin.store["water"] = thin.capacity_of("water") / 2
+	thin.credits = earth.cargo_fee + int(earth.prices["water"]) * 10 - db.scenario.credit_limit
+	thin.step()
+	eq(thin.orders.size(), 0, "esik ustunde yarim roket ismarlandi")
 	stage_done("oto_su")
 
 
@@ -357,6 +389,20 @@ func _test_orbit() -> void:
 	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(idle.to_dict())))
 	check(loaded != null and loaded.deorbited, "dusus kayitta kayboldu")
 	stage_done("yorunge")
+
+
+## Modulu ilk uygun hucreye koyar ve kurulmus sayar (testin konusu insaat degil).
+func _place_built(sim: Sim, def_id: String) -> Sim.StationModule:
+	for r in range(1, 6):
+		for y in range(-r, r + 1):
+			for x in range(-r, r + 1):
+				if sim.place_error(x, y, def_id) == Sim.PlaceError.OK:
+					sim.apply_action({ "type": "place", "x": x, "y": y, "module": def_id })
+					sim.apply_action({ "type": "commit" })
+					var m := sim.module_at(x, y)
+					m.state = Sim.ModuleState.IDLE
+					return m
+	return null
 
 
 func _test_budget_is_binding() -> void:

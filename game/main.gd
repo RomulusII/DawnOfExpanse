@@ -164,7 +164,7 @@ var _order_button: Button
 var _water_button: Button
 ## Yalnizca liman kilitliyken gorunur: dokta bekleyen kargoyu iade eder.
 var _return_button: Button
-var _fuel_button: Button
+var _fuel_button: Button = null   ## hazir yakit; yalnizca yakit modullerinin incelemesinde
 
 var _design_bar: Control
 var _design_tag: Label
@@ -536,8 +536,6 @@ func _build_view_bar() -> Control:
 	r1.add_child(_order_button)
 	_water_button = _button("Su Siparişi", _on_water_pressed)
 	r1.add_child(_water_button)
-	_fuel_button = _button("Hazır Yakıt", _on_fuel_pressed)
-	vb.add_child(_fuel_button)
 	_orders_label = _label(FONT_SMALL, C_DIM)
 	_orders_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_orders_label)
@@ -1264,6 +1262,7 @@ func _sync_view(force := false) -> void:
 	view.set_sunlit(st().sunlit)
 	view.set_ground_track(sim.tick + _tick_fraction())
 	view.set_ship_clock(sim.tick + _tick_fraction(), content.scenario.dock_ticks)
+	view.set_shake(_shake_strength())
 	_sync_ships()
 
 
@@ -1375,6 +1374,7 @@ func _open_inspector(module_id: int) -> void:
 	for c in _inspect_actions.get_children():
 		_inspect_actions.remove_child(c)
 		c.queue_free()
+	_fuel_button = null
 	var fluids := st().purgeable(module_id)
 	if not fluids.is_empty():
 		_inspect_actions.add_child(_flow_button("Boşalt", _on_purge.bind(module_id)))
@@ -1384,11 +1384,16 @@ func _open_inspector(module_id: int) -> void:
 		_inspect_actions.add_child(_flow_button("Durdur" if m.enabled else "Çalıştır", _on_toggle.bind(module_id)))
 	if m != null and d.is_root and st().site_kind() == "leo":
 		_altitude_actions(module_id)
+	if m != null and m.is_built() and _fuel_module(m.def_id) and st().site_kind() == "leo":
+		_fuel_button = _flow_button("Hazır Yakıt", _on_fuel_pressed)
+		_inspect_actions.add_child(_fuel_button)
+		_refresh_fuel_button()
 	if m != null and _auto_water_module(m.def_id) and st().site_kind() == "leo":
 		var b := _flow_button("Otomatik su: " + ("Açık ✓" if st().auto_water else "Kapalı"),
 			_on_auto_water.bind(module_id))
 		b.tooltip_text = "Su (depodaki + yoldaki) kapasitenin %20'sine inince depoyu dolduracak kadar su " \
-			+ "en ucuz hattan ısmarlanır; kredi yetmezse yettiği kadar."
+			+ "en ucuz hattan ısmarlanır; kredi yetmezse yettiği kadar. Depoya tam bir roket dolusu " \
+			+ "sığıyor ve kredi yetiyorsa %20 beklenmez."
 		_inspect_actions.add_child(b)
 	if m != null and m.is_built() and d.has_zone():
 		_slipway_actions(module_id)
@@ -1922,7 +1927,6 @@ func _refresh_supply() -> void:
 	# gormek icin baska bir ekrana gitmesi gerekmez.
 	var outpost := _focus != 0
 	_order_row.visible = not outpost
-	_fuel_button.visible = not outpost
 	var bill := st().pending_bill()
 	var short := st().shortfall()
 	var parts: Array[String] = []
@@ -1963,17 +1967,7 @@ func _refresh_supply() -> void:
 		_water_button.disabled = water_cost > sim.spendable()
 		_water_button.tooltip_text = _order_tooltip(water, water_cost, water_from)
 
-	var fuel := _plan_fuel_order()
-	var fuel_cost := sim.order_cost(_supplier_for(["propellant"]), fuel) if not fuel.is_empty() else -1
-	if fuel.is_empty():
-		_fuel_button.text = "Hazır Yakıt Siparişi"
-		_fuel_button.disabled = true
-		_fuel_button.tooltip_text = "Yakıt deposunda yer yok — önce kriyojenik tank kur."
-	else:
-		_fuel_button.text = "Hazır Yakıt %s — %s ₢" % [
-			_fmt(int(fuel["propellant"]), "propellant"), _thousands(fuel_cost)]
-		_fuel_button.disabled = fuel_cost > sim.spendable()
-		_fuel_button.tooltip_text = "Elektrolize gerek kalmadan hazır yakıt. Kilogramı pahalı ve kargo hacmi üç kat — zincir kurmak uzun vadede ucuzdur."
+	_refresh_fuel_button()
 
 	var in_transit := 0
 	var docking := 0
@@ -2043,6 +2037,28 @@ func _on_water_pressed() -> void:
 	if items.is_empty():
 		return
 	_do({ "type": "order", "supplier": _supplier_for(["water"]), "items": items })
+
+
+## Hazir yakit dugmesi kontrol modulu, kriyojenik tank ve ikmal kolunun
+## incelemesinde durur; metni (miktar, bedel) her karede guncellenir.
+func _refresh_fuel_button() -> void:
+	if _fuel_button == null or not is_instance_valid(_fuel_button):
+		return
+	var fuel := _plan_fuel_order()
+	var fuel_cost := sim.order_cost(_supplier_for(["propellant"]), fuel) if not fuel.is_empty() else -1
+	if fuel.is_empty():
+		_fuel_button.text = "Hazır Yakıt Siparişi"
+		_fuel_button.disabled = true
+		_fuel_button.tooltip_text = "Yakıt deposunda yer yok — önce kriyojenik tank kur."
+	else:
+		_fuel_button.text = "Hazır Yakıt %s — %s ₢" % [
+			_fmt(int(fuel["propellant"]), "propellant"), _thousands(fuel_cost)]
+		_fuel_button.disabled = fuel_cost > sim.spendable()
+		_fuel_button.tooltip_text = "Elektrolize gerek kalmadan hazır yakıt. Kilogramı pahalı ve kargo hacmi üç kat — zincir kurmak uzun vadede ucuzdur."
+
+
+func _fuel_module(def_id: String) -> bool:
+	return def_id == "fuel_depot" or int(content.get_module(def_id).storage.get("propellant", 0)) > 0
 
 
 func _on_fuel_pressed() -> void:
@@ -3226,6 +3242,19 @@ func _order_tooltip(items: Dictionary, cost: int, supplier_id: String) -> String
 
 
 ## Ayrintilardaki kredi hatti satiri: kullanilan/limit, oran, odenen faiz.
+## Alcak irtifa titremesi 0..1: shake_altitude'da baslar, deorbit_altitude'da
+## tam. Zaman durunca (duraklat, tasarim, dusus) titreme de durur.
+func _shake_strength() -> float:
+	var here := st()
+	if design or TICK_RATES[_speed] == 0 or sim.deorbited or here.site_kind() != "leo":
+		return 0.0
+	var s := content.scenario
+	var span := s.shake_altitude - s.deorbit_altitude
+	if span <= 0 or here.altitude >= s.shake_altitude:
+		return 0.0
+	return clampf(float(s.shake_altitude - here.altitude) / span, 0.0, 1.0)
+
+
 ## Yorunge uyarilari (yalnizca LEO): kritik irtifa, itki yetmezligi, yakitsiz itici.
 func _orbit_flags(here: Sim) -> Array[String]:
 	var out: Array[String] = []

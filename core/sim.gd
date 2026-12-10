@@ -2475,7 +2475,8 @@ const AUTO_WATER_PERMILLE := 200
 
 ## Su (stok + yoldaki siparisler) kapasitenin %20'sine inmisse depoyu dolduracak
 ## kadar su ismarlar: kilogrami en ucuz acik hattan, roketin tasima siniri ve
-## kredinin yettigi kadar. Bir sey ismarlandiysa true.
+## kredinin yettigi kadar. Esigin ustunde de, depoya tam bir roket dolusu
+## sigiyor ve kredi yetiyorsa ismarlar. Bir sey ismarlandiysa true.
 func _auto_water_order() -> bool:
 	if _world != null:
 		return false
@@ -2486,12 +2487,27 @@ func _auto_water_order() -> bool:
 	for o in orders:
 		incoming += int(o.items.get("water", 0))
 	var have := amount_of("water") + incoming
-	if have * 1000 > cap * AUTO_WATER_PERMILLE:
+	if have >= cap:
 		return false
 	var plan := auto_water_plan(cap - have)
 	if plan.is_empty():
 		return false
+	# Esikte ne varsa; esik ustunde yalnizca tam bir roket dolusu (sigiyor ve
+	# kredi yetiyorsa) — buyuk depo %20'ye inmeyi beklemesin.
+	if have * 1000 > cap * AUTO_WATER_PERMILLE:
+		var full := water_full_load(String(plan["supplier"]))
+		if full <= 0 or int(plan["amount"]) < full:
+			return false
 	return _do_order(String(plan["supplier"]), { "water": int(plan["amount"]) })
+
+
+## Bir hattin tek roketle getirebilecegi en cok su; sinir yoksa 0.
+func water_full_load(sid: String) -> int:
+	var s := content.get_supplier(sid)
+	var r := content.get_resource("water")
+	if s == null or r == null or s.max_payload <= 0 or r.payload <= 0:
+		return 0
+	return s.max_payload * maxi(r.scale, 1) / r.payload
 
 
 ## En ucuz su siparisi: { supplier, amount } ya da {}. Her acik hat icin

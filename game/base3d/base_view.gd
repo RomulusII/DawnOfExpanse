@@ -17,6 +17,11 @@ signal cell_tapped(cell: Vector2i)
 signal camera_turned(yaw: float)
 
 const CELL := ModuleArt.CELL
+## Titreme genligi (dunya birimi; hucre 10): esikte hafif, dususte sert.
+const SHAKE_MIN := 0.03
+const SHAKE_MAX := 0.45
+## Genlik basina donme (radyan / birim).
+const SHAKE_TILT := 0.012
 const SUN_DIR := ModuleArt.SUN_DIR
 
 const PITCH_VIEW := 0.68
@@ -27,6 +32,8 @@ const TAP_SLOP := 14.0          ## piksel: bundan az kayan dokunus "tik" sayilir
 
 enum Look { OK, ADD, REMOVE, BUILD }
 
+var _shake := 0.0
+var _shake_t := 0.0
 var design := false
 var yaw := 0.0
 var pitch := PITCH_VIEW
@@ -339,6 +346,36 @@ func set_ship_clock(now: float, dock_ticks: int) -> void:
 	_traffic.dock_ticks = float(dock_ticks)
 
 
+## Alcak irtifa titremesi, 0..1 (0 = yok). Istasyon govdesi, baglantilar ve
+## gemiler birlikte sarsilir; Dunya ve kamera kipirdamaz.
+func set_shake(strength: float) -> void:
+	_shake = clampf(strength, 0.0, 1.0)
+
+
+## Titremenin bu karedeki ofseti: hafif bir sarsintiyla baslar, irtifa
+## dustukce genligi ve sikligi artar. Birkac sinusun toplami gurultu gibi okunur.
+func _apply_shake(delta: float) -> void:
+	var roots: Array[Node3D] = [_modules_root, _links_root, _marks_root, _traffic]
+	if _shake <= 0.0:
+		if _shake_t != 0.0:
+			_shake_t = 0.0
+			for r in roots:
+				r.position = Vector3.ZERO
+				r.rotation = Vector3.ZERO
+		return
+	_shake_t += delta * lerpf(1.0, 2.2, _shake)
+	var t := _shake_t
+	var amp := lerpf(SHAKE_MIN, SHAKE_MAX, pow(_shake, 1.5))
+	var off := Vector3(
+		sin(t * 47.0) * 0.6 + sin(t * 83.0 + 1.3) * 0.4,
+		sin(t * 59.0 + 0.7) * 0.6 + sin(t * 97.0 + 2.1) * 0.4,
+		sin(t * 53.0 + 2.9) * 0.6 + sin(t * 71.0 + 0.4) * 0.4) * amp
+	var rot := Vector3(sin(t * 41.0 + 1.1), sin(t * 37.0 + 0.3), sin(t * 43.0 + 2.2)) * amp * SHAKE_TILT
+	for r in roots:
+		r.position = off
+		r.rotation = rot
+
+
 ## Acilista / yuklemede zaten dokta olan kargo: gemi kenetli durur.
 func ship_docked(berth: int, kind: String, from_earth := true) -> void:
 	_traffic.dock_now(berth, kind, from_earth)
@@ -535,6 +572,7 @@ func _process(delta: float) -> void:
 		pitch = lerpf(pitch, goal, clampf(delta * 6.0, 0.0, 1.0))
 		_update_camera()
 	_keyboard(delta)
+	_apply_shake(delta)
 
 	if absf(_daylight - _daylight_goal) > 0.001:
 		_daylight = move_toward(_daylight, _daylight_goal, delta * 0.6)

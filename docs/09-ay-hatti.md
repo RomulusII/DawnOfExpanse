@@ -56,6 +56,8 @@ Sayılar `tools/moon_report.gd` ile ayarlandı (§5).
   kısılır; kilogram başına toplam bedeli (kargo ücreti dahil) en ucuz olan seçilir.
   Bu yüzden küçük siparişte kargo ücreti düşük Dünya, büyük siparişte Ay kazanır.
   Kredi yetmezse yettiği kadar su, kargo ücretine bile yetmezse sipariş yok.
+  Büyük depo %20'ye inmeyi beklemez: depoya tam bir roket dolusu (300 kg) sığıyor
+  ve kredi yetiyorsa eşiğin üstünde de ısmarlanır; yarım roket ısmarlanmaz.
   Yalnızca Dünya yörüngesinde (asteroite sipariş gelmez).
 - Pencere açıldığında bir kez bildirim çıkar ve düğme "Harita ●" olur.
 - Harita salt sunumdur: durumu Sim'den okur, yatırım `invest` eylemiyle kayda girer.

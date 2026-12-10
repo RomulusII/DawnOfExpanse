@@ -328,7 +328,18 @@ func _check_auto_water() -> void:
 	main._refresh()
 	_check(main._credits.text.contains("faiz"), "borc faizi gorunmuyor: %s" % main._credits.text)
 	_check(main._credit_detail.text.begins_with("Kredi hattı"), "kredi hatti ayrintisi yok")
-	_check(not main._fuel_button.disabled, "kredi hatti varken yakit dugmesi kapali")
+	var ctl: Sim.StationModule = null
+	for m in sim.modules:
+		if m.def_id == "control":
+			ctl = m
+	main._open_inspector(ctl.id)
+	var fb := _button_with(main._inspect_actions, "Hazır Yakıt")
+	_check(fb != null and fb == main._fuel_button, "kontrol modulunde hazir yakit dugmesi yok")
+	main._refresh()
+	_check(fb != null and not fb.disabled, "kredi hatti varken yakit dugmesi kapali")
+	_check(_button_with(main._order_row.get_parent(), "Hazır Yakıt") == null, "hazir yakit hala alt panelde")
+	main._close_inspector()
+	main._refresh()
 	sim.credits = 195000
 	sim.step()
 	main._refresh()
@@ -348,6 +359,25 @@ func _check_auto_water() -> void:
 	main._close_inspector()
 	main._refresh()
 	_check(main._orbit_detail.text.begins_with("Yörünge: hedef"), "yorunge ayrintisi yok")
+	# Titreme: shake_altitude ustunde yok, asagida artar; duraklatinca durur.
+	var scen = main.content.scenario
+	var keep_alt := sim.altitude
+	var keep_speed: int = main._speed
+	main._speed = 1
+	sim.altitude = scen.shake_altitude + 1000
+	_check(main._shake_strength() == 0.0, "esik ustunde titreme var")
+	sim.altitude = (scen.shake_altitude + scen.deorbit_altitude) / 2
+	var mid: float = main._shake_strength()
+	sim.altitude = scen.deorbit_altitude + 1000
+	var low: float = main._shake_strength()
+	_check(mid > 0.3 and low > mid, "titreme irtifa dustukce artmiyor (%.2f, %.2f)" % [mid, low])
+	main._sync_view()
+	_check(main.view._shake > 0.0, "titreme gorunume gitmedi")
+	main._speed = 0
+	_check(main._shake_strength() == 0.0, "duraklatinca titreme surdu")
+	main._speed = keep_speed
+	sim.altitude = keep_alt
+	main._sync_view()
 	# Dusus: ana menu acilir, devam et gizlenir.
 	sim.deorbited = true
 	main._refresh()

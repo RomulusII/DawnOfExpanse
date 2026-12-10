@@ -379,6 +379,7 @@ class Scenario extends RefCounted:
 	## drag_ref_altitude'da surukleme drag_factor_milli * alan / 1000'dir.
 	var drag_ref_altitude: int = 410000
 	var scale_height: int = 40000
+	var shake_altitude: int = 350000     ## altinda istasyon titrer (yalnizca gorsel)
 	var critical_altitude: int = 300000  ## altinda kritik uyari
 	var deorbit_altitude: int = 200000   ## burada istasyon yorungeden duser
 	var setpoint_min: int = 350000

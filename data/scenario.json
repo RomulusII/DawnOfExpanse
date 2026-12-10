@@ -23,9 +23,10 @@
   "_dock_ticks": "Kargo gemisinin iskeleye yanasma suresi (tick = oyun dakikasi). Kargo kenetlenme bitince aktarilir; animasyon da bu sureye gore oynar.",
   "dock_ticks": 40,
   "orbit": {
-    "_aciklama": "Hava yogunlugu her scale_height metrede yariya iner (drag_ref_altitude'da 1x). Oyuncu hedef irtifayi setpoint_min..max arasinda ayarlar; Dunya siparisleri ref irtifadan her 100 km icin binde price_permille_per_100km pahalanir/ucuzlar. critical_altitude altinda kritik uyari, deorbit_altitude'da istasyon duser (oyun sonu).",
+    "_aciklama": "Hava yogunlugu her scale_height metrede yariya iner (drag_ref_altitude'da 1x). Oyuncu hedef irtifayi setpoint_min..max arasinda ayarlar; Dunya siparisleri ref irtifadan her 100 km icin binde price_permille_per_100km pahalanir/ucuzlar. shake_altitude altinda istasyon gorselde titrer (asagi indikce artar), critical_altitude altinda kritik uyari, deorbit_altitude'da istasyon duser (oyun sonu).",
     "drag_ref_altitude": 410000,
     "scale_height": 40000,
+    "shake_altitude": 350000,
     "critical_altitude": 300000,
     "deorbit_altitude": 200000,
     "setpoint_min": 350000,

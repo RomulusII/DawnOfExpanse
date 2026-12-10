@@ -160,6 +160,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	var orbit: Dictionary = scen_doc.get("orbit", {})
 	s.drag_ref_altitude = int(orbit.get("drag_ref_altitude", s.thrust_setpoint))
 	s.scale_height = int(orbit.get("scale_height", 40000))
+	s.shake_altitude = int(orbit.get("shake_altitude", 350000))
 	s.critical_altitude = int(orbit.get("critical_altitude", 300000))
 	s.deorbit_altitude = int(orbit.get("deorbit_altitude", 200000))
 	s.setpoint_min = int(orbit.get("setpoint_min", s.thrust_setpoint))

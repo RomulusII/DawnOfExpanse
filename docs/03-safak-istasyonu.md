@@ -87,6 +87,11 @@ eşiğinin üstünde olmayı gerektirir: yörüngeden düşen bir istasyon başa
   yakıtsız itici; 300 km altında "İRTİFA KRİTİK". Ayrıntılarda yörünge satırı (hedef,
   sürükleme, itki, gereken itici, Dünya fiyatı). Tek iticinin sınırı toplam alan
   ~1250'dir; itici sayısı sınırsız, hepsi birlikte ateşlenir.
+- **Titreme:** 350 km'nin altında istasyon (gövde, bağlantılar, gemiler) görselde
+  titrer; irtifa düştükçe genliği ve sıklığı artar (`orbit.shake_altitude`).
+  Duraklatınca, tasarım kipinde ve asteroitte titremez. Yalnızca görsel.
+- **Hazır yakıt** düğmesi alt panelden kontrol modülü, kriyojenik tank ve yakıt
+  ikmal kolunun incelemesine taşındı (2026-12-10).
 - **Düşme:** 200 km'de istasyon yörüngeden düşer, koşu biter (zaman durur, ana menü
   "Yeni oyun" ister; kayıtta `deorbited`).
 - **Hedef irtifa:** kontrol modülünün incelemesinde ▼/▲ ile 350–600 km, 10 km adım
