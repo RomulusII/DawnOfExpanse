@@ -372,20 +372,27 @@ static func _control(k: Kit) -> void:
 	k.add(_cyl(0.9, 0.1, 20, 0.3), "dish", Vector3(-1.2, AXIS + 4.6, -1.0), Vector3(0.6, 0, 0))
 
 
+## Dok agzinin modul eksenine (AXIS) dikey uzakligi: ust ve alt agiz.
+const DOCK_FACE := 2.3
+
+
 static func _docking(k: Kit) -> void:
-	# Kenetlenme limani: govde + yan kapilar + kuzeye bakan kenetlenme agzi.
-	# Kargo araci artik modelin parcasi degil: siparis gelince ShipTraffic
-	# gemiyi getirir, yanastirir, bekletir ve geri gonderir.
-	k.add(_cyl(1.6, 3.2, 24), "hull", Vector3(0, AXIS, 0.6), _HZ)
-	k.add(_sphere(1.6, 24, true), "hull", Vector3(0, AXIS, 2.2), Vector3(PI / 2, 0, 0))
+	# Kenetlenme limani (Harmony benzeri dugum): dort yana kapili govde, ustte
+	# (zenit) ve altta (nadir) birer kenetlenme agzi. Gemiler istasyon
+	# duzlemine dik gelir; boylece hicbir module carpmazlar. Kargo araci
+	# modelin parcasi degil: ShipTraffic getirir, yanastirir ve gonderir.
+	k.add(_cyl(1.6, 3.0, 24), "hull", Vector3(0, AXIS, 0), _HZ)
 	for s in [-1.0, 1.0]:
-		k.add(_cyl(1.0, 1.2, 20), "hull", Vector3(s * 2.0, AXIS, 0.6), _HX)
-	k.add(_torus(1.05, 0.16), "steel", Vector3(0, AXIS, -1.05), Vector3(PI / 2, 0, 0))
-	k.add(_cyl(0.95, 0.8, 20), "hull", Vector3(0, AXIS, -1.4), _HZ)
-	k.add(_torus(0.82, 0.09), "dark", Vector3(0, AXIS, -1.8), Vector3(PI / 2, 0, 0))
-	# Yanasma isiklari: agzin iki yaninda, gelen gemiye hizayi gosterir.
-	k.add(_sphere(0.09, 8), "red", Vector3(-1.15, AXIS + 0.9, -1.4))
-	k.add(_sphere(0.09, 8), "green", Vector3(1.15, AXIS + 0.9, -1.4))
+		k.add(_sphere(1.6, 24, true), "hull", Vector3(0, AXIS, s * 1.5), Vector3(s * PI / 2, 0, 0))
+		k.add(_cyl(1.0, 1.0, 20), "hull", Vector3(s * 2.0, AXIS, 0), _HX)
+		k.add(_torus(1.03, 0.1), "steel", Vector3(s * 2.5, AXIS, 0), Vector3(0, 0, PI / 2))
+		# Kenetlenme agzi: kisa boyun, celik halka, koyu kenetlenme yuzu.
+		k.add(_cyl(0.95, 0.9, 20), "hull", Vector3(0, AXIS + s * 1.8, 0))
+		k.add(_torus(1.0, 0.14), "steel", Vector3(0, AXIS + s * 1.45, 0))
+		k.add(_torus(0.82, 0.09), "dark", Vector3(0, AXIS + s * DOCK_FACE, 0))
+		# Yanasma isiklari: agzin iki yaninda, gelen gemiye hizayi gosterir.
+		k.add(_sphere(0.09, 8), "red", Vector3(-1.15, AXIS + s * 1.9, 0))
+		k.add(_sphere(0.09, 8), "green", Vector3(1.15, AXIS + s * 1.9, 0))
 
 
 ## Burnun gemi merkezine uzakligi (m). Gemi agi merkezde durur, burun -Z'dedir.

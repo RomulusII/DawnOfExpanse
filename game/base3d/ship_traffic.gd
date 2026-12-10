@@ -8,12 +8,13 @@ extends Node3D
 ## oynar. Sim bu dugumu bilmez, bu dugum de simi bilmez: main.gd hangi dokta
 ## gemi indigini ve hangi doklarin hala dolu (kilitli) oldugunu soyler.
 ##
-## Tum yol dok modulunun yerel cercevesinde hesaplanir: agiz -Z'ye bakar,
-## gemi disaridan (-Z) gelir. Dok dondurulmus olsa da yol onunla doner.
+## Bir dokun ust (zenit) ve alt (nadir) agzi vardir; her agiz ayri bir
+## yerdir: anahtari dok id * 2 + agiz (0 ust, 1 alt). Yol bir "agiz
+## cercevesinde" hesaplanir: agiz -Z'ye bakar, gemi disaridan (-Z) gelir.
+## Agiz cercevesi dokun eksenine gore 90 derece cevrilir; boylece gemi
+## istasyon duzlemine dik gelir ve hicbir module carpmaz.
 
 const AXIS := ModuleArt.AXIS
-## Dok agzinin modul merkezinden uzakligi (module_art._docking).
-const PORT_FACE := 1.8
 ## Bir dokta en fazla kac gemi sira bekler; fazlasi gosterilmez (hizli oyunda
 ## gemi yigilmasin).
 const MAX_QUEUE := 2
@@ -31,8 +32,6 @@ const DURATION := {
 	Phase.DEPART: 9.0,
 }
 
-## Gemi merkezinin dok cercevesindeki yerleri.
-const DOCKED := Vector3(0, AXIS, -PORT_FACE - ModuleArt.SHIP_NOSE)
 const HOLD_OUT := 28.0     ## son yaklasma oncesi bekleme noktasi, agizdan uzaklik
 const BACK_OUT := 22.0     ## ayrilirken geri cekilme mesafesi
 
@@ -42,8 +41,10 @@ class Ship extends RefCounted:
 	var flame: MeshInstance3D
 	var puffs: Array[MeshInstance3D] = []
 	var puff_shape: Array[Vector3] = []  ## puskurme disa dogru uzar
-	var port := 0                     ## dok modul id'si; ayrildiktan sonra 0
-	var xf := Transform3D.IDENTITY    ## dokun dunya donusumu
+	var port := 0                     ## agiz anahtari (dok id * 2 + agiz); ayrildiktan sonra 0
+	var dock := 0                     ## dok modul id'si
+	var xf := Transform3D.IDENTITY    ## agiz cercevesinin dunya donusumu
+	var docked := Vector3.ZERO        ## kenetli gemi merkezi, agiz cercevesinde
 	var phase: int = Phase.APPROACH
 	var t := 0.0                      ## fazin icindeki gecen sure
 	var side := 1.0                   ## yaklasma/ayrilma hangi yandan
@@ -53,10 +54,10 @@ class Ship extends RefCounted:
 ## Oyun hizina gore animasyon carpani. 0 = durur (oyun duraklatildi).
 var time_scale := 1.0
 
-var _ports: Dictionary = {}           ## modul id -> Transform3D
-var _busy: Dictionary = {}            ## modul id -> true: kargo hala dokta
-var _active: Dictionary = {}          ## modul id -> Ship (gelen, kenetli, geri cekilen)
-var _queues: Dictionary = {}          ## modul id -> Array[String] (gemi turu)
+var _ports: Dictionary = {}           ## agiz anahtari -> { "xf": Transform3D, "face": float, "dock": id }
+var _busy: Dictionary = {}            ## dok id -> dokta bekleyen kargo sayisi
+var _active: Dictionary = {}          ## agiz anahtari -> Ship (gelen, kenetli, geri cekilen)
+var _queues: Dictionary = {}          ## agiz anahtari -> Array[String] (gemi turu)
 var _ships: Array[Ship] = []
 var _spawned := 0
 var _clock := 0.0
@@ -64,30 +65,49 @@ var _clock := 0.0
 
 # ------------------------------------------------------------------ arayuz ---
 
-## Kullanilabilir doklar: modul id -> dunya donusumu. Yerlesim her
-## degistiginde verilir. Kaybolan dokun gemileri ve sirasi silinir.
-func set_ports(ports: Dictionary) -> void:
-	_ports = ports
+## Kullanilabilir doklar: dok id -> { "xf": dokun dunya donusumu, "slots":
+## [0 ust, 1 alt], "face": agzin eksene uzakligi }. Yerlesim her degistiginde
+## verilir. Kaybolan agzin gemileri ve sirasi silinir.
+func set_ports(docks: Dictionary) -> void:
+	_ports = {}
+	for id in docks.keys():
+		var d: Dictionary = docks[id]
+		for slot in d.get("slots", [0, 1]):
+			_ports[int(id) * 2 + int(slot)] = {
+				"xf": (d["xf"] as Transform3D) * slot_frame(int(slot)),
+				"face": float(d.get("face", ModuleArt.DOCK_FACE)),
+				"dock": int(id),
+			}
 	for s in _ships.duplicate():
 		if s.port == 0:
 			continue
-		if not ports.has(s.port):
+		if not _ports.has(s.port):
 			_drop(s)
 		else:
-			s.xf = ports[s.port]
-	for id in _queues.keys():
-		if not ports.has(id):
-			_queues.erase(id)
+			s.xf = _ports[s.port]["xf"]
+	for key in _queues.keys():
+		if not _ports.has(key):
+			_queues.erase(key)
 
 
-## Kargosu dokta bekleyen (bosaltilamamis) doklar. Oradaki gemi kalkmaz.
+## Agiz cercevesi: eski yatay yolun cercevesini (agiz -Z'de, AXIS
+## yuksekliginde) dok merkezinin cevresinde dikine cevirir. Ust agizda -Z
+## yukari (+Y), alt agizda asagi (-Y) bakar.
+static func slot_frame(slot: int) -> Transform3D:
+	var pivot := Vector3(0, AXIS, 0)
+	var turn := Basis(Vector3.RIGHT, PI / 2 if slot == 0 else -PI / 2)
+	return Transform3D(turn, pivot) * Transform3D(Basis.IDENTITY, -pivot)
+
+
+## Kargosu dokta bekleyen (bosaltilamamis) doklar: dok id -> kargo sayisi.
+## O kadar gemi kalkmaz.
 func set_busy(ids: Dictionary) -> void:
 	_busy = ids
 
 
-## Bir siparis indi: gemi gelip kenetlenir. port 0 ise en bos dok secilir.
-func arrive(port: int, kind: String) -> void:
-	port = _pick_port(port)
+## Bir siparis indi: gemi gelip kenetlenir. dock 0 ise en bos agiz secilir.
+func arrive(dock: int, kind: String) -> void:
+	var port := _pick_port(dock)
 	if port == 0:
 		return
 	if _active.has(port):
@@ -100,8 +120,8 @@ func arrive(port: int, kind: String) -> void:
 
 
 ## Yukleme/acilis: zaten kenetli kargo icin gemiyi animasyonsuz yerine koyar.
-func dock_now(port: int, kind: String) -> void:
-	port = _pick_port(port)
+func dock_now(dock: int, kind: String) -> void:
+	var port := _pick_port(dock)
 	if port == 0 or _active.has(port):
 		return
 	_spawn(port, kind, Phase.DOCKED)
@@ -120,27 +140,45 @@ func ship_count() -> int:
 
 # ---------------------------------------------------------------- yasam ---
 
-func _pick_port(port: int) -> int:
-	if _ports.has(port):
-		return port
-	# Sim kargoyu ayni tick'te bosaltip sildiyse hangi dokta oldugu bilinmez:
-	# en az yuklu doku sec (esitlikte en kucuk id, sim de ilk bos doku secer).
+## Dokun en bos agzi. Sim kargoyu ayni tick'te bosaltip sildiyse hangi
+## dokta oldugu bilinmez (dock 0): butun agizlarin en bosu secilir
+## (esitlikte en kucuk anahtar, yani once ust agiz).
+func _pick_port(dock: int) -> int:
 	var best := 0
 	var best_load := 1 << 30
-	var ids := _ports.keys()
-	ids.sort()
-	for id in ids:
-		var n := (1 if _active.has(id) else 0) + (_queues.get(id, []) as Array).size()
+	var keys := _ports.keys()
+	keys.sort()
+	for key in keys:
+		if dock != 0 and int(_ports[key]["dock"]) != dock:
+			continue
+		var n := (1 if _active.has(key) else 0) + (_queues.get(key, []) as Array).size()
 		if n < best_load:
-			best = id
+			best = key
 			best_load = n
+	if best == 0 and dock != 0:
+		return _pick_port(0)
 	return best
+
+
+## Dokta bekleyen kargo kadar kenetli gemi kalkmaz (once ust agizdaki).
+func _must_stay(s: Ship) -> bool:
+	var n := int(_busy.get(s.dock, 0))
+	if n <= 0:
+		return false
+	var docked: Array[int] = []
+	for o in _ships:
+		if o.dock == s.dock and o.phase == Phase.DOCKED and o.port != 0:
+			docked.append(o.port)
+	docked.sort()
+	return docked.find(s.port) < n
 
 
 func _spawn(port: int, kind: String, phase: int) -> void:
 	var s := Ship.new()
 	s.port = port
-	s.xf = _ports[port]
+	s.dock = int(_ports[port]["dock"])
+	s.xf = _ports[port]["xf"]
+	s.docked = Vector3(0, AXIS, -float(_ports[port]["face"]) - ModuleArt.SHIP_NOSE)
 	s.phase = phase
 	_spawned += 1
 	s.side = 1.0 if _spawned % 2 == 1 else -1.0
@@ -217,7 +255,7 @@ func _process(delta: float) -> void:
 		s.t += dt
 		match s.phase:
 			Phase.DOCKED:
-				if s.t >= MIN_HOLD and not _busy.has(s.port):
+				if s.t >= MIN_HOLD and not _must_stay(s):
 					_next(s)
 			Phase.DEPART:
 				if s.t >= DURATION[Phase.DEPART]:
@@ -247,9 +285,10 @@ func _progress(s: Ship) -> float:
 
 func _pose(s: Ship) -> void:
 	var p := _progress(s)
-	var hold := DOCKED + Vector3(0, 0, -HOLD_OUT)
-	var back := DOCKED + Vector3(0, 0, -BACK_OUT)
-	var pos := DOCKED
+	var docked := s.docked
+	var hold := docked + Vector3(0, 0, -HOLD_OUT)
+	var back := docked + Vector3(0, 0, -BACK_OUT)
+	var pos := docked
 	var fwd := Vector3(0, 0, 1)        ## burun doka bakar
 	var roll := 0.0
 	var thrust := 0.0
@@ -280,17 +319,17 @@ func _pose(s: Ship) -> void:
 		Phase.FINAL:
 			# Son yaklasma: eksen uzerinde, temasa dogru hizi neredeyse sifira iner.
 			var u := 1.0 - pow(1.0 - p, 2.2)
-			pos = hold.lerp(DOCKED, u)
+			pos = hold.lerp(docked, u)
 			# Son metrelerde kucuk yanal duzeltme.
 			pos.x += 0.25 * sin(p * TAU) * (1.0 - p)
 			rcs = p > 0.85 or (p > 0.3 and p < 0.36)
 		Phase.DOCKED:
 			# Temas anindaki kisa sikisma (yumusak kenetlenme halkasi).
 			var k := clampf(s.t / 0.7, 0.0, 1.0)
-			pos = DOCKED + Vector3(0, 0, 0.12 * sin(PI * k))
+			pos = docked + Vector3(0, 0, 0.12 * sin(PI * k))
 		Phase.UNDOCK:
 			# Mandallar acilir, iticilerle yavasca geri cekilir.
-			pos = DOCKED.lerp(back, _smooth(p))
+			pos = docked.lerp(back, _smooth(p))
 			rcs = p < 0.25 or (p > 0.7 and p < 0.8)
 		Phase.DEPART:
 			# Doner ve ana motorla hizlanarak uzaklasir (ease-in).

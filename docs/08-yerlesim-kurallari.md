@@ -73,8 +73,10 @@ Birbirine bağlanabilen sınıf çiftleri (`core/content.gd` → `PLACEMENT_LINK
    gevşetildi.)*
 3. **Basınçlı gövde tektir.** Yeni basınçlı modül, var olan bir basınçlı modüle
    bitişik konur (basınçlı–basınçlı çifti her zaman bağlanır). Gövdenin kökü kontrol modülüdür.
-4. **Bir yanı boş kalanlar.** Docking (araç yanaşır), itici ve O₂ tahliyesi
-   (dışarı püskürtür) `needs_free_side` taşır: en az bir yanları hep boş kalır.
+4. **Bir yanı boş kalanlar.** İtici ve O₂ tahliyesi (dışarı püskürtür)
+   `needs_free_side` taşır: en az bir yanları hep boş kalır. *(Docking de
+   taşıyordu; 2026-12-10'da ağızları üste ve alta taşındı, gemi istasyon
+   düzlemine dik yanaşır, bu yüzden dok her yere konabilir. docs/03.)*
    Böyle bir modülün son boş yanına modül konamaz; bu modüller de bütün yanları
    dolu bir hücreye konamaz.
 

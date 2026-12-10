@@ -1268,7 +1268,7 @@ func _sync_ships() -> void:
 		if w.is_empty():
 			w = { "kind": _ship_kind(o), "shown": false }
 		if o.state == Sim.OrderState.BERTHED:
-			busy[o.berth_module] = true
+			busy[o.berth_module] = int(busy.get(o.berth_module, 0)) + 1
 			if not w["shown"]:
 				w["shown"] = true
 				if _ship_watch_ready:
@@ -1327,26 +1327,16 @@ func _layout_entries() -> Array:
 
 func _entry(m: Sim.StationModule, look: int) -> Dictionary:
 	var e := { "id": m.id, "def": m.def_id, "x": m.x, "y": m.y, "look": look }
-	if content.get_module(m.def_id).berths > 0:
-		# Dokun agzi bos bir yana bakar: gemi oradan yanasir.
+	var berths := content.get_module(m.def_id).berths
+	if berths > 0:
+		# Gemiler istasyon duzlemine dik yanasir: dokun ustunde ve altinda
+		# birer agiz. Tek yerli modul (madencilik cekirdegi) yalnizca alttan
+		# alir; ustunde iletisim direkleri var.
 		e["port"] = true
-		e["yaw"] = _port_yaw(m)
+		e["slots"] = [0, 1] if berths >= 2 else [1]
+		if m.def_id != "docking":
+			e["port_face"] = 2.0
 	return e
-
-
-const _PORT_YAW := { "n": 0.0, "e": -PI / 2, "w": PI / 2, "s": PI }
-
-## Dokun agzinin donusu: once kuzey (varsayilan gorunum), sonra dogu, bati,
-## guney. Tasarimda taslagin, izlemede kurulu usun bos yanlarina bakilir.
-func _port_yaw(m: Sim.StationModule) -> float:
-	var src: Sim = st()
-	if design and _draft != null and _dst().get_module(m.id) != null:
-		src = _dst()
-	var free := src.free_ports(m.id)
-	for dir in ["n", "e", "w", "s"]:
-		if free.has(dir):
-			return _PORT_YAW[dir]
-	return 0.0
 
 
 func _on_camera_turned(yaw: float) -> void:

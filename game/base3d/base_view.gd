@@ -237,7 +237,8 @@ func _flat_mat(c: Color) -> StandardMaterial3D:
 
 ## Yerlesimi bastan cizer. entries: [{ "def": String, "x": int, "y": int, "look": Look }]
 ## Istege bagli: "yaw" (modulun dikey eksende donusu, radyan) ve "port": true +
-## "id" (gemi yanasabilen dok; agzi yerel -Z'dedir).
+## "id" (gemi yanasabilen dok) + "slots" ([0 ust, 1 alt] agizlari) + "port_face"
+## (agzin modul eksenine dikey uzakligi).
 ## Agler onbellekte oldugu icin bu ucuzdur: yalnizca MeshInstance3D yaratir.
 func show_layout(entries: Array) -> void:
 	for c in _modules_root.get_children():
@@ -268,7 +269,11 @@ func show_layout(entries: Array) -> void:
 		var look: int = e["look"]
 		# Insaattaki ya da taslaktaki dok henuz gemi alamaz; sokulecek olan alir.
 		if e.get("port", false) and (look == Look.OK or look == Look.REMOVE):
-			ports[int(e["id"])] = Transform3D(turn, cell_to_world(cell))
+			ports[int(e["id"])] = {
+				"xf": Transform3D(turn, cell_to_world(cell)),
+				"slots": e.get("slots", [0, 1]),
+				"face": float(e.get("port_face", ModuleArt.DOCK_FACE)),
+			}
 		if look == Look.OK:
 			solid.append([mesh, Transform3D(turn, cell_to_world(cell))])
 			continue
@@ -321,7 +326,8 @@ func show_layout(entries: Array) -> void:
 # ----------------------------------------------------------------- gemiler ---
 
 ## Siparis indi: gemi gelir, kenetlenir, bekler, gider. berth = dok modul id'si
-## (0 = bilinmiyor, en bos dok). kind: "cargo" ya da "tanker".
+## (0 = bilinmiyor, en bos agiz); dokun bos agzi (ust, sonra alt) secilir.
+## kind: "cargo" ya da "tanker".
 func ship_arrive(berth: int, kind: String) -> void:
 	_traffic.arrive(berth, kind)
 
@@ -331,7 +337,8 @@ func ship_docked(berth: int, kind: String) -> void:
 	_traffic.dock_now(berth, kind)
 
 
-## Kargosu hala dokta (bosaltilamamis) olan doklar; gemileri ayrilmaz.
+## Kargosu hala dokta (bosaltilamamis) olan doklar: dok id -> kargo sayisi.
+## O kadar gemi ayrilmaz.
 func set_busy_berths(ids: Dictionary) -> void:
 	_traffic.set_busy(ids)
 

@@ -12,6 +12,8 @@ extends SceneTree
 ## "anamenu": ana menuyu acik birakir (yoksa kapatilir). Kayitlar okunmaz.
 ## "harita": Ay penceresi acikken haritayi acar ve Ay'i secer.
 ## "kilit": sigmayan su siparisiyle limani kilitler (iade dugmesi gorunur).
+## "dok": iki sigmayan siparis dokun ust ve alt agzina kenetli; "dok=yaklas"
+## tek gemi ustten son yaklasmada. Kamera doka yakin ve yandan bakar.
 ## "nea": cekirdek gemisiyle bir asteroit istasyonu kurar, tankeri yola cikarir,
 ## haritada baska bir adayi (takvim seridi) secili gosterir; "gemi" ile tankeri.
 ## "asteroit": ayni dunyada asteroit istasyonuna gecer (kazici, rafineri, silo).
@@ -39,6 +41,7 @@ var nea := false
 var asteroid := false
 var science := ""
 var builds := false
+var dock_shot := ""
 var builds_list := false
 var lab := false
 
@@ -56,6 +59,7 @@ func _initialize() -> void:
 	main_menu = args.has("anamenu")
 	map = args.has("harita")
 	lock = args.has("kilit")
+	dock_shot = "yaklas" if args.has("dok=yaklas") else ("kenetli" if args.has("dok") else "")
 	nea = args.has("nea")
 	asteroid = args.has("asteroit")
 	lab = args.has("lab")
@@ -100,6 +104,23 @@ func _process(_delta: float) -> bool:
 		main.view.dist = 300.0
 		main.view.target = BaseView.cell_to_world(Vector2i(1, -8))
 		main.view._update_camera()
+	if frame == 4 and dock_shot != "":
+		main.view.yaw = 0.9
+		main.view.dist = 70.0
+		main.view._update_camera()
+	if frame == 5 and dock_shot != "":
+		var n := 2 if dock_shot == "kenetli" else 1
+		for _i in n:
+			main.sim.apply_action({ "type": "order", "supplier": "earth", "items": { "water": 100000 } })
+		main._ship_watch_ready = dock_shot == "yaklas"
+		main.sim.run_ticks(main.content.get_supplier("earth").transit_ticks + 2)
+	if frame == 20 and dock_shot == "yaklas":
+		# Oyun duraklatilmis; animasyonu elle son yaklasmanin ortasina sar.
+		var tr: ShipTraffic = main.view._traffic
+		tr.time_scale = 1.0
+		for dt in [10.0, 2.5, 3.0]:
+			tr._process(dt)
+		tr.time_scale = 0.0
 	if frame == 5 and lock:
 		main.sim.apply_action({ "type": "order", "supplier": "earth", "items": { "water": 100000 } })
 		main.sim.run_ticks(main.content.get_supplier("earth").transit_ticks + 2)

@@ -2367,7 +2367,7 @@ func _step_logistics() -> void:
 				continue
 			o.state = OrderState.BERTHED
 			o.berth_module = berth
-			occupied[berth] = true
+			occupied[berth] = int(occupied.get(berth, 0)) + 1
 		# Bosaltma: sigan kadari aktarilir, gerisi dokta bekler.
 		var keys: Array = o.items.keys()
 		keys.sort()
@@ -2413,19 +2413,21 @@ func _release_berth(m: StationModule) -> void:
 	m.berth_id = 0
 
 
-## O an dolu iskeleler: hem yanasmis kargo, hem cevrimi suren satis modulu.
+## O an dolu iskeleler (modul id -> dolu agiz sayisi): yanasmis kargo,
+## cevrimi suren satis modulu ve yanasmis gemiler. Bir dokun birden cok agzi
+## olabilir (ust ve alt).
 ## Ikisi ayni havuzdan beslenir — iskele bu yuzden gercek bir kitliktir.
 func _occupied_berths() -> Dictionary:
 	var occupied := {}
 	for o in orders:
 		if o.state == OrderState.BERTHED:
-			occupied[o.berth_module] = true
+			occupied[o.berth_module] = int(occupied.get(o.berth_module, 0)) + 1
 	for m in modules:
 		if m.berth_id != 0:
-			occupied[m.berth_id] = true
+			occupied[m.berth_id] = int(occupied.get(m.berth_id, 0)) + 1
 	for sh in world().ships:
 		if sh.at == station_id and sh.state == ShipState.BERTHED and sh.berth != 0:
-			occupied[sh.berth] = true
+			occupied[sh.berth] = int(occupied.get(sh.berth, 0)) + 1
 	return occupied
 
 
@@ -2433,9 +2435,7 @@ func _find_free_berth(occupied: Dictionary) -> int:
 	for m in modules:
 		if not m.is_built() or not m.enabled:
 			continue
-		if content.get_module(m.def_id).berths <= 0:
-			continue
-		if not occupied.has(m.id):
+		if int(occupied.get(m.id, 0)) < content.get_module(m.def_id).berths:
 			return m.id
 	return 0
 

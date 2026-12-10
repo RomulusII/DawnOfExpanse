@@ -9,7 +9,7 @@ const MAX_TICKS := 600
 
 func expected_stages() -> Array[String]:
 	return ["tasari_bedava", "kismi_tedarik", "sokum_iadesi", "siparis_tavanlari",
-		"liman_kilidi", "butce", "ay_hatti"]
+		"liman_kilidi", "iki_agizli_dok", "butce", "ay_hatti"]
 
 
 func run() -> void:
@@ -18,6 +18,7 @@ func run() -> void:
 	_test_dismantle_refunds()
 	_test_order_ceilings()
 	_test_port_locks_when_full()
+	_test_two_port_dock()
 	_test_budget_is_binding()
 	_test_moon_line()
 
@@ -163,6 +164,39 @@ func _test_port_locks_when_full() -> void:
 
 ## Para gercekten bir kisit mi? Referans kosu butceyi asmamali ama rahat da
 ## olmamali — asilirsa ekonomi anlamsiz, cok dar kalirsa oyun denenemez olur.
+## Dokun ustte ve altta birer agzi var: ayni anda iki kargo yanasir, ucuncusu
+## bekler. Dok sayisinda sinir yok (istasyon cok buyuyebilir).
+func _test_two_port_dock() -> void:
+	var db := ContentLoader.new().load_all()
+	var sim := Sim.new(db)
+	var s := db.get_supplier("earth")
+	eq(db.get_module("docking").berths, 2, "dokun iki agzi yok")
+	eq(db.get_module("docking").max_instances, -1, "dok sayisi sinirli")
+	check(not db.get_module("docking").needs_free_side, "dok hala bos yan istiyor")
+	eq(sim.berth_total(), 2, "tek dokla iki iskele yok")
+	sim.credits = 100000000
+	for _i in 3:
+		check(sim.apply_action({ "type": "order", "supplier": "earth", "items": { "water": 100000 } }),
+			"su siparisi verilemedi")
+	for _i in s.transit_ticks + 2:
+		sim.step()
+	var berthed := 0
+	var waiting := 0
+	var dock_id := 0
+	for m in sim.modules:
+		if m.def_id == "docking":
+			dock_id = m.id
+	for o in sim.orders:
+		if o.state == Sim.OrderState.BERTHED:
+			berthed += 1
+			eq(o.berth_module, dock_id, "kargo dok disinda bir yere yanasti")
+		elif o.state == Sim.OrderState.WAITING_BERTH:
+			waiting += 1
+	eq(berthed, 2, "tek doka iki kargo birden yanasmadi")
+	eq(waiting, 1, "ucuncu kargo beklemiyor")
+	stage_done("iki_agizli_dok")
+
+
 func _test_budget_is_binding() -> void:
 	var db := ContentLoader.new().load_all()
 	var goal := FuelGoal.new()

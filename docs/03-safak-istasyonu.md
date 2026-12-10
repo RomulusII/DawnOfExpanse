@@ -89,7 +89,7 @@ Fatura: yapı elemanı / mekanizma / elektronik.
 | Modül | Sınıf | Rolü ve ana sayılar | Fatura |
 |---|---|---|---|
 | Kontrol Modülü | basınçlı | Kök, başta kurulu, tek. 200 Wh/tick yük. Küçük iç tanklar (su 5 kg, O₂ 5, H₂ 2, yakıt 5) ve yapı taşı ambarı (80/40/40). | — |
-| Docking Modülü | basınçlı | Başta bir tane kurulu; azami 4. 1 iskele: sipariş buraya iner, satış modülleri de buraya yanaşır. Bir yanı boş kalmalı. | 10/3/3 |
+| Docking Modülü | basınçlı | Başta bir tane kurulu; **sayı sınırı yok** (istasyon çok büyüyebilir). **2 iskele:** üstte (zenit) ve altta (nadir) birer kenetlenme ağzı; aynı anda iki taşıt bağlanır. Gemi istasyon düzlemine dik yanaşır, hiçbir modüle çarpmaz; bu yüzden boş yan istemez. Sipariş buraya iner, satış modülleri de buraya yanaşır. Depo doluysa yalnızca kargonun bağlı olduğu ağız kilitlenir. (2026-12-10) | 10/3/3 |
 | Yapısal Omurga | kafes | Üssü uzatır; kanatları, küçük ve ağır modülleri taşır. | 8/–/– |
 | Yük Ambarı | ağır | Yapı taşı deposu (150/80/80). Büyük parti siparişin ön koşulu. | 8/1/– |
 | Güneş Paneli Dizisi | kanat | 2500 Wh/tick, yalnızca güneşte. Yüksek sürükleme. Yalnızca omurgaya ya da panele bağlanır. | 6/–/2 |
