@@ -59,9 +59,14 @@ yatırım koşulu konabilir.
 | `maint_interval` | Bakım aralığı (gün) |
 | `maint_work` | Bir bakımın işi (iş-saat) |
 
-İlk ayrım: kafes, kanat, küçük modüller ve depolar **basit**; süreç tesisleri (elektroliz,
-yakıt ünitesi, rafineri, metan ünitesi, kompozit atölyesi, gelecekteki fırın), basınçlı
-modüller, iskele ve kızak **karmaşık**. Büyük/karmaşık modülün hem kurulum işi hem bakım
+İlk ayrım: kafes, kanat, küçük modüller, depolar, elektroliz ve yakıt işleme ünitesi
+**basit**; süreç tesisleri (rafineri, metan ünitesi, kompozit atölyesi, gelecekteki
+fırın), basınçlı modüller, iskele ve kızak **karmaşık**.
+
+> **2026-12-10:** Elektroliz ve yakıt işleme basit yapıldı (kurulum 3.000 iş, bakım
+> 10 günde bir 750 iş): oyunun ilk süreç zinciri insansız, robotlarla birkaç saatte
+> kurulabilmeli. İleride bunların **büyük sürümleri** gelecek (örneğin 4 hücre,
+> ~×20 kapasite); karmaşık iş olan onlar olacak. Büyük/karmaşık modülün hem kurulum işi hem bakım
 işi büyüktür: robotla kurulumu günler, insanla saatler sürer.
 
 ### 2.3 Aşınma ve arıza (W5)

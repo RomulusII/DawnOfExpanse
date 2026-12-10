@@ -51,11 +51,16 @@ func _test_robot_speed(db: ContentDb) -> void:
 	var want := Fixed.div_ceil(db.get_module("truss").build_work, sim.robot_count() * s.robot_rate)
 	var took := _ticks_until(sim, func() -> bool: return truss.is_built())
 	eq(took, want, "basit is robot hiziyla bitmedi")
-	# Karmasik is: elektroliz robotla cok yavas.
-	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "electrolyzer" }), "elektroliz konamadi")
+	# Elektroliz ve yakit isleme basit: insansiz da hizli kurulur (2026-12-10).
+	for id in ["electrolyzer", "propellant_plant"]:
+		check(not db.get_module(id).complex, "%s karmasik" % id)
+		lte(Fixed.div_ceil(db.get_module(id).build_work, sim.robot_count() * s.robot_rate), 240,
+			"%s robotla 4 saatte kurulmuyor" % id)
+	# Karmasik is: yakit deposu robotla cok yavas.
+	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "fuel_depot" }), "yakit deposu konamadi")
 	sim.apply_action({ "type": "commit" })
 	var el := sim.module_at(2, 0)
-	var slow := Fixed.div_ceil(db.get_module("electrolyzer").build_work, sim.robot_count() * s.robot_complex_rate)
+	var slow := Fixed.div_ceil(db.get_module("fuel_depot").build_work, sim.robot_count() * s.robot_complex_rate)
 	gte(slow, want * 10, "karmasik is robotla yeterince yavas degil")
 	took = _ticks_until(sim, func() -> bool: return el.is_built())
 	eq(took, slow, "karmasik is robotun karmasik hiziyla bitmedi")
@@ -80,11 +85,11 @@ func _test_work_ship(db: ContentDb) -> void:
 	# Karmasik kurulum murettebatla kat kat hizli.
 	_fill_blocks(sim)
 	check(sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" }), "omurga konamadi")
-	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "electrolyzer" }), "elektroliz konamadi")
+	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "fuel_depot" }), "yakit deposu konamadi")
 	sim.apply_action({ "type": "commit" })
 	var el := sim.module_at(2, 0)
 	var took := _ticks_until(sim, func() -> bool: return el.is_built())
-	var robots_only := Fixed.div_ceil(db.get_module("electrolyzer").build_work,
+	var robots_only := Fixed.div_ceil(db.get_module("fuel_depot").build_work,
 		sim.robot_count() * db.scenario.robot_complex_rate)
 	lte(took * 5, robots_only, "murettebat karmasik kurulumu hizlandirmadi")
 	# Gorevden alma: Safak'ta ve bosken.
