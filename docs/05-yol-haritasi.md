@@ -109,6 +109,8 @@ görüldüğünde.
 
 ## 4. Yapılacaklar
 
+> Güncellendi: 2026-12-11. `[x]` yapıldı, `[~]` kısmen, `[ ]` açık.
+
 ### A. Hemen — yanlış modelin temizliği
 - [x] **A1** `scenario.json` `victory` bloğunu oyun kuralından çıkar; yakıt hedefini test/denge ölçütü olarak `tests/`/`tools/` içine taşı. HUD'daki hedef göstergesi kalkar.
 - [x] **A2** docs/03 §5 modül tablosu: 19 modülün tamamı, sınıf ve fatura sütunlarıyla; port anlatımı kalktı.
@@ -121,28 +123,42 @@ görüldüğünde.
 - [x] **B4** Delta-v haritası: Dünya, istasyon ve Ay; hatlar Δv ve yolculuk süresiyle etiketli (docs/09). Oyuncu istasyonları arası hat (`SimEdge.delay`) B3 ile gelir.
 - [x] **B5** Açılan aşamalar: Ay hattı tarih + tek seferlik yatırımla açılır (docs/09 H3). "X kuruldu → Y kurulabilir": `requires_anywhere` (rafineri → kompozit atölyesi, metan ünitesi → metan tankeri; docs/10).
 - [x] **B6** Mobil dikey ekranda harita ↔ istasyon geçişi: "Harita" düğmesi, istasyona dokununca geri dönüş.
+- [x] **B7** Harita, Güneş sistemi modeli (2026-12-11, docs/09 §4): dört yakınlık seviyesi (Dünya · Dünya ve Ay · asteroit kuşağı · Güneş sistemi), − / + ile; seviyeler oyunun aşamasıyla açılır. Gezegenler oyun tarihine göre yerinde, Ay gerçek oranlarla. Ay kontratı haritada düğme. Asteroitler ancak "Asteroit ara" taramasıyla bulunur (Spektroskopi I).
 
 ### C. 2. perde — kaynak çıkarımı
 - [x] Ay tedarikçisi (pencere + tek seferlik, gecikince pahalılaşan yatırım). docs/09.
-- [x] C-tipi NEA: seed 3 aday üretir (bileşim, Δv takvimi); kızakta çekirdek gemisi, asteroitte regolit → su + karbon, tanker hattı, metan yakıtı, kompozit yapı elemanı (docs/10). Serbest gemi tasarımcısı (docs/07 §5.4) sonraki adım.
-- [x] **İşgücü ve bakım** (docs/12, uygulandı 2026-12-07): kurulum ve bakım iş ister; robot yavaş ve karmaşık işte zayıf, insan hızlı ama O₂/su/güç/kredi yer; bakımsız modül önce yarı verime düşer, sonra arızalanır. Şafak robotla başlar, yaşam birimi erken alınabilir. Ağır işi kalkanlı, mürettebatlı **derin uzay iş gemisi** yapar (ilki Dünya'dan kontratla); üslerde robot istasyonu küçük kapasite verir.
+- [x] C-tipi NEA: seed 3 aday üretir (bileşim, Δv takvimi); kızakta çekirdek gemisi, asteroitte regolit → su + karbon, tanker hattı, metan yakıtı, kompozit yapı elemanı (docs/10).
+- [x] **İşgücü ve bakım** (docs/12, uygulandı 2026-12-07): kurulum ve bakım iş ister; robot yavaş ve karmaşık işte zayıf, insan hızlı ama O₂/su/güç/kredi yer; bakımsız modül önce yarı verime düşer, sonra arızalanır. Şafak robotla başlar, yaşam birimi erken alınabilir. Ağır işi kalkanlı, mürettebatlı **derin uzay iş gemisi** yapar; üslerde robot istasyonu küçük kapasite verir.
+- [x] **Robot siparişi** (2026-12-11, docs/12 W11): "Robot üret" yapı taşları yokken de açık; robot sıraya girer, ihtiyacı eksik yapı taşı listesine ve faturaya eklenir, malzeme gelince modüllerden önce üretilir.
 - [x] **Kilitler** (docs/13, uygulandı 2026-12-09): başta yalnızca su → elektroliz → yakıt zinciri açık; kızak, montaj tezgâhı ve römorkör Dünya'dan gemi inşa lisansıyla; asteroit modülleri ilk asteroit istasyonuyla, rafineri bir kazıcı kurulunca, metan zinciri rafineriyle açılır. Tek adım uzaktaki modül soluk, ötesi gizli. Bilim ağacı gelince bazı kilitler araştırmaya döner.
 - [x] **Başlangıç seçimi** (2026-12-10): yeni oyunda Kolay / Normal / Zor (`scenario.json` → `starts`, docs/12 W6); iş gemisi kontratı kaldırıldı.
-- [~] **Gemi tasarımcısı** (docs/11 adım 1): liste sürümü yapıldı (docs/11 §2.0). Kalan: kızak bölgesinde yarım ızgara; sıvı/gaz/kriyo tankı ve ambar kargo sınıfını belirler; hazır tasarımlar bugünkü modeller.
-- [ ] **Lojistik ekranı + danışman** (docs/11 adım 2): istasyon kuralları, gemi tahsisi (birden çok üs, hep Şafak üzerinden), sabit manifesto; danışman önerir, oyuncu onaylar.
-- [ ] **Fe-Ni / M-tipi NEA** (docs/11 adım 3): ilk asteroit istasyonundan sonra açılır; manyetik ayırıcı → karbotermal fırın (+ karbon, O₂ yan ürünü) → dökümhane (yapı elemanı) ve makine atölyesi (mekanizma); metal ucuza satılır.
+- [~] **Gemi tasarımcısı** (docs/11 adım 1):
+  - [x] **1a** Kızakta 18×18 yarım hücre ızgara; parçalardan kütle, fatura, yakıt, kargo, itki, menzil, enerji; hazır tasarımlar; robotik kol, güneş paneli ve batarya; parça bağlantıları; bilgi kutusu.
+  - [x] **1b** Gemi Limanı: yanaşan gemi koridorun ucunda görünür.
+  - [ ] **1c / G10** Alet yuvasında alet değiştirme: sökülen alet yapı taşlarına ayrılır, bedeli tam geri gelir; limandaysa yapı taşları istasyon deposundan (eksik siparişe eklenir), değilse gemi ambarından; sabit süre.
+  - [ ] **1c / G12** Asteroit kurulumu: kol Çapa, Kontrol, Gemi Limanı ve Genel Ambar'ı kendisi yerleştirir; kalan malzeme ambara iner.
+  - [ ] **1c / G13** İş gemisi hazır tasarımına robotik kol.
+- [ ] **Lojistik ekranı + danışman** (docs/11 adım 2): istasyon kuralları, gemi tahsisi (birden çok üs, hep Şafak üzerinden), sabit manifesto; danışman önerir, oyuncu onaylar; tahsis yetmezse depo dolar, üretim durur.
+- [~] **Fe-Ni / M-tipi NEA** (docs/14 B aşaması, 2026-12-10): Spektroskopi II ile 2 M-tipi aday; manyetik ayırıcı → karbonil rafinerisi (Mond; docs/11'deki karbotermal fırının yerine) → dökümhane (yapı elemanı) ve makine atölyesi (mekanizma). Kalan: ham metalin Şafak'ta ucuza satışı (docs/11 F3).
 - [ ] İnsan yolu: yaşam birimi, ECLSS, airlock, sığınak ↔ ARGE hızı. (Bakım ve kurulum kısmı docs/12'ye taşındı; Ar-Ge kısmı bilim ağacıyla.)
-- [x] **Bilim** (docs/14, uygulandı 2026-12-10): başta lab yok; Dünya enstitüsü (krediyle, bütçe → D puanı), yörünge ARGE çekirdeği + 8 eklenti (ekip → Y puanı), araştırma gemisi + aletler adaylardaki anomalileri çözer, çözülen anomali ağaçtaki bir düğümün kilidini açar; yerlere göre tablı bilim ekranı, lab yokken ağaç gri; ilk 26 düğüm bugünkü sistemlere etki eder. (Teknoloji ağacı ve rakip lisansları sonra; bkz. docs/06, docs/07.)
+- [x] **Bilim** (docs/14, uygulandı 2026-12-10): Dünya enstitüsü (D puanı), yörünge ARGE çekirdeği + eklentiler (Y puanı), araştırma gemisi anomalileri çözer; yerlere göre bilim ekranı (sıralı liste, bağlı ağaç, dakika dakika ilerleme). Spektroskopi omurgası A, B ve C aşamaları yapıldı.
+- [ ] Bilim, kalanlar (docs/14 §9): rakiplerle lisans alışverişi (docs/07 §5.3); docs/07'deki diğer düğümler, teknolojileri geldikçe; hedef bilgisi (adayın kesin bileşimi, uzaktan tahmin belirsizliği).
 
 ### D. 3. perde — uç oyun
 - [ ] MRE/MSE, sıralı metal çıkarımı.
-- [ ] PGM / nadir toprak → elektronik üretimi.
-- [ ] İhracat + hafif PGM fiyat eğrisi.
+- [x] PGM / nadir toprak → elektronik üretimi (docs/14 C aşaması): PGM ve nadir toprak ayrıştırıcı, elektronik fabrikası; üç yapı taşı da yerinde üretilebilir.
+- [~] İhracat + hafif PGM fiyat eğrisi: PGM ve karbon satış modülleri var; satış arttıkça düşen fiyat eğrisi yok.
 - [ ] **Zafer koşulu** (tek, oyunun sonu): tam otonom 3. seviye üretim. Eşik balanstan.
 
 ### E. Sunum
-- [ ] Modül siluetleri (şu an renkli kutular).
-- [ ] Yakınlaştırma / kaydırma.
+- [x] Modül siluetleri: 3D istasyon görünümü, her modül kendi modeliyle.
+- [x] Yakınlaştırma / kaydırma: 3D görünümde parmak ve fare tekeriyle; haritada dört seviye.
+- [ ] Araştırma ve tanker gemilerinin yolculukta 3D görünümü (bugün yalnız trafik olarak çizilir).
+
+### F. Denge
+- [ ] Bilim sayıları ilk değerler: puan oranları, bedeller, enstitü fiyatları oynanışla ayarlanacak (docs/14 §9).
+- [ ] Ekibin labda mı inşaatta mı çalışacağı şimdilik ayrı sayılıyor (docs/14 §2.2).
+- [ ] Robot siparişi sıradayken mekanizma/elektronik isteyen modüller bekler; oynanışta sorun olursa öncelik oyuncuya bırakılabilir.
 
 ---
 
