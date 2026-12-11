@@ -169,6 +169,10 @@ func _process(_delta: float) -> bool:
 		main._set_focus(1)
 		main.view.dist = 70.0
 		main.view._update_camera()
+	# "liman": odaktaki istasyona Gemi Limani kurulur, tanker yanasik
+	# ("liman=tasarim": tasarim modunda liman alani gorunur).
+	if frame == 7 and _arg_prefix("liman"):
+		_port_shot()
 	# "borc": kredi hattindan 250.000 kullanilmis, bir gunluk faiz odenmis;
 	# ayrintilar acik.
 	if frame == 5 and OS.get_cmdline_user_args().has("borc"):
@@ -391,3 +395,34 @@ func _arg_prefix(prefix: String) -> bool:
 		if String(a).begins_with(prefix):
 			return true
 	return false
+
+
+func _port_shot() -> void:
+	var sim: Sim = main.sim
+	var here: Sim = main.st()
+	sim.licenses["shipbuilding"] = true
+	var spot := Vector2i(999, 999)
+	for r in range(1, 6):
+		for x in range(-r, r + 1):
+			for y in range(-r, r + 1):
+				if spot.x == 999 and here.place_error(x, y, "ship_port") == Sim.PlaceError.OK:
+					spot = Vector2i(x, y)
+	if spot.x == 999:
+		push_error("liman yeri yok: %d" % here.place_error(1, 1, "ship_port"))
+		return
+	here.apply_action({ "type": "place", "x": spot.x, "y": spot.y, "module": "ship_port" })
+	here.apply_action({ "type": "commit" })
+	var port := here.module_at(spot.x, spot.y)
+	port.state = Sim.ModuleState.IDLE
+	var sh := sim.spawn_ship_from_earth("tanker")
+	sh.at = here.station_id
+	sh.state = Sim.ShipState.BERTHED
+	sh.phase = Sim.ShipPhase.READY
+	sh.berth = port.id
+	main._sync_view(true)
+	if OS.get_cmdline_user_args().has("liman=tasarim"):
+		main._enter_design()
+	else:
+		main.view.target = BaseView.cell_to_world(spot) + Vector3(0, 0, 0)
+		main.view.dist = 120.0
+		main.view._update_camera()

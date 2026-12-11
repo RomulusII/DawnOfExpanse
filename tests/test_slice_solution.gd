@@ -12,7 +12,7 @@ const MAX_TICKS := 1200
 func expected_stages() -> Array[String]:
 	return ["referans_cozum", "o2_kilitlenmesi", "golge_dongusu", "bitisiklik",
 		"parcalanmaz", "yerlesim_kurallari", "basincli_govde", "kutle",
-		"insaat_bolgesi", "baslangiclar"]
+		"insaat_bolgesi", "gemi_limani", "baslangiclar"]
 
 
 func run() -> void:
@@ -25,6 +25,7 @@ func run() -> void:
 	_test_pressurized_body()
 	_test_mass_scales_altitude()
 	_test_build_zone()
+	_test_ship_port()
 	_test_starts()
 
 
@@ -293,6 +294,46 @@ func _test_build_zone() -> void:
 	eq(sim.zone_owner_at(4, 0), 0, "sokulen kizagin bolgesi kaldi")
 	eq(sim.place_error(3, 0, "truss"), Sim.PlaceError.OK, "bosalan hucreye omurga konamadi")
 	stage_done("insaat_bolgesi")
+
+
+func _test_ship_port() -> void:
+	# Gemi Limani (docs/11 G9): kafes sinifi, her module bitisik; 9x9 gemi alani
+	# yalniz limanlar arasinda cakisamaz. Kontrol (0,0), dok (0,-1).
+	var db := ContentLoader.new().load_all()
+	var d := db.get_module("ship_port")
+	check(d != null and d.port_area == 9 and d.berths == 1, "liman tanimi eksik")
+	var sim := Sim.new(db)
+	eq(sim.place_error(1, 0, "ship_port"), Sim.PlaceError.LOCKED, "lisanssiz liman konabildi")
+	check(sim.apply_action({ "type": "buy_license", "license": "shipbuilding" }), "gemi insa lisansi alinamadi")
+	check(sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "ship_port" }), "liman konamadi")
+	eq(sim.place_error(0, 1, "ship_port"), Sim.PlaceError.PORT_OVERLAP, "alani cakisan ikinci liman kondu")
+	eq(sim.place_error(2, 0, "truss"), Sim.PlaceError.OK, "liman alani us modulunu engelliyor")
+	eq(sim.port_areas().size(), 1, "liman alani yok")
+	eq(sim.port_areas()[0]["x0"], -3, "liman alani limana ortali degil")
+	check(sim.apply_action({ "type": "commit" }), "tasari onaylanamadi")
+	var port := sim.module_at(1, 0)
+	port.state = Sim.ModuleState.IDLE
+	var dock := sim.module_at(0, -1)
+	# Gemi once limana, siparis yalniz doka; iskele sayisi limani saymaz.
+	eq(sim._find_free_berth({}, true), port.id, "gemi limana yanasmiyor")
+	eq(sim._find_free_berth({}), dock.id, "siparis limani aldi")
+	eq(sim._find_free_berth({ port.id: 1 }, true), dock.id, "dolu limanda gemi doka gecmiyor")
+	eq(sim.berth_total(), db.get_module("docking").berths, "iskele sayisi limani sayiyor")
+	# Gelen gemi limana yanasir ve isini bitirince de limanda kalir (dok agzini
+	# birakirdi); liman sokulunce ayrilir.
+	var sh := sim.spawn_ship_from_earth("work_ship")
+	var guard := 0
+	while sh.state == Sim.ShipState.TRANSIT and guard < 20000:
+		sim.step()
+		guard += 1
+	for _i in 5:
+		sim.step()
+	eq(sh.berth, port.id, "gelen gemi limana yanasmadi")
+	check(sim.ship_at_port(port.id) == sh, "limandaki gemi bulunmuyor")
+	check(sim.apply_action({ "type": "remove", "module": port.id }), "liman sokulemedi")
+	eq(sh.berth, 0, "sokulen limandaki gemi ayrilmadi")
+	check(sim.ship_at_port(port.id) == null, "sokulen limanda gemi kaldi")
+	stage_done("gemi_limani")
 
 
 ## Baslangic duzenleri (scenario.json "starts"): her modul kurallara uyarak

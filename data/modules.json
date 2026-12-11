@@ -419,6 +419,25 @@
       "cost": { "struct": 14, "mech": 6, "elec": 2 }
     },
     {
+      "id": "ship_port",
+      "requires_license": "shipbuilding",
+      "class": "kafes",
+      "display_name": "Gemi Limanı",
+      "short_name": "Liman",
+      "category": "logistics",
+      "description": "Gemilerinin yanaştığı liman. Basınçsız; herhangi bir modüle bitişik kurulur. Şafak'ta aşağı, asteroitte yukarı uzanan 3 hücrelik koridorun ucuna bir gemi kenetlenme halkasından bağlanır. Koridorun ucundaki 9×9 alan gemi içindir: limanlar çakışmaz. Gemiler önce boş limana, yoksa dok ağzına yanaşır; kargo kapsülleri dokta kalır.",
+      "build_work": 3000,
+      "maint_interval": 14400,
+      "maint_work": 500,
+      "mass": 3000000,
+      "power_use": 10,
+      "heat_out": 5,
+      "drag_area": 1,
+      "berths": 1,
+      "port_area": 9,
+      "cost": { "struct": 8, "mech": 4, "elec": 2 }
+    },
+    {
       "id": "mining_core",
       "requires_anywhere": "slipway",
       "class": "agir",

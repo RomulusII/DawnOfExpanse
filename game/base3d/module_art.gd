@@ -328,6 +328,7 @@ static func mesh_for(def_id: String) -> ArrayMesh:
 			"tug": _tug(k)
 			"assembler": _assembler(k)
 			"slipway": _slipway(k)
+			"ship_port": _ship_port(k)
 			# Asteroit hatti (docs/10): kendi agi gelene kadar yakin akrabasinin agi.
 			"mining_core": _control(k)
 			"tank_water_large": _water_tank(k)
@@ -555,6 +556,44 @@ static func ship_part_mesh(pid: String, w: int, h: int, inst := "") -> ArrayMesh
 			k.add(_sphere(0.07, 8), "green", Vector3(1.6, AXIS + 0.4, 0))
 		_:
 			k.add(_box(Vector3(sx - 1.0, 2.0, sz - 1.0)), "hull", Vector3(0, AXIS, 0))
+	_meshes[key] = k.commit()
+	return _meshes[key]
+
+
+## Gemi Limani (docs/11 G9): kafes kutu, ustte ve altta kenetlenme adaptoru.
+## Koridor (3 hucre) ve yanasan gemi BaseView'da cizilir.
+static func _ship_port(k: Kit) -> void:
+	var a := 1.5
+	var cs := [Vector3(-a, 0, -a), Vector3(a, 0, -a), Vector3(a, 0, a), Vector3(-a, 0, a)]
+	for i in 4:
+		var c0: Vector3 = cs[i]
+		var c1: Vector3 = cs[(i + 1) % 4]
+		for y in [AXIS - 1.2, AXIS + 1.2]:
+			k.beam(c0 + Vector3(0, y, 0), c1 + Vector3(0, y, 0), 0.14)
+		k.beam(c0 + Vector3(0, AXIS - 1.2, 0), c0 + Vector3(0, AXIS + 1.2, 0), 0.14)
+		k.beam(c0 + Vector3(0, AXIS - 1.2, 0), c1 + Vector3(0, AXIS + 1.2, 0), 0.07)
+	k.add(_box(Vector3(1.6, 1.6, 1.6)), "dark", Vector3(0, AXIS, 0))
+	for s in [-1.0, 1.0]:
+		k.add(_cyl(1.0, 0.5, 20), "steel", Vector3(0, AXIS + s * 1.45, 0))
+		k.add(_torus(0.95, 0.12), "orange", Vector3(0, AXIS + s * 1.75, 0))
+	k.add(_sphere(0.09, 8), "green", Vector3(1.6, AXIS + 1.3, 1.6))
+	k.add(_sphere(0.09, 8), "red", Vector3(-1.6, AXIS + 1.3, -1.6))
+
+
+## Liman koridoru: limandan dikey (asagi ya da yukari) uzanan kafes, ucunda
+## kenetlenme adaptoru. length metre; orijin limanin ekseni, +Y ya da -Y.
+static func port_corridor_mesh(length: float, up: bool) -> ArrayMesh:
+	var key := "corridor:%.1f:%s" % [length, up]
+	if _meshes.has(key):
+		return _meshes[key]
+	var k := Kit.new()
+	var s := 1.0 if up else -1.0
+	var a := Vector3(0, AXIS + s * 1.9, 0)
+	var b := Vector3(0, AXIS + s * length, 0)
+	k.truss(a, b, 1.4, 0.09)
+	k.add(_cyl(0.6, length - 2.6, 14), "hull", (a + b) * 0.5 + Vector3(0, 0, 0))
+	k.add(_cyl(1.0, 0.4, 20), "steel", b - Vector3(0, s * 0.2, 0))
+	k.add(_torus(0.95, 0.1), "orange", b)
 	_meshes[key] = k.commit()
 	return _meshes[key]
 

@@ -531,6 +531,7 @@ enum PlaceError {
 	ZONE_OVERLAP,      ## kizagin bolgesi baska bir kizagin bolgesiyle cakisiyor
 	SITE,              ## bu modul bu istasyonda kurulamaz (docs/10 §2.1 sites)
 	LOCKED,            ## kilidi henuz acilmadi (docs/13: lisans ya da kilometre tasi)
+	PORT_OVERLAP,      ## limanin gemi alani baska bir limaninkiyle cakisiyor (docs/11 G9)
 }
 
 ## Sokum reddinin sebebi.
@@ -590,6 +591,11 @@ func place_error(x: int, y: int, def_id: String) -> int:
 		var n := get_module(nid)
 		if content.get_module(n.def_id).needs_free_side and free_ports(nid).size() <= 1:
 			return PlaceError.BLOCKS_FREE_SIDE
+	if d.port_area > 0:
+		var pr := port_rect(x, y, d)
+		for a in port_areas():
+			if _rects_overlap(pr, a):
+				return PlaceError.PORT_OVERLAP
 	if d.has_zone():
 		if near.size() != 1:
 			return PlaceError.SLIPWAY_EDGE
@@ -641,6 +647,35 @@ func build_zones() -> Array:
 		r["module"] = m.id
 		out.append(r)
 	return out
+
+
+## Limanin gemi alani: modulun ortasinda port_area x port_area (istasyon
+## duzleminin altinda; us modullerini engellemez, yalniz limanlar cakismaz).
+func port_rect(x: int, y: int, d: ContentDb.ModuleDef) -> Dictionary:
+	var half := d.port_area / 2
+	return { "x0": x - half, "x1": x + half, "y0": y - half, "y1": y + half }
+
+
+## Butun limanlarin (tasari dahil) gemi alanlari; "module": limanin id'si.
+func port_areas() -> Array:
+	var out: Array = []
+	for m in modules:
+		var d := content.get_module(m.def_id)
+		if d.port_area <= 0:
+			continue
+		var r := port_rect(m.x, m.y, d)
+		r["module"] = m.id
+		r["port"] = true
+		out.append(r)
+	return out
+
+
+## Limanda yanasik gemi (yoksa null).
+func ship_at_port(module_id: int) -> Ship:
+	for sh in world().ships:
+		if sh.at == station_id and sh.berth == module_id and sh.state == ShipState.BERTHED:
+			return sh
+	return null
 
 
 ## Hucre hangi kizagin insaat bolgesinde? (0 = hicbirinin)
@@ -803,6 +838,7 @@ func _do_remove(module_id: int) -> bool:
 			break
 	_grid.erase(_key(m.x, m.y))
 	_instance_count[m.def_id] = int(_instance_count.get(m.def_id, 1)) - 1
+	_free_ships_at(module_id)
 
 	# Yapi taslari TAM iade edilir. Skor = sure oldugu icin bedel zaten zamandir;
 	# malzemeden ayrica kesmek "kur, sok, yeniden kur" denemelerini cezalandirir
@@ -831,7 +867,15 @@ func _do_toggle(module_id: int, enabled: bool) -> bool:
 	if not enabled:
 		m.running = false
 		_release_berth(m)
+		_free_ships_at(module_id)
 	return true
+
+
+## Sokulen ya da kapatilan iskeledeki/limandaki gemi ayrilir (yeniden yanasir).
+func _free_ships_at(module_id: int) -> void:
+	for sh in world().ships:
+		if sh.at == station_id and sh.berth == module_id:
+			_ship_undock(sh)
 
 
 ## Tasarimi onaylar: butun PLANNED moduller malzeme kuyruguna girer.
@@ -2062,7 +2106,7 @@ func _ship_at_station(sh: Ship) -> void:
 	if dest == -2 and sh.phase != ShipPhase.UNLOAD:
 		# Is gemisi hedefinde: yorungede kalir ve calisir.
 		sh.stall = ShipStall.NONE if worker else ShipStall.NO_ROUTE
-		_ship_undock(sh)
+		_ship_release(sh, st)
 		return
 	# Safak'ta yukleme bitince yakit eksikse yeniden yanasilir.
 	if home and sh.phase == ShipPhase.READY and sh.fuel < ship_reserve(sh) \
@@ -2070,7 +2114,7 @@ func _ship_at_station(sh: Ship) -> void:
 		sh.phase = ShipPhase.LOAD
 	var wants_berth := sh.phase != ShipPhase.READY
 	if wants_berth and sh.state != ShipState.BERTHED:
-		var b := st._find_free_berth(st._occupied_berths())
+		var b := st._find_free_berth(st._occupied_berths(), true)
 		if b == 0:
 			sh.state = ShipState.DOCKING
 			sh.stall = ShipStall.NO_BERTH
@@ -2091,7 +2135,7 @@ func _ship_at_station(sh: Ship) -> void:
 					_ship_refuel(sh, st)
 					sh.phase = ShipPhase.READY
 					sh.stall = ShipStall.NONE
-					_ship_undock(sh)
+					_ship_release(sh, st)
 				return
 		_ship_load(sh, st, dest)
 		_ship_refuel(sh, st)
@@ -2100,7 +2144,7 @@ func _ship_at_station(sh: Ship) -> void:
 				sh.stall = ShipStall.NO_FUEL
 				return
 			sh.phase = ShipPhase.READY
-			_ship_undock(sh)
+			_ship_release(sh, st)
 	_ship_try_depart(sh, dest)
 
 
@@ -2133,6 +2177,16 @@ func _ship_try_depart(sh: Ship, dest: int) -> void:
 	sh.stall = ShipStall.NONE
 	sh.hurry = false
 	sh.phase = ShipPhase.UNLOAD
+
+
+## Isini bitiren gemi dok agzini birakir; limandaysa (docs/11 G9) kalkana
+## kadar limanda kalir: liman yalniz gemilerindir, siparisleri bekletmez.
+func _ship_release(sh: Ship, st: Sim) -> void:
+	if sh.state == ShipState.BERTHED and sh.berth != 0:
+		var m := st.get_module(sh.berth)
+		if m != null and content.get_module(m.def_id).port_area > 0:
+			return
+	_ship_undock(sh)
 
 
 func _ship_undock(sh: Ship) -> void:
@@ -2874,12 +2928,18 @@ func _occupied_berths() -> Dictionary:
 	return occupied
 
 
-func _find_free_berth(occupied: Dictionary) -> int:
-	for m in modules:
-		if not m.is_built() or not m.enabled:
-			continue
-		if int(occupied.get(m.id, 0)) < content.get_module(m.def_id).berths:
-			return m.id
+## Bos iskele. Limanlar (docs/11 G9) yalniz oyuncunun gemilerine: gemi once
+## bos limana, yoksa dok agzina yanasir; siparisler ve moduller limani almaz.
+func _find_free_berth(occupied: Dictionary, ship := false) -> int:
+	for pass_ports in ([true, false] if ship else [false]):
+		for m in modules:
+			if not m.is_built() or not m.enabled:
+				continue
+			var d := content.get_module(m.def_id)
+			if (d.port_area > 0) != pass_ports:
+				continue
+			if int(occupied.get(m.id, 0)) < d.berths:
+				return m.id
 	return 0
 
 
@@ -3437,7 +3497,7 @@ func awaiting_count() -> int:
 func berth_total() -> int:
 	var n := 0
 	for m in modules:
-		if m.is_built() and m.enabled:
+		if m.is_built() and m.enabled and content.get_module(m.def_id).port_area == 0:
 			n += content.get_module(m.def_id).berths
 	return n
 

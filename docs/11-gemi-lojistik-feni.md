@@ -119,6 +119,21 @@ kaldırmalı.
 - **Hazır tasarım** listesi ızgarayı doldurur; **Kaydet** tasarımı adlandırıp saklar.
 - **İnşa et** gemiyi kızağa koyar; gemi inşa sürerken soluk, bitince tam görünür.
 
+### 2.5 Gemi Limanı (1b)
+
+- **Modül** `ship_port` (gemi inşa lisansı): kafes sınıfı, her modüle bitişik
+  kurulur; basınçsız. Ortasında **9×9** hücrelik gemi alanı vardır (istasyon
+  düzleminin altında): üs modüllerini engellemez, yalnız limanlar birbirinin alanına
+  giremez (`PORT_OVERLAP`). Alan yalnız tasarım modunda mavi çerçeveyle görünür.
+- **Yanaşma:** gemi önce boş limana, yoksa dok ağzına yanaşır. Siparişler (kargo
+  kapsülleri) ve modüllerin iskele işleri limanı kullanmaz; iskele sayısı limanı
+  saymaz. Limana yanaşan gemi işi bitince de **kalkana kadar limanda kalır**
+  (dok ağzını bırakırdı). Liman sökülür ya da kapatılırsa gemi ayrılır.
+- **Görünüm:** limandan Şafak'ta aşağı, asteroitte yukarı **3 hücrelik koridor**;
+  gemi koridorun ucunda istasyon düzlemine paralel durur, kenetlenme halkası
+  limanın tam altında (asteroitte üstünde, gemi ters). Denetçi limandaki gemiyi
+  yazar.
+
 ## 3. Adım 2 — Lojistik ekranı ve danışman (çerçeve)
 
 - **Kurallar** istasyon başınadır: *en az tut* (altına düşerse getir), *topla* (üretileni

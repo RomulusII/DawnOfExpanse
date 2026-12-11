@@ -60,6 +60,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		var zone: Dictionary = entry.get("build_zone", {})
 		m.zone_width = int(zone.get("width", 0))
 		m.zone_length = int(zone.get("length", 0))
+		m.port_area = int(entry.get("port_area", 0))
 		m.build_work = int(entry.get("build_work", 0))
 		m.complex = String(entry.get("work_tier", "basit")) == "karmasik"
 		m.maint_interval = int(entry.get("maint_interval", 0))

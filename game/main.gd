@@ -70,6 +70,7 @@ const MODULE_SYMBOLS := {
 	"thruster": "➤",
 	"assembler": "⚒",
 	"slipway": "⬚",
+	"ship_port": "⊥",
 	"solar": "☀",
 	"battery": "▮",
 	"radiator": "♨",
@@ -1516,7 +1517,10 @@ func _sync_view(force := false) -> void:
 		key += "#" + _tool + "#" + str(_ops.size()) + "#" + str(_undo.size())
 	if key != _layout_key or force:
 		_layout_key = key
-		view.set_zones((_dst() if design else st()).build_zones())
+		var zs: Array = (_dst() if design else st()).build_zones()
+		if design:
+			zs.append_array(_dst().port_areas())    # liman alanlari yalniz tasarimda (docs/11 G9)
+		view.set_zones(zs)
 		view.show_layout(entries)
 		view.set_valid_cells(_valid_cells() if design else [])
 	view.set_sunlit(st().sunlit)
@@ -1598,7 +1602,7 @@ func _layout_entries() -> Array:
 func _entry(m: Sim.StationModule, look: int) -> Dictionary:
 	var e := { "id": m.id, "def": m.def_id, "x": m.x, "y": m.y, "look": look }
 	var berths := content.get_module(m.def_id).berths
-	if berths > 0:
+	if berths > 0 and content.get_module(m.def_id).port_area == 0:
 		# Gemiler istasyon duzlemine dik yanasir: dokun ustunde ve altinda
 		# birer agiz. Tek yerli modul (madencilik cekirdegi) yalnizca alttan
 		# alir; ustunde iletisim direkleri var.
@@ -1751,6 +1755,10 @@ func _refresh_inspector() -> void:
 	var text := head + "\n" + _module_status(m).replace("\n", "  ·  ")
 	if d.has_zone() and m.is_built():
 		text += "\n" + _slipway_text(m.id)
+	if d.port_area > 0 and m.is_built():
+		var docked := st().ship_at_port(m.id)
+		text += "\n" + ("Limanda: %s #%d" % [sim.ship_def(docked).short_name, docked.id] if docked != null
+			else "Liman boş — gemilerin önce buraya yanaşır.")
 	if m.is_built() and d.maint_interval > 0:
 		text += "\n" + _maint_line(m, d)
 	if m.is_built() and (d.robot_slots > 0 or d.robots > 0):
@@ -5090,6 +5098,16 @@ func _sync_slip_ships() -> void:
 		var look := BaseView.Look.OK if sh.state == Sim.ShipState.READY else BaseView.Look.BUILD
 		list.append({ "zone": zones[sh.slipway], "design": _sd_view_parts(sim.ship_def(sh).design), "look": look })
 		key += "%d:%d:%d;" % [sh.id, sh.slipway, look]
+	# Limanlar: koridor her zaman, yanasik gemi varsa ucunda (docs/11 G9).
+	for m in st().modules:
+		if content.get_module(m.def_id).port_area <= 0 or not m.is_built():
+			continue
+		var e := { "port": Vector2i(m.x, m.y), "up": st().site != "", "look": BaseView.Look.OK }
+		var docked := st().ship_at_port(m.id)
+		if docked != null:
+			e["design"] = _sd_view_parts(sim.ship_def(docked).design)
+		list.append(e)
+		key += "p%d:%d;" % [m.id, 0 if docked == null else docked.id]
 	if _sd_slip != 0 and zones.has(_sd_slip):
 		list.append({ "zone": zones[_sd_slip], "design": _sd_view_parts(_sd_design), "look": BaseView.Look.OK })
 		key += "d%d:%s" % [_sd_slip, ContentDb.design_key(ContentDb.canon_design(_sd_design))]

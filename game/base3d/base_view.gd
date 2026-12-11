@@ -474,13 +474,14 @@ func set_zones(zones: Array) -> void:
 		var pm := PlaneMesh.new()
 		pm.size = Vector2(hi.x - lo.x, hi.z - lo.z)
 		q.mesh = pm
-		q.material_override = _flat_mat(Color(1.0, 0.62, 0.18, 0.10))
+		var tint := Color(0.4, 0.7, 1.0) if z.get("port", false) else Color(1.0, 0.64, 0.22)
+		q.material_override = _flat_mat(Color(tint, 0.10))
 		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		q.position = (lo + hi) * 0.5 + Vector3(0, 0.01, 0)
 		_zones_root.add_child(q)
 		# Cerceve: kesik cizgi, 2 m dolu / 2 m bos.
 		var im := ImmediateMesh.new()
-		im.surface_begin(Mesh.PRIMITIVE_LINES, _flat_mat(Color(1.0, 0.66, 0.25, 0.75)))
+		im.surface_begin(Mesh.PRIMITIVE_LINES, _flat_mat(Color(tint, 0.75)))
 		var corners := [Vector3(lo.x, 0.04, lo.z), Vector3(hi.x, 0.04, lo.z),
 			Vector3(hi.x, 0.04, hi.z), Vector3(lo.x, 0.04, hi.z)]
 		for i in 4:
@@ -514,29 +515,68 @@ static func ship_cell_at(zone: Dictionary, p: Vector3, size: int) -> Vector2i:
 
 ## Kizaklardaki gemiler: [{ zone, design: [{p,x,y,w,h,i}], look }]. Look.OK
 ## bitmis gemi, BUILD insaatta, ADD tasarimdaki taslak.
+## Limandaki gemi ve koridor icin: e = { port: Vector2i, up: bool, design?, look }.
+## Gemi koridorun ucunda, istasyon duzlemine paralel durur; halkasinin hucresi
+## limanin tam altinda (asteroitte ustunde, gemi ters cevrilmis).
 func show_ships(list: Array) -> void:
 	for c in _ships_root.get_children():
 		c.queue_free()
 	for e in list:
-		var o := zone_origin(e["zone"])
 		var look: int = e["look"]
-		for part in e["design"]:
-			var w := int(part["w"])
-			var h := int(part["h"])
-			var mi := MeshInstance3D.new()
-			mi.mesh = ModuleArt.ship_part_mesh(String(part["p"]), w, h, String(part.get("i", "")))
-			mi.position = o + Vector3((int(part["x"]) + w * 0.5) * ModuleArt.SHIP_CELL, 0,
-				(int(part["y"]) + h * 0.5) * ModuleArt.SHIP_CELL)
-			if look != Look.OK:
-				mi.material_override = _ghost_mats[look]
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_ships_root.add_child(mi)
-		_add_ship_links(o, e["design"], look)
+		var root := Node3D.new()
+		_ships_root.add_child(root)
+		if e.has("port"):
+			var up: bool = e["up"]
+			var p := cell_to_world(e["port"])
+			var depth := PORT_DEPTH * CELL
+			var corridor := MeshInstance3D.new()
+			corridor.mesh = ModuleArt.port_corridor_mesh(depth - RING_TOP, up)
+			corridor.position = p
+			_ships_root.add_child(corridor)
+			if not e.has("design"):
+				root.queue_free()
+				continue
+			# Halka hucresinin ortasi gemi orijinine gelsin.
+			var ring := _ring_center(e["design"])
+			if up:
+				root.transform = Transform3D(Basis(Vector3(0, 0, 1), PI), p + Vector3(0, depth + 2.0 * ModuleArt.AXIS, 0))
+			else:
+				root.position = p + Vector3(0, -depth, 0)
+			_fill_ship(root, -ring, e["design"], look)
+		else:
+			root.position = zone_origin(e["zone"])
+			_fill_ship(root, Vector3.ZERO, e["design"], look)
+
+
+const PORT_DEPTH := 3                 ## liman koridoru, istasyon hucresi (docs/11 G9)
+const RING_TOP := 1.85                ## halkanin kenetlenme agzi, eksenden yukari (m)
+
+
+func _ring_center(design: Array) -> Vector3:
+	for part in design:
+		if String(part["p"]) == "dock_ring":
+			return Vector3((int(part["x"]) + 0.5) * ModuleArt.SHIP_CELL, 0, (int(part["y"]) + 0.5) * ModuleArt.SHIP_CELL)
+	return Vector3.ZERO
+
+
+func _fill_ship(root: Node3D, o: Vector3, design: Array, look: int) -> void:
+	for part in design:
+		var w := int(part["w"])
+		var h := int(part["h"])
+		var mi := MeshInstance3D.new()
+		mi.mesh = ModuleArt.ship_part_mesh(String(part["p"]), w, h, String(part.get("i", "")))
+		mi.position = o + Vector3((int(part["x"]) + w * 0.5) * ModuleArt.SHIP_CELL, 0,
+			(int(part["y"]) + h * 0.5) * ModuleArt.SHIP_CELL)
+		if look != Look.OK:
+			mi.material_override = _ghost_mats[look]
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+	_add_ship_links(root, o, design, look)
 
 
 ## Komsu parcalar arasi baglantilar: iki basincli parca arasi tunel, digerleri
 ## kafes. Her ortak kenar (hucre cifti) bir baglanti; omurga zaten kafestir.
-func _add_ship_links(o: Vector3, design: Array, look: int) -> void:
+func _add_ship_links(root: Node3D, o: Vector3, design: Array, look: int) -> void:
 	var owner := {}
 	for k in design.size():
 		var part: Dictionary = design[k]
@@ -561,7 +601,7 @@ func _add_ship_links(o: Vector3, design: Array, look: int) -> void:
 			if look != Look.OK:
 				mi.material_override = _ghost_mats[look]
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_ships_root.add_child(mi)
+			root.add_child(mi)
 
 
 ## Gemi tasarim izgarasi: bolgede size x size yarim hucre; null kapatir.

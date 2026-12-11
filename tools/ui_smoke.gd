@@ -224,7 +224,7 @@ func _check_nea() -> void:
 	_check(fuel_cap == main.content.get_ship("core_ship").fuel_capacity + main.content.get_ship_part("fuel_tank").fuel_capacity,
 		"ek tank yakit kapasitesine eklenmedi")
 	main._sync_view(true)
-	_check(main.view._ships_root.get_child_count() > main._sd_design.size(), "taslak 3D'de parca ve baglantilarla cizilmedi")
+	_check(main.view._ships_root.find_children("*", "MeshInstance3D", true, false).size() > main._sd_design.size(), "taslak 3D'de parca ve baglantilarla cizilmedi")
 	_check(main._sd_info.visible and main._sd_info_title.text.contains("Çekirdek Gemisi"), "sol ust bilgi kutusu yok")
 	main._sd_build.pressed.emit()
 	_check(main._sd_slip == 0 and main._view_bar.visible, "insa et tasarimciyi kapatmadi")

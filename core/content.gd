@@ -76,6 +76,11 @@ class ModuleDef extends RefCounted:
 	func has_zone() -> bool:
 		return zone_length > 0
 
+	## Gemi Limani (docs/11 G9): >0 ise liman; modulun altinda (asteroitte
+	## ustunde) port_area x port_area hucrelik gemi alani, limanlar cakismaz.
+	## Limana yalniz oyuncunun gemileri yanasir.
+	var port_area: int = 0
+
 	## Isgucu ve bakim (docs/12). Kurulum ve bakim IS ister; istasyonun is
 	## havuzu (robotlar + insan) onu tick tick oder.
 	var build_work: int = 0          ## kurulum isi (0 = aninda kurulur)
@@ -997,6 +1002,8 @@ func validate() -> Array[String]:
 			errors.append("%s: kok modul basincli olmali (basincli govdenin koku)" % mid)
 		if m.zone_length < 0 or m.zone_width < 0 or (m.zone_length > 0) != (m.zone_width > 0):
 			errors.append("%s: insaat bolgesinin eni ve boyu birlikte pozitif olmali" % mid)
+		elif m.port_area < 0 or (m.port_area > 0 and m.port_area % 2 == 0):
+			errors.append("%s: port_area tek sayi olmali" % mid)
 		elif m.zone_width > 0 and m.zone_width % 2 == 0:
 			errors.append("%s: insaat bolgesinin eni tek sayi olmali (kizaga ortali)" % mid)
 		for rid in m.storage.keys():
