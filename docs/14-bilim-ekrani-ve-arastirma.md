@@ -211,13 +211,14 @@ düğümü var:
   ebeveyninin hizasına çekilir. Ön koşul bağları kartların arkasında eğri okla
   çizilir (bitmiş ön koşuldan yeşil, seçili kartın bağları turuncu). Başka
   sekmede araştırılan ön koşullar soluk kart olarak görünür; dokununca o
-  sekmeye geçer. Hiç bağı olmayan düğümler altta "Bağımsız araştırmalar"
+  sekmeye geçer. Hiç bağı olmayan düğümler altta "İyileştirmeler"
   ızgarasındadır. Geniş ağaç yatay kaydırılır (`game/sci_tree.gd`).
 - **Kart:** ad ve tek satır durum, oyuncunun dilinde: *Seviye 1/3 · %40 ·
-  sırada 2. · önceki bitmeli · Gözlemevi gerekli · anomali çözülmeli · önce
-  Dünya'da · ✓ Tamamlandı*.
+  sırada 2. · Gözlemevi gerekli · (anomali çözülmeli) · önce Dünya'da*. Ön
+  koşulu bitmemiş kart yalnızca gridir; bitmiş kartın adının başında ✓ vardır
+  ve kart yeşildir (ayrıca "tamamlandı" yazmaz).
 - **Kart ayrıntısı:** karta dokununca açılır; açıklama, nerede araştırılır,
-  ilerleme, "Önce bitmeli", etkisi, açtığı modüller, "Sıraya ekle / Sıradan
+  ilerleme, "Gerekenler", etkisi (yeşil), açtığı modüller, "Sıraya ekle / Sıradan
   çıkar" düğmeleri.
 - **Bildirim:** "Araştırma tamamlandı: Elektroliz verimi (seviye 2)" gibi.
 

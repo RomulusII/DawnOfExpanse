@@ -290,7 +290,7 @@ var _sci_tabs: Dictionary = {}       ## yer -> sekme dugmesi
 var _sci_status: Label
 var _sci_body: VBoxContainer
 var _sci_detail: PanelContainer
-var _sci_detail_label: Label
+var _sci_detail_label: RichTextLabel
 var _sci_detail_actions: HFlowContainer
 var _sci_msg: Label
 ## Insaat kutucugu ve sirasi (ust panelde; dokununca acilan liste).
@@ -3753,8 +3753,12 @@ func _build_science() -> void:
 	vb.add_child(_sci_detail)
 	var dvb := _vbox(8)
 	_sci_detail.add_child(_margin(dvb, 20, 14))
-	_sci_detail_label = _label(FONT_SMALL)
-	_sci_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_sci_detail_label = RichTextLabel.new()
+	_sci_detail_label.bbcode_enabled = true
+	_sci_detail_label.fit_content = true
+	_sci_detail_label.scroll_active = false
+	_sci_detail_label.add_theme_font_size_override("normal_font_size", FONT_SMALL)
+	_sci_detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dvb.add_child(_sci_detail_label)
 	_sci_detail_actions = _flow()
 	dvb.add_child(_sci_detail_actions)
@@ -3978,7 +3982,7 @@ func _sci_tree_view() -> Control:
 	if not cards.is_empty():
 		var h := _label(FONT_SMALL, C_DIM)
 		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		h.text = "Araştırma ağacı — oklar sırayı gösterir: soldaki bitmeden sağdaki başlamaz. Soluk kartlar başka sekmede araştırılır."
+		h.text = "Araştırma ağacı"
 		box.add_child(h)
 		# Genis agac yatayda kaydirilir; dikey kaydirma disaridaki listenindir.
 		var scroll := ScrollContainer.new()
@@ -3989,7 +3993,7 @@ func _sci_tree_view() -> Control:
 		box.add_child(scroll)
 	if not alone.is_empty():
 		var h2 := _label(FONT_SMALL, C_DIM)
-		h2.text = "Bağımsız araştırmalar — her an başlanabilir"
+		h2.text = "İyileştirmeler"
 		box.add_child(h2)
 		var flow := _flow()
 		box.add_child(flow)
@@ -4006,10 +4010,9 @@ func _sci_card(nid: String, ghost := false) -> Button:
 	var where := ""
 	if ghost:
 		var stg := sim.research_stage_of(nid)
-		where = "\n" + ("✓ Tamamlandı" if stg == null else "%s'da araştırılır" % SCI_TAB_NAMES[stg.place])
-		if stg != null and stg.place == "Y":
-			where = "\nYörüngede araştırılır"
-	var b := _button("%s\n%s" % [n.name, _sci_state_text(nid)] if not ghost else n.name + where,
+		if stg != null:
+			where = "\n" + ("Yörüngede araştırılır" if stg.place == "Y" else "%s'da araştırılır" % SCI_TAB_NAMES[stg.place])
+	var b := _button(_sci_card_text(nid) if not ghost else _sci_card_name(nid) + where,
 		_sci_goto.bind(nid) if ghost else _select_sci.bind(nid), SCI_CARD)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -4020,7 +4023,7 @@ func _sci_card(nid: String, ghost := false) -> Button:
 	if ghost:
 		b.modulate = Color(1, 1, 1, 0.55)
 	elif _sci_receiving(nid):
-		_sci_live.append(func() -> void: b.text = "%s\n%s" % [n.name, _sci_state_text(nid)])
+		_sci_live.append(func() -> void: b.text = _sci_card_text(nid))
 	if sim.research_done(nid):
 		b.add_theme_color_override("font_color", C_OK)
 	elif sim.is_queued(nid) and sim.research_blocker(nid) != "":
@@ -4029,6 +4032,16 @@ func _sci_card(nid: String, ghost := false) -> Button:
 	elif not sim.is_queued(nid) and sim.queue_blocker(nid) != "":
 		b.add_theme_color_override("font_color", C_DIM)
 	return b
+
+
+## Kartin adi: bitmis dugumde basta onay isareti (renk de yesil).
+func _sci_card_name(nid: String) -> String:
+	return ("✓ " if sim.research_done(nid) else "") + content.get_science(nid).name
+
+
+func _sci_card_text(nid: String) -> String:
+	var state := _sci_state_text(nid)
+	return _sci_card_name(nid) + ("" if state == "" else "\n" + state)
 
 
 ## Golge karta dokununca dugumun arastirildigi sekmeye gecip onu secer.
@@ -4045,7 +4058,7 @@ func _sci_state_text(nid: String) -> String:
 	var n := content.get_science(nid)
 	var lv := sim.research_level(nid)
 	if sim.research_done(nid):
-		return "✓ Tamamlandı" if n.kind == "K" else "✓ Seviye %d/%d" % [lv, n.levels]
+		return "" if n.kind == "K" else "Seviye %d/%d" % [lv, n.levels]
 	var parts: Array[String] = []
 	if n.kind == "A":
 		parts.append("Seviye %d/%d" % [lv, n.levels])
@@ -4061,9 +4074,9 @@ func _sci_state_text(nid: String) -> String:
 	if q.has(nid):
 		parts.append("sırada %d." % (q.find(nid) + 1))
 	elif sim.research_blocker(nid) == "anomaly":
-		parts.append("anomali çözülmeli")
+		parts.append("(anomali çözülmeli)")
 	elif not sim.research_prereqs_met(nid):
-		parts.append("önceki bitmeli")
+		pass    # gri renk yeter
 	elif sim.queue_blocker(nid) != "":
 		var addon := stg.addon
 		parts.append(("%s gerekli" % content.get_module(addon).short_name) if addon != "" and sim._stage_blocker(nid) == "addon"
@@ -4219,9 +4232,8 @@ func _sci_anomaly_list(lab: bool) -> void:
 	var hidden := content.anomaly_order.size() - known.size()
 	var foot := _label(FONT_SMALL, C_DIM)
 	foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	foot.text = "Bir anomaliye dokun: haritada adayı açar." + (
-		"\n%d anomali henüz görünmeyen adaylarda — NEA taraması ve spektroskopi menzili yeni adaylar gösterir." % hidden
-		if hidden > 0 else "")
+	foot.text = "NEA taraması ve spektroskopi menzilindeki ilerlemeler yeni anomali adaylarının bulunmasını sağlayabilir."
+	foot.visible = hidden > 0
 	_sci_body.add_child(foot)
 
 
@@ -4330,8 +4342,6 @@ func _sci_detail_text(n: ContentDb.ScienceNode) -> String:
 	lines.append(n.description)
 	var lv := sim.research_level(nid)
 	match n.kind:
-		"K":
-			lines.append("Bir kez araştırılır.")
 		"A":
 			lines.append("%d seviyeli; şu an seviye %d. Her seviye bir öncekinden pahalı." % [n.levels, lv])
 		"T":
@@ -4361,12 +4371,12 @@ func _sci_detail_text(n: ContentDb.ScienceNode) -> String:
 		req.append("%s %s anomalisi (araştırma gemisi, %s)" % [
 			"✓" if sim.anomaly_solved(an.id) else "✗", an.name, content.get_instrument(an.instrument).name])
 	if not req.is_empty():
-		lines.append("Önce bitmeli: " + ", ".join(req))
+		lines.append("Gerekenler: " + ", ".join(req))
 	var eff: Array[String] = []
 	for e in n.effects:
 		eff.append(_effect_text(e))
 	if not eff.is_empty():
-		lines.append(("Etkisi: " if n.kind == "K" else "Her seviyede: ") + "; ".join(eff))
+		lines.append(_SCI_GREEN % (("Etkisi: " if n.kind == "K" else "Her seviyede: ") + "; ".join(eff)))
 	var opens: Array[String] = []
 	for mid in content.module_order:
 		if content.get_module(mid).requires_research == nid:
@@ -4381,7 +4391,16 @@ func _sci_detail_text(n: ContentDb.ScienceNode) -> String:
 		lines.append("Sıraya alınamaz: " + _queue_blocker_text(nid))
 	elif why != "":
 		lines.append("Bekliyor: " + why)
+	for i in lines.size():
+		if not lines[i].begins_with("\u0001"):
+			lines[i] = lines[i].replace("[", "[lb]")
+		else:
+			lines[i] = lines[i].substr(1)
 	return "\n".join(lines)
+
+
+## Ayrintida yesil satir (etkisi); \u0001 isareti bbcode kacisini atlatir.
+const _SCI_GREEN := "\u0001[color=#80e3a8]%s[/color]"
 
 
 func _sci_detail_buttons(nid: String) -> void:
