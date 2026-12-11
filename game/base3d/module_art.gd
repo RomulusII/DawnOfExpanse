@@ -515,6 +515,19 @@ static func ship_part_mesh(pid: String, w: int, h: int, inst := "") -> ArrayMesh
 				"dosimeter":
 					k.add(_box(Vector3(0.9, 0.9, 0.9)), "hull", Vector3(0, AXIS, 0))
 					k.add(_sphere(0.08, 8), "green", Vector3(0, AXIS + 0.5, 0))
+				"robotic_arm":
+					# Katlanmis robotik kol: doner taban, iki kol parcasi, uc tutucu.
+					var j0 := Vector3(0, AXIS - 0.3, 0.6)
+					var j1 := Vector3(-0.9, AXIS + 1.6, -0.6)
+					var j2 := Vector3(0.9, AXIS + 2.2, -1.6)
+					k.add(_cyl(1.0, 0.7, 20), "steel", Vector3(0, AXIS - 0.5, 0.6))
+					k.add(_sphere(0.45, 12), "orange", j0)
+					k.beam(j0, j1, 0.45, "hull")
+					k.add(_sphere(0.38, 12), "orange", j1)
+					k.beam(j1, j2, 0.38, "hull")
+					k.add(_sphere(0.3, 12), "orange", j2)
+					for f in [-0.3, 0.3]:
+						k.beam(j2, j2 + Vector3(f, 0.6, -0.5), 0.12, "steel")
 				_:
 					k.add(_box(Vector3(0.6, 0.6, 0.6)), "dark", Vector3(0, AXIS - 0.5, 0))
 		"dock_ring":
@@ -523,13 +536,51 @@ static func ship_part_mesh(pid: String, w: int, h: int, inst := "") -> ArrayMesh
 			k.add(_torus(0.95, 0.15), "steel", Vector3(0, AXIS + 1.8, 0))
 			k.add(_torus(0.75, 0.08), "dark", Vector3(0, AXIS + 1.85, 0))
 			k.add(_sphere(0.08, 8), "green", Vector3(1.05, AXIS + 1.5, 0))
-		"core_bay":
-			k.add(_box(Vector3(sx - 1.4, 4.0, sz - 1.4)), "hull", Vector3(0, AXIS, 0))
-			k.add(_box(Vector3(sx - 1.2, 0.5, sz - 1.2)), "orange", Vector3(0, AXIS + 1.2, 0))
-			k.add(_cyl(1.6, 0.8, 20), "steel", Vector3(0, AXIS + 2.3, 0))
-			k.truss(Vector3(-sx * 0.3, AXIS + 2.0, sz * 0.3), Vector3(-sx * 0.3, AXIS + 4.5, sz * 0.3), 0.5, 0.05)
+		"solar":
+			# Gunes paneli kanadi: X boyunca uzanan kafes kol, ustte hucreler.
+			k.truss(Vector3(-sx * 0.5, AXIS, 0), Vector3(sx * 0.5, AXIS, 0), 0.6, 0.05)
+			k.add(_box(Vector3(sx - 0.8, 0.06, sz - 1.2)), "solar", Vector3(0, AXIS + 0.5, 0))
+			k.add(_box(Vector3(sx - 0.8, 0.03, sz - 1.2)), "back", Vector3(0, AXIS + 0.45, 0))
+			for z in [-(sz - 1.2) * 0.5, (sz - 1.2) * 0.5]:
+				k.beam(Vector3(-sx * 0.5 + 0.4, AXIS + 0.44, z), Vector3(sx * 0.5 - 0.4, AXIS + 0.44, z), 0.07)
+			for x in [-sx * 0.25, sx * 0.25]:
+				k.beam(Vector3(x, AXIS + 0.44, -(sz - 1.2) * 0.5), Vector3(x, AXIS + 0.44, (sz - 1.2) * 0.5), 0.06)
+		"battery":
+			k.add(_box(Vector3(3.4, 0.2, 3.4)), "truss", Vector3(0, AXIS - 1.0, 0))
+			for i in 2:
+				for j in 2:
+					var bp := Vector3(-0.8 + i * 1.6, AXIS - 0.3, -0.8 + j * 1.6)
+					k.add(_box(Vector3(1.35, 1.2, 1.35)), "fabric" if (i + j) % 2 == 0 else "hull", bp)
+					k.add(_box(Vector3(0.5, 0.12, 0.5)), "dark", bp + Vector3(0, 0.66, 0))
+			k.add(_sphere(0.07, 8), "green", Vector3(1.6, AXIS + 0.4, 0))
 		_:
 			k.add(_box(Vector3(sx - 1.0, 2.0, sz - 1.0)), "hull", Vector3(0, AXIS, 0))
+	_meshes[key] = k.commit()
+	return _meshes[key]
+
+
+## Basincli gemi parcalari: aralarinda basincli tunel, digerlerinde kafes.
+const SHIP_PRESSURIZED := ["cockpit", "cabin", "dock_ring"]
+
+
+## Iki gemi hucresinin merkezini baglayan parca: along_x ise X ekseninde,
+## degilse Z ekseninde, uzunluk SHIP_CELL, orijin ortada.
+static func ship_link_mesh(pressurized: bool, along_x: bool) -> ArrayMesh:
+	var key := "slink:%s:%s" % [pressurized, along_x]
+	if _meshes.has(key):
+		return _meshes[key]
+	var k := Kit.new()
+	var half := SHIP_CELL * 0.5
+	var a := Vector3(-half, AXIS, 0) if along_x else Vector3(0, AXIS, -half)
+	var b := -a + Vector3(0, AXIS * 2, 0)
+	if pressurized:
+		k.add(_cyl(0.75, SHIP_CELL, 18), "hull", Vector3(0, AXIS, 0), _HX if along_x else _HZ)
+		var ring_rot := Vector3(0, 0, PI / 2) if along_x else Vector3(PI / 2, 0, 0)
+		for f in [-0.25, 0.25]:
+			k.add(_torus(0.78, 0.06, 18), "steel", Vector3(f * SHIP_CELL, AXIS, 0) if along_x
+				else Vector3(0, AXIS, f * SHIP_CELL), ring_rot)
+	else:
+		k.truss(a, b, 0.9, 0.07)
 	_meshes[key] = k.commit()
 	return _meshes[key]
 

@@ -39,12 +39,12 @@ kurulmalı** ve görünmeli. Kararlar:
 | G3 | Parçalar | Kokpit, omurga, motor (H₂/O₂ ya da metan), yakıt tankı, genel ambar (1×1), sıvı / gaz / kriyo tankı ve katı yük ambarı (2×2, 20 genel ambar kadar), mürettebat kabini, alet yuvası, kenetlenme halkası. |
 | G4 | Zorunlu | Her gemide tam bir **kokpit**, en az bir **motor**, bir **yakıt tankı** ve bir **kenetlenme halkası**. Kabin zorunlu değil: kabinsiz gemi otonom uçar. |
 | G5 | Değerler | Kütle, fatura, inşa işi, yakıt, kargo, itki ve menzil **parçalardan** hesaplanır; tasarım ekranında canlı görünür. Gemi kızakta modüller gibi işgücüyle kurulur. |
-| G6 | Rol | Gemi türü parçalardan çıkar: çekirdek bölmesi → çekirdek gemisi; alet yuvası → araştırma gemisi; kabin → iş gemisi; diğerleri → tanker (metan motorluysa metan tankeri). |
+| G6 | Rol | Gemi türü parçalardan çıkar: yuvada robotik kol → çekirdek gemisi; alet yuvası → araştırma gemisi; kabin → iş gemisi; diğerleri → tanker (metan motorluysa metan tankeri). |
 | G7 | Hazır tasarım | Bugünkü gemiler (çekirdek gemisi, tanker, metan tankeri, iş gemisi, araştırma gemisi) **hazır tasarım** olur; oyuncu kendi tasarımını adlandırıp kaydeder. |
 | G8 | Eski kayıt | Eski kayıtlardaki gemiler **silinir**; dönüştürülmez. |
 | G9 | Liman (adım 1b) | **Gemi Limanı** modülü: basınçsız, herhangi bir modüle bitişik kurulur; sabit **3 hücre** derin koridor; merkezinde **9×9** kilitli alan (yalnız tasarımda görünür, limanlar çakışmaz). Şafak'ta aşağı, asteroitte yukarı (uzaya) bakar. Limana bir gemi yanaşır; gemi geminin **kenetlenme halkasından** limanın ucuna bağlanır. Dünya'dan gelen kargo kapsülleri dok modülünü kullanmaya devam eder. |
 | G10 | Alet yuvası (adım 1c) | Yuvadaki alet değiştirilebilir: sökülen alet yapı taşlarına ayrılır, bedeli **tam** geri gelir. Limandaysa yapı taşları istasyon deposundan gelir (eksik siparişe eklenir), değilse geminin ambarından. Değiştirme **sabit süre**, işgücü istemez. |
-| G11 | Robotik kol (adım 1c) | Alet yuvasına takılan **robotik kol** çekirdek bölmesinin yerini alır: kargosunda yeterli malzeme varsa her şeyi kurar, maden istasyonu dahil. Limandayken o istasyonun işgücüne katılır. |
+| G11 | Robotik kol | (2026-12-11: çekirdek bölmesi kaldırıldı, kol 1a'ya alındı.) Alet yuvasına takılan **robotik kol** çekirdek bölmesinin yerini alır: kargosunda yeterli malzeme varsa her şeyi kurar, maden istasyonu dahil. Limandayken o istasyonun işgücüne katılır. |
 | G12 | Asteroit kurulumu (adım 1c) | Kol, asteroitte ilk modülleri kendisi yerleştirir: **Çapa** (kök, asteroide tutunur), **Kontrol**, **Gemi Limanı**, **Genel Ambar**. Kalan malzeme ambara iner; gerisi oyuncunun. |
 | G13 | İş gemisi | Dünya'dan kontrat yok (docs/12 W10). İş gemisi kızakta yapılan hazır bir tasarım: kokpit, kabinler, (adım 1c'de) robotik kol. |
 
@@ -78,9 +78,22 @@ Katalog `data/ships.json` → `parts`; sayılar ölçümle ayarlanır.
 | Genel ambar | 1×1 | Her yükü taşır, az |
 | Sıvı / gaz / kriyo tankı, katı yük ambarı | 2×2 | Kendi sınıfı, 20 genel ambar kadar |
 | Mürettebat kabini | 1×1 | 3 kişi; yanaştığı istasyonun işgücüne katılır |
-| Alet yuvası | 1×1 | Bir alet (spektrometre, radar, iniş aracı, dozimetre) |
+| Alet yuvası | 1×1 | Bir alet (spektrometre, radar, iniş aracı, dozimetre) ya da **robotik kol** |
 | Kenetlenme halkası | 1×1 | Limana bağlanma noktası |
-| Çekirdek bölmesi | 2×2 | Gemiyi tek yönlü yapar; varınca asteroit istasyonunun kökü olur (1c'de robotik kola dönüşür) |
+| Güneş paneli | 2×1 | 8 kW enerji |
+| Batarya | 1×1 | 40 kWh |
+
+**Robotik kol** (alet, Spektroskopi I ister): gemiyi tek yönlü yapar; varınca kol
+asteroit istasyonunu kurar, gemi istasyonun kökü olur (G11; asteroitteki ilk
+modülleri kolun tek tek kurması G12, adım 1c).
+
+**Enerji:** kokpit 3 kW, kabin 2 kW, alet yuvası 2 kW ve aletler (spektrometre 1,
+radar 2, iniş aracı 1, robotik kol 6 kW) enerji harcar. Panellerin üretimi tüketimi
+karşılamalı ("Enerji az"); batarya süreyi gösterir.
+
+**Bağlantılar (görünüm):** kenarı ortak her iki parça arasında bağlantı çizilir: iki
+basınçlı parça (kokpit, kabin, halka) arasında basınçlı tünel, diğerlerinde düz ve
+çapraz çubuklu kafes.
 
 Kurallar: parçalar 18×18 içinde, üst üste binmez, kenardan birbirine bağlı tek parça
 oluşturur. Zorunlu parçalar G4. Motorlar dolu kütleyi (kuru + yakıt + kargo)
@@ -98,8 +111,10 @@ kaldırmalı.
 
 ### 2.4 Arayüz (1a)
 
-- Boş kızağa dokunup **Gemi tasarla** → kamera kızağa döner, bölgede yarım ızgara
-  görünür. Altta parça paleti; üstte değerler ve eksikler.
+- Boş kızağa dokunup **Gemi tasarla** → kamera tepeden kızağa döner, bölgede yarım
+  ızgara görünür, gemi boş alana sığdırılır. **Sol üstte bilgi kutusu:** tür, kütle,
+  itki, yakıt ve menzil, enerji, batarya, kargo, mürettebat, aletler, fatura, iş.
+  Altta eksik kural ya da seçili parça, parça paleti ve düğmeler.
 - Parça seçilir, hücreye dokunulur: konur. Konmuş parçaya dokunmak onu kaldırır.
 - **Hazır tasarım** listesi ızgarayı doldurur; **Kaydet** tasarımı adlandırıp saklar.
 - **İnşa et** gemiyi kızağa koyar; gemi inşa sürerken soluk, bitince tam görünür.

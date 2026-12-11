@@ -448,7 +448,7 @@ func apply_action(action: Dictionary) -> bool:
 		"recall_ship":
 			ok = _do_recall_ship(int(action.get("ship", 0)))
 		"build_ship":
-			ok = _do_build_ship(int(action.get("at", 0)), int(action.get("slipway", 0)), action.get("instruments", []),
+			ok = _do_build_ship(int(action.get("at", 0)), int(action.get("slipway", 0)), action.get("instruments", null),
 				String(action.get("ship", "")), action.get("design", null))
 		"save_design":
 			ok = _do_save_design(String(action.get("name", "")), action.get("design", []))
@@ -1146,7 +1146,8 @@ func research_ships() -> Array:
 
 
 func is_research_ship(sh: Ship) -> bool:
-	return ship_def(sh).slots > 0
+	var sd := ship_def(sh)
+	return sd.slots > 0 and sd.founds == ""
 
 
 func institute_max_budget() -> int:
@@ -1680,6 +1681,9 @@ func design_blocker(raw: Array) -> String:
 		var lock := _part_lock(p)
 		if lock != "":
 			return "%s kilitli: %s." % [p.name, lock]
+		var inst := content.get_instrument(String(e.get("i", "")))
+		if inst != null and inst.requires_research != "" and research_level(inst.requires_research) < 1:
+			return "%s kilitli: %s araştırması gerekir." % [inst.name, content.get_science(inst.requires_research).name]
 	var sd := content.design_def(design)
 	if not ship_unlocked(sd.id):
 		var cls := content.get_ship(sd.id)
@@ -1974,7 +1978,7 @@ func _ship_build(sh: Ship) -> void:
 ## gemisi); -2 = rota yok.
 func ship_dest(sh: Ship) -> int:
 	var sd := ship_def(sh)
-	if sd.slots > 0:
+	if sd.slots > 0 and sd.founds == "":
 		# Arastirma gemisi: -1 = hedef aday, 0 = eve donus.
 		if sh.at < 0:
 			return 0 if sh.recall else -2
@@ -3765,7 +3769,9 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s._next_ship_id = int(d.get("_next_ship_id", s._next_ship_id))
 	for e in d.get("ship_designs", []):
 		if e is Dictionary and String(e.get("name", "")) != "":
-			s.ship_designs.append({ "name": String(e["name"]), "design": ContentDb.canon_design(e.get("design", [])) })
+			var dz := ContentDb.canon_design(e.get("design", []))
+			if content_db.design_error(dz) == "":    # kalkan parcali eski tasarim dusurulur
+				s.ship_designs.append({ "name": String(e["name"]), "design": dz })
 	for e in d.get("outposts", []):
 		var o := Sim.from_dict(content_db, e, s)
 		if o == null:

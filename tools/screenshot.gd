@@ -142,12 +142,20 @@ func _process(_delta: float) -> bool:
 		main._open_map()
 		if OS.get_cmdline_user_args().has("gemi"):
 			main._on_map_node("ship:%d" % main.sim.ships[main.sim.ships.size() - 1].id)
-		elif OS.get_cmdline_user_args().has("tersane"):
+		elif OS.get_cmdline_user_args().has("tersane") or _arg_prefix("tersane="):
 			# Gemi tasarimi: hazir tanker, bir gaz tanki eklenmis (motor yetmez).
 			main._close_map()
-			main._open_ship_designer(main.sim.module_at(2, 0).id, "tanker")
-			main._sd_set_tool("tank_gas")
-			main._sd_tap(9, 7)
+			# "tersane=<tur>": o turun hazir tasarimi; yoksa tanker + gaz tanki.
+			var kind := ""
+			for a in OS.get_cmdline_user_args():
+				if String(a).begins_with("tersane="):
+					kind = String(a).substr(8)
+			main.sim.research["kes_spec_water"] = 1
+			main._open_ship_designer(main.sim.module_at(2, 0).id, kind if kind != "" else "tanker")
+			if kind == "":
+				main._sd_set_tool("tank_gas")
+				main._sd_tap(9, 7)
+			main._sd_refresh()
 		elif OS.get_cmdline_user_args().has("feni"):
 			# Spektroskopi II: M-tipi adaylar haritada; ilkini sec.
 			main.sim.research["kes_spec_feni"] = 1
@@ -376,3 +384,10 @@ func _queue_builds() -> void:
 	sim.apply_action({ "type": "commit" })
 	sim.run_ticks(200)
 	print("insaat sirasi: ", sim.build_queue().size())
+
+
+func _arg_prefix(prefix: String) -> bool:
+	for a in OS.get_cmdline_user_args():
+		if String(a).begins_with(prefix):
+			return true
+	return false

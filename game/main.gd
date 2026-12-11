@@ -47,6 +47,7 @@ const C_ACCENT := Color(1.0, 0.48, 0.1)
 const C_DIM := Color(0.62, 0.68, 0.76)
 const C_WARN := Color(1.0, 0.55, 0.47)
 const C_OK := Color(0.5, 0.89, 0.66)
+const C_TEXT := Color(0.92, 0.94, 0.97)
 
 ## Tasarim paleti: moduller gruplara ayrilir, her grup kendi minik menusunde
 ## listelenir. Grup, verideki `category` alanindan turetilir; yeni bir kategori
@@ -311,7 +312,9 @@ var _builds_open_row := 0                ## eksik listesi acik satirin modul id'
 ## Gemi tasarimcisi (docs/11 §2.4)
 var _sd_bar: Control
 var _sd_status: Label
-var _sd_stats: Label
+var _sd_info: Control                ## sol ust: tasarimin degerleri
+var _sd_info_title: Label
+var _sd_info_table: GridContainer
 var _sd_palette: HBoxContainer
 var _sd_tools: Dictionary = {}       ## parca id -> palet dugmesi
 var _sd_inst_row: HBoxContainer
@@ -490,6 +493,7 @@ func _build_ui() -> void:
 	_build_info()
 	_build_stalled()
 	_build_ship_library()
+	_build_ship_info()
 	_build_confirm()    # en ustte: ana menudeki "Yeni oyun" onayi da bunu kullanir
 
 
@@ -4634,9 +4638,6 @@ func _build_ship_bar() -> Control:
 	_sd_status = _label(FONT_SMALL)
 	_sd_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_sd_status)
-	_sd_stats = _label(FONT_SMALL, C_DIM)
-	_sd_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vb.add_child(_sd_stats)
 	# Palet: tek satir, yatay kaydirilir (telefonda dikey yer dar).
 	var scroll := ScrollContainer.new()
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -4676,6 +4677,63 @@ func _build_ship_bar() -> Control:
 	_sd_build.theme_type_variation = "PrimaryButton"
 	vb.add_child(_sd_build)
 	return _sd_bar
+
+
+## Sol ust bilgi kutusu: tasarimin turu ve degerleri (docs/11 §2.4).
+func _build_ship_info() -> void:
+	_sd_info = _panel()
+	_sd_info.visible = false
+	_sd_info.custom_minimum_size = Vector2(STATS_WIDTH, 0)
+	_fit_panels.append([_sd_info, STATS_WIDTH, 32])
+	_sd_info.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_sd_info.position = Vector2(16, 16)
+	_sd_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.add_child(_sd_info)
+	var box := _vbox(6)
+	_sd_info.add_child(_margin(box, 22, 14))
+	_sd_info_title = _label(FONT_BASE)
+	_sd_info_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_sd_info_title)
+	_sd_info_table = GridContainer.new()
+	_sd_info_table.columns = 2
+	_sd_info_table.add_theme_constant_override("h_separation", 14)
+	_sd_info_table.add_theme_constant_override("v_separation", 2)
+	box.add_child(_sd_info_table)
+
+
+func _sd_refresh_info(v: ContentDb.ShipDef, why: String) -> void:
+	var head := ("%s · " % _sd_name) if _sd_name != "" else ""
+	if _sd_design.is_empty():
+		_sd_info_title.text = "Gemi tasarımı · boş"
+		_sd_info_title.add_theme_color_override("font_color", C_DIM)
+		_set_table(_sd_info_table, [], 1)
+		return
+	_sd_info_title.text = "%s%s · %s" % [head, v.short_name, "✓ kurulabilir" if why == "" else "✗ eksik var"]
+	_sd_info_title.add_theme_color_override("font_color", C_OK if why == "" else C_WARN)
+	var per := sim.def_fuel_for(v, 1000)
+	var reach := 0.0 if per <= 0 else float(v.fuel_capacity) / per
+	var rows: Array = []
+	rows.append([["Kütle", "%.1f t · dolu %.1f t" % [v.mass / 1e6, v.full_mass() / 1e6]], C_TEXT])
+	rows.append([["İtki", "%.1f t kaldırır" % (v.thrust_mass / 1e6)], C_TEXT if v.thrust_ok() else C_WARN])
+	rows.append([["Yakıt", "%s · ~%.1f km/s" % [_fmt(v.fuel_capacity, v.fuel if v.fuel != "" else "propellant"), reach]], C_TEXT])
+	rows.append([["Enerji", "%d kW üretim · %d kW tüketim" % [v.power, v.power_use]],
+		C_TEXT if v.power >= v.power_use else C_WARN])
+	if v.battery > 0:
+		rows.append([["Batarya", "%d kWh%s" % [v.battery,
+			(" · ~%.0f saat" % (float(v.battery) / v.power_use)) if v.power_use > 0 else ""]], C_TEXT])
+	var cargo: Array[String] = []
+	for c in ["liquid", "gas", "cryo", "solid", "general"]:
+		if int(v.cargo_caps.get(c, 0)) > 0:
+			cargo.append("%s %d" % [CARGO_NAMES[c], int(v.cargo_caps[c])])
+	if not cargo.is_empty():
+		rows.append([["Kargo", " · ".join(cargo)], C_TEXT])
+	if v.crew > 0:
+		rows.append([["Mürettebat", "%d kişi" % v.crew], C_TEXT])
+	if v.slots > 0:
+		rows.append([["Aletler", _instrument_names(v.instruments)], C_TEXT])
+	rows.append([["Fatura", _items_text(v.cost)], C_DIM])
+	rows.append([["İnşa", _work_text(v.build_work, true)], C_DIM])
+	_set_table(_sd_info_table, rows, 1)
 
 
 ## Hazir ve kayitli tasarimlar listesi.
@@ -4776,15 +4834,18 @@ func _open_ship_designer(slipway_id: int, def_id := "") -> void:
 		_sd_name = ""
 	_view_bar.visible = false
 	_sd_bar.visible = true
+	_sd_info.visible = true
 	_top_ui.visible = false
 	var zone := _sd_zone()
 	view.set_ship_grid(zone, ContentDb.SHIP_GRID)
 	# Tepeden bakis; alt cubuk ekranin altini kapladigi icin izgara yukari kayar.
 	view.top_down = true
+	view.pitch = BaseView.PITCH_TOP
 	view.reset_north()
 	var mid := BaseView.zone_origin(zone) + Vector3(ContentDb.SHIP_GRID, 0, ContentDb.SHIP_GRID) * ModuleArt.SHIP_CELL * 0.5
 	view.look_at_point(mid + Vector3(0, 0, 22), 105.0)
 	_sd_refresh()
+	_sd_frame_later()
 
 
 func _close_ship_designer() -> void:
@@ -4792,6 +4853,7 @@ func _close_ship_designer() -> void:
 		return
 	_sd_slip = 0
 	_sd_bar.visible = false
+	_sd_info.visible = false
 	if _sd_lib != null:
 		_sd_lib.visible = false
 	_view_bar.visible = true
@@ -4884,6 +4946,49 @@ func _sd_load(d: Array, name: String) -> void:
 	_sd_name = name
 	_sd_lib.visible = false
 	_sd_refresh()
+	_sd_frame_later()
+
+
+## Arayuz yerlesimi oturunca cerceveler (kutu ve cubuk boyu ilk karede belli degil).
+func _sd_frame_later() -> void:
+	get_tree().create_timer(0.08).timeout.connect(_sd_frame)
+
+
+## Gemiyi (bos ise butun izgarayi) bilgi kutusu ile alt cubuk arasindaki bos
+## alana sigdirir: kutunun altindaki ya da sagindaki alandan buyuk olani.
+func _sd_frame() -> void:
+	if _sd_slip == 0:
+		return
+	var zone := _sd_zone()
+	if zone.is_empty():
+		return
+	var lo := Vector2i(ContentDb.SHIP_GRID, ContentDb.SHIP_GRID)
+	var hi := Vector2i(0, 0)
+	for e in _sd_design:
+		var p := content.get_ship_part(String(e["p"]))
+		if p == null:
+			continue
+		lo = Vector2i(mini(lo.x, int(e["x"])), mini(lo.y, int(e["y"])))
+		hi = Vector2i(maxi(hi.x, int(e["x"]) + p.w), maxi(hi.y, int(e["y"]) + p.h))
+	if hi.x <= lo.x:
+		lo = Vector2i(0, 0)
+		hi = Vector2i(ContentDb.SHIP_GRID, ContentDb.SHIP_GRID)
+	# Kenarlarda bir hucre pay: parcaya dokunacak yer kalsin.
+	lo -= Vector2i(1, 1)
+	hi += Vector2i(1, 1)
+	var o := BaseView.zone_origin(zone)
+	var cell := ModuleArt.SHIP_CELL
+	var box := Rect2(o.x + lo.x * cell, o.z + lo.y * cell, (hi.x - lo.x) * cell, (hi.y - lo.y) * cell)
+	var screen := get_viewport().get_visible_rect().size
+	var info := _sd_info.get_global_rect()
+	var bar_top := _sd_bar.get_global_rect().position.y
+	var below := Rect2(0, info.end.y, screen.x, maxf(bar_top - info.end.y, 1.0))
+	var right := Rect2(info.end.x, 0, maxf(screen.x - info.end.x, 1.0), bar_top)
+	if bar_top < screen.y * 0.3:
+		return
+	var fit_below := minf(below.size.x / box.size.x, below.size.y / box.size.y)
+	var fit_right := minf(right.size.x / box.size.x, right.size.y / box.size.y)
+	view.frame_box(box, below if fit_below >= fit_right else right, screen)
 
 
 func _sd_clear() -> void:
@@ -4948,34 +5053,21 @@ func _sd_refresh() -> void:
 	var why := sim.design_blocker(_sd_design)
 	var v := content.design_def(_sd_design)
 	var tool := content.get_ship_part(_sd_tool)
-	var head := ("%s · " % _sd_name) if _sd_name != "" else ""
+	var tool_text := "" if tool == null else "Seçili: %s (%d×%d) — %s" % [tool.name, tool.w, tool.h, tool.description]
+	if _sd_tool == "slot":
+		var inst := content.get_instrument(_sd_inst)
+		if inst != null and inst.description != "":
+			tool_text += " " + inst.name + ": " + inst.description
 	if _sd_design.is_empty():
 		_sd_status.text = "Boş kızak. Önce bir Kokpit seç ve ızgaraya dokun, ya da “Hazır ▾” ile başla."
 		_sd_status.add_theme_color_override("font_color", C_DIM)
 	elif why != "":
-		_sd_status.text = "%s%s · ✗ %s" % [head, v.short_name, why]
+		_sd_status.text = "✗ " + why
 		_sd_status.add_theme_color_override("font_color", C_WARN)
 	else:
-		_sd_status.text = "%s%s · ✓ kurulabilir" % [head, v.short_name]
+		_sd_status.text = "✓ kurulabilir · " + tool_text
 		_sd_status.add_theme_color_override("font_color", C_OK)
-	var lines: Array[String] = []
-	if not _sd_design.is_empty():
-		var per := sim.def_fuel_for(v, 1000)
-		var reach := 0.0 if per <= 0 else float(v.fuel_capacity) / per
-		var bits: Array[String] = ["%.1f t (dolu %.1f, motor %.0f t)" % [v.mass / 1e6, v.full_mass() / 1e6,
-			v.thrust_mass / 1e6], "yakıt ~%.0f km/s" % reach]
-		for c in ["liquid", "gas", "cryo", "solid", "general"]:
-			if int(v.cargo_caps.get(c, 0)) > 0:
-				bits.append("%s %d" % [CARGO_NAMES[c], int(v.cargo_caps[c])])
-		if v.crew > 0:
-			bits.append("%d kişi" % v.crew)
-		if v.slots > 0:
-			bits.append("aletler: " + _instrument_names(v.instruments))
-		lines.append(" · ".join(bits))
-		lines.append("%s · %s" % [_items_text(v.cost), _work_text(v.build_work, true)])
-	if tool != null and _sd_design.size() < 3:
-		lines.append("%s (%d×%d): %s" % [tool.name, tool.w, tool.h, tool.description])
-	_sd_stats.text = "\n".join(lines)
+	_sd_refresh_info(v, why)
 	_sd_build.disabled = why != ""
 	_ship_view_key = ""
 

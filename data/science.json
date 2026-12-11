@@ -47,10 +47,13 @@
     "rob": "Robotik ve otonomi"
   },
   "instruments": [
-    { "id": "spectrometer", "name": "Spektrometre", "mass": 500000, "cost": { "mech": 1, "elec": 4 } },
-    { "id": "radar", "name": "Radar", "mass": 1000000, "cost": { "mech": 2, "elec": 5 } },
-    { "id": "lander", "name": "İniş aracı", "mass": 3000000, "cost": { "struct": 4, "mech": 4, "elec": 3 } },
-    { "id": "dosimeter", "name": "Dozimetre", "mass": 200000, "cost": { "elec": 2 } }
+    { "id": "spectrometer", "power_use": 1, "name": "Spektrometre", "mass": 500000, "cost": { "mech": 1, "elec": 4 } },
+    { "id": "radar", "power_use": 2, "name": "Radar", "mass": 1000000, "cost": { "mech": 2, "elec": 5 } },
+    { "id": "lander", "power_use": 1, "name": "İniş aracı", "mass": 3000000, "cost": { "struct": 4, "mech": 4, "elec": 3 } },
+    { "id": "dosimeter", "name": "Dozimetre", "mass": 200000, "cost": { "elec": 2 } },
+    { "id": "robotic_arm", "name": "Robotik kol", "mass": 9200000, "power_use": 6, "build_work": 25000,
+      "cost": { "struct": 13, "mech": 7, "elec": 4 }, "requires_research": "kes_spec_water", "founds": "mining_core",
+      "description": "Gemiyi tek yönlü yapar: varınca kol asteroit istasyonunu kurar, gemi istasyonun kökü olur." }
   ],
   "anomalies": [
     {

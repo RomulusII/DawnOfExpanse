@@ -251,6 +251,9 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		p.dock = bool(entry.get("dock", false))
 		p.root = bool(entry.get("root", false))
 		p.founds = String(entry.get("founds", ""))
+		p.power = int(entry.get("power", 0))
+		p.power_use = int(entry.get("power_use", 0))
+		p.battery = int(entry.get("battery", 0))
 		p.requires_research = String(entry.get("requires_research", ""))
 		p.requires_anywhere = String(entry.get("requires_anywhere", ""))
 		if p.id == "":
@@ -280,7 +283,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		var v := db.design_def(ContentDb.canon_design(entry.get("design", [])))
 		for prop in ["build_work", "mass", "drag_area", "cost", "crew", "fuel", "fuel_capacity",
 				"fuel_per_kms", "cargo_capacity", "cargo_caps", "founds", "instruments", "slots",
-				"thrust_mass", "design", "cells"]:
+				"thrust_mass", "design", "cells", "power", "power_use", "battery"]:
 			sh.set(prop, v.get(prop))
 	# Tanimlar turlerin adiyla yeniden turetilsin (onbellek tur adindan once doldu).
 	db._designs.clear()
@@ -351,6 +354,11 @@ func _load_science(db: ContentDb, doc: Dictionary) -> void:
 		i.name = String(entry.get("name", i.id))
 		i.mass = int(entry.get("mass", 0))
 		i.cost = _int_map(entry.get("cost", {}))
+		i.description = String(entry.get("description", ""))
+		i.power_use = int(entry.get("power_use", 0))
+		i.build_work = int(entry.get("build_work", 0))
+		i.founds = String(entry.get("founds", ""))
+		i.requires_research = String(entry.get("requires_research", ""))
 		if i.id == "":
 			errors.append("science.json: id'siz alet")
 			continue

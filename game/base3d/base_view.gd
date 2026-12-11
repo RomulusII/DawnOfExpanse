@@ -531,6 +531,37 @@ func show_ships(list: Array) -> void:
 				mi.material_override = _ghost_mats[look]
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_ships_root.add_child(mi)
+		_add_ship_links(o, e["design"], look)
+
+
+## Komsu parcalar arasi baglantilar: iki basincli parca arasi tunel, digerleri
+## kafes. Her ortak kenar (hucre cifti) bir baglanti; omurga zaten kafestir.
+func _add_ship_links(o: Vector3, design: Array, look: int) -> void:
+	var owner := {}
+	for k in design.size():
+		var part: Dictionary = design[k]
+		for dx in int(part["w"]):
+			for dy in int(part["h"]):
+				owner[Vector2i(int(part["x"]) + dx, int(part["y"]) + dy)] = k
+	for c in owner.keys():
+		var a: int = owner[c]
+		for step in [Vector2i(1, 0), Vector2i(0, 1)]:
+			var n: Vector2i = c + step
+			if not owner.has(n) or int(owner[n]) == a:
+				continue
+			var pa := String(design[a]["p"])
+			var pb := String(design[owner[n]]["p"])
+			if pa == "spine" or pb == "spine":
+				continue
+			var press := ModuleArt.SHIP_PRESSURIZED.has(pa) and ModuleArt.SHIP_PRESSURIZED.has(pb)
+			var mi := MeshInstance3D.new()
+			mi.mesh = ModuleArt.ship_link_mesh(press, step.x == 1)
+			var mid := (Vector2(c) + Vector2(n)) * 0.5 + Vector2(0.5, 0.5)
+			mi.position = o + Vector3(mid.x * ModuleArt.SHIP_CELL, 0, mid.y * ModuleArt.SHIP_CELL)
+			if look != Look.OK:
+				mi.material_override = _ghost_mats[look]
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_ships_root.add_child(mi)
 
 
 ## Gemi tasarim izgarasi: bolgede size x size yarim hucre; null kapatir.
@@ -550,6 +581,19 @@ func set_ship_grid(zone: Variant, size: int = 18) -> void:
 	im.surface_end()
 	_ship_grid.mesh = im
 	_ship_grid.visible = true
+
+
+## Tepeden bakista dunya kutusunu (x/z, metre) ekranin `region` dikdortgenine
+## (piksel, mantiksal) sigdirir. Kamera sinirlamasi uygulanmaz.
+func frame_box(box: Rect2, region: Rect2, screen: Vector2) -> void:
+	var t := 2.0 * tan(deg_to_rad(_camera.fov) * 0.5)
+	var s := minf(region.size.x / maxf(box.size.x, 1.0), region.size.y / maxf(box.size.y, 1.0)) * 0.85
+	dist = clampf(screen.y / (s * t), DIST_MIN, DIST_MAX)
+	s = screen.y / (dist * t)
+	var c := box.get_center()
+	var rc := region.get_center()
+	target = Vector3(c.x - (rc.x - screen.x * 0.5) / s, 0, c.y - (rc.y - screen.y * 0.5) / s)
+	_update_camera()
 
 
 ## Kamerayi bir noktaya ve uzakliga getirir (gemi tasarimi).

@@ -229,6 +229,9 @@ class ShipDef extends RefCounted:
 	var instruments: Array[String] = []
 	var slots: int = 0
 	var thrust_mass: int = 0         ## motorlarin kaldirdigi dolu kutle
+	var power: int = 0               ## kW, panellerin uretimi
+	var power_use: int = 0           ## kW, kokpit + kabin + yuva + aletler
+	var battery: int = 0             ## kWh
 	var design: Array = []           ## kanonik tasarim (hazir ya da oyuncunun)
 	var cells: int = 0
 
@@ -266,6 +269,9 @@ class ShipPart extends RefCounted:
 	var dock: bool = false
 	var root: bool = false
 	var founds: String = ""
+	var power: int = 0               ## kW uretim (gunes paneli)
+	var power_use: int = 0           ## kW tuketim
+	var battery: int = 0             ## kWh
 	var requires_research: String = ""
 	var requires_anywhere: String = ""
 
@@ -398,8 +404,13 @@ class AnomalyDef extends RefCounted:
 class InstrumentDef extends RefCounted:
 	var id: String
 	var name: String
+	var description: String = ""
 	var mass: int = 0
 	var cost: Dictionary = {}
+	var power_use: int = 0           ## kW
+	var build_work: int = 0          ## yuvanin isine eklenir
+	var founds: String = ""          ## robotik kol: varinca kurdugu istasyonun koku
+	var requires_research: String = ""
 
 class ScienceConfig extends RefCounted:
 	var tier_cost: Array[int] = [200, 600, 1500, 4000]
@@ -635,6 +646,8 @@ func design_error(design: Array) -> String:
 	if seen.size() != cells.size():
 		return "Bütün parçalar kokpite bağlı tek parça olmalı."
 	var sd := design_def(design)
+	if sd.power < sd.power_use:
+		return "Enerji az: tüketim %d kW, paneller %d kW verir." % [sd.power_use, sd.power]
 	if not sd.thrust_ok():
 		return "Motor az: dolu gemi %.1f t, motorlar %.1f t kaldırır." % [sd.full_mass() / 1e6, sd.thrust_mass / 1e6]
 	return ""
@@ -651,6 +664,9 @@ func design_class(design: Array) -> String:
 		if p == null:
 			continue
 		founds = founds or p.founds != ""
+		if p.slot:
+			var inst := get_instrument(String(e.get("i", "")))
+			founds = founds or (inst != null and inst.founds != "")
 		slot = slot or p.slot
 		crew = crew or p.crew > 0
 		if p.fuel != "":
@@ -688,6 +704,9 @@ func design_def(raw: Array) -> ShipDef:
 		v.fuel_capacity += p.fuel_capacity
 		v.thrust_mass += p.thrust_mass
 		v.crew += p.crew
+		v.power += p.power
+		v.power_use += p.power_use
+		v.battery += p.battery
 		for c in p.cargo.keys():
 			v.cargo_caps[c] = int(v.cargo_caps.get(c, 0)) + int(p.cargo[c])
 			v.cargo_capacity += int(p.cargo[c])
@@ -703,6 +722,12 @@ func design_def(raw: Array) -> ShipDef:
 			var inst := get_instrument(String(e.get("i", "")))
 			if inst != null:
 				v.mass += inst.mass
+				v.build_work += inst.build_work
+				v.power_use += inst.power_use
+				if inst.founds != "":
+					v.founds = inst.founds
+				if inst.requires_research != "" and v.requires_research == "":
+					v.requires_research = inst.requires_research
 				for rid in inst.cost.keys():
 					v.cost[rid] = int(v.cost.get(rid, 0)) + int(inst.cost[rid])
 				if not v.instruments.has(inst.id):
@@ -1146,6 +1171,12 @@ func _validate_science() -> Array[String]:
 			errors.append("gemi %s: hazir tasarim gecersiz: %s" % [sid, why])
 		elif design_class(sh.design) != sid:
 			errors.append("gemi %s: hazir tasarim %s turu veriyor" % [sid, design_class(sh.design)])
+	for iid in instrument_order:
+		var ins: InstrumentDef = instruments[iid]
+		if ins.requires_research != "" and not science_nodes.has(ins.requires_research):
+			errors.append("alet %s: tanimsiz bilim dugumu '%s'" % [iid, ins.requires_research])
+		if ins.founds != "" and (not modules.has(ins.founds) or not modules[ins.founds].outpost_root):
+			errors.append("alet %s: '%s' bir asteroit koku degil" % [iid, ins.founds])
 	for pid in ship_part_order:
 		var sp: ShipPart = ship_parts[pid]
 		if sp.requires_research != "" and not science_nodes.has(sp.requires_research):

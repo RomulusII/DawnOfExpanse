@@ -4,7 +4,8 @@
     "kurulur (gemi hucresi = istasyon hucresinin yarisi). Butun degerler",
     "parcalardan turetilir (ContentDb.design_def).",
     "",
-    "ships: gemi turleri. Tur parcalardan cikar (docs/11 G6): founds parcasi ->",
+    "ships: gemi turleri. Tur parcalardan cikar (docs/11 G6): yuvada kurucu alet",
+    "  (robotik kol, founds) ->",
     "  core_ship; alet yuvasi -> research_ship; kabin -> work_ship; digerleri ->",
     "  yakitina gore tanker / methane_tanker. Turun adi, kilidi",
     "  (requires_anywhere / requires_research) ve HAZIR TASARIMI (design) burada.",
@@ -16,7 +17,8 @@
     "  (general = her sey); thrust_mass motorun kaldirdigi dolu kutle; fuel motorun",
     "  yaktigi kaynak; fuel_rate 1 km/s icin tonaj basina yakit (mili-kg/t);",
     "  crew kisi; slot = alet yuvasi; dock = kenetlenme halkasi; root = kokpit;",
-    "  founds = varinca kurdugu istasyonun kok modulu (tek yonlu gemi).",
+    "  power kW uretim (gunes paneli), power_use kW tuketim, battery kWh.",
+    "  Uretim tuketimi karsilamali (aletlerin tuketimi science.json'da).",
     "  requires_research / requires_anywhere: parcanin kilidi."
   ],
   "ships": [
@@ -26,10 +28,11 @@
       "requires_research": "kes_spec_water",
       "display_name": "Madencilik Çekirdeği Gemisi",
       "short_name": "Çekirdek Gemisi",
-      "description": "Tek yönlü. Bir adaya uçar ve orada asteroit istasyonunun kökü olur. Ambarında küçük bir başlangıç kiti götürür.",
+      "description": "Tek yönlü. Alet yuvasında robotik kol taşır: bir adaya uçar, kol orada asteroit istasyonunu kurar ve gemi istasyonun kökü olur. Ambarında küçük bir başlangıç kiti götürür.",
       "design": [
         { "p": "cockpit", "x": 8, "y": 6 }, { "p": "dock_ring", "x": 8, "y": 7 },
-        { "p": "core_bay", "x": 7, "y": 8 },
+        { "p": "solar", "x": 6, "y": 8 }, { "p": "slot", "x": 8, "y": 8, "i": "robotic_arm" }, { "p": "solar", "x": 9, "y": 8 },
+        { "p": "battery", "x": 8, "y": 9 },
         { "p": "hold", "x": 7, "y": 10 }, { "p": "hold", "x": 8, "y": 10 },
         { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "fuel_tank", "x": 8, "y": 11 },
         { "p": "fuel_tank", "x": 7, "y": 12 }, { "p": "spine", "x": 8, "y": 12 },
@@ -44,6 +47,7 @@
       "description": "İki istasyon arasında gidip gelir: asteroitten su ve karbon getirir, Şafak'tan yapı taşı götürür. İtki yakıtı (H₂/O₂) yakar.",
       "design": [
         { "p": "cockpit", "x": 8, "y": 5 }, { "p": "dock_ring", "x": 8, "y": 6 },
+        { "p": "battery", "x": 7, "y": 6 }, { "p": "solar", "x": 9, "y": 6 },
         { "p": "tank_liquid", "x": 7, "y": 7 }, { "p": "hold_solid", "x": 7, "y": 9 },
         { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "fuel_tank", "x": 8, "y": 11 },
         { "p": "fuel_tank", "x": 7, "y": 12 }, { "p": "spine", "x": 8, "y": 12 },
@@ -59,6 +63,7 @@
       "description": "Metan motorlu tanker: asteroitte karbon ve sudan yakıt üretilip dönüş yerinde doldurulabilir. Bir metan ünitesi kurulunca açılır.",
       "design": [
         { "p": "cockpit", "x": 8, "y": 5 }, { "p": "dock_ring", "x": 8, "y": 6 },
+        { "p": "battery", "x": 7, "y": 6 }, { "p": "solar", "x": 9, "y": 6 },
         { "p": "tank_liquid", "x": 7, "y": 7 }, { "p": "hold_solid", "x": 7, "y": 9 },
         { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "fuel_tank", "x": 8, "y": 11 },
         { "p": "fuel_tank", "x": 7, "y": 12 }, { "p": "spine", "x": 8, "y": 12 },
@@ -72,7 +77,8 @@
       "description": "Yaşam destekli inşaat gemisi. Mürettebatı yanaştığı üssün kurulumunu ve ağır modüllerin bakımını hızla yapar.",
       "design": [
         { "p": "cockpit", "x": 8, "y": 6 }, { "p": "dock_ring", "x": 8, "y": 7 },
-        { "p": "cabin", "x": 7, "y": 8 }, { "p": "cabin", "x": 8, "y": 8 },
+        { "p": "battery", "x": 6, "y": 8 }, { "p": "cabin", "x": 7, "y": 8 }, { "p": "cabin", "x": 8, "y": 8 },
+        { "p": "solar", "x": 9, "y": 8 },
         { "p": "hold", "x": 7, "y": 9 }, { "p": "hold", "x": 8, "y": 9 },
         { "p": "fuel_tank", "x": 7, "y": 10 }, { "p": "fuel_tank", "x": 8, "y": 10 },
         { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "fuel_tank", "x": 8, "y": 11 },
@@ -86,17 +92,18 @@
       "short_name": "Araştırma Gemisi",
       "description": "Aletli küçük gemi. Bir adaya gider, geri çağrılana kadar orada kalır ve aletleriyle yerinde araştırma yapar. Her alet yuvası bir alet taşır.",
       "design": [
-        { "p": "cockpit", "x": 8, "y": 6 }, { "p": "dock_ring", "x": 8, "y": 7 },
-        { "p": "slot", "x": 7, "y": 8, "i": "spectrometer" }, { "p": "slot", "x": 8, "y": 8, "i": "lander" },
+        { "p": "cockpit", "x": 8, "y": 6 }, { "p": "battery", "x": 7, "y": 7 }, { "p": "dock_ring", "x": 8, "y": 7 },
+        { "p": "solar", "x": 5, "y": 8 }, { "p": "slot", "x": 7, "y": 8, "i": "spectrometer" },
+        { "p": "slot", "x": 8, "y": 8, "i": "lander" }, { "p": "solar", "x": 9, "y": 8 },
         { "p": "fuel_tank", "x": 7, "y": 9 }, { "p": "fuel_tank", "x": 8, "y": 9 },
-        { "p": "spine", "x": 7, "y": 10 }, { "p": "engine", "x": 8, "y": 10 }
+        { "p": "engine", "x": 7, "y": 10 }, { "p": "engine", "x": 8, "y": 10 }
       ]
     }
   ],
   "parts": [
     { "id": "cockpit", "name": "Kokpit", "short": "Kokpit", "w": 1, "h": 1, "root": true,
-      "description": "Geminin kökü ve beyni. Her gemide tam bir tane.",
-      "mass": 2000000, "cost": { "struct": 3, "mech": 2, "elec": 4 }, "build_work": 12000 },
+      "description": "Geminin kökü ve beyni. Her gemide tam bir tane. 3 kW harcar.",
+      "power_use": 3, "mass": 2000000, "cost": { "struct": 3, "mech": 2, "elec": 4 }, "build_work": 12000 },
     { "id": "spine", "name": "Omurga", "short": "Omurga", "w": 1, "h": 1,
       "description": "Parçaları birbirine bağlayan hafif kafes.",
       "mass": 300000, "cost": { "struct": 1 }, "build_work": 1000 },
@@ -128,18 +135,19 @@
       "description": "Regolit, karbon, metal ve yapı taşları: 4000 birim.",
       "mass": 2000000, "cost": { "struct": 6 }, "build_work": 8000, "cargo": { "solid": 4000 } },
     { "id": "cabin", "name": "Mürettebat kabini", "short": "Kabin", "w": 1, "h": 1,
-      "description": "3 kişi. Yanaştığı istasyonun işgücüne katılır.",
-      "mass": 3000000, "cost": { "struct": 4, "mech": 2, "elec": 3 }, "build_work": 12000, "crew": 3 },
+      "description": "3 kişi. Yanaştığı istasyonun işgücüne katılır. 2 kW harcar.",
+      "power_use": 2, "mass": 3000000, "cost": { "struct": 4, "mech": 2, "elec": 3 }, "build_work": 12000, "crew": 3 },
     { "id": "slot", "name": "Alet yuvası", "short": "Alet", "w": 1, "h": 1, "slot": true,
-      "description": "Bir araştırma aleti taşır; aleti seçip yuvaya dokun. Alet kütlesi ve bedeli eklenir.",
-      "mass": 800000, "cost": { "struct": 1, "mech": 1, "elec": 2 }, "build_work": 5000 },
+      "description": "Bir alet taşır (araştırma aleti ya da robotik kol); aleti seçip yuvaya dokun. Aletin kütlesi, bedeli ve enerjisi eklenir. Yuva 2 kW harcar.",
+      "power_use": 2, "mass": 800000, "cost": { "struct": 1, "mech": 1, "elec": 2 }, "build_work": 5000 },
     { "id": "dock_ring", "name": "Kenetlenme halkası", "short": "Halka", "w": 1, "h": 1, "dock": true,
       "description": "Gemi istasyona bu halkadan bağlanır. Her gemide en az bir tane.",
       "mass": 500000, "cost": { "struct": 1, "mech": 1 }, "build_work": 3000 },
-    { "id": "core_bay", "name": "Çekirdek bölmesi", "short": "Çekirdek", "w": 2, "h": 2,
-      "requires_research": "kes_spec_water",
-      "description": "Gemiyi tek yönlü yapar: varınca asteroit istasyonunun kökü olur.",
-      "mass": 12000000, "cost": { "struct": 14, "mech": 8, "elec": 6 }, "build_work": 30000,
-      "founds": "mining_core" }
+    { "id": "solar", "name": "Güneş paneli", "short": "Panel", "w": 2, "h": 1,
+      "description": "Gemiye 8 kW enerji verir. Kokpit, kabin ve aletler enerji ister.",
+      "mass": 300000, "cost": { "struct": 1, "elec": 2 }, "build_work": 3000, "power": 8 },
+    { "id": "battery", "name": "Batarya", "short": "Batarya", "w": 1, "h": 1,
+      "description": "40 kWh. Gölgede ve panel yetmediğinde gemiyi besler.",
+      "mass": 400000, "cost": { "mech": 1, "elec": 3 }, "build_work": 3000, "battery": 40 }
   ]
 }

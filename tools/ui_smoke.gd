@@ -189,9 +189,11 @@ func _check_nea() -> void:
 		"gemi tasarimcisi acilmadi")
 	_check(main._sd_status.text.begins_with("Boş kızak"), "bos tasarim mesaji yok")
 	# Spektroskopi I yokken cekirdek bolmesi kilitli: konamaz.
-	main._sd_set_tool("core_bay")
-	main._sd_tap(7, 8)
-	_check(main._sd_design.is_empty(), "kilitli cekirdek bolmesi kondu")
+	# Spektroskopi I yokken robotik kollu tasarim kurulamaz.
+	main._sd_load(main.content.get_ship("core_ship").design, "")
+	_check(main._sd_build.disabled and main._sd_status.text.contains("Robotik kol kilitli"),
+		"kilitli robotik kol kurulabiliyor: " + main._sd_status.text)
+	main._sd_clear()
 	sim.research["kes_spec_water"] = 1
 	# Hazir cekirdek gemisi; bir yakit tanki daha (motor yine yeter).
 	main._sd_load(main.content.get_ship("core_ship").design, "")
@@ -222,7 +224,8 @@ func _check_nea() -> void:
 	_check(fuel_cap == main.content.get_ship("core_ship").fuel_capacity + main.content.get_ship_part("fuel_tank").fuel_capacity,
 		"ek tank yakit kapasitesine eklenmedi")
 	main._sync_view(true)
-	_check(main.view._ships_root.get_child_count() == main._sd_design.size(), "taslak 3D'de cizilmedi")
+	_check(main.view._ships_root.get_child_count() > main._sd_design.size(), "taslak 3D'de parca ve baglantilarla cizilmedi")
+	_check(main._sd_info.visible and main._sd_info_title.text.contains("Çekirdek Gemisi"), "sol ust bilgi kutusu yok")
 	main._sd_build.pressed.emit()
 	_check(main._sd_slip == 0 and main._view_bar.visible, "insa et tasarimciyi kapatmadi")
 	var sh: Sim.Ship = null

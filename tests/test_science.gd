@@ -98,7 +98,7 @@ func _rich(db: ContentDb) -> Sim:
 
 func _test_content(db: ContentDb) -> void:
 	gte(db.science_order.size(), 26, "bilim dugumleri eksik")
-	eq(db.instrument_order.size(), 4, "alet sayisi")
+	eq(db.instrument_order.size(), 5, "alet sayisi (4 arastirma aleti + robotik kol)")
 	eq(db.anomaly_order.size(), 4, "anomali sayisi")
 	for nid in db.science_order:
 		for st in db.get_science(nid).stages:

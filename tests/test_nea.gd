@@ -167,6 +167,29 @@ func _test_ship_parts(db: ContentDb) -> void:
 		eq(db.design_error(sd.design), "", "%s hazir tasarimi gecersiz" % sid)
 		eq(db.design_class(sd.design), sid, "%s hazir tasarimi baska tur" % sid)
 		check(sd.thrust_ok(), "%s dolu kalkamiyor" % sid)
+	# Enerji (docs/11 §2.2): paneller tuketimi karsilamali; batarya sayilir.
+	var bare_power: Array = []
+	for e in db.get_ship("tanker").design:
+		if String(e["p"]) != "solar":
+			bare_power.append(e.duplicate())
+	check(db.design_error(bare_power).begins_with("Enerji az"), "panelsiz tanker kabul edildi: " + db.design_error(bare_power))
+	var tkp := db.design_def(db.get_ship("tanker").design)
+	eq(tkp.power, db.get_ship_part("solar").power, "panel enerjisi sayilmadi")
+	eq(tkp.power_use, db.get_ship_part("cockpit").power_use, "kokpit tuketimi sayilmadi")
+	eq(tkp.battery, db.get_ship_part("battery").battery, "batarya sayilmadi")
+	# Robotik kol (docs/11 G11): yuvadaki kol gemiyi cekirdek gemisi yapar.
+	var core := db.get_ship("core_ship")
+	eq(core.founds, "mining_core", "kollu gemi istasyon kurmuyor")
+	var no_arm: Array = []
+	for e in core.design:
+		var c: Dictionary = e.duplicate()
+		if c.get("i", "") == "robotic_arm":
+			c["i"] = "spectrometer"
+		no_arm.append(c)
+	eq(db.design_class(no_arm), "research_ship", "kolsuz yuva arastirma gemisi degil")
+	var arm_sim := Sim.new(db)
+	check(arm_sim.design_blocker(core.design).contains("Robotik kol kilitli"),
+		"spektroskopisiz robotik kol kilitli degil: " + arm_sim.design_blocker(core.design))
 	var base: Array = db.get_ship("tanker").design
 	var tk := db.design_def(base)
 	# Degerler parcalarin toplami.
