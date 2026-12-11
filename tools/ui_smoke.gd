@@ -293,7 +293,7 @@ func _check_science() -> void:
 	tree = main._sci_body.get_child(main._sci_body.get_child_count() - 1) as Control
 	_check(tree.modulate.a > 0.9, "enstitu varken agac gri")
 	main._select_sci("mal_simulant")
-	_check(main._sci_detail.visible and main._sci_detail_label.text.begins_with("Regolit simülantı"),
+	_check(main._sci_detail.visible and main._sci_detail_label.text.begins_with("Yapay asteroit toprağı"),
 		"dugum detayi acilmadi")
 	var add := _button_with(main._sci_detail_actions, "Sıraya ekle")
 	_check(add != null, "siraya ekle dugmesi yok")
@@ -301,7 +301,7 @@ func _check_science() -> void:
 		add.pressed.emit()
 	_check(sim.is_queued("mal_simulant"), "dugum kuyruga girmedi")
 	main._refresh_science()
-	_check(_button_with(main._sci_body, "1. Regolit simülantı") != null, "kuyruk seridi dugumu gostermiyor")
+	_check(_button_with(main._sci_body, "1. Yapay asteroit toprağı") != null, "kuyruk listesi dugumu gostermiyor")
 	main._set_sci_tab("Y")
 	_check(main._sci_selected == "", "yorunge sekmesinde Dunya dugumu secili kaldi")
 	var core := _button_with(main._sci_body, "ARGE çekirdeği kur")

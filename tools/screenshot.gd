@@ -19,7 +19,8 @@ extends SceneTree
 ## "feni" ile Spektroskopi II acilip ilk M-tipi aday; "tersane" ile tanker
 ## gemi tasarimi penceresi.
 ## "asteroit": ayni dunyada asteroit istasyonuna gecer (kazici, rafineri, silo).
-## "bilim" / "bilim=Y" / "bilim=G": bilim ekranini o sekmede acar. "lab" ile
+## "bilim" / "bilim=Y" / "bilim=G": bilim ekranini o sekmede acar ("kaydir=<px>"
+## listeyi kaydirir). "lab" ile
 ## enstitu kurulur, bir cekirdek ve eklenti eklenir, birkac dugum ilerletilir.
 ## "insaat": birkac modul insaat sirasina girer; "insaat=liste" listeyi acar
 ## (eksik listesi ve bir satirin eksikleri acik).
@@ -216,6 +217,11 @@ func _process(_delta: float) -> bool:
 			if String(a).begins_with("secim="):
 				main._sci_selected = ""
 				main._select_sci(String(a).substr(6))
+			# "kaydir=<px>": bilim listesi asagi kaydirilir (agac gorunsun).
+			if String(a).begins_with("kaydir="):
+				var sc := main._sci_body.get_parent() as ScrollContainer
+				var px := int(String(a).substr(7))
+				main.get_tree().create_timer(0.3).timeout.connect(func() -> void: sc.scroll_vertical = px)
 	if frame == 5 and design:
 		main._enter_design()
 		_draft_some()

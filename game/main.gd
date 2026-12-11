@@ -2556,7 +2556,7 @@ func _check_unlocks() -> void:
 		var rk := "research:%s:%d" % [nid, lv]
 		if lv > 0 and not _announced.has(rk):
 			_announced[rk] = true
-			done.append(content.get_science(nid).name + ("" if content.get_science(nid).kind == "K" else " Sv %d" % lv))
+			done.append(content.get_science(nid).name + ("" if content.get_science(nid).kind == "K" else " (seviye %d)" % lv))
 	for aid in content.anomaly_order:
 		if sim.anomaly_solved(aid) and not _announced.has("anomaly:" + aid):
 			_announced["anomaly:" + aid] = true
@@ -3724,7 +3724,7 @@ func _fmt(value: int, rid: String) -> String:
 # docs/14: yer sekmeleri (Dunya · Yorunge · Gemi). Laboratuvar yoksa sekmenin
 # agaci gri gorunur ve kutu "Laboratuvar yok" deyip kurma yolunu gosterir.
 
-const SCI_TIER_NAMES := ["I", "II", "III", "IV"]
+const SciTreeView := preload("res://game/sci_tree.gd")
 const SCI_TAB_NAMES := { "D": "Dünya", "Y": "Yörünge", "G": "Gemi" }
 const SCI_BUDGET_STEP := 100
 
@@ -3866,73 +3866,219 @@ func _refresh_science() -> void:
 		_sci_refresh_detail()
 		return
 	_sci_queue_box()
-	var tree := _vbox(10)
+	var tree := _sci_tree_view()
 	_sci_body.add_child(tree)
 	if not lab:
 		# Laboratuvar yok: agac gri, yine de dokunulup okunabilir.
 		tree.modulate = Color(1, 1, 1, 0.42)
-	for tier in range(1, SCI_TIER_NAMES.size() + 1):
-		var ids: Array[String] = []
-		for nid in content.science_order:
-			var n := content.get_science(nid)
-			if n.tier == tier and n.places().has(_sci_tab):
-				ids.append(nid)
-		if ids.is_empty():
-			continue
-		var h := _label(FONT_SMALL, C_DIM)
-		h.text = "Kademe %s" % SCI_TIER_NAMES[tier - 1]
-		tree.add_child(h)
-		var flow := _flow()
-		tree.add_child(flow)
-		for nid in ids:
-			flow.add_child(_sci_card(nid))
 	_sci_refresh_detail()
 
 
-## Agactaki kart: ad ve durum.
-func _sci_card(nid: String) -> Button:
+const SCI_CARD := Vector2(380, 128)
+const SCI_GAP := Vector2(84, 18)
+
+
+## Agac: soldan saga on kosul derinligi (sutun), sutunda kartlar ust ustedir.
+## Baska yerde (D/Y) arastirilan on kosullar soluk "golge" kart olarak gelir,
+## boylece cizgiler kopmaz. Kartin yeri ebeveynlerinin hizasina cekilir.
+func _sci_tree_view() -> Control:
+	var ids: Array[String] = []
+	for nid in content.science_order:
+		if content.get_science(nid).places().has(_sci_tab):
+			ids.append(nid)
+	var shown := {}
+	for nid in ids:
+		shown[nid] = true
+	var ghosts := {}
+	for nid in ids:
+		for r in content.get_science(nid).requires:
+			var rid := String(r["node"])
+			if not shown.has(rid):
+				ghosts[rid] = true
+	for rid in ghosts.keys():
+		shown[rid] = true
+	# Hicbir bagi olmayanlar agacta yer kaplamasin: altta ayri izgara.
+	var linked := {}
+	for nid in shown.keys():
+		for r in content.get_science(nid).requires:
+			var rid := String(r["node"])
+			if shown.has(rid):
+				linked[nid] = true
+				linked[rid] = true
+	var alone: Array[String] = []
+	for nid in ids:
+		if not linked.has(nid):
+			alone.append(nid)
+			shown.erase(nid)
+	# Derinlik: gosterilen on kosullarin en derini + 1.
+	var depth := {}
+	var order: Array = content.science_order
+	for _pass in shown.size():
+		var changed := false
+		for nid in shown.keys():
+			var dp := 0
+			for r in content.get_science(nid).requires:
+				var rid := String(r["node"])
+				if shown.has(rid):
+					dp = maxi(dp, int(depth.get(rid, 0)) + 1)
+			if int(depth.get(nid, -1)) != dp:
+				depth[nid] = dp
+				changed = true
+		if not changed:
+			break
+	var cols: Array = [[]]
+	for nid in order:
+		if not shown.has(nid):
+			continue
+		var c := int(depth[nid])
+		while cols.size() <= c:
+			cols.append([])
+		(cols[c] as Array).append(nid)
+	# Ilk sutun alan sirasinda; sonrakiler ebeveynlerinin ortalama y'sine gore.
+	var fields: Array = content.science.fields.keys()
+	(cols[0] as Array).sort_custom(func(x: String, y: String) -> bool:
+		var fx := fields.find(content.get_science(x).field)
+		var fy := fields.find(content.get_science(y).field)
+		return fx < fy or (fx == fy and order.find(x) < order.find(y)))
+	var ypos := {}
+	var tree := SciTreeView.new()
+	var cards := {}
+	var height := 0.0
+	for c in cols.size():
+		var want := {}
+		for nid in cols[c]:
+			var sum := 0.0
+			var cnt := 0
+			for r in content.get_science(nid).requires:
+				var rid := String(r["node"])
+				if ypos.has(rid):
+					sum += float(ypos[rid])
+					cnt += 1
+			want[nid] = sum / cnt if cnt > 0 else 0.0
+		if c > 0:
+			(cols[c] as Array).sort_custom(func(x: String, y: String) -> bool:
+				return float(want[x]) < float(want[y]) or (float(want[x]) == float(want[y]) and order.find(x) < order.find(y)))
+		var y := 0.0
+		for nid in cols[c]:
+			y = maxf(y, float(want[nid]) if c > 0 else y)
+			ypos[nid] = y
+			var card := _sci_card(nid, ghosts.has(nid))
+			card.position = Vector2(c * (SCI_CARD.x + SCI_GAP.x), y)
+			card.size = SCI_CARD
+			tree.add_child(card)
+			cards[nid] = card
+			y += SCI_CARD.y + SCI_GAP.y
+		height = maxf(height, y)
+	# On kosul cizgileri: bitmis on kosuldan yesil, secili dugumunkiler turuncu.
+	for nid in cards.keys():
+		for r in content.get_science(nid).requires:
+			var rid := String(r["node"])
+			if not cards.has(rid):
+				continue
+			var col := Color(C_DIM, 0.45)
+			var w := 2.0
+			if sim.research_level(rid) >= int(r["level"]):
+				col = Color(C_OK, 0.65)
+			if _sci_selected == nid or _sci_selected == rid:
+				col = C_ACCENT
+				w = 4.0
+			tree.edges.append({ "from": cards[rid], "to": cards[nid], "color": col, "width": w })
+	tree.custom_minimum_size = Vector2(cols.size() * (SCI_CARD.x + SCI_GAP.x) - SCI_GAP.x, height)
+	var box := _vbox(10)
+	if not cards.is_empty():
+		var h := _label(FONT_SMALL, C_DIM)
+		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		h.text = "Araştırma ağacı — oklar sırayı gösterir: soldaki bitmeden sağdaki başlamaz. Soluk kartlar başka sekmede araştırılır."
+		box.add_child(h)
+		# Genis agac yatayda kaydirilir; dikey kaydirma disaridaki listenindir.
+		var scroll := ScrollContainer.new()
+		scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.custom_minimum_size = Vector2(0, height + 24)
+		scroll.add_child(tree)
+		box.add_child(scroll)
+	if not alone.is_empty():
+		var h2 := _label(FONT_SMALL, C_DIM)
+		h2.text = "Bağımsız araştırmalar — her an başlanabilir"
+		box.add_child(h2)
+		var flow := _flow()
+		box.add_child(flow)
+		for nid in alone:
+			var card := _sci_card(nid)
+			card.custom_minimum_size = SCI_CARD
+			flow.add_child(card)
+	return box
+
+
+## Agactaki kart: ad ve durum. Golge kart baska yerin on kosuludur.
+func _sci_card(nid: String, ghost := false) -> Button:
 	var n := content.get_science(nid)
-	var b := _flow_button("%s\n%s" % [n.name, _sci_state_text(nid)], _select_sci.bind(nid))
-	b.custom_minimum_size = Vector2(300, TOUCH_HEIGHT + 30)
+	var where := ""
+	if ghost:
+		var stg := sim.research_stage_of(nid)
+		where = "\n" + ("✓ Tamamlandı" if stg == null else "%s'da araştırılır" % SCI_TAB_NAMES[stg.place])
+		if stg != null and stg.place == "Y":
+			where = "\nYörüngede araştırılır"
+	var b := _button("%s\n%s" % [n.name, _sci_state_text(nid)] if not ghost else n.name + where,
+		_sci_goto.bind(nid) if ghost else _select_sci.bind(nid), SCI_CARD)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.clip_text = false
 	b.toggle_mode = true
 	b.set_pressed_no_signal(nid == _sci_selected)
 	b.add_theme_font_size_override("font_size", FONT_SMALL)
+	if ghost:
+		b.modulate = Color(1, 1, 1, 0.55)
 	if sim.research_done(nid):
 		b.add_theme_color_override("font_color", C_OK)
 	elif sim.is_queued(nid) and sim.research_blocker(nid) != "":
-		# Sirada ama puan alamiyor: kirmizi, nedeni ayrintida.
+		# Sirada ama puan alamiyor: kirmizi, nedeni sirada ve ayrintida.
 		b.add_theme_color_override("font_color", C_WARN)
 	elif not sim.is_queued(nid) and sim.queue_blocker(nid) != "":
 		b.add_theme_color_override("font_color", C_DIM)
 	return b
 
 
+## Golge karta dokununca dugumun arastirildigi sekmeye gecip onu secer.
+func _sci_goto(nid: String) -> void:
+	var stg := sim.research_stage_of(nid)
+	_sci_tab = stg.place if stg != null else content.get_science(nid).stages[0].place
+	_sci_selected = nid
+	_sci_key = ""
+	_refresh_science()
+
+
+## Kartin ikinci satiri: oyuncunun dilinde durum.
 func _sci_state_text(nid: String) -> String:
 	var n := content.get_science(nid)
 	var lv := sim.research_level(nid)
 	if sim.research_done(nid):
-		return "✓ tamam" if n.kind == "K" else "✓ Sv %d/%d" % [lv, n.levels]
+		return "✓ Tamamlandı" if n.kind == "K" else "✓ Seviye %d/%d" % [lv, n.levels]
 	var parts: Array[String] = []
 	if n.kind == "A":
-		parts.append("Sv %d/%d" % [lv, n.levels])
+		parts.append("Seviye %d/%d" % [lv, n.levels])
 	elif n.kind == "T":
-		parts.append("Sv %d" % lv)
+		parts.append("Seviye %d" % lv)
 	var stg := sim.research_stage_of(nid)
-	if n.stages.size() > 1 or stg.place != _sci_tab:
-		parts.append("%s aşaması" % SCI_TAB_NAMES[stg.place])
 	var pts := sim.research_points(nid)
-	if pts > 0:
+	if stg.place != _sci_tab:
+		parts.append("önce Dünya'da" if stg.place == "D" else "şimdi yörüngede")
+	elif pts > 0:
 		parts.append("%%%d" % _pct(pts, sim.research_cost(nid)))
 	var q: Array = sim.research_queue[stg.place]
 	if q.has(nid):
-		parts.append("sırada #%d" % (q.find(nid) + 1))
+		parts.append("sırada %d." % (q.find(nid) + 1))
 	elif sim.research_blocker(nid) == "anomaly":
-		parts.append("anomali")
+		parts.append("anomali çözülmeli")
 	elif not sim.research_prereqs_met(nid):
-		parts.append("ön koşul")
+		parts.append("önceki bitmeli")
 	elif sim.queue_blocker(nid) != "":
-		parts.append("laboratuvar yok")
-	return " · ".join(parts) if not parts.is_empty() else "%s puan" % _thousands(sim.research_cost(nid))
+		var addon := stg.addon
+		parts.append(("%s gerekli" % content.get_module(addon).short_name) if addon != "" and sim._stage_blocker(nid) == "addon"
+			else "laboratuvar gerekli")
+	elif stg.place == _sci_tab and pts == 0:
+		parts.append("%s puan" % _thousands(sim.research_cost(nid)))
+	return " · ".join(parts)
 
 
 ## Sekmenin laboratuvar kutusu. Laboratuvar varsa true.
@@ -3966,7 +4112,7 @@ func _sci_lab_earth(text: Label, acts: HFlowContainer) -> bool:
 	if sim.institute_unpaid:
 		lines.append("⚠ Kredi yetmedi: bu saat puan yok.")
 	elif not sim.research_active("D"):
-		lines.append("Sırada araştırılabilir bir şey yok — bütçe harcanmıyor.")
+		lines.append("⚠ Sırada şu an araştırılabilecek bir şey yok: bütçe harcanmıyor.")
 	acts.add_child(_flow_button("Bütçe −", _set_budget.bind(-SCI_BUDGET_STEP)))
 	acts.add_child(_flow_button("Bütçe +", _set_budget.bind(SCI_BUDGET_STEP)))
 	if sim.institute_upgrade_at > 0:
@@ -3986,22 +4132,22 @@ func _sci_lab_earth(text: Label, acts: HFlowContainer) -> bool:
 func _sci_lab_orbit(text: Label, acts: HFlowContainer) -> bool:
 	var sc := content.science
 	if not sim.has_rd_core():
-		text.text = "Laboratuvar yok — yörüngede çalışan bir ARGE çekirdeği yok.\nÇekirdek kendi başına saatte %d puan üretir; istasyondaki her kalıcı ekip üyesi %d puan ekler. Bitişik eklentiler kendi alanına +%%%d verir." % [
+		text.text = "Laboratuvar yok — yörüngede çalışan bir ARGE çekirdeği yok.\nÇekirdek kendi başına saatte %d puan üretir; istasyondaki her kalıcı ekip üyesi %d puan ekler. Çekirdeğe basınçlı gövdeyle bağlı laboratuvarlar kendi alanına +%%%d verir." % [
 			sc.autonomy_per_hour, sc.crew_per_hour, sc.addon_bonus / 10]
 		var b := _flow_button("ARGE çekirdeği kur ▸", _sci_build_core)
 		b.theme_type_variation = "PrimaryButton"
 		acts.add_child(b)
 		return false
-	var lines: Array[String] = ["Yörünge laboratuvarı · %d puan/saat (otonomi + kalıcı ekip)" % sim.orbit_points()]
+	var lines: Array[String] = ["Yörünge laboratuvarı: saatte %d puan (ARGE çekirdeği kendi başına + kalıcı ekip)" % sim.orbit_points()]
 	var addons: Array[String] = []
 	for mid in content.module_order:
 		var d := content.get_module(mid)
 		if d.rd_addon.is_empty():
 			continue
 		addons.append(("✓ " if sim.rd_addon_ready(mid) else "– ") + d.short_name)
-	lines.append("Eklentiler (basınçlı gövdeyle çekirdeğe bağlı): " + " · ".join(addons))
+	lines.append("Laboratuvarlar (✓ çekirdeğe bağlı): " + " · ".join(addons))
 	if not sim.research_active("Y"):
-		lines.append("Sırada araştırılabilir bir şey yok.")
+		lines.append("⚠ Sırada şu an araştırılabilecek bir şey yok: puan boşa gidiyor.")
 	text.text = "\n".join(lines)
 	return true
 
@@ -4099,27 +4245,56 @@ func _sci_show_target(target_id: String) -> void:
 func _sci_queue_box() -> void:
 	var q: Array = sim.research_queue[_sci_tab]
 	var h := _label(FONT_SMALL, C_DIM)
-	h.text = "Sıra" if not q.is_empty() else "Sıra boş — bir karta dokun, “Sıraya ekle”."
+	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	h.text = ("Araştırma sırası — puan yukarıdan aşağı, ilk uygun araştırmaya gider" if not q.is_empty()
+		else "Araştırma sırası boş: ağaçtan bir araştırmaya dokun, “Sıraya ekle”.")
 	_sci_body.add_child(h)
 	if q.is_empty():
 		return
-	var flow := _flow()
-	_sci_body.add_child(flow)
+	var list := _vbox(6)
+	_sci_body.add_child(list)
+	var active := sim.world()._first_researchable(_sci_tab)
 	for i in q.size():
 		var nid := String(q[i])
 		var why := _blocker_text(nid)
-		var txt := "%d. %s · %%%d" % [i + 1, content.get_science(nid).name,
-			_pct(sim.research_points(nid), sim.research_cost(nid))]
-		if why != "":
-			txt += "\n✗ " + why
-		var b := _flow_button(txt, _select_sci.bind(nid))
+		var prog := "%s / %s puan" % [_thousands(sim.research_points(nid)), _thousands(sim.research_cost(nid))]
+		var status := ""
+		if nid == active:
+			status = "▶ araştırılıyor · " + prog
+		elif why != "":
+			status = "✗ bekliyor: " + why
+		else:
+			status = "sırada · " + prog
+		var row := _hbox(6)
+		list.add_child(row)
+		var b := _button("%d. %s\n%s" % [i + 1, content.get_science(nid).name, status], _select_sci.bind(nid),
+			Vector2(0, TOUCH_HEIGHT + 30))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.clip_text = false
+		b.toggle_mode = true
+		b.set_pressed_no_signal(nid == _sci_selected)
 		b.add_theme_font_size_override("font_size", FONT_SMALL)
 		if why != "":
 			b.add_theme_color_override("font_color", C_WARN)
-			# Neden uzun olabilir: dugme genisleyip ekrani tasirmasin.
-			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			b.custom_minimum_size.x = 300
-		flow.add_child(b)
+		elif nid == active:
+			b.add_theme_color_override("font_color", C_OK)
+		row.add_child(b)
+		var small := Vector2(TOUCH_HEIGHT * 2 / 3, TOUCH_HEIGHT + 30)
+		var up := _button("▲", _queue_research.bind(nid, i - 1), small)
+		up.disabled = i == 0
+		up.tooltip_text = "Yukarı al"
+		up.clip_text = false
+		row.add_child(up)
+		var down := _button("▼", _queue_research.bind(nid, i + 1), small)
+		down.disabled = i == q.size() - 1
+		down.tooltip_text = "Aşağı al"
+		down.clip_text = false
+		row.add_child(down)
+		var rm := _button("✕", _unqueue_research.bind(nid), small)
+		rm.tooltip_text = "Sıradan çıkar"
+		rm.clip_text = false
+		row.add_child(rm)
 
 
 func _sci_refresh_detail() -> void:
@@ -4130,42 +4305,46 @@ func _sci_refresh_detail() -> void:
 		return
 	var nid := n.id
 	var lines: Array[String] = ["%s · %s" % [n.name, String(content.science.fields.get(n.field, n.field))]]
+	lines.append(n.description)
+	var lv := sim.research_level(nid)
 	match n.kind:
 		"K":
-			lines.append("Tek seferlik keşif")
+			lines.append("Bir kez araştırılır.")
 		"A":
-			lines.append("Seviyeli · Sv %d/%d (her seviye öncekinden pahalı)" % [sim.research_level(nid), n.levels])
+			lines.append("%d seviyeli; şu an seviye %d. Her seviye bir öncekinden pahalı." % [n.levels, lv])
 		"T":
-			lines.append("Sonsuz · Sv %d (her seviye %%%d pahalı)" % [sim.research_level(nid),
+			lines.append("Sınırsız seviye; şu an seviye %d. Her seviye %%%d daha pahalı." % [lv,
 				content.science.repeat_growth / 10 - 100])
-	lines.append(n.description)
+	# Nerede: tek asama "Yorungede (Gozlemevi ile)"; cok asama sirayla.
 	var stages: Array[String] = []
 	var cur := sim.research_stage_index(nid) if not sim.research_done(nid) else -1
 	for i in n.stages.size():
 		var stg: ContentDb.ScienceStage = n.stages[i]
-		var s: String = SCI_TAB_NAMES[stg.place]
-		if stg.addon != "":
-			s += " (%s)" % content.get_module(stg.addon).short_name
-		stages.append(("▸ " if i == cur else "") + s)
-	lines.append("Aşamalar: " + " → ".join(stages))
+		var st := "Dünya'da (enstitü)" if stg.place == "D" else "yörüngede (ARGE çekirdeği"
+		if stg.place == "Y":
+			st += (" + %s)" % content.get_module(stg.addon).display_name) if stg.addon != "" else ")"
+		stages.append(("▸ " if i == cur and n.stages.size() > 1 else "") + st)
+	lines.append(("Nerede: " if stages.size() == 1 else "Sırayla: ") + ", sonra ".join(stages))
 	if not sim.research_done(nid):
-		lines.append("Bu aşama: %s / %s puan" % [_thousands(sim.research_points(nid)),
+		lines.append("İlerleme: %s / %s puan" % [_thousands(sim.research_points(nid)),
 			_thousands(sim.research_cost(nid))])
+	var req: Array[String] = []
+	for r in n.requires:
+		var ok := sim.research_level(String(r["node"])) >= int(r["level"])
+		var rn := content.get_science(String(r["node"]))
+		req.append("%s %s%s" % ["✓" if ok else "✗", rn.name,
+			"" if int(r["level"]) <= 1 or rn.kind == "K" else " (seviye %d)" % int(r["level"])])
 	if n.requires_anomaly != "":
 		var an := content.get_anomaly(n.requires_anomaly)
-		lines.append("Kilit: %s %s anomalisi (araştırma gemisi, %s)" % [
+		req.append("%s %s anomalisi (araştırma gemisi, %s)" % [
 			"✓" if sim.anomaly_solved(an.id) else "✗", an.name, content.get_instrument(an.instrument).name])
-	if not n.requires.is_empty():
-		var req: Array[String] = []
-		for r in n.requires:
-			var ok := sim.research_level(String(r["node"])) >= int(r["level"])
-			req.append("%s %s" % ["✓" if ok else "✗", content.get_science(String(r["node"])).name])
-		lines.append("Ön koşul: " + ", ".join(req))
+	if not req.is_empty():
+		lines.append("Önce bitmeli: " + ", ".join(req))
 	var eff: Array[String] = []
 	for e in n.effects:
 		eff.append(_effect_text(e))
 	if not eff.is_empty():
-		lines.append("Etki (seviye başına): " + "; ".join(eff))
+		lines.append(("Etkisi: " if n.kind == "K" else "Her seviyede: ") + "; ".join(eff))
 	var opens: Array[String] = []
 	for mid in content.module_order:
 		if content.get_module(mid).requires_research == nid:
@@ -4174,7 +4353,7 @@ func _sci_refresh_detail() -> void:
 		if content.get_ship(sid).requires_research == nid:
 			opens.append(content.get_ship(sid).display_name)
 	if not opens.is_empty():
-		lines.append("Açar: " + ", ".join(opens))
+		lines.append("Açtığı: " + ", ".join(opens))
 	var why := _blocker_text(nid)
 	if not sim.research_done(nid) and not sim.is_queued(nid) and sim.queue_blocker(nid) != "":
 		lines.append("Sıraya alınamaz: " + _queue_blocker_text(nid))

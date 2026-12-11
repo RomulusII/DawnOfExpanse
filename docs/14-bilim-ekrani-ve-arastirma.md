@@ -204,16 +204,22 @@ düğümü var:
   - Yörünge: "ARGE çekirdeği ekle" (tasarım modunu açar, araç seçili);
   - Gemi: "Kızakta araştırma gemisi inşa et" (kızak yoksa kızağın kilidini
     söyler).
-- **Ağaç (telefon dikey):** kademe I → IV satırları, dikey kaydırma. Düğüm kartında:
-  - ad ve tür;
-  - aşama noktaları `D ✓ → Y ●` (bu tabın aşaması vurgulu);
-  - seviye, ilerleme çubuğu;
-  - durum: *araştırıldı · araştırılıyor · sırada · ön koşul eksik · eklenti gerekli
-    · alet gerekli*.
-- **Kart ayrıntısı:** karta dokununca açılır; ön koşullar, etkisi, bedeli,
-  "Sıraya ekle / Sıradan çıkar" düğmeleri.
-- **Kuyruk:** tabın altında sıralı şerit; yukarı/aşağı taşınabilir.
-- **Bildirim:** "kim_electro sv 2 tamamlandı · elektroliz enerjisi −%10" gibi.
+- **Sıra (tabın üstünde):** numaralı dikey liste, yukarıdan aşağı puan alır.
+  Her satırda ad, durum (*▶ araştırılıyor · sırada · ✗ bekliyor: neden*) ve
+  ilerleme `110 / 600 puan`; ▲ ▼ ✕ düğmeleriyle sıra değişir ya da çıkar.
+- **Ağaç:** soldan sağa ön koşul derinliği; sütunda kartlar üst üste, kart
+  ebeveyninin hizasına çekilir. Ön koşul bağları kartların arkasında eğri okla
+  çizilir (bitmiş ön koşuldan yeşil, seçili kartın bağları turuncu). Başka
+  sekmede araştırılan ön koşullar soluk kart olarak görünür; dokununca o
+  sekmeye geçer. Hiç bağı olmayan düğümler altta "Bağımsız araştırmalar"
+  ızgarasındadır. Geniş ağaç yatay kaydırılır (`game/sci_tree.gd`).
+- **Kart:** ad ve tek satır durum, oyuncunun dilinde: *Seviye 1/3 · %40 ·
+  sırada 2. · önceki bitmeli · Gözlemevi gerekli · anomali çözülmeli · önce
+  Dünya'da · ✓ Tamamlandı*.
+- **Kart ayrıntısı:** karta dokununca açılır; açıklama, nerede araştırılır,
+  ilerleme, "Önce bitmeli", etkisi, açtığı modüller, "Sıraya ekle / Sıradan
+  çıkar" düğmeleri.
+- **Bildirim:** "Araştırma tamamlandı: Elektroliz verimi (seviye 2)" gibi.
 
 ## 6. Veri ve çekirdek
 
@@ -287,7 +293,7 @@ Plandan ayrılan ya da plana eklenen noktalar:
     (sonsuz düğüm kuyruğu tutmasın).
   - Artan puan sıradaki araştırılabilir düğüme geçer.
   - Ön koşulu eksik düğüm de kuyruğa girebilir; ön koşul bitene kadar atlanır.
-  - Sıra değişikliği "Öne al" düğmesiyle (ileride sürükle-bırak).
+  - Sıra değişikliği sıra listesindeki ▲ ▼ düğmeleriyle ya da ayrıntıdaki "Öne al".
 - **Enstitü:** bütçe kaydırıcı yerine "Bütçe −/+" (100 ₢ adım). Kuruluşta bütçe
   tavandadır.
 - **Yörünge:** ekip puanı istasyon başına sayılır (çekirdek sayısıyla çarpılmaz);
