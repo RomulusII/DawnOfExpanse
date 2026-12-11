@@ -302,6 +302,20 @@ func _check_science() -> void:
 	_check(sim.is_queued("mal_simulant"), "dugum kuyruga girmedi")
 	main._refresh_science()
 	_check(_button_with(main._sci_body, "1. Yapay asteroit toprağı") != null, "kuyruk listesi dugumu gostermiyor")
+	# Puan saat basinda dagitilir; ekrandaki ilerleme arada dakika dakika artar.
+	var t0: int = sim.tick
+	while sim.tick - t0 < 2 or sim.tick % Fixed.TICKS_PER_HOUR != 1:
+		sim.step()
+	main._refresh_science()
+	var shown_a: int = main._sci_points_now("mal_simulant")
+	for i in 30:
+		sim.step()
+	main._refresh_science()
+	var row := _button_with(main._sci_body, "1. Yapay asteroit toprağı")
+	_check(main._sci_points_now("mal_simulant") > shown_a and sim.research_points("mal_simulant") <= shown_a,
+		"bilim ilerlemesi saat icinde artmiyor")
+	_check(row != null and row.text.contains("%s / " % main._thousands(main._sci_points_now("mal_simulant"))),
+		"sira satiri canli ilerlemeyi yazmiyor")
 	main._set_sci_tab("Y")
 	_check(main._sci_selected == "", "yorunge sekmesinde Dunya dugumu secili kaldi")
 	var core := _button_with(main._sci_body, "ARGE çekirdeği kur")

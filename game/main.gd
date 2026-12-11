@@ -283,6 +283,8 @@ var _sci_open := false
 var _sci_tab := "D"
 var _sci_selected := ""
 var _sci_key := ""
+var _sci_live: Array[Callable] = []  ## her tick yazisi tazelenen kontroller
+var _sci_live_tick := -1
 var _sci_button: Button
 var _sci_tabs: Dictionary = {}       ## yer -> sekme dugmesi
 var _sci_status: Label
@@ -3851,8 +3853,14 @@ func _refresh_science() -> void:
 		",".join(ships), sim.orbit_points(), str(sim.anomalies_solved), str(sim.anomaly_progress),
 		sim.known_anomalies().size()]
 	if key == _sci_key:
+		if _sci_live_tick != sim.tick:
+			_sci_live_tick = sim.tick
+			for f in _sci_live:
+				f.call()
 		return
 	_sci_key = key
+	_sci_live.clear()
+	_sci_live_tick = sim.tick
 	for p in _sci_tabs.keys():
 		(_sci_tabs[p] as Button).set_pressed_no_signal(p == _sci_tab)
 	var rate := sim.research_rate
@@ -4029,6 +4037,8 @@ func _sci_card(nid: String, ghost := false) -> Button:
 	b.add_theme_font_size_override("font_size", FONT_SMALL)
 	if ghost:
 		b.modulate = Color(1, 1, 1, 0.55)
+	elif _sci_receiving(nid):
+		_sci_live.append(func() -> void: b.text = "%s\n%s" % [n.name, _sci_state_text(nid)])
 	if sim.research_done(nid):
 		b.add_theme_color_override("font_color", C_OK)
 	elif sim.is_queued(nid) and sim.research_blocker(nid) != "":
@@ -4060,7 +4070,7 @@ func _sci_state_text(nid: String) -> String:
 	elif n.kind == "T":
 		parts.append("Seviye %d" % lv)
 	var stg := sim.research_stage_of(nid)
-	var pts := sim.research_points(nid)
+	var pts := _sci_points_now(nid)
 	if stg.place != _sci_tab:
 		parts.append("önce Dünya'da" if stg.place == "D" else "şimdi yörüngede")
 	elif pts > 0:
@@ -4242,6 +4252,33 @@ func _sci_show_target(target_id: String) -> void:
 
 
 ## Sekmenin kuyrugu: her satir dokunulunca o dugumu secer.
+func _sci_queue_text(i: int, nid: String, active: bool, why: String) -> String:
+	var prog := "%s / %s puan" % [_thousands(_sci_points_now(nid)), _thousands(sim.research_cost(nid))]
+	var status := "sırada · " + prog
+	if active:
+		status = "▶ araştırılıyor · " + prog
+	elif why != "":
+		status = "✗ bekliyor: " + why
+	return "%d. %s\n%s" % [i + 1, content.get_science(nid).name, status]
+
+
+## Bu dugum su an puan aliyor mu (yerinin kuyrugunda ilk arastirilabilir)?
+func _sci_receiving(nid: String) -> bool:
+	var stg := sim.research_stage_of(nid)
+	return stg != null and sim.world()._first_researchable(stg.place) == nid
+
+
+## Ekrandaki ilerleme: puan saat basinda dagitilir; arada son saatin hizina
+## gore dakika dakika ilerletilerek gosterilir (yalniz sunum, sim degismez).
+func _sci_points_now(nid: String) -> int:
+	var pts := sim.research_points(nid)
+	if not _sci_receiving(nid):
+		return pts
+	var rate := int(sim.research_rate.get(sim.research_stage_of(nid).place, 0))
+	var part := sim.tick % Fixed.TICKS_PER_HOUR
+	return mini(pts + rate * part / Fixed.TICKS_PER_HOUR, maxi(pts, sim.research_cost(nid) - 1))
+
+
 func _sci_queue_box() -> void:
 	var q: Array = sim.research_queue[_sci_tab]
 	var h := _label(FONT_SMALL, C_DIM)
@@ -4257,18 +4294,13 @@ func _sci_queue_box() -> void:
 	for i in q.size():
 		var nid := String(q[i])
 		var why := _blocker_text(nid)
-		var prog := "%s / %s puan" % [_thousands(sim.research_points(nid)), _thousands(sim.research_cost(nid))]
-		var status := ""
-		if nid == active:
-			status = "▶ araştırılıyor · " + prog
-		elif why != "":
-			status = "✗ bekliyor: " + why
-		else:
-			status = "sırada · " + prog
 		var row := _hbox(6)
 		list.add_child(row)
-		var b := _button("%d. %s\n%s" % [i + 1, content.get_science(nid).name, status], _select_sci.bind(nid),
+		var b := _button(_sci_queue_text(i, nid, nid == active, why), _select_sci.bind(nid),
 			Vector2(0, TOUCH_HEIGHT + 30))
+		if nid == active:
+			var at := i
+			_sci_live.append(func() -> void: b.text = _sci_queue_text(at, nid, true, ""))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.clip_text = false
@@ -4304,6 +4336,14 @@ func _sci_refresh_detail() -> void:
 	if n == null:
 		return
 	var nid := n.id
+	_sci_detail_label.text = _sci_detail_text(n)
+	if _sci_receiving(nid):
+		_sci_live.append(func() -> void: _sci_detail_label.text = _sci_detail_text(n))
+	_sci_detail_buttons(nid)
+
+
+func _sci_detail_text(n: ContentDb.ScienceNode) -> String:
+	var nid := n.id
 	var lines: Array[String] = ["%s · %s" % [n.name, String(content.science.fields.get(n.field, n.field))]]
 	lines.append(n.description)
 	var lv := sim.research_level(nid)
@@ -4326,7 +4366,7 @@ func _sci_refresh_detail() -> void:
 		stages.append(("▸ " if i == cur and n.stages.size() > 1 else "") + st)
 	lines.append(("Nerede: " if stages.size() == 1 else "Sırayla: ") + ", sonra ".join(stages))
 	if not sim.research_done(nid):
-		lines.append("İlerleme: %s / %s puan" % [_thousands(sim.research_points(nid)),
+		lines.append("İlerleme: %s / %s puan" % [_thousands(_sci_points_now(nid)),
 			_thousands(sim.research_cost(nid))])
 	var req: Array[String] = []
 	for r in n.requires:
@@ -4359,7 +4399,10 @@ func _sci_refresh_detail() -> void:
 		lines.append("Sıraya alınamaz: " + _queue_blocker_text(nid))
 	elif why != "":
 		lines.append("Bekliyor: " + why)
-	_sci_detail_label.text = "\n".join(lines)
+	return "\n".join(lines)
+
+
+func _sci_detail_buttons(nid: String) -> void:
 	if not sim.research_done(nid):
 		if sim.is_queued(nid):
 			var place := sim.research_stage_of(nid).place
