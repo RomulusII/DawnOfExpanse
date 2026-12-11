@@ -602,6 +602,46 @@ func _check_builds() -> void:
 	_check(not main._builds.visible, "insaat listesi kapanmadi")
 
 
+## Robot istasyonu: yapi taslari yokken "Robot üret" acik; tiklaninca robot
+## siraya girer, faturasi eksik listesine eklenir, siparis dugmesi ismarlar.
+func _check_robot_order() -> void:
+	var sim: Sim = main.sim
+	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
+	sim.apply_action({ "type": "place", "x": 1, "y": 1, "module": "robot_station" })
+	sim.apply_action({ "type": "commit" })
+	var rs := sim.module_at(1, 1)
+	_fill_until(func() -> bool: return rs.is_built())
+	for rid in ["struct", "mech", "elec"]:
+		sim.store[rid] = 0
+	main._open_inspector(rs.id)
+	var b := _button_with(main._inspect_actions, "Robot üret")
+	_check(b != null and not b.disabled, "yapi taslari yokken Robot uret kapali")
+	if b == null:
+		return
+	b.pressed.emit()
+	_check(sim.robots_queued == 1, "Robot uret robotu siraya almadi")
+	_check(int(sim.shortfall().get("mech", 0)) > 0, "robot faturasi eksik listesine girmedi")
+	_check(main._inspect_label.text.contains("Sırada 1 robot"), "denetci siradaki robotu soylemiyor")
+	main._refresh()
+	_check(main._build_box.visible and main._build_box.text.contains("Robot"), "kutucuk robot siparisini gostermiyor")
+	main._open_builds()
+	_check(main._builds_summary.text.begins_with("Eksik"), "robot eksigi listede yok")
+	_check(_label_with(main._builds_list, "Robot ×"), "insaat listesinde robot satiri yok")
+	main._on_order_pressed()
+	_check(sim.shortfall().is_empty(), "siparis robotun eksigini ismarlamadi")
+	main._close_builds()
+	var made := sim.robots_built
+	_fill_until(func() -> bool: return sim.robots_queued == 0)
+	_check(sim.robots_built == made + 1, "siparisli robot uretilmedi")
+
+
+func _label_with(root: Node, prefix: String) -> bool:
+	for c in root.find_children("*", "Label", true, false):
+		if (c as Label).text.begins_with(prefix):
+			return true
+	return false
+
+
 ## Depolari doldurarak kosul saglanana kadar ilerler (ust sinirli).
 func _fill_until(cond: Callable) -> void:
 	var sim: Sim = main.sim
@@ -629,6 +669,8 @@ func _drive() -> void:
 	_check_auto_water()
 	main._start_new_game()
 	_check_builds()
+	main._start_new_game()
+	_check_robot_order()
 	main._start_new_game()
 	_check_science()
 	main._start_new_game()

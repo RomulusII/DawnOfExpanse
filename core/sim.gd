@@ -288,6 +288,9 @@ var grade_ree: int = 0
 ## --- Isgucu (docs/12) ---
 ## Robot istasyonlarinda uretilmis robotlar (yerlesik robotlar modulden gelir).
 var robots_built: int = 0
+## Siparisi verilmis robotlar (docs/12 W11): faturasi bekleyen faturaya girer,
+## malzeme gelince modullerden once uretilir.
+var robots_queued: int = 0
 ## Kalici ekip (yasam birimi) ve yoldaki ekip: [{ "n": kisi, "arrive": tick }].
 var crew: int = 0
 var crew_incoming: Array = []
@@ -471,6 +474,8 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_hurry(int(action.get("ship", 0)))
 		"build_robot":
 			ok = _do_build_robot()
+		"queue_robot":
+			ok = _do_queue_robot(int(action.get("count", 1)))
 		"hire_crew":
 			ok = _do_hire_crew(int(action.get("count", 1)))
 		"dismiss_crew":
@@ -1945,6 +1950,26 @@ func _do_build_robot() -> bool:
 	return true
 
 
+## Robot siparisi: count > 0 sıraya ekler (bos yuva kadar), < 0 geri alir.
+func _do_queue_robot(count: int) -> bool:
+	if count == 0 or robots_queued + count < 0:
+		return false
+	if count > 0 and robots_built + robots_queued + count > robot_slots():
+		return false
+	robots_queued += count
+	return true
+
+
+## Sıradaki robotlarin toplam faturasi.
+func robot_bill() -> Dictionary:
+	var bill := {}
+	if robots_queued <= 0:
+		return bill
+	for rid in content.scenario.robot_cost.keys():
+		bill[rid] = int(content.scenario.robot_cost[rid]) * robots_queued
+	return bill
+
+
 ## Kalici ekip getirir: yasam biriminde yer olmali (yoldakiler dahil). Ekip
 ## Dunya'dan gelir; asteroite ayrica yolculuk suresi eklenir (docs/12 §2.4).
 func _do_hire_crew(count: int) -> bool:
@@ -2409,6 +2434,23 @@ func _step_builds() -> void:
 	#    butun tasarimi dondurur ve bu can sikici olur. Insaat sirasinda one
 	#    alinmis bir modulu bekleyen yapi taslari ondan sonrakilere verilmez.
 	var reserved := {}
+	# 0) Siparisi verilmis robotlar once: yapi taslari modullere gitmeden alinir,
+	#    eksikse ayrilir (yoksa mekanizma ve elektronik depoda hic bir arada durmaz).
+	robots_queued = clampi(robots_queued, 0, maxi(robot_slots() - robots_built, 0))
+	var bill: Dictionary = content.scenario.robot_cost
+	while robots_queued > 0:
+		var enough := true
+		for rid in bill.keys():
+			if int(store.get(rid, 0)) < int(bill[rid]):
+				enough = false
+		if not enough:
+			for rid in bill.keys():
+				reserved[rid] = int(bill[rid]) * robots_queued
+			break
+		for rid in bill.keys():
+			store[rid] = int(store.get(rid, 0)) - int(bill[rid])
+		robots_built += 1
+		robots_queued -= 1
 	for m in build_queue():
 		if m.state != ModuleState.AWAITING:
 			continue
@@ -2772,10 +2814,16 @@ func build_needs() -> Dictionary:
 			if coming.has(rid):
 				coming[rid] = int(coming[rid]) + int(o.items[rid])
 	var out := {}
+	# Siparisi verilmis robotlar sirada en ondedir (_step_builds); "robot"
+	# anahtariyla doner.
+	var entries: Array = []
+	if robots_queued > 0:
+		entries.append(["robot", robot_bill()])
 	for m in build_queue():
-		if m.state != ModuleState.AWAITING:
-			continue
-		var cost := content.get_module(m.def_id).cost
+		if m.state == ModuleState.AWAITING:
+			entries.append([m.id, content.get_module(m.def_id).cost])
+	for e in entries:
+		var cost: Dictionary = e[1]
 		var missing := {}
 		var incoming := {}
 		for rid in content.block_order:
@@ -2792,7 +2840,7 @@ func build_needs() -> Dictionary:
 				incoming[rid] = from_order
 			if need > 0:
 				missing[rid] = need
-		out[m.id] = { "missing": missing, "coming": incoming }
+		out[e[0]] = { "missing": missing, "coming": incoming }
 	return out
 
 
@@ -3495,6 +3543,9 @@ func pending_bill() -> Dictionary:
 			var cost := ship_def(sh).cost
 			for rid in cost.keys():
 				bill[rid] = int(bill.get(rid, 0)) + int(cost[rid])
+	var rb := robot_bill()
+	for rid in rb.keys():
+		bill[rid] = int(bill.get(rid, 0)) + int(rb[rid])
 	return bill
 
 
@@ -3709,6 +3760,7 @@ func to_dict() -> Dictionary:
 		"grade_pgm": grade_pgm,
 		"grade_ree": grade_ree,
 		"robots_built": robots_built,
+		"robots_queued": robots_queued,
 		"crew": crew,
 		"crew_incoming": crew_incoming.duplicate(true),
 		"crew_supplied": crew_supplied,
@@ -3853,6 +3905,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.grade_pgm = int(d.get("grade_pgm", 0))
 	s.grade_ree = int(d.get("grade_ree", 0))
 	s.robots_built = int(d.get("robots_built", 0))
+	s.robots_queued = int(d.get("robots_queued", 0))
 	s.crew = int(d.get("crew", 0))
 	for e in d.get("crew_incoming", []):
 		s.crew_incoming.append({ "n": int(e.get("n", 0)), "arrive": int(e.get("arrive", 0)) })

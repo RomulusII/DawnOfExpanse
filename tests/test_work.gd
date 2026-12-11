@@ -164,6 +164,7 @@ func _test_robot_building(db: ContentDb) -> void:
 	var rs := sim.module_at(1, 1)
 	_ticks_until(sim, func() -> bool: return rs.is_built())
 	var before := sim.robot_count()
+	_test_robot_queue(db, Sim.from_dict(db, sim.to_dict()), before)
 	var mech := sim.amount_of("mech")
 	check(sim.apply_action({ "type": "build_robot" }), "robot uretilemedi")
 	eq(sim.robot_count(), before + 1, "uretilen robot calismiyor")
@@ -173,6 +174,37 @@ func _test_robot_building(db: ContentDb) -> void:
 	check(not sim.apply_action({ "type": "build_robot" }), "dolu yuvaya robot uretildi")
 	eq(sim.robot_count(), before + db.get_module("robot_station").robot_slots, "yuva sayisi kadar robot yok")
 	stage_done("robot_uretimi")
+
+
+## Robot siparisi: yapi taslari yokken robot siraya girer, faturasi eksik
+## listesine (shortfall) eklenir; malzeme gelince ayni malzemeyi isteyen
+## modulden ONCE uretilir.
+func _test_robot_queue(db: ContentDb, q: Sim, before: int) -> void:
+	var cost: Dictionary = db.scenario.robot_cost
+	for rid in db.block_order:
+		q.store[rid] = 0
+	check(not q.apply_action({ "type": "build_robot" }), "malzemesiz robot uretildi")
+	check(not q.apply_action({ "type": "queue_robot", "count": -1 }), "bos siradan robot geri alindi")
+	check(q.apply_action({ "type": "queue_robot", "count": 1 }), "robot siraya girmedi")
+	eq(int(q.shortfall().get("mech", 0)), int(cost["mech"]), "robot faturasi eksik listesine girmedi")
+	eq(int(q.build_needs()["robot"]["missing"].get("elec", 0)), int(cost["elec"]), "robot ihtiyaci yanlis")
+	# Ayni yapi taslarini isteyen modul: depoda yalniz robota yetecek kadar var.
+	q.apply_action({ "type": "place", "x": 2, "y": 0, "module": "o2_transfer" })
+	q.apply_action({ "type": "commit" })
+	var mod := q.module_at(2, 0)
+	for rid in cost.keys():
+		q.store[rid] = int(cost[rid])
+	q.store["struct"] = 10
+	q.step()
+	eq(q.robots_queued, 0, "malzeme gelince robot uretilmedi")
+	eq(q.robot_count(), before + 1, "siparisli robot calismiyor")
+	eq(mod.state, Sim.ModuleState.AWAITING, "modul robotun yapi taslarini aldi")
+	var slots := db.get_module("robot_station").robot_slots
+	for _i in slots - 1:
+		check(q.apply_action({ "type": "queue_robot", "count": 1 }), "bos yuvaya robot siparisi girmedi")
+	check(not q.apply_action({ "type": "queue_robot", "count": 1 }), "yuvadan fazla robot siparisi girdi")
+	eq(Sim.from_dict(db, q.to_dict()).robots_queued, slots - 1, "kayit robot siparisini unuttu")
+	check(q.apply_action({ "type": "queue_robot", "count": -1 }), "robot siparisi geri alinmadi")
 
 
 func _test_crew(db: ContentDb) -> void:

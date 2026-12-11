@@ -1777,6 +1777,11 @@ func _refresh_inspector() -> void:
 	if m.is_built() and (d.robot_slots > 0 or d.robots > 0):
 		text += "\nRobotlar: %d çalışıyor · üretilen %d / %d yuva" % [
 			st().robot_count(), st().robots_built, st().robot_slots()]
+		if st().robots_queued > 0:
+			var rn: Dictionary = st().build_needs().get("robot", {})
+			var miss: Dictionary = rn.get("missing", {})
+			text += "\nSırada %d robot · %s" % [st().robots_queued,
+				"yapı taşı yolda" if miss.is_empty() else "eksik: " + _items_text(miss)]
 	if m.is_built() and d.crew_capacity > 0:
 		text += "\n" + _crew_line()
 	_inspect_label.text = text
@@ -2995,7 +3000,7 @@ func _filter_palette() -> void:
 ## robot ve ekip sayilari, oncelik.
 func _inspector_key(module_id: int) -> String:
 	var here := st()
-	return "%s|%d|%d|%d|%d|%s|%d|%d" % [_slipway_key(module_id), here.robots_built, here.robot_slots(),
+	return "%s|%d|%d|%d|%d|%d|%s|%d|%d" % [_slipway_key(module_id), here.robots_built, here.robots_queued, here.robot_slots(),
 		here.crew, here.crew_on_way(), here.build_first, sim.credits / 1000, sim.asteroid_search_permille() / 10]
 
 
@@ -3031,12 +3036,13 @@ func _crew_line() -> String:
 func _work_actions(m: Sim.StationModule, d: ContentDb.ModuleDef) -> void:
 	var here := st()
 	if d.robot_slots > 0:
+		# Yapi taslari depoda yoksa robot siparise girer: faturasi eksik
+		# listesine eklenir, malzeme gelince modullerden once uretilir.
 		var b := _flow_button("Robot üret (%s)" % _items_text(content.scenario.robot_cost), _build_robot)
-		b.disabled = here.robots_built >= here.robot_slots()
-		for rid in content.scenario.robot_cost.keys():
-			if here.amount_of(rid) < int(content.scenario.robot_cost[rid]):
-				b.disabled = true
+		b.disabled = here.robots_built + here.robots_queued >= here.robot_slots()
 		_inspect_actions.add_child(b)
+		if here.robots_queued > 0:
+			_inspect_actions.add_child(_flow_button("Robot siparişi −1", _unqueue_robot))
 	if d.crew_capacity > 0:
 		var cost := content.scenario.crew_hire_credits
 		var hire := _flow_button("Ekip getir +1 (%s ₢)" % _thousands(cost), _hire_crew)
@@ -3050,8 +3056,27 @@ func _work_actions(m: Sim.StationModule, d: ContentDb.ModuleDef) -> void:
 
 
 func _build_robot() -> void:
-	if _do(_at({ "type": "build_robot" })):
+	var here := st()
+	var ready := here.robots_queued == 0
+	for rid in content.scenario.robot_cost.keys():
+		if here.amount_of(rid) < int(content.scenario.robot_cost[rid]):
+			ready = false
+	if ready and _do(_at({ "type": "build_robot" })):
 		_toast_msg("Robot üretildi")
+	elif _do(_at({ "type": "queue_robot", "count": 1 })):
+		var short := here.build_needs().get("robot", {}).get("missing", {}) as Dictionary
+		_toast_msg("Robot sırada — yapı taşları gelince üretilir" if short.is_empty()
+			else "Robot sırada — eksik listesine eklendi: %s. Sipariş ver." % _items_text(short))
+	_builds_key = ""
+	if _selected_module >= 0:
+		_open_inspector(_selected_module)
+
+
+func _unqueue_robot() -> void:
+	_do(_at({ "type": "queue_robot", "count": -1 }))
+	_builds_key = ""
+	if _selected_module >= 0:
+		_open_inspector(_selected_module)
 
 
 func _hire_crew() -> void:
@@ -5927,8 +5952,13 @@ func _set_dot(b: Button, ok: bool) -> void:
 ## Suren insaat: is havuzunun ilk isi; yoksa sirada ilk bekleyen.
 func _refresh_build_box() -> void:
 	var q := st().build_queue()
-	_build_box.visible = not q.is_empty() and not design
+	var robots := st().robots_queued
+	_build_box.visible = (not q.is_empty() or robots > 0) and not design
 	if q.is_empty():
+		if robots > 0:
+			var rwarn := "" if st().shortfall().is_empty() else "  ●"
+			_build_box.text = "⚒ Robot × %d malzeme bekliyor%s" % [robots, rwarn]
+			_build_box.add_theme_color_override("font_color", C_WARN if rwarn != "" else Color(0.91, 0.93, 0.96))
 		if _builds.visible:
 			_refresh_builds()
 		return
@@ -5995,7 +6025,7 @@ func _refresh_builds() -> void:
 	var rows: Array[String] = []
 	for m in q:
 		rows.append("%d:%d:%d" % [m.id, m.state, _pct(m.build_progress, content.get_module(m.def_id).build_work)])
-	var key := "%s|%s|%s|%s|%d|%s|%d|%d" % [",".join(rows), str(needs), str(short), _builds_show_total,
+	var key := "%s|%s|%s|%s|%d|%s|%d|%d" % [",".join(rows) + "|r%d" % here.robots_queued, str(needs), str(short), _builds_show_total,
 		_builds_open_row, here.site_kind(), here.orders.size(), sim.credits / 1000]
 	if key == _builds_key:
 		return
@@ -6008,7 +6038,8 @@ func _refresh_builds() -> void:
 	_builds_detail.visible = _builds_show_total
 	if _builds_show_total:
 		var pending := here.pending_bill()
-		var lines: Array[String] = ["Bekleyen modüllerin faturası: %s" % ("—" if pending.is_empty() else _items_text(pending))]
+		var lines: Array[String] = ["Bekleyen modüllerin%s faturası: %s" % [
+			" ve robotların" if here.robots_queued > 0 else "", "—" if pending.is_empty() else _items_text(pending)]]
 		lines.append("Eksik (stokta ve siparişte yok): %s" % ("yok" if ok else _items_text(short)))
 		var earth := here.site_kind() == "leo"
 		var plan := _plan_block_order() if earth else {}
@@ -6020,7 +6051,18 @@ func _refresh_builds() -> void:
 			lines.append("Sipariş şu an verilemiyor (depoda yer ya da kredi yok).")
 		_builds_detail_text.text = "\n".join(lines)
 	_clear(_builds_list)
-	if q.is_empty():
+	if here.robots_queued > 0:
+		# Robot siparisi sıranin en onunde (sim._step_builds).
+		var rn: Dictionary = needs.get("robot", {})
+		var miss: Dictionary = rn.get("missing", {})
+		var coming: Dictionary = rn.get("coming", {})
+		var rl := _label(FONT_SMALL, C_WARN if not miss.is_empty() else C_TEXT)
+		rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rl.text = "Robot × %d (önce üretilir)\n%s" % [here.robots_queued,
+			"eksik: " + _items_text(miss) if not miss.is_empty()
+			else ("yapı taşı yolda" if not coming.is_empty() else "yapı taşları depoda")]
+		_builds_list.add_child(rl)
+	if q.is_empty() and here.robots_queued == 0:
 		var l := _label(FONT_SMALL, C_DIM)
 		l.text = "Sırada inşaat yok."
 		_builds_list.add_child(l)
