@@ -193,7 +193,18 @@ func _test_ship_parts(db: ContentDb) -> void:
 	eq(tkp.battery, db.get_ship_part("battery").battery, "batarya sayilmadi")
 	# Robotik kol (docs/11 G11): yuvadaki kol gemiyi cekirdek gemisi yapar.
 	var core := db.get_ship("core_ship")
-	eq(core.founds, "mining_core", "kollu gemi istasyon kurmuyor")
+	eq(core.founds, "anchor", "kollu gemi istasyon kurmuyor")
+	gte(core.robots, 1, "kol is gucu vermiyor")
+	# Is gemisi (G13): kabin once gelir; kollu is gemisi yine is gemisi ama kurar.
+	var ws := db.get_ship("work_ship")
+	eq(ws.founds, "anchor", "is gemisinin kolu yok")
+	eq(db.design_class(ws.design), "work_ship", "kollu is gemisi is gemisi degil")
+	var early := Sim.new(db)
+	var stripped := early.preset_design("work_ship")
+	eq(db.design_def(stripped).founds, "", "kilitli kol hazir tasarimdan cikmadi")
+	eq(db.design_class(stripped), "work_ship", "kolsuz is gemisi baska tur")
+	eq(early.design_blocker(stripped), "", "kolsuz is gemisi kurulamiyor: " + early.design_blocker(stripped))
+	eq(early.preset_design("core_ship"), core.design, "cekirdek gemisinin kolu cikarildi (tur degisirdi)")
 	var no_arm: Array = []
 	for e in core.design:
 		var c: Dictionary = e.duplicate()
@@ -260,7 +271,7 @@ func _test_ship_parts(db: ContentDb) -> void:
 	# Kargo siniflari: su sivi tankina, sonra genel ambara.
 	var sim := Sim.new(db)
 	sim.credits = 10000000
-	sim.ever_built["mining_core"] = true
+	sim.ever_built["anchor"] = true
 	sim.apply_action({ "type": "buy_license", "license": "shipbuilding" })
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
 	sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" })
@@ -330,7 +341,8 @@ func _test_ship_build(db: ContentDb) -> Sim:
 	sim.research["kes_spec_water"] = 1
 	# Yer kurallari: kazici asteroitte, itici Safak'ta.
 	eq(sim.place_error(1, 0, "regolith_digger"), Sim.PlaceError.SITE, "kazici Safak'a konabildi")
-	eq(sim.place_error(1, 0, "mining_core"), Sim.PlaceError.UNKNOWN, "asteroit koku elle konabildi")
+	eq(sim.place_error(1, 0, "anchor"), Sim.PlaceError.UNKNOWN, "asteroit koku elle konabildi")
+	eq(sim.place_error(1, 0, "outpost_control"), Sim.PlaceError.UNKNOWN, "kolun modulu elle konabildi")
 	stage_done("yer_kurallari")
 
 	check(sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" }), "omurga konamadi")
@@ -410,16 +422,46 @@ func _test_core_flight(db: ContentDb, sim: Sim) -> void:
 	while sim.outposts.is_empty() and sim.tick <= sh.arrive_tick:
 		sim.step()
 	eq(sim.outposts.size(), 1, "varista asteroit istasyonu kurulmadi")
-	eq(sim.ships.size(), 0, "cekirdek gemisi varista kaybolmadi")
+	# Gemi kaybolmaz (docs/11 G12): istasyonda kalir, kolu orada calisir.
+	eq(sim.ships.size(), 1, "cekirdek gemisi varista kayboldu")
 	if sim.outposts.is_empty():
 		return
 	var o: Sim = sim.outposts[0]
 	eq(o.site, target.id, "istasyon yanlis adaya kuruldu")
 	eq(o.station_id, 1, "ilk asteroit istasyonu 1 numara olmali")
 	eq(o.tick, sim.tick, "asteroit istasyonunun saati dunyayla ayni degil")
-	eq(o.modules[0].def_id, "mining_core", "kok modul cekirdek degil")
-	eq(o.amount_of("mech"), 20, "kit istasyona inmedi")
+	eq(sh.at, o.station_id, "gemi kurdugu istasyonda degil")
+	eq(sh.target, "", "gemi gorevi bitmedi")
+	eq(o.modules[0].def_id, "anchor", "kok modul Capa degil")
+	check(o.modules[0].is_built(), "Capa kurulu gelmedi")
+	var placed: Array = []
+	for m in o.modules:
+		placed.append(m.def_id)
+	eq(placed, ["anchor", "outpost_control", "ship_port", "general_store"], "kol ilk modulleri koymadi")
+	eq(o.module_at(1, 0).state, Sim.ModuleState.AWAITING, "kolun modulu aninda kuruldu")
 	check(o.sunlit and o.altitude == 0, "asteroitte golge ya da irtifa var")
+	# Kol modulleri ambardaki kitle ve kendi is gucuyle kurar.
+	sim.step()
+	eq(o.robot_count(), db.get_ship("core_ship").robots, "kol istasyonun is gucune katilmadi")
+	_run_until(sim, func() -> bool:
+		for m in o.modules:
+			if not m.is_built():
+				return false
+		return true)
+	for m in o.modules:
+		check(m.is_built(), "%s kurulmadi" % m.def_id)
+	var bill := {}
+	for mid in ["outpost_control", "ship_port", "general_store"]:
+		var c: Dictionary = db.get_module(mid).cost
+		for rid in c.keys():
+			bill[rid] = int(bill.get(rid, 0)) + int(c[rid])
+	eq(o.amount_of("mech"), 20 - int(bill.get("mech", 0)), "kitten kalan istasyona inmedi")
+	eq(int(sh.cargo.get("mech", 0)), 0, "kit gemide kaldi")
+	sim.step()
+	check(sim.ship_in_port(sh), "gemi bitince limana yanasmadi")
+	eq(o.robot_count(), db.get_ship("core_ship").robots + db.get_module("outpost_control").robots,
+		"Kontrol robotlari is gucune katilmadi")
+	gte(o.capacity_of("water"), 1, "Genel Ambar su deposu vermedi")
 	check(not sim.apply_action({ "type": "launch", "ship": 99, "target": target.id }), "olmayan gemi fÄ±rlatildi")
 	stage_done("cekirdek")
 
@@ -430,21 +472,21 @@ func _test_outpost(db: ContentDb, sim: Sim) -> void:
 	eq(o.place_error(0, 1, "thruster"), Sim.PlaceError.SITE, "itici asteroite konabildi")
 	check(not sim.apply_action({ "type": "order", "station": 1, "supplier": "earth",
 		"items": { "struct": 1 } }), "asteroite Dunya'dan siparis verildi")
-	check(sim.apply_action({ "type": "place", "station": 1, "x": 1, "y": 0, "module": "regolith_digger" }),
+	check(sim.apply_action({ "type": "place", "station": 1, "x": 0, "y": 1, "module": "regolith_digger" }),
 		"kazici asteroite konamadi")
 	# Rafineri bir kazici KURULUNCA acilir (docs/13): tasarida olmasi yetmez.
-	eq(o.place_error(-1, 0, "refinery"), Sim.PlaceError.LOCKED, "kazicisiz dunyada rafineri konabildi")
+	eq(o.place_error(0, 2, "refinery"), Sim.PlaceError.LOCKED, "kazicisiz dunyada rafineri konabildi")
 	check(sim.apply_action({ "type": "commit", "station": 1 }), "asteroit tasarisi onaylanamadi")
 	eq(sim.planned_count(), 0, "Safak'ta tasari olustu (eylem yanlis istasyona gitti)")
 	for rid in ["struct", "mech", "elec"]:
 		o.store[rid] = o.capacity_of(rid)
-	_run_until(sim, func() -> bool: return o.module_at(1, 0).is_built())
-	check(sim.apply_action({ "type": "place", "station": 1, "x": -1, "y": 0, "module": "refinery" }),
+	_run_until(sim, func() -> bool: return o.module_at(0, 1).is_built())
+	check(sim.apply_action({ "type": "place", "station": 1, "x": 0, "y": 2, "module": "refinery" }),
 		"kazici kurulunca rafineri konamadi")
 	check(sim.apply_action({ "type": "commit", "station": 1 }), "rafineri tasarisi onaylanamadi")
 	var credits := sim.credits
 	_run_until(sim, func() -> bool: return o.amount_of("water") > 0 and o.amount_of("carbon") > 0)
-	gte(o.module_at(1, 0).state, Sim.ModuleState.IDLE, "kazici kurulmadi")
+	gte(o.module_at(0, 1).state, Sim.ModuleState.IDLE, "kazici kurulmadi")
 	gte(o.amount_of("water"), 1, "rafineri su vermedi")
 	gte(o.amount_of("carbon"), 1, "rafineri karbon vermedi")
 	eq(o.grade_water, target.water_permille, "regolit tenoru adayin bileÅŸimi degil")
@@ -477,7 +519,7 @@ func _test_tanker(db: ContentDb, sim: Sim) -> void:
 	sim.store["elec"] = sim.capacity_of("elec")
 	check(sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker" }),
 		"tanker insasi baslamadi")
-	var tk: Sim.Ship = sim.ships[0]
+	var tk: Sim.Ship = sim.ships[sim.ships.size() - 1]
 	_run_until(sim, func() -> bool: return tk.state == Sim.ShipState.READY)
 	eq(tk.state, Sim.ShipState.READY, "tanker bitmedi")
 	check(not sim.apply_action({ "type": "set_route", "ship": tk.id, "route": 7 }), "olmayan istasyona rota verildi")
@@ -536,6 +578,8 @@ func _test_rules(db: ContentDb) -> void:
 	o.station_id = 1
 	sim._next_station_id = 2
 	sim.outposts.append(o)
+	o._spawn_built("general_store", -1, 0)    # su ve karbon deposu (docs/11 G12)
+	o._spawn_built("outpost_control", 0, 1)   # robotlar
 	var sh := Sim.Ship.new()
 	sh.id = 1
 	sim._next_ship_id = 2

@@ -52,8 +52,13 @@
     { "id": "lander", "power_use": 1, "name": "İniş aracı", "mass": 3000000, "cost": { "struct": 4, "mech": 4, "elec": 3 } },
     { "id": "dosimeter", "name": "Dozimetre", "mass": 200000, "cost": { "elec": 2 } },
     { "id": "robotic_arm", "name": "Robotik kol", "mass": 9200000, "power_use": 6, "build_work": 25000,
-      "cost": { "struct": 13, "mech": 7, "elec": 4 }, "requires_research": "kes_spec_water", "founds": "mining_core",
-      "description": "Gemiyi tek yönlü yapar: varınca kol asteroit istasyonunu kurar, gemi istasyonun kökü olur." }
+      "cost": { "struct": 13, "mech": 7, "elec": 4 }, "requires_research": "kes_spec_water", "founds": "anchor", "robots": 4,
+      "layout": [
+        { "module": "outpost_control", "x": 1, "y": 0 },
+        { "module": "ship_port", "x": 0, "y": -1 },
+        { "module": "general_store", "x": -1, "y": 0 }
+      ],
+      "description": "Gemi bir adaya varınca kol Çapa'yı çakar; Kontrol, Gemi Limanı ve Genel Ambar'ı yerleştirip ambardaki yapı taşlarıyla kendisi kurar. Gemi sonra limanda kalır, kol o istasyonda 4 robot gibi çalışır." }
   ],
   "anomalies": [
     {

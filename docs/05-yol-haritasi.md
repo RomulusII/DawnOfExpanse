@@ -132,12 +132,12 @@ görüldüğünde.
 - [x] **Robot siparişi** (2026-12-11, docs/12 W11): "Robot üret" yapı taşları yokken de açık; robot sıraya girer, ihtiyacı eksik yapı taşı listesine ve faturaya eklenir, malzeme gelince modüllerden önce üretilir.
 - [x] **Kilitler** (docs/13, uygulandı 2026-12-09): başta yalnızca su → elektroliz → yakıt zinciri açık; kızak, montaj tezgâhı ve römorkör Dünya'dan gemi inşa lisansıyla; asteroit modülleri ilk asteroit istasyonuyla, rafineri bir kazıcı kurulunca, metan zinciri rafineriyle açılır. Tek adım uzaktaki modül soluk, ötesi gizli. Bilim ağacı gelince bazı kilitler araştırmaya döner.
 - [x] **Başlangıç seçimi** (2026-12-10): yeni oyunda Kolay / Normal / Zor (`scenario.json` → `starts`, docs/12 W6); iş gemisi kontratı kaldırıldı.
-- [~] **Gemi tasarımcısı** (docs/11 adım 1):
+- [x] **Gemi tasarımcısı** (docs/11 adım 1):
   - [x] **1a** Kızakta 18×18 yarım hücre ızgara; parçalardan kütle, fatura, yakıt, kargo, itki, menzil, enerji; hazır tasarımlar; robotik kol, güneş paneli ve batarya; parça bağlantıları; bilgi kutusu.
   - [x] **1b** Gemi Limanı: yanaşan gemi koridorun ucunda görünür.
-  - [ ] **1c / G10** Alet yuvasında alet değiştirme: sökülen alet yapı taşlarına ayrılır, bedeli tam geri gelir; limandaysa yapı taşları istasyon deposundan (eksik siparişe eklenir), değilse gemi ambarından; sabit süre.
-  - [ ] **1c / G12** Asteroit kurulumu: kol Çapa, Kontrol, Gemi Limanı ve Genel Ambar'ı kendisi yerleştirir; kalan malzeme ambara iner.
-  - [ ] **1c / G13** İş gemisi hazır tasarımına robotik kol.
+  - [x] **1c / G10** (2026-12-11) Alet yuvasında alet değiştirme: sökülen alet yapı taşlarına ayrılır, bedeli tam geri gelir; limandaysa yapı taşları istasyon deposundan (eksik siparişe eklenir), değilse gemi ambarından; sabit süre. Harita gemi panelinde "Alet: …" / "Aleti sök".
+  - [x] **1c / G12** (2026-12-11) Asteroit kurulumu: Madencilik Çekirdeği Çapa, Kontrol ve Genel Ambar'a bölündü. Kol Çapa'yı çakar; Kontrol, Gemi Limanı ve Genel Ambar'ı yerleştirip işgücüyle zamanla kurar; kalan malzeme ambara iner. Gemi limanda kalır, kolu çalışır; geri çağrılıp başka adaya gönderilebilir.
+  - [x] **1c / G13** (2026-12-11) İş gemisi hazır tasarımına robotik kol (kabin önce: tür iş gemisi, kol istasyon kurmayı ekler).
 - [ ] **Lojistik ekranı + danışman** (docs/11 adım 2): istasyon kuralları, gemi tahsisi (birden çok üs, hep Şafak üzerinden), sabit manifesto; danışman önerir, oyuncu onaylar; tahsis yetmezse depo dolar, üretim durur.
 - [~] **Fe-Ni / M-tipi NEA** (docs/14 B aşaması, 2026-12-10): Spektroskopi II ile 2 M-tipi aday; manyetik ayırıcı → karbonil rafinerisi (Mond; docs/11'deki karbotermal fırının yerine) → dökümhane (yapı elemanı) ve makine atölyesi (mekanizma). Kalan: ham metalin Şafak'ta ucuza satışı (docs/11 F3).
 - [ ] İnsan yolu: yaşam birimi, ECLSS, airlock, sığınak ↔ ARGE hızı. (Bakım ve kurulum kısmı docs/12'ye taşındı; Ar-Ge kısmı bilim ağacıyla.)

@@ -330,7 +330,9 @@ static func mesh_for(def_id: String) -> ArrayMesh:
 			"slipway": _slipway(k)
 			"ship_port": _ship_port(k)
 			# Asteroit hatti (docs/10): kendi agi gelene kadar yakin akrabasinin agi.
-			"mining_core": _control(k)
+			"anchor": _anchor(k)
+			"outpost_control": _control(k)
+			"general_store": _warehouse(k)
 			"tank_water_large": _water_tank(k)
 			"regolith_silo", "carbon_silo", "metal_silo": _warehouse(k)
 			"methalox_tank": _cryo_tank(k)
@@ -640,6 +642,17 @@ static func _truss_node(k: Kit) -> void:
 	k.add(_box(Vector3(1.2, 1.0, 1.2)), "dark", Vector3(0, AXIS, 0))
 	k.add(_cyl(0.18, 4.0, 10), "steel", Vector3(0, AXIS + a + 0.2, 0), _HX)
 	k.add(_cyl(0.18, 4.0, 10), "steel", Vector3(0, AXIS + a + 0.2, 0), _HZ)
+
+
+static func _anchor(k: Kit) -> void:
+	# Capa (docs/11 G12): kafes dugumu, altinda kayaya cakili kazik, ustunde
+	# genis gunes paneli ve radyator kanadi.
+	_truss_node(k)
+	k.add(_cyl(0.35, 3.0, 12), "dark", Vector3(0, AXIS - 3.0, 0))
+	k.add(_cyl(0.6, 0.2, 6), "steel", Vector3(0, AXIS - 4.4, 0))
+	k.add(_box(Vector3(5.0, 0.06, 1.8)), "solar", Vector3(0, AXIS + 2.4, 0))
+	k.add(_box(Vector3(0.06, 1.6, 3.0)), "rad", Vector3(-1.9, AXIS, 0))
+	k.add(_sphere(0.1, 8), "lamp", Vector3(1.3, AXIS + 1.7, 1.3))
 
 
 static func _warehouse(k: Kit) -> void:

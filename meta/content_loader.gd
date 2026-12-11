@@ -89,6 +89,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 			for site in entry["sites"]:
 				m.sites.append(String(site))
 		m.outpost_root = bool(entry.get("outpost_root", false))
+		m.arm_only = bool(entry.get("arm_only", false))
 		m.power_use = int(entry.get("power_use", 0))
 		m.power_solar = int(entry.get("power_solar", 0))
 		m.battery_capacity = int(entry.get("battery_capacity", 0))
@@ -233,6 +234,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	db.nea = nc
 
 	# Parcalar once: turlerin degerleri hazir tasarimlarindan turetilir.
+	db.tool_swap_ticks = maxi(int(ship_doc.get("tool_swap_ticks", db.tool_swap_ticks)), 1)
 	for entry in ship_doc.get("parts", []):
 		var p := ContentDb.ShipPart.new()
 		p.id = String(entry.get("id", ""))
@@ -285,7 +287,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 			continue
 		var v := db.design_def(ContentDb.canon_design(entry.get("design", [])))
 		for prop in ["build_work", "mass", "drag_area", "cost", "crew", "fuel", "fuel_capacity",
-				"fuel_per_kms", "cargo_capacity", "cargo_caps", "founds", "instruments", "slots",
+				"fuel_per_kms", "cargo_capacity", "cargo_caps", "founds", "robots", "instruments", "slots",
 				"thrust_mass", "design", "cells", "power", "power_use", "battery"]:
 			sh.set(prop, v.get(prop))
 	# Tanimlar turlerin adiyla yeniden turetilsin (onbellek tur adindan once doldu).
@@ -361,6 +363,10 @@ func _load_science(db: ContentDb, doc: Dictionary) -> void:
 		i.power_use = int(entry.get("power_use", 0))
 		i.build_work = int(entry.get("build_work", 0))
 		i.founds = String(entry.get("founds", ""))
+		i.robots = int(entry.get("robots", 0))
+		for e in entry.get("layout", []):
+			if e is Dictionary:
+				i.layout.append({ "module": String(e.get("module", "")), "x": int(e.get("x", 0)), "y": int(e.get("y", 0)) })
 		i.requires_research = String(entry.get("requires_research", ""))
 		if i.id == "":
 			errors.append("science.json: id'siz alet")

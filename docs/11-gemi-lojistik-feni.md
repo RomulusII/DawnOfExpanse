@@ -39,14 +39,14 @@ kurulmalı** ve görünmeli. Kararlar:
 | G3 | Parçalar | Kokpit, omurga, motor (H₂/O₂ ya da metan), yakıt tankı, genel ambar (1×1), sıvı / gaz / kriyo tankı ve katı yük ambarı (2×2, 20 genel ambar kadar), mürettebat kabini, alet yuvası, kenetlenme halkası. |
 | G4 | Zorunlu | Her gemide tam bir **kokpit**, en az bir **motor**, bir **yakıt tankı** ve bir **kenetlenme halkası**. Kabin zorunlu değil: kabinsiz gemi otonom uçar. |
 | G5 | Değerler | Kütle, fatura, inşa işi, yakıt, kargo, itki ve menzil **parçalardan** hesaplanır; tasarım ekranında canlı görünür. Gemi kızakta modüller gibi işgücüyle kurulur. |
-| G6 | Rol | Gemi türü parçalardan çıkar: yuvada robotik kol → çekirdek gemisi; alet yuvası → araştırma gemisi; kabin → iş gemisi; diğerleri → tanker (metan motorluysa metan tankeri). |
+| G6 | Rol | Gemi türü parçalardan çıkar: kabin → iş gemisi (yuvasında kol varsa istasyon da kurar, G13); yuvada robotik kol → çekirdek gemisi; alet yuvası → araştırma gemisi; diğerleri → tanker (metan motorluysa metan tankeri). |
 | G7 | Hazır tasarım | Bugünkü gemiler (çekirdek gemisi, tanker, metan tankeri, iş gemisi, araştırma gemisi) **hazır tasarım** olur; oyuncu kendi tasarımını adlandırıp kaydeder. |
 | G8 | Eski kayıt | Eski kayıtlardaki gemiler **silinir**; dönüştürülmez. |
 | G9 | Liman (adım 1b) | **Gemi Limanı** modülü: basınçsız, herhangi bir modüle bitişik kurulur; sabit **3 hücre** derin koridor; merkezinde **9×9** kilitli alan (yalnız tasarımda görünür, limanlar çakışmaz). Şafak'ta aşağı, asteroitte yukarı (uzaya) bakar. Limana bir gemi yanaşır; gemi geminin **kenetlenme halkasından** limanın ucuna bağlanır. Dünya'dan gelen kargo kapsülleri dok modülünü kullanmaya devam eder. |
-| G10 | Alet yuvası (adım 1c) | Yuvadaki alet değiştirilebilir: sökülen alet yapı taşlarına ayrılır, bedeli **tam** geri gelir. Limandaysa yapı taşları istasyon deposundan gelir (eksik siparişe eklenir), değilse geminin ambarından. Değiştirme **sabit süre**, işgücü istemez. |
-| G11 | Robotik kol | (2026-12-11: çekirdek bölmesi kaldırıldı, kol 1a'ya alındı.) Alet yuvasına takılan **robotik kol** çekirdek bölmesinin yerini alır: kargosunda yeterli malzeme varsa her şeyi kurar, maden istasyonu dahil. Limandayken o istasyonun işgücüne katılır. |
-| G12 | Asteroit kurulumu (adım 1c) | Kol, asteroitte ilk modülleri kendisi yerleştirir: **Çapa** (kök, asteroide tutunur), **Kontrol**, **Gemi Limanı**, **Genel Ambar**. Kalan malzeme ambara iner; gerisi oyuncunun. |
-| G13 | İş gemisi | Dünya'dan kontrat yok (docs/12 W10). İş gemisi kızakta yapılan hazır bir tasarım: kokpit, kabinler, (adım 1c'de) robotik kol. |
+| G10 | Alet yuvası (adım 1c, uygulandı 2026-12-11) | Yuvadaki alet değiştirilebilir: sökülen alet yapı taşlarına ayrılır, bedeli **tam** geri gelir. Limandaysa yapı taşları istasyon deposundan gelir (eksik siparişe eklenir), değilse geminin ambarından. Değiştirme **sabit süre** (`ships.json` → `tool_swap_ticks`, 2 saat), işgücü istemez. Gemi bir istasyonda ve görevsiz olmalı (yolda, adayda, kızakta değişmez); yeni tasarım kurallara uymalı (örn. enerji). Malzeme bekleyen değişim iptal edilebilir; süren değişim kalkışı tutar. Gemi türü değişebilir (kolu sökülen çekirdek gemisi araştırma gemisi olur). |
+| G11 | Robotik kol | (2026-12-11: çekirdek bölmesi kaldırıldı, kol 1a'ya alındı.) Alet yuvasına takılan **robotik kol** çekirdek bölmesinin yerini alır: kargosunda yeterli malzeme varsa her şeyi kurar, maden istasyonu dahil. Gemi bir istasyondayken kol o istasyonun işgücüne **4 robot** gibi katılır (değişimdeyken çalışmaz). |
+| G12 | Asteroit kurulumu (adım 1c, uygulandı 2026-12-11) | Kol adaya varınca **Çapa**'yı çakar (kök: asteroide tutunur, güç ve ısı atımı, küçük depo; hazır gelir). Sonra **Kontrol** (2 robot, küçük depo; yalnız kol koyar), **Gemi Limanı** ve **Genel Ambar**'ı (büyük depo) onaylı tasarı olarak yerleştirir (`science.json` → `robotic_arm.layout`): yapı taşları ambardaki kitten ödenir, modüller **işgücüyle zamanla** kurulur (önce yalnız kol çalışır). Kalan malzeme ambara iner; gerisi oyuncunun. Gemi **kaybolmaz**: yeni istasyonun limanına yanaşıp orada kalır, kolu çalışır. Geri çağrılırsa Şafak'a döner ve başka bir adaya yeniden gönderilebilir (tek yönlü değil; gidiş tek bacak yakıt ister, dönüş yakıtı sonra tankerle gelir). Eski kayıtlarda Madencilik Çekirdeği Çapa olur, yanına kurulu bir Genel Ambar konur (depo kırpılmasın). |
+| G13 | İş gemisi (uygulandı 2026-12-11) | Dünya'dan kontrat yok (docs/12 W10). İş gemisi kızakta yapılan hazır bir tasarım: kokpit, kabinler, **robotik kol**. Kabin önce gelir: kollu gemi kabinliyse tür yine iş gemisidir, kol ona istasyon kurmayı ekler. Kurduğu istasyon görev yeri olur; mürettebat ve kol orada çalışır. Kol kilitliyken (Spektroskopi I yok) hazır tasarım kolsuz, boş yuvayla gelir. |
 
 Teslim sırası: **1a** ızgara tasarımcısı + türetilmiş değerler + hazır tasarımlar,
 **1b** Gemi Limanı ve yanaşan geminin görüntüsü, **1c** alet yuvası, robotik kol ve
@@ -83,9 +83,9 @@ Katalog `data/ships.json` → `parts`; sayılar ölçümle ayarlanır.
 | Güneş paneli | 2×1 | 8 kW enerji |
 | Batarya | 1×1 | 40 kWh |
 
-**Robotik kol** (alet, Spektroskopi I ister): gemiyi tek yönlü yapar; varınca kol
-asteroit istasyonunu kurar, gemi istasyonun kökü olur (G11; asteroitteki ilk
-modülleri kolun tek tek kurması G12, adım 1c).
+**Robotik kol** (alet, Spektroskopi I ister): varınca kol asteroit istasyonunu kurar
+(Çapa, sonra Kontrol, Gemi Limanı, Genel Ambar zamanla; G12); gemi istasyonun
+limanında kalır ve kolu orada 4 robot gibi çalışır (G11).
 
 **Enerji:** kokpit 3 kW, kabin 2 kW, alet yuvası 2 kW ve aletler (spektrometre 1,
 radar 2, iniş aracı 1, robotik kol 6 kW) enerji harcar. Panellerin üretimi tüketimi

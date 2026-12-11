@@ -311,6 +311,17 @@ func _check_nea() -> void:
 	_check(sim.outposts.size() == 1, "cekirdek gemisi istasyon kurmadi")
 	if sim.outposts.is_empty():
 		return
+	# Gemi istasyonda kalir (docs/11 G12): panelde geri cagirma ve alet degisimi.
+	sim.step()
+	main._show_ship(sh.id)
+	main._refresh_map()
+	var ship_acts: Array[String] = []
+	for b in main._map_extra.get_children():
+		ship_acts.append((b as Button).text)
+	_check(ship_acts.has("Şafak'a geri çağır"), "istasyondaki kollu gemide geri cagirma yok: %s" % str(ship_acts))
+	_check(ship_acts.has("Alet: Radar"), "istasyondaki gemide alet degisimi yok: %s" % str(ship_acts))
+	_check(main._map_text.text.contains("robot gibi"), "panel kolun calistigini soylemiyor")
+	main._close_map()
 	main._refresh()
 	main._on_map_node(t.id)
 	main._on_map_node(t.id)
@@ -323,10 +334,10 @@ func _check_nea() -> void:
 	_check((main._palette_buttons["regolith_digger"] as Control).visible, "asteroitte kazici palette yok")
 	_check(not (main._palette_buttons["thruster"] as Control).visible, "asteroitte itici palette")
 	main._set_tool("regolith_digger")
-	main._on_cell_tapped(Vector2i(1, 0))
+	main._on_cell_tapped(Vector2i(0, 1))    # (1,0) kolun Kontrol modulu (docs/11 G12)
 	main._accept_design()
 	var o: Sim = sim.outposts[0]
-	_check(o.module_at(1, 0) != null and o.module_at(1, 0).def_id == "regolith_digger",
+	_check(o.module_at(0, 1) != null and o.module_at(0, 1).def_id == "regolith_digger",
 		"asteroitteki tasarim asteroit istasyonuna uygulanmadi")
 	_check(sim.module_at(1, 0).def_id == "truss", "asteroit tasarimi Safak'a sizdi")
 	var last: Dictionary = main.replay.actions[main.replay.actions.size() - 1]

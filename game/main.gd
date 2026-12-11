@@ -85,7 +85,9 @@ const MODULE_SYMBOLS := {
 	"fuel_depot": "⇶",
 	"tug": "☄",
 	"tank_water_large": "≋",
-	"mining_core": "◈",
+	"anchor": "◈",
+	"outpost_control": "⌂",
+	"general_store": "▧",
 	"regolith_digger": "⇣",
 	"refinery": "⊛",
 	"regolith_silo": "▤",
@@ -2813,7 +2815,7 @@ func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 		if going != null:
 			lines.append("Çekirdek gemisi bu adaya gidiyor: " + _ship_status(going))
 		elif ready == null:
-			lines.append("İstasyon kurmak için inşaat kızağında bir Çekirdek Gemisi inşa et.")
+			lines.append("İstasyon kurmak için robotik kollu bir gemi gerek (Çekirdek ya da kollu İş Gemisi), Şafak'ta boşta.")
 		else:
 			acts.append({ "text": "Gönder (yeşil pencerede)", "call": _launch.bind(ready.id, t.id, false),
 				"primary": true })
@@ -2849,12 +2851,13 @@ func _map_ship(ship_id: int, acts: Array) -> void:
 	lines.append("yakıt %s / %s (%s) · kargo %s" % [_fmt(sh.fuel, sd.fuel), _fmt(sd.fuel_capacity, sd.fuel),
 		_res_name(sd.fuel), _cargo_text(sh)])
 	if sd.founds != "":
-		if sh.target != "":
-			lines.append("hedef: %s · kit: %s" % [content.get_target(sh.target).name, _items_text(sh.deliver)])
-		elif sh.state == Sim.ShipState.READY:
-			lines.append("Haritada bir adaya dokun ve gemiyi oraya gönder.")
-	elif sd.slots > 0:
+		_founder_lines(sh, lines, acts)
+	if sd.slots > 0:
+		_swap_lines(sh, lines, acts)
+	if sd.slots > 0 and sd.crew == 0 and sd.founds == "":
 		lines.append("Aletler: %s" % _instrument_names(sh.instruments))
+		if sh.at > 0 and sh.target == "" and not sh.recall and sh.state != Sim.ShipState.TRANSIT:
+			acts.append({ "text": "Şafak'a geri çağır", "call": _recall_ship.bind(sh.id) })
 		if sh.target != "":
 			lines.append("Hedef: %s%s" % [content.get_target(sh.target).name,
 				" · geri çağrıldı" if sh.recall else " · geri çağrılana kadar orada kalır"])
@@ -2862,7 +2865,7 @@ func _map_ship(ship_id: int, acts: Array) -> void:
 				lines.append(_ship_anomaly_text(sh))
 			if not sh.recall:
 				acts.append({ "text": "Geri çağır", "call": _recall_ship.bind(sh.id) })
-		elif sh.state >= Sim.ShipState.READY and sh.state != Sim.ShipState.TRANSIT:
+		elif sh.at == 0 and sh.state >= Sim.ShipState.READY and sh.state != Sim.ShipState.TRANSIT:
 			lines.append("Haritada bir adaya dokun ve gemiyi oraya gönder.")
 		acts.append({ "text": "Bilim ▸", "call": _open_science_tab.bind("G") })
 	elif sd.crew > 0:
@@ -3148,15 +3151,25 @@ func _goto_station(id: int) -> void:
 
 func _ready_core_ship() -> Sim.Ship:
 	for sh in sim.ships:
-		if sh.state == Sim.ShipState.READY and sim.ship_def(sh).founds != "":
+		if sim.ship_def(sh).founds != "" and _founder_idle(sh):
 			return sh
 	return null
+
+
+## Kollu gemi gonderilebilir mi: kizakta hazir ya da Safak'ta gorevsiz (docs/11 G12).
+func _founder_idle(sh: Sim.Ship) -> bool:
+	if sh.target != "" or sh.recall or not sh.swap.is_empty():
+		return false
+	if sh.state == Sim.ShipState.READY:
+		return true
+	return sh.at == 0 and sh.slipway == 0 and sh.state >= Sim.ShipState.DOCKING \
+		and sh.state != Sim.ShipState.TRANSIT
 
 
 func _launch(ship_id: int, target_id: String, fast: bool) -> void:
 	var t := content.get_target(target_id)
 	if _do({ "type": "launch", "ship": ship_id, "target": target_id, "deliver": CORE_KIT.duplicate(), "fast": fast }):
-		_toast_msg("Çekirdek gemisi %s için yola hazırlanıyor%s" % [
+		_toast_msg("Kollu gemi %s için yola hazırlanıyor%s" % [
 			t.name, " — hemen kalkacak" if fast else " — yeşil pencerede kalkar"])
 		_map_selected = "ship:%d" % ship_id
 	else:
@@ -3277,6 +3290,78 @@ func _dest_name(sh: Sim.Ship) -> String:
 	return _station_name(sh.at)
 
 
+## Kollu gemi (docs/11 G11, G12): gorev, kolun calistigi yer, geri cagirma.
+func _founder_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> void:
+	var sd := sim.ship_def(sh)
+	if sh.target != "":
+		lines.append("Kurulum hedefi: %s · kit: %s" % [content.get_target(sh.target).name, _items_text(sh.deliver)])
+		return
+	if sh.at > 0 and sh.state != Sim.ShipState.TRANSIT:
+		if sh.recall:
+			lines.append("Şafak'a geri çağrıldı.")
+		else:
+			lines.append("Robotik kol %s'da %d robot gibi çalışıyor." % [_station_name(sh.at), sd.robots])
+			if sd.crew == 0:
+				acts.append({ "text": "Şafak'a geri çağır", "call": _recall_ship.bind(sh.id) })
+	elif _founder_idle(sh):
+		lines.append("Haritada istasyonu olmayan bir adaya dokun: kol orada Çapa'yı çakar ve ilk modülleri kurar.")
+
+
+## Alet yuvalari (docs/11 G10): gemi bir istasyonda ve gorevsizken alet degisir.
+## Limanda istasyonun deposundan, degilse geminin ambarindan odenir.
+func _swap_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> void:
+	if not sh.swap.is_empty():
+		var tool := String(sh.swap["i"])
+		var name := "boşaltma" if tool == "" else content.get_instrument(tool).name
+		var end := int(sh.swap["end"])
+		if end == 0:
+			var bill := sim.swap_bill(sh)
+			lines.append("Alet değişimi (%s): malzeme bekliyor — %s, %s" % [name, _items_text(bill),
+				"istasyon deposundan" if sim.ship_in_port(sh) else "geminin ambarından"])
+			acts.append({ "text": "Değişimi iptal et", "call": _swap_tool.bind(sh.id, int(sh.swap["x"]),
+				int(sh.swap["y"]), _slot_tool(sh, int(sh.swap["x"]), int(sh.swap["y"]))) })
+		else:
+			lines.append("Alet değişimi (%s): %s sonra biter" % [name, _span_text(end - sim.tick)])
+		return
+	var why := sim.swap_blocker(sh)
+	if why != "":
+		return
+	var design: Array = sh.design if not sh.design.is_empty() else sim.ship_def(sh).design
+	for e in design:
+		if not content.get_ship_part(String(e["p"])).slot:
+			continue
+		var x := int(e["x"])
+		var y := int(e["y"])
+		var cur := String(e.get("i", ""))
+		var ids: Array = content.instruments.keys()
+		ids.sort()
+		for iid in ids:
+			var inst: ContentDb.InstrumentDef = content.instruments[iid]
+			if inst.id == cur or (inst.requires_research != "" and sim.research_level(inst.requires_research) < 1):
+				continue
+			if content.design_error(sim.swapped_design(sh, x, y, inst.id)) != "":
+				continue
+			acts.append({ "text": "Alet: %s" % inst.name, "call": _swap_tool.bind(sh.id, x, y, inst.id) })
+		if cur != "":
+			acts.append({ "text": "Aleti sök", "call": _swap_tool.bind(sh.id, x, y, "") })
+
+
+func _slot_tool(sh: Sim.Ship, x: int, y: int) -> String:
+	var design: Array = sh.design if not sh.design.is_empty() else sim.ship_def(sh).design
+	for e in design:
+		if int(e["x"]) == x and int(e["y"]) == y:
+			return String(e.get("i", ""))
+	return ""
+
+
+func _swap_tool(ship_id: int, x: int, y: int, tool: String) -> void:
+	if _do({ "type": "swap_tool", "ship": ship_id, "x": x, "y": y, "tool": tool }):
+		_toast_msg("Alet değişimi ayarlandı")
+	else:
+		_toast_msg("Alet değiştirilemedi")
+	_map_key = ""
+
+
 ## Geminin tek satirlik durumu (denetci ve harita).
 func _ship_status(sh: Sim.Ship) -> String:
 	var sd := sim.ship_def(sh)
@@ -3315,6 +3400,8 @@ func _ship_stall_text(sh: Sim.Ship) -> String:
 	match sh.stall:
 		Sim.ShipStall.NO_ROUTE:
 			return "rota yok"
+		Sim.ShipStall.SWAP:
+			return "alet değişiyor"
 		Sim.ShipStall.NO_BERTH:
 			return "iskele dolu"
 		Sim.ShipStall.NO_SPACE:
@@ -4956,12 +5043,15 @@ func _open_ship_library() -> void:
 	_sd_lib_rows.add_child(h)
 	for sid in content.ship_order:
 		var sd := content.get_ship(sid)
-		var b := _button("%s\n%s" % [sd.short_name, _ship_summary(sd)], _sd_load.bind(sd.design, ""))
+		# Kilitli alet (orn. kol) turu degistirmiyorsa cikarilir (docs/11 G13).
+		var preset := sim.preset_design(sid)
+		var b := _button("%s\n%s" % [sd.short_name, _ship_summary(content.design_def(preset))],
+			_sd_load.bind(preset, ""))
 		b.clip_text = false
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.add_theme_font_size_override("font_size", FONT_SMALL)
-		var lock := sim.design_blocker(sd.design)
+		var lock := sim.design_blocker(preset)
 		if lock != "":
 			b.text += "\nKilitli: " + lock
 			b.add_theme_color_override("font_color", C_DIM)
@@ -5009,7 +5099,7 @@ func _open_ship_designer(slipway_id: int, def_id := "") -> void:
 	_close_builds()
 	_sd_slip = slipway_id
 	if def_id != "":
-		_sd_design = content.get_ship(def_id).design.duplicate(true)
+		_sd_design = sim.preset_design(def_id).duplicate(true)
 		_sd_name = ""
 	_view_bar.visible = false
 	_sd_bar.visible = true

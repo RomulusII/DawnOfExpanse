@@ -127,6 +127,8 @@ class ModuleDef extends RefCounted:
 	var sites: Array[String] = ["leo", "nea"]
 	## Asteroit istasyonunun koku (gemiyle gelir; Sim.outposts).
 	var outpost_root: bool = false
+	## Yalniz robotik kol kurar (docs/11 G12): oyuncu elle koyamaz.
+	var arm_only: bool = false
 
 	func allowed_at(site: String) -> bool:
 		return sites.has(site)
@@ -227,6 +229,8 @@ class ShipDef extends RefCounted:
 	var cargo_capacity: int = 0      ## payload birimi, siniflarin toplami
 	var cargo_caps: Dictionary = {}  ## sinif (general dahil) -> payload birimi
 	var founds: String = ""          ## varinca kurdugu istasyonun kok modulu
+	## Robotik kolun is gucu (robot sayisi): gemi bir istasyondayken oraya katilir.
+	var robots: int = 0
 	var requires_anywhere: String = ""
 	var requires_license: String = ""
 	var requires_research: String = ""
@@ -418,6 +422,10 @@ class InstrumentDef extends RefCounted:
 	var power_use: int = 0           ## kW
 	var build_work: int = 0          ## yuvanin isine eklenir
 	var founds: String = ""          ## robotik kol: varinca kurdugu istasyonun koku
+	## Robotik kol: varinca koyup kurdugu ilk moduller [{ module, x, y }] (docs/11 G12).
+	var layout: Array = []
+	## Robotik kol: gemi bir istasyondayken is havuzuna kattigi robot sayisi.
+	var robots: int = 0
 	var requires_research: String = ""
 
 class ScienceConfig extends RefCounted:
@@ -523,6 +531,8 @@ var ship_parts: Dictionary = {}      ## id -> ShipPart
 var ship_part_order: Array[String] = []
 var _designs: Dictionary = {}        ## turetilmis veri: tasarim anahtari -> ShipDef
 const SHIP_GRID := 18                ## gemi izgarasi (gemi hucresi), docs/11 G1
+## Alet yuvasinda alet degistirmenin sabit suresi (tick, docs/11 G10).
+var tool_swap_ticks: int = 120
 var nea: NeaConfig = NeaConfig.new()
 var _nea_targets: Array = []
 var licenses: Dictionary = {}        ## id -> LicenseDef
@@ -664,7 +674,8 @@ func design_error(design: Array) -> String:
 	return ""
 
 
-## Tasarimin turu (docs/11 G6).
+## Tasarimin turu (docs/11 G6). Kabin once gelir (G13): kollu is gemisi
+## yine is gemisidir, kol ona istasyon kurmayi ekler.
 func design_class(design: Array) -> String:
 	var founds := false
 	var slot := false
@@ -682,12 +693,12 @@ func design_class(design: Array) -> String:
 		crew = crew or p.crew > 0
 		if p.fuel != "":
 			fuel = p.fuel
+	if crew:
+		return "work_ship"
 	if founds:
 		return "core_ship"
 	if slot:
 		return "research_ship"
-	if crew:
-		return "work_ship"
 	return "methane_tanker" if fuel == "methalox" else "tanker"
 
 
@@ -737,6 +748,7 @@ func design_def(raw: Array) -> ShipDef:
 				v.power_use += inst.power_use
 				if inst.founds != "":
 					v.founds = inst.founds
+				v.robots += inst.robots
 				if inst.requires_research != "" and v.requires_research == "":
 					v.requires_research = inst.requires_research
 				for rid in inst.cost.keys():
@@ -1190,6 +1202,21 @@ func _validate_science() -> Array[String]:
 			errors.append("alet %s: tanimsiz bilim dugumu '%s'" % [iid, ins.requires_research])
 		if ins.founds != "" and (not modules.has(ins.founds) or not modules[ins.founds].outpost_root):
 			errors.append("alet %s: '%s' bir asteroit koku degil" % [iid, ins.founds])
+		if not ins.layout.is_empty() and ins.founds == "":
+			errors.append("alet %s: kurulum duzeni yalniz istasyon kuran alette olur" % iid)
+		var cells := { "0:0": true }
+		for e in ins.layout:
+			var lm := String(e.get("module", ""))
+			var key := "%d:%d" % [int(e.get("x", 0)), int(e.get("y", 0))]
+			if not modules.has(lm) or modules[lm].outpost_root or modules[lm].is_root:
+				errors.append("alet %s: kurulum duzeninde gecersiz modul '%s'" % [iid, lm])
+			elif not modules[lm].allowed_at("nea"):
+				errors.append("alet %s: '%s' asteroitte kurulamaz" % [iid, lm])
+			if cells.has(key):
+				errors.append("alet %s: kurulum duzeninde %s hucresi dolu" % [iid, key])
+			cells[key] = true
+		if ins.robots < 0:
+			errors.append("alet %s: robot sayisi negatif olamaz" % iid)
 	for pid in ship_part_order:
 		var sp: ShipPart = ship_parts[pid]
 		if sp.requires_research != "" and not science_nodes.has(sp.requires_research):

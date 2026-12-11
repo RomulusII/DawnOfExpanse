@@ -79,8 +79,8 @@ func _test_near(db: ContentDb) -> void:
 	check(not sim.unlock_near("methane_plant"), "uc adim uzaktaki metan unitesi yakin sayildi")
 	sim.apply_action({ "type": "buy_license", "license": "shipbuilding" })
 	check(not sim.unlock_near("slipway"), "acilmis kizak hala yakin")
-	check(sim.unlock_near("mining_core"), "kizak acilinca asteroit koku yakin degil")
-	sim.ever_built["mining_core"] = true
+	check(sim.unlock_near("anchor"), "kizak acilinca asteroit koku yakin degil")
+	sim.ever_built["anchor"] = true
 	check(sim.unlock_near("regolith_digger") == false and sim.module_unlocked("regolith_digger"),
 		"asteroit istasyonu kazici kilidini acmadi")
 	check(sim.unlock_near("refinery"), "kazici acilinca rafineri yakin degil")
@@ -106,7 +106,7 @@ func _test_permanent(db: ContentDb) -> void:
 	check(sim.ship_unlocked("core_ship"), "kurulu kizak cekirdek gemisini acmadi")
 	check(sim.apply_action({ "type": "remove", "module": slip.id }), "kizak sokulemedi")
 	sim.step()
-	check(sim.ship_unlocked("core_ship") and sim.module_unlocked("mining_core"),
+	check(sim.ship_unlocked("core_ship") and sim.module_unlocked("anchor"),
 		"sokulen kizakla kilit geri kapandi")
 	stage_done("kalici")
 

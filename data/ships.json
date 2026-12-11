@@ -4,9 +4,9 @@
     "kurulur (gemi hucresi = istasyon hucresinin yarisi). Butun degerler",
     "parcalardan turetilir (ContentDb.design_def).",
     "",
-    "ships: gemi turleri. Tur parcalardan cikar (docs/11 G6): yuvada kurucu alet",
-    "  (robotik kol, founds) ->",
-    "  core_ship; alet yuvasi -> research_ship; kabin -> work_ship; digerleri ->",
+    "ships: gemi turleri. Tur parcalardan cikar (docs/11 G6, G13): kabin ->",
+    "  work_ship (yuvada robotik kol varsa istasyon da kurar); yuvada kurucu alet",
+    "  (robotik kol, founds) -> core_ship; alet yuvasi -> research_ship; digerleri ->",
     "  yakitina gore tanker / methane_tanker. Turun adi, kilidi",
     "  (requires_anywhere / requires_research) ve HAZIR TASARIMI (design) burada.",
     "  Turun degerleri hazir tasarimindan turetilir.",
@@ -19,8 +19,11 @@
     "  crew kisi; slot = alet yuvasi; dock = kenetlenme halkasi; root = kokpit;",
     "  power kW uretim (gunes paneli), power_use kW tuketim, battery kWh.",
     "  Uretim tuketimi karsilamali (aletlerin tuketimi science.json'da).",
-    "  requires_research / requires_anywhere: parcanin kilidi."
+    "  requires_research / requires_anywhere: parcanin kilidi.",
+    "",
+    "tool_swap_ticks: alet yuvasinda alet degistirmenin sabit suresi (docs/11 G10)."
   ],
+  "tool_swap_ticks": 120,
   "ships": [
     {
       "id": "core_ship",
@@ -28,7 +31,7 @@
       "requires_research": "kes_spec_water",
       "display_name": "Madencilik Çekirdeği Gemisi",
       "short_name": "Çekirdek Gemisi",
-      "description": "Tek yönlü. Alet yuvasında robotik kol taşır: bir adaya uçar, kol orada asteroit istasyonunu kurar ve gemi istasyonun kökü olur. Ambarında küçük bir başlangıç kiti götürür.",
+      "description": "Alet yuvasında robotik kol taşır: bir adaya uçar, kol orada Çapa'yı çakar ve ilk modülleri ambarındaki yapı taşlarıyla kurar. Gemi sonra yeni limanda kalır, kolu orada çalışır; geri çağrılıp başka bir adaya gönderilebilir.",
       "design": [
         { "p": "cockpit", "x": 8, "y": 6 }, { "p": "dock_ring", "x": 8, "y": 7 },
         { "p": "solar", "x": 6, "y": 8 }, { "p": "slot", "x": 8, "y": 8, "i": "robotic_arm" }, { "p": "solar", "x": 9, "y": 8 },
@@ -41,7 +44,7 @@
     },
     {
       "id": "tanker",
-      "requires_anywhere": "mining_core",
+      "requires_anywhere": "anchor",
       "display_name": "Tanker",
       "short_name": "Tanker",
       "description": "İki istasyon arasında gidip gelir: asteroitten su ve karbon getirir, Şafak'tan yapı taşı götürür. İtki yakıtı (H₂/O₂) yakar.",
@@ -74,15 +77,15 @@
       "id": "work_ship",
       "display_name": "Derin Uzay İş Gemisi",
       "short_name": "İş Gemisi",
-      "description": "Yaşam destekli inşaat gemisi. Mürettebatı yanaştığı üssün kurulumunu ve ağır modüllerin bakımını hızla yapar.",
+      "description": "Yaşam destekli inşaat gemisi. Mürettebatı yanaştığı üssün kurulumunu ve ağır modüllerin bakımını hızla yapar. Alet yuvasındaki robotik kolla bir adaya gidip istasyonu da kurabilir; kol kilitliyken yuva boş gelir.",
       "design": [
         { "p": "cockpit", "x": 8, "y": 6 }, { "p": "dock_ring", "x": 8, "y": 7 },
-        { "p": "battery", "x": 6, "y": 8 }, { "p": "cabin", "x": 7, "y": 8 }, { "p": "cabin", "x": 8, "y": 8 },
+        { "p": "solar", "x": 4, "y": 8 }, { "p": "battery", "x": 6, "y": 8 }, { "p": "cabin", "x": 7, "y": 8 }, { "p": "cabin", "x": 8, "y": 8 },
         { "p": "solar", "x": 9, "y": 8 },
-        { "p": "hold", "x": 7, "y": 9 }, { "p": "hold", "x": 8, "y": 9 },
-        { "p": "fuel_tank", "x": 7, "y": 10 }, { "p": "fuel_tank", "x": 8, "y": 10 },
-        { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "fuel_tank", "x": 8, "y": 11 },
-        { "p": "engine", "x": 7, "y": 12 }, { "p": "engine", "x": 8, "y": 12 }
+        { "p": "hold", "x": 7, "y": 9 }, { "p": "hold", "x": 8, "y": 9 }, { "p": "slot", "x": 9, "y": 9, "i": "robotic_arm" },
+        { "p": "fuel_tank", "x": 7, "y": 10 }, { "p": "fuel_tank", "x": 8, "y": 10 }, { "p": "fuel_tank", "x": 9, "y": 10 },
+        { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "fuel_tank", "x": 8, "y": 11 }, { "p": "fuel_tank", "x": 9, "y": 11 },
+        { "p": "engine", "x": 7, "y": 12 }, { "p": "engine", "x": 8, "y": 12 }, { "p": "engine", "x": 9, "y": 12 }
       ]
     },
     {

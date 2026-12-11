@@ -7,7 +7,9 @@ extends SceneTree
 ## tek bir optimal cozum mu var, yoksa birden fazla gecerli yol mu?
 ## Farkli yapilandirmalarin bitis tick'lerini ve darbogazlarini yan yana koyar.
 
-const MAX_TICKS := 800
+## Kontrat kalkti (2026-12-10): us robotlarla kurulur, referans ~820 tick
+## (tests/test_slice_solution.gd ile ayni tavan).
+const MAX_TICKS := 1200
 
 
 func _initialize() -> void:
@@ -74,8 +76,9 @@ func _report(db: ContentDb, label: String, rep: Replay) -> void:
 		goal.observe(sim)
 		if first_cause != "":
 			continue
-		# Insaat suresince taban yuk henuz karsilanamaz; ilk yorungeyi sayma.
-		if sim.tick < Fixed.ORBIT_TICKS:
+		# Insaat suresince taban yuk henuz karsilanamaz: paneller kurulmadan
+		# karartma kacinilmaz. Ilk yorungeyi ve bekleyen insaati sayma.
+		if sim.tick < Fixed.ORBIT_TICKS or idx < rep.actions.size() or _building(sim):
 			continue
 		if sim.brownout:
 			first_cause = "KARARTMA"
@@ -106,6 +109,14 @@ func _report(db: ContentDb, label: String, rep: Replay) -> void:
 		sim.altitude, sim.credits, status])
 
 
+## Onayli ama henuz kurulmamis modul var mi?
+func _building(sim: Sim) -> bool:
+	for m in sim.modules:
+		if not m.is_built():
+			return true
+	return false
+
+
 ## Butun malzemeyi tek seferde ismarlar. Roketin tasima kapasitesi asildigi icin
 ## siparis REDDEDILIR: kredi hic harcanmaz, hicbir modul kurulamaz ve istasyon
 ## taban isisiyla bogulur. "Parayi verdim, hepsi gelsin" diyen oyuncunun
@@ -133,7 +144,8 @@ func _selling() -> Replay:
 	out.seed_value = full.seed_value
 	for entry in full.actions:
 		var a: Dictionary = (entry["action"] as Dictionary).duplicate()
-		if String(a.get("module", "")) == "o2_vent":
+		# "module" kurmada tur adi (String), sokmede modul kimligi (int).
+		if str(a.get("module", "")) == "o2_vent":
 			a["module"] = "o2_transfer"
 		out.record(int(entry["tick"]), a)
 	return out
