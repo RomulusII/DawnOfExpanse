@@ -316,6 +316,7 @@ func _test_effects(db: ContentDb) -> void:
 	eq(sim.effect_pm("solar", "*"), 1080, "gunes carpani")
 	eq(sim.maint_interval_of("solar"), db.get_module("solar").maint_interval * 1100 / 1000, "bakim araligi")
 	eq(sim.effect("robot_rate", "*"), 2, "robot hizi")
+	sim.asteroids_found = true    # arama test_nea'nin konusu
 	eq(sim.visible_targets().size(), db.nea.count + 2, "kesif adaylari gostermedi")
 	var bat_before := 0
 	var plain := _rich(db)
@@ -400,6 +401,7 @@ func _test_ship(db: ContentDb) -> Sim:
 	sh.progress = sim.ship_def(sh).build_work
 	sim.step()
 	eq(sh.state, Sim.ShipState.READY, "gemi bitmedi")
+	sim.asteroids_found = true
 	var t: ContentDb.NeaTarget = sim.visible_targets()[0]
 	check(not sim.apply_action({ "type": "launch", "ship": sh.id, "target": "nea7" }), "gorunmeyen adaya gidildi")
 	check(sim.apply_action({ "type": "launch", "ship": sh.id, "target": t.id, "fast": true }), "gemi yollanamadi")

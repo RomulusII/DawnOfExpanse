@@ -60,7 +60,7 @@ func _initialize() -> void:
 	slipway = args.has("kizak")
 	menu = args.has("menu") or Array(args).any(func(a: String) -> bool: return a.begins_with("menu="))
 	main_menu = args.has("anamenu")
-	map = args.has("harita")
+	map = args.has("harita") or _arg_prefix("harita=")
 	lock = args.has("kilit")
 	dock_shot = "yaklas" if args.has("dok=yaklas") else ("kenetli" if args.has("dok") else "")
 	nea = args.has("nea")
@@ -132,10 +132,22 @@ func _process(_delta: float) -> bool:
 	if frame == 5 and lock:
 		main.sim.apply_action({ "type": "order", "supplier": "earth", "items": { "water": 100000 } })
 		main.sim.run_ticks(main.content.get_supplier("earth").transit_ticks + main.content.scenario.dock_ticks + 2)
+	# "harita": Ay penceresi acik, kontrat dugmesi; "harita=ay|kusak|sistem":
+	# Ay hatti acik (ve asteroitler bulunmus), o seviyede.
 	if frame == 5 and map:
-		main.sim.tick = main.content.get_supplier("moon").opens_tick
+		main.sim.tick = main.content.get_supplier("moon").opens_tick + 377
+		var lv := ""
+		for a in OS.get_cmdline_user_args():
+			if String(a).begins_with("harita="):
+				lv = String(a).substr(7)
+		if lv != "":
+			main.sim.credits += 100000
+			main.sim.apply_action({ "type": "invest", "supplier": "moon" })
+		if lv == "kusak" or lv == "sistem":
+			main.sim.asteroids_found = true
+			main._announced["asteroids"] = true
+		main._map_level = { "ay": 1, "kusak": 2, "sistem": 3 }.get(lv, 0)
 		main._open_map()
-		main._on_map_node("moon")
 	if frame == 5 and (nea or asteroid):
 		_nea_world()
 	if frame == 6 and nea:
@@ -280,6 +292,7 @@ func _draft_some() -> void:
 
 ## Kizak -> cekirdek gemisi -> ilk adayda istasyon -> tanker yolda.
 func _nea_world() -> void:
+	main.sim.asteroids_found = true
 	var sim: Sim = main.sim
 	for a in [{ "type": "buy_license", "license": "shipbuilding" },
 			{ "type": "place", "x": 1, "y": 0, "module": "truss" },

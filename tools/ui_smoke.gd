@@ -97,26 +97,72 @@ func _check_main_menu() -> void:
 	_check(not main._main_menu.visible, "Devam et menuyu kapatmadi")
 
 
-## Harita (docs/09): acilir, istasyon cubugunu gizler; Ay'a dokunmak secer;
-## pencere acilinca yatirim yapilir ve su siparisi en ucuz hatta (Ay) gecer.
+## Harita (docs/09 §4): acilir, istasyon cubugunu gizler; Dunya seviyesinde
+## Ay yok, kontrati dugmeyle yapilir, sonra Ay seviyesi acilir ve su siparisi
+## en ucuz hatta (Ay) gecer. Spektroskopi I'den sonra asteroit aranir; bulununca
+## asteroit kusagi ve Gunes sistemi seviyeleri acilir.
+func _map_button_named(prefix: String) -> Button:
+	main._refresh_map()
+	for b in main._map_extra.get_children():
+		if (b as Button).text.begins_with(prefix):
+			return b
+	return null
+
+
 func _check_map() -> void:
 	main._open_map()
-	_check(main.map_open and main._map.visible and not main._view_bar.visible, "harita acilmadi")
-	main._on_map_node("moon")
 	main._refresh()
-	_check(main._map_selected == "moon" and not main._map_action.visible, "pencere kapaliyken yatirim dugmesi var")
-	_check(main._map.node_at(main._map.node_rect("moon")[0]) == "moon", "Ay'a dokunus Ay'i bulmadi")
+	_check(main.map_open and main._map.visible and not main._view_bar.visible, "harita acilmadi")
+	_check(main._map_level == MapView.Level.EARTH and main._map_levels().size() == 1, "baslangicta harita Dunya seviyesinde degil")
+	_check(not main._map.shown("moon") and main._map.shown("station"), "kontratsiz Ay haritada")
+	_check(main._map.node_at(main._map.node_rect("station")[0]) == "station", "istasyona dokunus istasyonu bulmadi")
+	_check(main._map_plus.disabled and main._map_minus.disabled, "tek seviyede yakinlik dugmeleri acik")
+	_check(_map_button_named("Ay kontratı") == null, "pencere kapaliyken Ay kontrati dugmesi var")
 	var moon: ContentDb.SupplierDef = main.content.get_supplier("moon")
 	main.sim.tick = moon.opens_tick
 	main._refresh()
-	_check(main._map_action.visible and not main._map_action.disabled, "pencere acikken yatirim dugmesi yok")
 	_check(main._map_button.text.ends_with("●"), "pencere acilinca Harita dugmesi isaretlenmedi")
-	main._on_map_action()
-	_check(main._confirm.visible, "yatirim onay sormadi")
+	var mb := _map_button_named("Ay kontratı")
+	_check(mb != null and not mb.disabled, "pencere acikken Ay kontrati dugmesi yok")
+	if mb != null:
+		mb.pressed.emit()
+	_check(main._confirm.visible, "Ay kontrati onay sormadi")
 	main._on_confirm_ok()
-	_check(main.sim.is_supplier_open("moon"), "yatirim hatti acmadi")
+	main._refresh()
+	_check(main.sim.is_supplier_open("moon"), "kontrat hatti acmadi")
+	_check(main._map_level == MapView.Level.MOON and main._map.shown("moon"), "kontrattan sonra harita Ay'a uzaklasmadi")
+	_check(main._map.node_at(main._map.node_rect("moon")[0]) == "moon", "Ay'a dokunus Ay'i bulmadi")
+	_check(not main._map_plus.disabled and main._map_minus.disabled, "Ay seviyesinde yakinlik dugmeleri yanlis")
+	main._map_plus.pressed.emit()
+	_check(main._map_level == MapView.Level.EARTH, "yakinlas Dunya'ya donmedi")
+	main._map_minus.pressed.emit()
 	_check(main._supplier_for(["water"]) == "moon", "su en ucuz acik hattan (Ay) alinmiyor")
 	_check(main._block_supplier() == "earth", "yapi taslari Dunya'dan alinmiyor")
+
+	# Asteroit ara: Spektroskopi I ister; surer; bitince kusak seviyesi.
+	_check(_map_button_named("Asteroit ara") == null, "spektroskopisiz asteroit ara dugmesi var")
+	main.sim.research["kes_spec_water"] = 1
+	var sb := _map_button_named("Asteroit ara")
+	_check(sb != null and not sb.disabled, "spektroskopiden sonra asteroit ara dugmesi yok")
+	main._open_inspector(main.sim.modules[0].id)
+	var in_ctrl := false
+	for b in main._inspect_actions.get_children():
+		in_ctrl = in_ctrl or (b as Button).text.begins_with("Asteroit ara")
+	_check(in_ctrl, "kontrol modulunde asteroit ara dugmesi yok")
+	main._close_inspector()
+	if sb != null:
+		sb.pressed.emit()
+	var busy := _map_button_named("Asteroit aranıyor")
+	_check(busy != null and busy.disabled, "arama suruyor gorunmuyor")
+	main.sim.run_ticks(main.content.nea.search_ticks)
+	main._refresh()
+	_check(main.sim.asteroids_found and main._map_level == MapView.Level.BELT, "arama bitince harita kusaga gecmedi")
+	var t0: ContentDb.NeaTarget = main.sim.visible_targets()[0]
+	_check(main._map.shown(t0.id) and main._map.node_at(main._map.node_rect(t0.id)[0]) == t0.id, "kusakta adaya dokunulamadi")
+	_check(main._map.node_at(main._map.node_rect("earth")[0]) == "earth", "kusakta Dunya simgesine dokunulamadi")
+	main._map_minus.pressed.emit()
+	_check(main._map_level == MapView.Level.SYSTEM and not main._map.shown(t0.id), "Gunes sistemi seviyesi yanlis")
+	main._map_level = MapView.Level.EARTH
 	main._on_map_node("station")
 	_check(not main.map_open and main._view_bar.visible, "istasyona dokununca harita kapanmadi")
 
@@ -243,6 +289,8 @@ func _check_nea() -> void:
 	_check(sh.state == Sim.ShipState.READY, "cekirdek gemisi bitmedi")
 	_check(main._inspect_label.text.contains("hazır"), "denetci hazir gemiyi soylemiyor")
 	_check(main._map_button.text.ends_with("●"), "hazir gemi Harita dugmesini isaretlemedi")
+	sim.asteroids_found = true
+	main._map_level = MapView.Level.BELT
 	main._show_ship(sh.id)
 	_check(main.map_open and main._map_selected == "ship:%d" % sh.id, "Gorev ver haritayi gemiyle acmadi")
 	var t: ContentDb.NeaTarget = main.content.nea_targets()[0]

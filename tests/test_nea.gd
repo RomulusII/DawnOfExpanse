@@ -32,7 +32,20 @@ func run() -> void:
 func _test_targets(db: ContentDb) -> void:
 	var targets := db.nea_targets()
 	eq(targets.size(), db.nea.count + db.nea.extra + db.nea.m_count, "aday sayisi tutmuyor")
-	eq(Sim.new(db).visible_targets().size(), db.nea.count, "arastirmasiz gorunen aday sayisi tutmuyor")
+	# Adaylar aranmadan gorunmez (docs/09 §4); arama Spektroskopi I ister.
+	var s0 := Sim.new(db)
+	eq(s0.visible_targets().size(), 0, "aranmadan aday gorundu")
+	check(not s0.apply_action({ "type": "search_asteroids" }), "spektroskopisiz asteroit arandi")
+	s0.research["kes_spec_water"] = 1
+	check(s0.apply_action({ "type": "search_asteroids" }), "asteroit aramasi baslamadi")
+	check(not s0.apply_action({ "type": "search_asteroids" }), "arama suruyorken yeniden basladi")
+	s0.run_ticks(db.nea.search_ticks - 1)
+	eq(s0.visible_targets().size(), 0, "arama bitmeden aday gorundu")
+	check(s0.asteroid_search_permille() > 900, "arama ilerlemesi yanlis")
+	s0.run_ticks(1)
+	check(s0.asteroids_found, "arama bitmedi")
+	eq(s0.visible_targets().size(), db.nea.count, "aramadan sonra gorunen aday sayisi tutmuyor")
+	eq(Sim.from_dict(db, s0.to_dict()).visible_targets().size(), db.nea.count, "kayit bulunan adaylari unuttu")
 	var again := ContentLoader.new().load_all().nea_targets()
 	for i in targets.size():
 		var a: ContentDb.NeaTarget = targets[i]
@@ -68,6 +81,7 @@ func _test_targets(db: ContentDb) -> void:
 ## zinciri ayirici -> karbonil -> dokumhane/makine atolyesi diye acilir.
 func _test_feni(db: ContentDb) -> void:
 	var sim := Sim.new(db)
+	sim.asteroids_found = true    # arama _test_targets'in konusu
 	var kinds := func() -> Array:
 		return sim.visible_targets().map(func(t: ContentDb.NeaTarget) -> String: return t.kind)
 	check(not kinds.call().has("M"), "Spektroskopi II'siz M-tipi aday gorundu")

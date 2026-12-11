@@ -1,14 +1,28 @@
 class_name MapView
 extends Control
-## [3] Delta-v haritasi (docs/09 §4, docs/05 B4/B6). Yalnizca CIZER ve dokunusu
-## bildirir; durum main.gd'den gelir (set_state). Simulasyona dokunmaz.
+## [3] Harita (docs/09 §4): Gunes sistemi modeli, dort yakinlik seviyesi.
+## Yalnizca CIZER ve dokunusu bildirir; durum main.gd'den gelir (set_state,
+## set_level, set_clock). Simulasyona dokunmaz.
 ##
-## Dugumler: Dunya (yuzey, tedarikci), oyuncunun istasyonu (alcak yorunge),
-## Ay (tedarikci), C-tipi asteroit adaylari (docs/10; "kind": "nea") ve
-## gemiler ("kind": "ship"; istasyonun yaninda ya da hattin uzerinde).
-## Hatlar Δv ve yolculuk suresiyle etiketlenir.
+## Seviyeler oyunun asamasiyla acilir (hangisinin acik oldugunu main bilir):
+##   EARTH  — Dunya buyuk, istasyon alcak yorungede doner (golgeye girer).
+##   MOON   — Dunya ve Ay gercek oranlarinda ve uzakliginda (Ay kontrati).
+##   BELT   — ic Gunes sistemi ve asteroit kusagi; Dunya'nin yerinde istasyon,
+##            Dunya ve Ay icin dokunulabilir simgeler; asteroit adaylari.
+##   SYSTEM — butun gezegenler.
+## Gezegenlerin yeri oyun tarihinden Kepler ogeleriyle hesaplanir; Gunes
+## gercekten kucuk, gezegenler buyuk cizilir (modellerde oldugu gibi).
+##
+## Dugumler: "earth", "station", "moon" (tedarikci), C/M-tipi adaylar
+## ("kind": "nea"), gemiler ("kind": "ship").
 
 signal node_tapped(id: String)
+
+enum Level { EARTH, MOON, BELT, SYSTEM }
+const LEVEL_NAMES := ["Dünya", "Dünya ve Ay", "Asteroit kuşağı", "Güneş sistemi"]
+## Seviyenin gorunur yaricapi (AU, ekranin dar kenarinda); EARTH ve MOON km
+## ile cizilir. SYSTEM'de uzaklik karekokle sikistirilir (Neptun 30 AU).
+const LEVEL_AU := [0.0, 0.0, 2.4, 31.5]
 
 const C_BG := Color(0.012, 0.02, 0.04)
 const C_TEXT := Color(0.91, 0.93, 0.96)
@@ -16,28 +30,77 @@ const C_DIM := Color(0.62, 0.68, 0.76)
 const C_ACCENT := Color(1.0, 0.48, 0.1)
 const C_OK := Color(0.5, 0.89, 0.66)
 const C_LOCKED := Color(0.62, 0.68, 0.76, 0.35)
+const C_ORBIT := Color(0.55, 0.65, 0.85, 0.22)
 const FONT_NODE := 30
 const FONT_EDGE := 24
+const FONT_TINY := 20
 ## Dokunma payi: parmak kucuk dugumu de rahat secebilsin.
 const TOUCH_PAD := 40.0
-## Asteroit adaylarinin yeri (ekran orani): sag ustte, hiz dugmelerinin solunda.
-const NEA_POS := [Vector2(0.7, 0.13), Vector2(0.79, 0.285), Vector2(0.79, 0.42)]
 
-## id -> { label, sub, state }   state: "open" | "window" | "locked" | "home"
+const EARTH_KM := 6371.0
+const MOON_KM := 1737.4
+const MOON_DIST_KM := 384400.0
+const J2000 := 2451545.0
+
+## Gezegenler: Kepler ogeleri J2000 ve yuzyillik degisim (JPL, Standish,
+## "Approximate Positions of the Planets", 1800–2050): a (AU), e, I, L, ϖ, Ω
+## (derece). size: cizim boyu (Dunya = 1; dev gezegenler kuculmus).
+const PLANETS := [
+	{ "id": "mercury", "name": "Merkür", "color": Color(0.64, 0.6, 0.56), "size": 0.45,
+		"el": [0.38709927, 0.20563593, 7.00497902, 252.25032350, 77.45779628, 48.33076593],
+		"rate": [0.00000037, 0.00001906, -0.00594749, 149472.67411175, 0.16047689, -0.12534081] },
+	{ "id": "venus", "name": "Venüs", "color": Color(0.93, 0.84, 0.6), "size": 0.9,
+		"el": [0.72333566, 0.00677672, 3.39467605, 181.97909950, 131.60246718, 76.67984255],
+		"rate": [0.00000390, -0.00004107, -0.00078890, 58517.81538729, 0.00268329, -0.27769418] },
+	{ "id": "earth", "name": "Dünya", "color": Color(0.25, 0.5, 0.92), "size": 1.0,
+		"el": [1.00000261, 0.01671123, -0.00001531, 100.46457166, 102.93768193, 0.0],
+		"rate": [0.00000562, -0.00004392, -0.01294668, 35999.37244981, 0.32327364, 0.0] },
+	{ "id": "mars", "name": "Mars", "color": Color(0.82, 0.42, 0.27), "size": 0.6,
+		"el": [1.52371034, 0.09339410, 1.84969142, -4.55343205, -23.94362959, 49.55953891],
+		"rate": [0.00001847, 0.00007882, -0.00813131, 19140.30268499, 0.44441088, -0.29257343] },
+	{ "id": "jupiter", "name": "Jüpiter", "color": Color(0.86, 0.73, 0.56), "size": 2.4,
+		"el": [5.20288700, 0.04838624, 1.30439695, 34.39644051, 14.72847983, 100.47390909],
+		"rate": [-0.00011607, -0.00013253, -0.00183714, 3034.74612775, 0.21252668, 0.20469106] },
+	{ "id": "saturn", "name": "Satürn", "color": Color(0.9, 0.82, 0.6), "size": 2.1,
+		"el": [9.53667594, 0.05386179, 2.48599187, 49.95424423, 92.59887831, 113.66242448],
+		"rate": [-0.00125060, -0.00050991, 0.00193609, 1222.49362201, -0.41897216, -0.28867794] },
+	{ "id": "uranus", "name": "Uranüs", "color": Color(0.62, 0.86, 0.9), "size": 1.5,
+		"el": [19.18916464, 0.04725744, 0.77263783, 313.23810451, 170.95427630, 74.01692503],
+		"rate": [-0.00196176, -0.00004397, -0.00242939, 428.48202785, 0.40805281, 0.04240589] },
+	{ "id": "neptune", "name": "Neptün", "color": Color(0.36, 0.52, 0.96), "size": 1.45,
+		"el": [30.06992276, 0.00859048, 1.77004347, -55.12002969, 44.96476227, 131.78422574],
+		"rate": [0.00026291, 0.00005105, 0.00035372, 218.45945325, -0.32241464, -0.00508664] },
+]
+
+## id -> { label, short?, sub, state, kind?, slot?, phase? }
+##   state: "open" | "window" | "locked" | "home"
 var _nodes: Dictionary = {}
 ## [{ a, b, label, state }]
 var _edges: Array = []
 var selected := ""
+var level: int = Level.EARTH
+## Cizimin sigacagi alan (panellerin arasi); bos ise butun kontrol.
+var view_rect := Rect2()
+## Oyunun ilk gununun Julyen gunu ve oyun saati (tick, kesirli).
+var epoch_jd := J2000
+var clock_ticks := 0.0
 var _stars: PackedVector2Array = PackedVector2Array()
+var _belt: PackedVector2Array = PackedVector2Array()   ## (AU yaricap, aci)
+## Bu karede cizilen kucuk etiketler: ust uste binen atlanir.
+var _labels: Array[Rect2] = []
+## Gezegen adlari dugumlerden sonra: carpisirsa dugumun adi kazanir.
+var _late_labels: Array = []
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	# Yildizlar yalnizca suslemedir: sabit tohumla, her acilista ayni.
+	# Yildizlar ve kusak yalnizca suslemedir: sabit tohumla, her acilista ayni.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	for i in 140:
 		_stars.append(Vector2(rng.randf(), rng.randf()))
+	for i in 520:
+		_belt.append(Vector2(rng.randf_range(2.15, 3.3), rng.randf() * TAU))
 	resized.connect(queue_redraw)
 
 
@@ -48,31 +111,202 @@ func set_state(nodes: Dictionary, edges: Array, sel: String) -> void:
 	queue_redraw()
 
 
-## Dugumun ekran konumu ve yaricapi. Yerlesim dikey telefon ekranina gore:
-## Dunya altta, istasyon onun yorungesinde, Ay yukarida.
-func node_rect(id: String) -> Array:
-	var w := size.x
-	var h := size.y
-	var earth := Vector2(w * 0.5, h * 0.66)
-	var r_earth := w * 0.2
+func set_level(l: int) -> void:
+	if l != level:
+		level = l
+		queue_redraw()
+
+
+func set_view_rect(r: Rect2) -> void:
+	if r != view_rect:
+		view_rect = r
+		queue_redraw()
+
+
+## Oyun saati: istasyon yorungede doner, gezegenler gunden gune ilerler.
+func set_clock(ticks: float) -> void:
+	clock_ticks = ticks
+	queue_redraw()
+
+
+## "YYYY-AA-GG" -> Julyen gunu (oglen degil, gece yarisi).
+static func jd_of(date: String) -> float:
+	var p := date.split("-")
+	if p.size() != 3:
+		return J2000
+	var y := int(p[0])
+	var m := int(p[1])
+	var d := int(p[2])
+	if m <= 2:
+		y -= 1
+		m += 12
+	var a := y / 100
+	var b := 2 - a + a / 4
+	return floorf(365.25 * (y + 4716)) + floorf(30.6001 * (m + 1)) + d + b - 1524.5
+
+
+func jd_now() -> float:
+	return epoch_jd + clock_ticks / 1440.0
+
+
+## Gezegenin ekliptik konumu (AU, x ve y), Julyen gunune gore.
+static func planet_pos(i: int, jd: float) -> Vector2:
+	var pl: Dictionary = PLANETS[i]
+	var el: Array = pl["el"]
+	var rt: Array = pl["rate"]
+	var t := (jd - J2000) / 36525.0
+	var a: float = el[0] + rt[0] * t
+	var e: float = el[1] + rt[1] * t
+	var inc := deg_to_rad(el[2] + rt[2] * t)
+	var lon: float = el[3] + rt[3] * t
+	var peri: float = el[4] + rt[4] * t
+	var node := deg_to_rad(el[5] + rt[5] * t)
+	var w := deg_to_rad(peri) - node
+	var mean := deg_to_rad(fposmod(lon - peri + 180.0, 360.0) - 180.0)
+	var ecc := mean + e * sin(mean)
+	for _k in 6:
+		ecc -= (ecc - e * sin(ecc) - mean) / (1.0 - e * cos(ecc))
+	var xp := a * (cos(ecc) - e)
+	var yp := a * sqrt(1.0 - e * e) * sin(ecc)
+	var x := (cos(w) * cos(node) - sin(w) * sin(node) * cos(inc)) * xp \
+		+ (-sin(w) * cos(node) - cos(w) * sin(node) * cos(inc)) * yp
+	var y := (cos(w) * sin(node) + sin(w) * cos(node) * cos(inc)) * xp \
+		+ (-sin(w) * sin(node) + cos(w) * cos(node) * cos(inc)) * yp
+	return Vector2(x, y)
+
+
+## Ay'in Dunya'dan yonu (ekliptik boylam, kaba formul; birim vektor).
+static func moon_dir(jd: float) -> Vector2:
+	var d := jd - J2000
+	var lon := 218.316 + 13.176396 * d + 6.289 * sin(deg_to_rad(134.963 + 13.064993 * d))
+	var r := deg_to_rad(lon)
+	return Vector2(cos(r), sin(r))
+
+
+func _rect() -> Rect2:
+	return view_rect if view_rect.size.x > 10.0 and view_rect.size.y > 10.0 else Rect2(Vector2.ZERO, size)
+
+
+func _center() -> Vector2:
+	return _rect().get_center()
+
+
+## Seviyenin olcegi: EARTH/MOON'da km basina, digerlerinde AU basina piksel.
+func _scale() -> float:
+	var half := minf(_rect().size.x, _rect().size.y) * 0.5
+	match level:
+		Level.EARTH:
+			return half * 0.5 / EARTH_KM
+		Level.MOON:
+			return half * 0.86 / MOON_DIST_KM
+		Level.SYSTEM:
+			return half * 0.95 / sqrt(LEVEL_AU[level])
+	return half * 0.95 / LEVEL_AU[level]
+
+
+## Gunes'ten uzaklik (AU) -> ekranda yaricap (piksel).
+func _radial(au: float) -> float:
+	return (sqrt(au) if level == Level.SYSTEM else au) * _scale()
+
+
+## AU (ekliptik, y yukari) -> ekran.
+func _au_to_screen(p: Vector2) -> Vector2:
+	var r := p.length()
+	if r < 0.000001:
+		return _center()
+	return _center() + Vector2(p.x, -p.y) / r * _radial(r)
+
+
+## Ekrandaki simge boyu (dokunulacak kadar buyuk).
+func _icon() -> float:
+	return clampf(minf(_rect().size.x, _rect().size.y) * 0.03, 11.0, 20.0)
+
+
+func _planet_px(i: int) -> float:
+	return clampf(minf(_rect().size.x, _rect().size.y) / 110.0, 2.5, 7.0) * float(PLANETS[i]["size"])
+
+
+## Dunya'nin ekrandaki yeri. Gunes sisteminde Gunes'e cok yakin kalirsa
+## simgeler okunabilsin diye disari itilir.
+func _earth_screen() -> Vector2:
+	match level:
+		Level.EARTH, Level.MOON:
+			return _center()
+	var e := _au_to_screen(planet_pos(2, jd_now()))
+	var c := _center()
+	var min_d := _icon() * 3.0
+	if e.distance_to(c) < min_d:
+		e = c + (e - c).normalized() * min_d
+	return e
+
+
+## Istasyonun alcak yorungedeki acisi: Gunes ekranin saginda; yorunge
+## dongusunun golge kismi (Fixed: 55 dk gunes, 35 dk golge) Dunya'nin arkasi.
+func _station_angle() -> float:
+	var period := float(Fixed.ORBIT_TICKS)
+	var shade_mid := (Fixed.ORBIT_SUNLIT_TICKS + period) * 0.5
+	return TAU * fposmod(clock_ticks, period) / period + PI - TAU * shade_mid / period
+
+
+## Dugum bu seviyede gorunur mu?
+func shown(id: String) -> bool:
 	var n: Dictionary = _nodes.get(id, {})
+	if n.is_empty():
+		return false
 	match String(n.get("kind", "")):
 		"nea":
-			var slot := clampi(int(n.get("slot", 0)), 0, NEA_POS.size() - 1)
-			var f: Vector2 = NEA_POS[slot]
-			return [Vector2(w * f.x, h * f.y), w * 0.032]
+			return level == Level.BELT
 		"ship":
-			return [_ship_pos(n), w * 0.016]
+			if not shown(String(n.get("at", "station"))):
+				return false
+			return not n.has("to") or shown(String(n["to"]))
+	if id == "moon":
+		return level != Level.EARTH
+	return true
+
+
+## Dugumun ekran konumu ve yaricapi (gorunmuyorsa yaricap 0).
+func node_rect(id: String) -> Array:
+	if not shown(id):
+		return [Vector2(-9999, -9999), 0.0]
+	var n: Dictionary = _nodes.get(id, {})
+	var ic := _icon()
+	var s := _scale()
+	match String(n.get("kind", "")):
+		"nea":
+			# Aday Dunya yorungesinin biraz disinda; yesil pencerenin ortasinda
+			# Dunya'nin hizasinda (phase 0), yarim periyotta Gunes'in ardinda.
+			var ph := float(n.get("phase", 0.0))
+			var delta := (ph - (1.0 if ph > 0.5 else 0.0)) * TAU
+			var ep := planet_pos(2, jd_now())
+			var ang := ep.angle() + delta
+			var a := 1.3 + 0.17 * int(n.get("slot", 0))
+			return [_au_to_screen(Vector2(cos(ang), sin(ang)) * a), ic * 0.85]
+		"ship":
+			return [_ship_pos(n), ic * 0.55]
+	var e := _earth_screen()
 	match id:
 		"earth":
-			return [earth, r_earth]
+			match level:
+				Level.EARTH:
+					return [e, EARTH_KM * s]
+				Level.MOON:
+					return [e, maxf(EARTH_KM * s, 3.0)]
+			return [e, ic]
 		"station":
-			var ring := r_earth * 1.45
-			return [earth + Vector2(cos(-1.05), sin(-1.05)) * ring, w * 0.035]
+			match level:
+				Level.EARTH:
+					var ang := _station_angle()
+					return [e + Vector2(cos(ang), -sin(ang)) * EARTH_KM * s * 1.2, maxf(ic * 1.1, 14.0)]
+				Level.MOON:
+					return [e + Vector2(-1.6, -1.3) * ic * 1.6, ic]
+			return [e + Vector2(-2.2, -1.5) * ic, ic * 0.9]
 		"moon":
-			# Sol ustteki istasyon panelinin altinda kalmasin.
-			return [Vector2(w * 0.36, h * 0.31), w * 0.075]
-	return [Vector2(w * 0.8, h * 0.2), w * 0.05]
+			if level == Level.MOON:
+				var md := moon_dir(jd_now())
+				return [e + Vector2(md.x, -md.y) * MOON_DIST_KM * s, maxf(MOON_KM * s, 2.0)]
+			return [e + Vector2(2.4, 0.4) * ic, ic * 0.75]
+	return [Vector2(-9999, -9999), 0.0]
 
 
 ## Gemi: yoldaysa iki dugum arasinda (t), duraktaysa dugumun solunda sirayla.
@@ -80,58 +314,147 @@ func _ship_pos(n: Dictionary) -> Vector2:
 	var a: Array = node_rect(String(n.get("at", "station")))
 	if n.has("to"):
 		var b: Array = node_rect(String(n["to"]))
-		var dir: Vector2 = (b[0] - a[0]).normalized()
-		return (a[0] as Vector2).lerp(b[0], float(n.get("t", 0.0))) + Vector2(dir.y, -dir.x) * 22.0
+		var dir: Vector2 = ((b[0] as Vector2) - (a[0] as Vector2)).normalized()
+		return (a[0] as Vector2).lerp(b[0], float(n.get("t", 0.0))) + Vector2(dir.y, -dir.x) * 16.0
 	var slot := int(n.get("slot", 0))
-	return (a[0] as Vector2) + Vector2(-(float(a[1]) + 34.0 + slot * 44.0), 0.0)
+	return (a[0] as Vector2) + Vector2(-(float(a[1]) + _icon() * 1.4 + slot * _icon() * 1.6), _icon() * 0.6)
 
 
 func _draw() -> void:
 	var w := size.x
 	var h := size.y
 	draw_rect(Rect2(Vector2.ZERO, size), C_BG)
-	for s in _stars:
-		draw_circle(Vector2(s.x * w, s.y * h), 1.6, Color(0.75, 0.8, 1.0, 0.55))
+	for st in _stars:
+		draw_circle(Vector2(st.x * w, st.y * h), 1.6, Color(0.75, 0.8, 1.0, 0.55))
 	var font := get_theme_default_font()
-
-	# Alcak yorunge halkasi
-	var e: Array = node_rect("earth")
-	draw_arc(e[0], float(e[1]) * 1.45, 0.0, TAU, 96, Color(0.45, 0.7, 1.0, 0.25), 2.0, true)
-
+	_labels.clear()
+	_late_labels.clear()
+	match level:
+		Level.EARTH:
+			_draw_earth_big(font)
+		Level.MOON:
+			_draw_moon_level(font)
+		_:
+			_draw_solar(font)
 	for edge in _edges:
 		_draw_edge(font, edge)
 	for id in _nodes.keys():
-		if String(_nodes[id].get("kind", "")) != "ship":
+		var k := String(_nodes[id].get("kind", ""))
+		if k != "ship" and shown(String(id)):
 			_draw_node(font, String(id))
 	for id in _nodes.keys():
-		if String(_nodes[id].get("kind", "")) == "ship":
+		if String(_nodes[id].get("kind", "")) == "ship" and shown(String(id)):
 			_draw_ship(font, String(id))
+	for l in _late_labels:
+		_label(font, String(l[0]), l[1], FONT_TINY, l[2])
+
+
+## Dunya seviyesi: Gunes sagda; yorunge halkasi, Gunes yonu ve istasyonun
+## adi (doner simgenin yaninda Dunya'ya binerdi: sol ustte sabit durur).
+func _draw_earth_big(font: Font) -> void:
+	var e: Array = node_rect("earth")
+	var ring := float(e[1]) * 1.2
+	draw_arc(e[0], ring, 0.0, TAU, 128, Color(0.45, 0.7, 1.0, 0.3), 2.0, true)
+	var r := _rect()
+	var label := "Güneş →"
+	var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_EDGE).x
+	draw_string(font, Vector2(r.end.x - tw - 8.0, r.end.y - 12.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		FONT_EDGE, Color(1.0, 0.86, 0.45, 0.85))
+	var st: Dictionary = _nodes.get("station", {})
+	if st.is_empty():
+		return
+	var at := r.position + Vector2(16.0, 30.0)
+	var d := 9.0
+	draw_colored_polygon(PackedVector2Array([at + Vector2(d, -d - 8), at + Vector2(2 * d, -8),
+		at + Vector2(d, d - 8), at + Vector2(0, -8)]), C_ACCENT)
+	draw_string(font, at + Vector2(2 * d + 10.0, 2.0), String(st["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_NODE, C_TEXT)
+	var sub := String(st.get("sub", ""))
+	if sub != "":
+		draw_string(font, at + Vector2(2 * d + 10.0, 32.0), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_EDGE, C_DIM)
+
+
+## Dunya ve Ay seviyesi: gercek oranlar; Ay'in yorungesi.
+func _draw_moon_level(_font: Font) -> void:
+	var e: Array = node_rect("earth")
+	draw_arc(e[0], MOON_DIST_KM * _scale(), 0.0, TAU, 160, C_ORBIT, 1.5, true)
+
+
+## Gunes sistemi (BELT ve SYSTEM): Gunes, yorungeler, kusak, gezegenler.
+func _draw_solar(font: Font) -> void:
+	var c := _center()
+	var jd := jd_now()
+	for i in PLANETS.size():
+		draw_arc(c, _radial(float(PLANETS[i]["el"][0])), 0.0, TAU, 160, C_ORBIT, 1.2, true)
+	for b in _belt:
+		var p := c + Vector2(cos(b.y), -sin(b.y)) * _radial(b.x)
+		if _rect().grow(20.0).has_point(p):
+			draw_circle(p, 1.3, Color(0.7, 0.62, 0.5, 0.5))
+	# Gunes: gercekten kucuk ama parlak.
+	var sun_r := clampf(minf(_rect().size.x, _rect().size.y) * 0.022, 5.0, 12.0)
+	draw_circle(c, sun_r * 2.4, Color(1.0, 0.8, 0.3, 0.08))
+	draw_circle(c, sun_r * 1.6, Color(1.0, 0.82, 0.35, 0.18))
+	draw_circle(c, sun_r, Color(1.0, 0.9, 0.55))
+	for i in PLANETS.size():
+		if String(PLANETS[i]["id"]) == "earth":
+			continue    # Dunya simge kumesiyle cizilir
+		var p := _au_to_screen(planet_pos(i, jd))
+		if not _rect().grow(40.0).has_point(p):
+			continue
+		var pr := _planet_px(i)
+		if p.distance_to(c) < sun_r + pr + 2.0:
+			continue    # Gunes'in icinde kalir
+		_draw_planet(i, p, pr)
+		if p.distance_to(c) > sun_r + 20.0:
+			_late_labels.append([String(PLANETS[i]["name"]), p + Vector2(0, pr + 20.0), C_DIM])
+	_late_labels.append(["asteroit kuşağı", c + Vector2(0, -_radial(2.75) + 6.0), Color(0.75, 0.66, 0.52, 0.85)])
+
+
+func _draw_planet(i: int, p: Vector2, r: float) -> void:
+	var col: Color = PLANETS[i]["color"]
+	var id := String(PLANETS[i]["id"])
+	if id == "saturn":
+		draw_set_transform(p, -0.35, Vector2(1.0, 0.38))
+		draw_arc(Vector2.ZERO, r * 2.1, 0.0, TAU, 48, Color(0.85, 0.78, 0.6, 0.8), 2.0, true)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	draw_circle(p, r, col)
+	if id == "jupiter":
+		for k in [-0.35, 0.1, 0.45]:
+			draw_line(p + Vector2(-r * 0.9, r * k), p + Vector2(r * 0.9, r * k), col.darkened(0.25), maxf(r * 0.16, 1.0))
+	if id == "mars":
+		draw_circle(p + Vector2(0, -r * 0.75), r * 0.3, Color(0.95, 0.92, 0.9))
 
 
 func _draw_edge(font: Font, edge: Dictionary) -> void:
+	if level == Level.EARTH or level == Level.SYSTEM:
+		return
+	if not shown(String(edge["a"])) or not shown(String(edge["b"])):
+		return
+	# Ay seviyesinde yalniz Ay hatti, kusakta yalniz aday hatlari: Dunya hatti
+	# istasyonun dibinde kalir.
+	var to_kind := String(_nodes.get(edge["b"], {}).get("kind", ""))
+	if String(edge["b"]) == "earth" or (level == Level.BELT and to_kind != "nea"):
+		return
 	var a: Array = node_rect(String(edge["a"]))
 	var b: Array = node_rect(String(edge["b"]))
-	var dir: Vector2 = (b[0] - a[0]).normalized()
-	var p0: Vector2 = a[0] + dir * (float(a[1]) + 10.0)
-	var p1: Vector2 = b[0] - dir * (float(b[1]) + 10.0)
+	var dir: Vector2 = ((b[0] as Vector2) - (a[0] as Vector2)).normalized()
+	var p0: Vector2 = a[0] + dir * (float(a[1]) + 6.0)
+	var p1: Vector2 = b[0] - dir * (float(b[1]) + 6.0)
 	var state := String(edge["state"])
 	var col := C_OK if state == "open" else (C_ACCENT if state == "window" else C_LOCKED)
 	if state == "open" or state == "home":
-		draw_line(p0, p1, col, 4.0, true)
+		draw_line(p0, p1, col, 3.0, true)
 	else:
-		draw_dashed_line(p0, p1, col, 4.0, 16.0, true)
-	# Etiket hattin ortasinda, hep SOL yaninda (sag yanda istasyonun adi durur);
-	# metin hatta degmesin diye sonu orta noktaya hizalanir.
-	var perp := Vector2(-dir.y, dir.x)
-	if perp.x > 0.0:
-		perp = -perp
-	var mid := (p0 + p1) * 0.5 + perp * 18.0
+		draw_dashed_line(p0, p1, col, 3.0, 14.0, true)
+	if level != Level.MOON:
+		return
 	var text := String(edge["label"])
 	if text == "":
 		return
-	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_EDGE).x
-	draw_string(font, mid + Vector2(-tw, 8.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_EDGE,
-		C_DIM if state != "window" else C_ACCENT)
+	var perp := Vector2(-dir.y, dir.x)
+	if perp.y > 0.0:
+		perp = -perp
+	var mid := (p0 + p1) * 0.5 + perp * 22.0
+	_centered(font, text, mid, FONT_EDGE, C_DIM if state != "window" else C_ACCENT)
 
 
 func _draw_node(font: Font, id: String) -> void:
@@ -139,43 +462,70 @@ func _draw_node(font: Font, id: String) -> void:
 	var r: Array = node_rect(id)
 	var c: Vector2 = r[0]
 	var rad := float(r[1])
+	var big := level == Level.EARTH and id == "earth"
 	match id:
 		"earth":
-			draw_circle(c, rad, Color(0.06, 0.2, 0.42))
-			draw_circle(c + Vector2(-rad * 0.3, -rad * 0.2), rad * 0.35, Color(0.12, 0.3, 0.16))
-			draw_circle(c + Vector2(rad * 0.35, rad * 0.25), rad * 0.25, Color(0.14, 0.32, 0.18))
-			draw_arc(c, rad, 0.0, TAU, 96, Color(0.5, 0.75, 1.0, 0.6), 3.0, true)
+			_draw_earth_disc(c, rad, big)
 		"station":
 			var pts := PackedVector2Array([c + Vector2(0, -rad), c + Vector2(rad, 0),
 				c + Vector2(0, rad), c + Vector2(-rad, 0)])
 			draw_colored_polygon(pts, C_ACCENT)
+			if level == Level.MOON:
+				draw_line(c, node_rect("earth")[0], Color(C_ACCENT, 0.5), 1.5, true)
 		_ when String(n.get("kind", "")) == "nea":
 			_draw_rock(c, rad, String(n["state"]))
 		"moon":
-			var dim := String(n["state"]) == "locked"
-			draw_circle(c, rad, Color(0.55, 0.56, 0.58) if not dim else Color(0.3, 0.31, 0.33))
-			draw_circle(c + Vector2(-rad * 0.3, -rad * 0.25), rad * 0.2, Color(0.42, 0.43, 0.45))
-			draw_circle(c + Vector2(rad * 0.35, rad * 0.3), rad * 0.15, Color(0.45, 0.46, 0.48))
+			draw_circle(c, rad, Color(0.62, 0.63, 0.65))
+			if rad > 6.0:
+				draw_circle(c + Vector2(-rad * 0.3, -rad * 0.25), rad * 0.2, Color(0.45, 0.46, 0.48))
+				draw_circle(c + Vector2(rad * 0.35, rad * 0.3), rad * 0.15, Color(0.48, 0.49, 0.51))
+			if level == Level.MOON:
+				draw_arc(c, maxf(rad, 2.0) + 9.0, 0.0, TAU, 32, Color(0.8, 0.82, 0.86, 0.5), 1.5, true)
 		_:
 			draw_circle(c, rad, Color(0.5, 0.5, 0.5))
 	if id == selected:
-		draw_arc(c, rad + 12.0, 0.0, TAU, 64, C_ACCENT, 3.0, true)
+		draw_arc(c, maxf(rad, 6.0) + 10.0, 0.0, TAU, 64, C_ACCENT, 3.0, true)
+	elif level == Level.MOON and id == "earth":
+		draw_arc(c, maxf(rad, 3.0) + 9.0, 0.0, TAU, 32, Color(0.5, 0.75, 1.0, 0.5), 1.5, true)
 
-	# Ad ve alt satir: dugumun altinda; Dunya'da icinde; istasyonda saginda
-	# (Dunya'ya cok yakin, alti hat etiketine ve Dunya'ya carpar).
+	# Ad ve alt satir. Dunya seviyesinde Dunya'nin adi icinde, istasyonun saginda.
 	var label := String(n["label"])
 	var sub := String(n.get("sub", ""))
 	var col := C_OK if String(n["state"]) == "open" else (C_ACCENT if String(n["state"]) == "window" else C_DIM)
-	if id == "station":
-		var at := Vector2(c.x + rad + 16.0, c.y + 4.0)
-		draw_string(font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_NODE, C_TEXT)
-		if sub != "":
-			draw_string(font, at + Vector2(0, 32.0), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_EDGE, C_DIM)
+	var fs := FONT_NODE if level <= Level.MOON else FONT_TINY
+	if id == "station" and level == Level.EARTH:
+		return    # adi sol ustte (_draw_earth_big)
+	if big:
+		_centered(font, label, c + Vector2(0, 10.0), FONT_NODE, C_TEXT)
 		return
-	var y := c.y + rad + 40.0 if id != "earth" else c.y + 10.0
-	_centered(font, label, Vector2(c.x, y), FONT_NODE, C_TEXT)
-	if sub != "":
-		_centered(font, sub, Vector2(c.x, y + 34.0), FONT_EDGE, col)
+	if level >= Level.BELT and (id == "earth" or id == "moon"):
+		return    # kume tek etiketle: istasyonun ustu
+	if id == "station":
+		# Dunya'nin yaninda: ad simgenin ustunde, Dunya'nin adina binmesin.
+		_label(font, label, Vector2(c.x, c.y - rad - (12.0 if fs == FONT_TINY else 40.0)), fs, C_TEXT)
+		if sub != "" and level <= Level.MOON:
+			_label(font, sub, Vector2(c.x, c.y - rad - 12.0), FONT_EDGE, C_DIM)
+		return
+	var y := c.y + maxf(rad, 3.0) + (30.0 if fs == FONT_NODE else 20.0)
+	if not _label(font, label, Vector2(c.x, y), fs, C_TEXT) and id != selected:
+		return
+	if sub != "" and (level <= Level.MOON or id == selected):
+		_label(font, sub, Vector2(c.x, y + fs + 2.0), FONT_EDGE if level <= Level.MOON else FONT_TINY, col)
+
+
+## Dunya: okyanus, kitalar; buyukken gece yarisi (Gunes sagda) ve atmosfer.
+func _draw_earth_disc(c: Vector2, rad: float, big: bool) -> void:
+	draw_circle(c, rad, Color(0.07, 0.24, 0.5))
+	if rad > 6.0:
+		draw_circle(c + Vector2(-rad * 0.3, -rad * 0.2), rad * 0.35, Color(0.14, 0.36, 0.2))
+		draw_circle(c + Vector2(rad * 0.35, rad * 0.25), rad * 0.25, Color(0.16, 0.38, 0.22))
+	if big:
+		var night := PackedVector2Array()
+		for i in 33:
+			var a := PI * 0.5 + PI * i / 32.0
+			night.append(c + Vector2(cos(a), sin(a)) * rad)
+		draw_colored_polygon(night, Color(0.0, 0.01, 0.04, 0.55))
+		draw_arc(c, rad, 0.0, TAU, 128, Color(0.5, 0.75, 1.0, 0.6), 3.0, true)
 
 
 ## Duzensiz kahverengi kaya; istasyon kuruluysa ustunde turuncu bir elmas.
@@ -186,9 +536,11 @@ func _draw_rock(c: Vector2, rad: float, state: String) -> void:
 		var a := TAU * i / bumps.size()
 		pts.append(c + Vector2(cos(a), sin(a)) * rad * float(bumps[i]))
 	var dim := state == "locked"
-	draw_colored_polygon(pts, Color(0.36, 0.29, 0.22) if not dim else Color(0.26, 0.22, 0.18))
-	draw_circle(c + Vector2(-rad * 0.25, -rad * 0.2), rad * 0.18, Color(0.27, 0.22, 0.17))
-	draw_circle(c + Vector2(rad * 0.3, rad * 0.25), rad * 0.13, Color(0.29, 0.24, 0.18))
+	draw_colored_polygon(pts, Color(0.5, 0.4, 0.3) if not dim else Color(0.36, 0.3, 0.24))
+	draw_circle(c + Vector2(-rad * 0.25, -rad * 0.2), rad * 0.18, Color(0.32, 0.26, 0.2))
+	draw_circle(c + Vector2(rad * 0.3, rad * 0.25), rad * 0.13, Color(0.34, 0.28, 0.21))
+	if state == "open":
+		draw_arc(c, rad + 4.0, 0.0, TAU, 32, Color(C_OK, 0.7), 2.0, true)
 	if state == "home":
 		var d := rad * 0.45
 		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -d), c + Vector2(d, 0),
@@ -210,10 +562,23 @@ func _draw_ship(font: Font, id: String) -> void:
 	var pts := PackedVector2Array([c + dir * rad * 1.4, c - dir * rad + side * rad, c - dir * rad - side * rad])
 	draw_colored_polygon(pts, C_TEXT if id != selected else C_ACCENT)
 	if id == selected:
-		draw_arc(c, rad + 12.0, 0.0, TAU, 48, C_ACCENT, 3.0, true)
+		draw_arc(c, rad + 10.0, 0.0, TAU, 48, C_ACCENT, 3.0, true)
 		var label := String(n["label"])
-		var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_EDGE).x
-		draw_string(font, c + Vector2(-tw * 0.5, -rad - 22.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_EDGE, C_ACCENT)
+		_centered(font, label, c + Vector2(0, -rad - 18.0), FONT_EDGE, C_ACCENT)
+
+
+## Ortali etiket; daha once cizilen bir etikete binerse cizilmez (false).
+func _label(font: Font, text: String, at: Vector2, font_size: int, col: Color) -> bool:
+	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var r := _rect()
+	at.x = clampf(at.x, r.position.x + tw * 0.5 + 4.0, maxf(r.end.x - tw * 0.5 - 4.0, r.position.x + tw * 0.5 + 4.0))
+	var box := Rect2(at.x - tw * 0.5, at.y - font_size * 0.8, tw, font_size * 0.95)
+	for b in _labels:
+		if b.intersects(box):
+			return false
+	_labels.append(box)
+	draw_string(font, Vector2(at.x - tw * 0.5, at.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, col)
+	return true
 
 
 func _centered(font: Font, text: String, at: Vector2, font_size: int, col: Color) -> void:
@@ -226,6 +591,8 @@ func node_at(p: Vector2) -> String:
 	var best := ""
 	var best_d := INF
 	for id in _nodes.keys():
+		if not shown(String(id)):
+			continue
 		var r: Array = node_rect(String(id))
 		var d: float = p.distance_to(r[0])
 		if d <= float(r[1]) + TOUCH_PAD and d < best_d:

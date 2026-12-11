@@ -18,6 +18,7 @@
   "id": "vs_safak",
   "display_name": "Faz 1 — Şafak İstasyonu",
   "station_name": "Şafak İstasyonu",
+  "start_date": "2030-01-01",
   "seed": 20260823,
   "start_credits": 195000,
   "_dock_ticks": "Kargo gemisinin iskeleye yanasma suresi (tick = oyun dakikasi). Kargo kenetlenme bitince aktarilir; animasyon da bu sureye gore oynar.",
@@ -152,6 +153,8 @@
       "fast_dv_extra fazla delta-v ile ve yarim surede."
     ],
     "count": 3,
+    "_search": "Asteroit ara: Spektroskopi I'den sonra kontrol ya da gozlemevinden; bu kadar tick surer, bitince adaylar gorunur",
+    "search_ticks": 720,
     "_extra": "arastirmayla gorunur olabilecek ek aday sayisi (docs/14 kes_survey, kes_range)",
     "extra": 4,
     "dv_min": [3800, 5000],

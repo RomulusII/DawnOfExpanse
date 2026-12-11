@@ -43,10 +43,34 @@ Sayılar `tools/moon_report.gd` ile ayarlandı (§5).
 
 ## 4. Harita ekranı (B6, `game/map_view.gd`)
 
-- Düğümler: **Dünya** (yüzey, tedarikçi), **Şafak İstasyonu** (LEO, oyuncunun üssü), **Ay** (tedarikçi).
-- Hatlar Δv ve yolculuk süresiyle etiketlenir. Kapalı hat soluk, penceresi açık hat vurgulu.
-- Ay'a dokunmak bir panel açar: durum (pencereye kalan süre / yatırım bedeli / açık),
-  "Yatırım yap" düğmesi, fiyatlar.
+- **Güneş sistemi modeli (2026-12-11).** Harita dört yakınlık seviyesiyle çizilir;
+  alttaki **− / +** düğmeleri yalnızca açık seviyeler arasında gezer:
+  1. **Dünya** — hep açık. Dünya büyük; Güneş sağda, gece yarısı karanlık.
+     İstasyon alçak yörüngede gerçekten döner (90 dk: 55 dk güneş, 35 dk
+     Dünya'nın gölgesi), adı sol üstte durur.
+  2. **Dünya ve Ay** — Ay kontratı yapılınca. Boyutlar ve 384.400 km uzaklık
+     gerçek oranda: ikisi de küçük, halkalarla dokunulabilir. Ay'ın yönü tarihten.
+  3. **Asteroit kuşağı** — asteroitler bulununca. İç Güneş sistemi (ekranın dar
+     kenarında 2,4 AU); Dünya'nın yerinde istasyon, Dünya ve Ay için ayrı
+     dokunulabilir simgeler; aday asteroitler Dünya yörüngesinin dışında, yeşil
+     pencerenin ortasında Dünya'nın hizasında.
+  4. **Güneş sistemi** — kuşakla birlikte açılır. Bütün gezegenler; uzaklık
+     karekökle sıkıştırılır (Neptün sığsın).
+- Gezegen yerleri oyun tarihinden hesaplanır: `scenario.start_date` (2030-01-01)
+  + geçen günler, JPL'in yaklaşık Kepler öğeleri (1800–2050). Güneş gerçekten
+  küçük, gezegenler büyük çizilir; renkler benzer (Satürn halkalı, Jüpiter
+  kuşaklı, Mars kutup başlıklı). Ekrana düşmeyen gezegen çizilmez; üst üste
+  binen küçük etiket atlanır. Harita salt sunumdur, simülasyona dokunmaz.
+- **Ay kontratı** Dünya seviyesinde Ay görünmediği için ayrı bir düğmedir
+  ("Ay kontratı — 50.000 ₢", pencere açıkken). Onaylanınca hat açılır ve harita
+  Ay'ı gösterecek kadar uzaklaşır. Kapalı hat haritada çizilmez.
+- **Asteroit ara** (eylem `search_asteroids`): Spektroskopi I bitince harita,
+  kontrol modülü ve gözlemevi incelemesinde açılır; `nea.search_ticks` (12 sa)
+  sürer. Bitene kadar aday asteroitler görünmez; bitince bildirim çıkar ve
+  harita kuşak seviyesine geçer. Kayıt `asteroids_found`, `asteroid_search_end`
+  tutar (eski kayıtlarda adaylar bulunmuş sayılır).
+- Hatlar Δv ve yolculuk süresiyle etiketlenir (Ay seviyesinde Ay hattı, kuşakta
+  aday hatları). Kapalı hat soluk, penceresi açık hat vurgulu.
 - İstasyon görünümündeki "Su Siparişi" açık hatlardan en ucuzunu seçer ve kaynağı
   düğmede yazar ("Su Siparişi · Ay"). Yapı taşları her zaman Dünya'dan gelir.
 - **Otomatik su siparişi (2026-12-10):** dokun ya da bir su tankının incelemesinde
@@ -61,7 +85,8 @@ Sayılar `tools/moon_report.gd` ile ayarlandı (§5).
   Yalnızca Dünya yörüngesinde (asteroite sipariş gelmez).
 - Pencere açıldığında bir kez bildirim çıkar ve düğme "Harita ●" olur.
 - Harita salt sunumdur: durumu Sim'den okur, yatırım `invest` eylemiyle kayda girer.
-- Test: `tools/ui_smoke.gd` → `_check_map`; görüntü: `tools/screenshot.gd … harita`.
+- Test: `tools/ui_smoke.gd` → `_check_map`, `tests/test_nea.gd` (arama); görüntü:
+  `tools/screenshot.gd … harita` (kontrat düğmesi) ya da `harita=ay|kusak|sistem`.
 
 ## 5. Ölçülen denge (`tools/moon_report.gd`, 2026-12-06)
 

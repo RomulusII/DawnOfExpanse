@@ -278,6 +278,12 @@ var _unlocks_seeded := false
 ## Harita alt cubugunun secime gore kurulan dugmeleri; imza degismedikce
 ## yeniden kurulmaz (basili dugme kare ortasinda yok olmasin).
 var _map_extra: HFlowContainer
+## Haritanin yakinlik seviyesi (MapView.Level); acik seviyeler _map_levels().
+var _map_level: int = MapView.Level.EARTH
+var _map_minus: Button
+var _map_plus: Button
+var _stats_box: Control               ## istasyon kutusu: haritada gizli
+var _speed_tools: Control             ## sagdaki hiz dugmeleri
 var _map_extra_sig := ""
 ## Bilim ekrani (docs/14): yer sekmeleri, laboratuvar kutusu, kuyruk, agac.
 var _sci: Control
@@ -436,7 +442,8 @@ func _build_ui() -> void:
 	top_margin.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_ui.add_child(top_margin)
 	_top_ui = top_margin
-	top.add_child(_build_stats())
+	_stats_box = _build_stats()
+	top.add_child(_stats_box)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -445,6 +452,7 @@ func _build_ui() -> void:
 	tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tools.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	top.add_child(tools)
+	_speed_tools = tools
 	for i in TICK_RATES.size():
 		var b := _button(SPEED_LABELS[i], _on_speed_selected.bind(i), Vector2(TOUCH_HEIGHT + 12, TOUCH_HEIGHT))
 		b.tooltip_text = "Duraklat — skor saati de durur" if i == 0 else "Simülasyon hızı"
@@ -1662,6 +1670,11 @@ func _open_inspector(module_id: int) -> void:
 		_inspect_actions.add_child(vb)
 	if m != null and d.is_root and st().site_kind() == "leo":
 		_altitude_actions(module_id)
+	# Asteroit ara: kontrol ve gozlemevinden (Spektroskopi I'den sonra).
+	if m != null and m.is_built() and st().site_kind() == "leo" and (d.is_root or m.def_id == "observatory"):
+		var sb := _search_button()
+		if sb != null:
+			_inspect_actions.add_child(sb)
 	if m != null and m.is_built() and _fuel_module(m.def_id) and st().site_kind() == "leo":
 		_fuel_button = _flow_button("Hazır Yakıt", _on_fuel_pressed)
 		_inspect_actions.add_child(_fuel_button)
@@ -2394,6 +2407,12 @@ func _build_map_bar() -> Control:
 	var row := _hbox(10)
 	vb.add_child(row)
 	row.add_child(_button("◂ İstasyon", _close_map))
+	_map_minus = _button("−", _map_zoom.bind(1), Vector2(TOUCH_HEIGHT, TOUCH_HEIGHT))
+	_map_minus.tooltip_text = "Uzaklaş"
+	row.add_child(_map_minus)
+	_map_plus = _button("+", _map_zoom.bind(-1), Vector2(TOUCH_HEIGHT, TOUCH_HEIGHT))
+	_map_plus.tooltip_text = "Yakınlaş"
+	row.add_child(_map_plus)
 	_map_action = _button("", _on_map_action)
 	_map_action.theme_type_variation = "PrimaryButton"
 	_map_action.size_flags_stretch_ratio = 1.6
@@ -2407,7 +2426,9 @@ func _open_map() -> void:
 	_close_inspector()
 	map_open = true
 	_map_key = ""
+	_map.epoch_jd = MapView.jd_of(content.scenario.start_date)
 	_map.visible = true
+	_stats_box.visible = false
 	view.visible = false
 	_view_bar.visible = false
 	_map_bar.visible = true
@@ -2419,6 +2440,7 @@ func _close_map() -> void:
 		return
 	map_open = false
 	_map.visible = false
+	_stats_box.visible = true
 	view.visible = true
 	_view_bar.visible = true
 	_map_bar.visible = false
@@ -2473,13 +2495,97 @@ func _km_s(m_s: int) -> String:
 	return "%d,%d km/s" % [m_s / 1000, (m_s % 1000) / 100]
 
 
+## Acik yakinlik seviyeleri (docs/09 §4): Dunya hep; Ay kontrati yapilinca
+## Dunya ve Ay; asteroitler bulununca kusak ve butun Gunes sistemi.
+func _map_levels() -> Array:
+	var out: Array = [MapView.Level.EARTH]
+	if sim.is_supplier_open("moon"):
+		out.append(MapView.Level.MOON)
+	if sim.asteroids_found or not sim.outposts.is_empty():
+		out.append(MapView.Level.BELT)
+		out.append(MapView.Level.SYSTEM)
+	return out
+
+
+## Seviye acik degilse ondan kucuk en yakin acik seviye.
+func _map_fit_level() -> int:
+	var levels := _map_levels()
+	var best: int = levels[0]
+	for l in levels:
+		if int(l) <= _map_level:
+			best = int(l)
+	return best
+
+
+## dir +1 uzaklasir, -1 yakinlasir.
+func _map_zoom(dir: int) -> void:
+	var levels := _map_levels()
+	var i := clampi(levels.find(_map_fit_level()) + dir, 0, levels.size() - 1)
+	_map_level = int(levels[i])
+	_map_key = ""
+	_refresh_map()
+
+
+const MONTHS := ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
+	"Eylül", "Ekim", "Kasım", "Aralık"]
+
+## Oyun tarihi: "12 Mart 2030" (baslangic tarihi + gecen gunler).
+func _game_date() -> String:
+	var t0 := Time.get_unix_time_from_datetime_string(content.scenario.start_date + "T00:00:00")
+	var d := Time.get_datetime_dict_from_unix_time(int(t0) + sim.tick / 1440 * 86400)
+	return "%d %s %d" % [int(d["day"]), MONTHS[int(d["month"]) - 1], int(d["year"])]
+
+
+## Asteroit arama dugmesi (harita, kontrol, gozlemevi); arama yoksa null.
+func _search_button() -> Button:
+	match sim.asteroid_search_blocker():
+		"":
+			return _flow_button("Asteroit ara (%s)" % _span_text(content.nea.search_ticks), _on_search_asteroids)
+		"searching":
+			var b := _flow_button("Asteroit aranıyor… %%%d" % (sim.asteroid_search_permille() / 10), func() -> void: pass)
+			b.disabled = true
+			return b
+	return null
+
+
+func _on_search_asteroids() -> void:
+	if _do({ "type": "search_asteroids" }):
+		_toast_msg("Asteroit taraması başladı: %s sürer" % _span_text(content.nea.search_ticks))
+	_map_key = ""
+	if _inspector.visible and _selected_module >= 0:
+		_open_inspector(_selected_module)
+
+
+func _on_moon_contract() -> void:
+	var cost := sim.invest_cost("moon")
+	if cost < 0:
+		return
+	_ask("Ay kontratı yapılsın mı?",
+		"Tek seferlik %s ₢. Ay'dan ucuz su alınır; harita Ay'ı da gösterecek kadar uzaklaşır." % _thousands(cost),
+		"Kontrat yap", _invest.bind("moon"))
+
+
 ## Harita durumu ve alt cubuk. Yalnizca bir sey degistiyse yeniden cizer.
 func _refresh_map() -> void:
 	var home := content.supplier_order[0]
 	var nodes := {}
 	var edges: Array = []
+	_map_level = _map_fit_level()
+	_map.set_level(_map_level)
+	_map.set_clock(float(sim.tick))
+	var vr := Rect2(Vector2(0, 16), _map.size - Vector2(0, 16))
+	if _map_bar.is_visible_in_tree() and _map_bar.size.y > 0.0:
+		vr.end.y = minf(vr.end.y, _map_bar.get_global_rect().position.y - 8.0)
+	if _speed_tools != null:
+		vr.end.x = minf(vr.end.x, _speed_tools.get_global_rect().position.x - 8.0)
+	_map.set_view_rect(vr)
+	var levels := _map_levels()
+	_map_minus.disabled = _map_level == int(levels[-1])
+	_map_plus.disabled = _map_level == int(levels[0])
 	nodes["station"] = { "label": content.scenario.station_name, "sub": "alçak yörünge", "state": "home" }
 	for sid in content.supplier_order:
+		if sid != home and not sim.is_supplier_open(sid):
+			continue    # kapali hat haritada yok; kontrati dugmeyle yapilir
 		var s := content.get_supplier(sid)
 		var key := "earth" if sid == home else sid
 		nodes[key] = { "label": s.display_name, "sub": "" if sid == home else _supplier_sub(sid),
@@ -2502,6 +2608,7 @@ func _refresh_map() -> void:
 		else:
 			sub = "pencereye %s" % _span_text(target.ticks_to_green(sim.tick))
 		nodes[target.id] = { "label": target.name, "sub": sub, "kind": "nea", "slot": slot,
+			"phase": float((sim.tick + target.phase) % target.period) / target.period,
 			"state": "home" if o != null else ("open" if green else "locked") }
 		slot += 1
 		edges.append({ "a": "station", "b": target.id, "label": "",
@@ -2513,7 +2620,8 @@ func _refresh_map() -> void:
 	if sel_key != "" and not nodes.has(sel_key):
 		_map_selected = ""
 		sel_key = ""
-	var key := "%s|%s|%d" % [str(nodes), sel_key, sim.credits]
+	var key := "%s|%s|%d|%d|%d|%d|%s|%d" % [str(nodes), sel_key, sim.credits, _map_level,
+		sim.asteroid_search_permille(), sim.invest_cost("moon"), sim.asteroid_search_blocker(), sim.tick / 60]
 	if key == _map_key:
 		return
 	_map_key = key
@@ -2527,13 +2635,42 @@ func _refresh_map() -> void:
 	elif content.get_target(_map_selected) != null:
 		_map_target(content.get_target(_map_selected), acts)
 	elif _map_selected == "" or content.get_supplier(_map_selected) == null:
-		_map_title.text = "Delta-v haritası"
-		_map_text.text = "İstasyona girmek için %s'na; hat, asteroit ve gemi bilgisi için düğümlere dokun." % content.scenario.station_name
+		_map_title.text = "Harita · %s · %s" % [MapView.LEVEL_NAMES[_map_level], _game_date()]
+		_map_text.text = _map_level_text()
 	else:
 		_map_supplier()
 		if _map_selected == home:
 			_map_licenses(acts)
+	if _map_selected == "" or _map_selected == home:
+		var cost := sim.invest_cost("moon")
+		if not sim.is_supplier_open("moon") and cost >= 0:
+			acts.append({ "text": "Ay kontratı — %s ₢" % _thousands(cost), "call": _on_moon_contract,
+				"primary": cost <= sim.spendable() })
+		var sb := _search_button()
+		if sb != null:
+			acts.append({ "text": sb.text, "call": _on_search_asteroids,
+				"disabled": sb.disabled, "primary": not sb.disabled })
+			sb.free()
 	_set_map_actions(acts)
+
+
+## Secimsiz haritanin aciklamasi: seviyeye gore.
+func _map_level_text() -> String:
+	var name := content.scenario.station_name
+	var credits := "Kredi %s ₢." % _thousands(sim.credits)
+	match _map_level:
+		MapView.Level.EARTH:
+			var t := "%s alçak yörüngede Dünya'nın çevresinde döner (90 dk; gölgede 35 dk). İstasyona girmek için ona dokun. %s" % [name, credits]
+			if not sim.is_supplier_open("moon"):
+				var s := content.get_supplier("moon")
+				t += "\nAy kontratı yapılınca Ay da haritada görünür." if sim.invest_cost("moon") >= 0 \
+					else "\nAy kontratı penceresi %s sonra açılır." % _span_text(s.opens_tick - sim.tick)
+			return t
+		MapView.Level.MOON:
+			return "Dünya ve Ay gerçek boyut ve uzaklıkta: Ay 384.400 km ötede. Hat ve gemi bilgisi için simgelere dokun. %s" % credits
+		MapView.Level.BELT:
+			return "İç Güneş sistemi ve asteroit kuşağı. Dünya'nın yerinde %s, Dünya ve Ay simgeleri; asteroit adaylarına dokun. %s" % [name, credits]
+	return "Güneş sistemi bugünkü haliyle; gezegenler gerçek konumlarında, boyları abartılı. %s" % credits
 
 
 ## Secili tedarikcinin bilgisi ve yatirim dugmesi.
@@ -2607,6 +2744,12 @@ func _check_unlocks() -> void:
 			fresh.append(content.get_ship(sid).short_name)
 	if _unlocks_seeded and not fresh.is_empty():
 		_toast_msg("Yeni açıldı: " + ", ".join(fresh))
+	if sim.asteroids_found and not _announced.has("asteroids"):
+		_announced["asteroids"] = true
+		if _unlocks_seeded:
+			_toast_msg("Asteroit taraması bitti: %d aday bulundu — haritada asteroit kuşağı" % sim.visible_targets().size())
+			_map_level = MapView.Level.BELT
+			_map_key = ""
 	_unlocks_seeded = true
 
 
@@ -2776,6 +2919,8 @@ func _on_map_action() -> void:
 func _invest(sid: String) -> void:
 	if _do({ "type": "invest", "supplier": sid }):
 		_toast_msg("%s hattı açıldı" % content.get_supplier(sid).display_name)
+		if sid == "moon":
+			_map_level = MapView.Level.MOON    # Ay goruntuye girer
 	else:
 		_toast_msg("Yatırım yapılamadı")
 	_map_key = ""
@@ -2850,8 +2995,8 @@ func _filter_palette() -> void:
 ## robot ve ekip sayilari, oncelik.
 func _inspector_key(module_id: int) -> String:
 	var here := st()
-	return "%s|%d|%d|%d|%d|%s|%d" % [_slipway_key(module_id), here.robots_built, here.robot_slots(),
-		here.crew, here.crew_on_way(), here.build_first, sim.credits / 1000]
+	return "%s|%d|%d|%d|%d|%s|%d|%d" % [_slipway_key(module_id), here.robots_built, here.robot_slots(),
+		here.crew, here.crew_on_way(), here.build_first, sim.credits / 1000, sim.asteroid_search_permille() / 10]
 
 
 ## Istasyonun is gucu satiri: "2 robot · 6 kişi · 3 iş".
@@ -3056,7 +3201,7 @@ func _hurry(ship_id: int) -> void:
 func _set_map_actions(acts: Array) -> void:
 	var parts: Array[String] = []
 	for a in acts:
-		parts.append("%s/%s" % [a["text"], str(a.get("toggled", ""))])
+		parts.append("%s/%s/%s" % [a["text"], str(a.get("toggled", "")), str(a.get("disabled", ""))])
 	var sig := _map_selected + "#" + "|".join(parts)
 	if sig == _map_extra_sig:
 		return
@@ -3065,6 +3210,7 @@ func _set_map_actions(acts: Array) -> void:
 		c.queue_free()
 	for a in acts:
 		var b := _flow_button(String(a["text"]), a["call"])
+		b.disabled = bool(a.get("disabled", false))
 		if a.has("toggled"):
 			b.toggle_mode = true
 			b.set_pressed_no_signal(bool(a["toggled"]))

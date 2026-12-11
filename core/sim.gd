@@ -302,6 +302,9 @@ var build_order: Array = []
 ## Otomatik su siparisi: su (stok + yoldaki) kapasitenin %20'sine inince en
 ## ucuz hattan, kredinin yettigi kadar su ismarlanir. Yalnizca Dunya yorungesinde.
 var auto_water: bool = false
+## Asteroit arama (docs/09 §4): adaylar ancak aranip bulununca haritada gorunur.
+var asteroids_found: bool = false
+var asteroid_search_end: int = 0     ## arama suruyorsa bitis tick'i
 ## Son tick'te havuzun gucu (gosterim): robot ve insan sayisi.
 var work_robots: int = 0
 var work_crew: int = 0
@@ -433,6 +436,8 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_purge(int(action.get("module", 0)))
 		"invest":
 			ok = _do_invest(String(action.get("supplier", "")))
+		"search_asteroids":
+			ok = _do_search_asteroids()
 		"buy_license":
 			ok = _do_buy_license(String(action.get("license", "")))
 		"found_institute":
@@ -1450,6 +1455,34 @@ func _rebuild_effects() -> void:
 
 
 ## Haritada gorunen aday sayisi: taban + kesif arastirmalari.
+## "Asteroit ara" neden yapilamaz ("" = yapilabilir).
+func asteroid_search_blocker() -> String:
+	if asteroids_found:
+		return "found"
+	if asteroid_search_end > 0:
+		return "searching"
+	if research_level("kes_spec_water") < 1:
+		return "research"
+	return ""
+
+
+func _do_search_asteroids() -> bool:
+	if _world != null or asteroid_search_blocker() != "":
+		return false
+	asteroid_search_end = tick + content.nea.search_ticks
+	return true
+
+
+## Aramanin ilerlemesi, binde (aranmiyorsa 0, bulunduysa 1000).
+func asteroid_search_permille() -> int:
+	if asteroids_found:
+		return 1000
+	if asteroid_search_end <= 0:
+		return 0
+	var span := maxi(content.nea.search_ticks, 1)
+	return clampi(1000 - (asteroid_search_end - tick) * 1000 / span, 0, 999)
+
+
 func visible_target_count() -> int:
 	return mini(content.nea.count + effect("nea_targets", "*"),
 		mini(content.c_target_total(), content.nea_targets().size()))
@@ -1466,7 +1499,7 @@ func visible_targets() -> Array:
 	for i in all.size():
 		var t: ContentDb.NeaTarget = all[i]
 		var seen := i < n if i < c_total else i - c_total < m_n
-		if seen or outpost_at(t.id) != null or _ship_targets(t.id):
+		if (seen and world().asteroids_found) or outpost_at(t.id) != null or _ship_targets(t.id):
 			out.append(t)
 	return out
 
@@ -2319,6 +2352,9 @@ func step() -> void:
 		_step_payroll()
 		_step_interest()
 		_step_research()
+		if asteroid_search_end > 0 and tick >= asteroid_search_end:
+			asteroid_search_end = 0
+			asteroids_found = true
 		_note_built()
 
 
@@ -3679,6 +3715,8 @@ func to_dict() -> Dictionary:
 		"build_first": build_first,
 		"build_order": build_order.duplicate(),
 		"auto_water": auto_water,
+		"asteroids_found": asteroids_found,
+		"asteroid_search_end": asteroid_search_end,
 		"work_robots": work_robots,
 		"work_crew": work_crew,
 	}
@@ -3823,6 +3861,9 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	for mid in d.get("build_order", []):
 		s.build_order.append(int(mid))
 	s.auto_water = bool(d.get("auto_water", false))
+	# Aramadan onceki kayitlarda adaylar hep gorunurdu.
+	s.asteroids_found = bool(d.get("asteroids_found", true))
+	s.asteroid_search_end = int(d.get("asteroid_search_end", 0))
 	s.work_robots = int(d.get("work_robots", 0))
 	s.work_crew = int(d.get("work_crew", 0))
 	s._next_station_id = int(d.get("_next_station_id", s._next_station_id))

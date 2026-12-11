@@ -283,6 +283,9 @@ class ShipPart extends RefCounted:
 ## Asteroit aday araliklari (scenario.json "nea").
 class NeaConfig extends RefCounted:
 	var count: int = 0
+	## "Asteroit ara" (docs/09 §4): Spektroskopi I'den sonra acilir; bu kadar
+	## tick surer, bitince adaylar haritada gorunur.
+	var search_ticks: int = 720
 	var dv_min: Array[int] = [0, 0]
 	var dv_span: Array[int] = [0, 0]
 	var period: Array[int] = [1, 1]
@@ -459,6 +462,9 @@ class Scenario extends RefCounted:
 	var id: String
 	var display_name: String
 	var station_name: String = ""
+	## Oyunun ilk gunu (YYYY-AA-GG): haritadaki gezegen ve Ay konumlari buna
+	## gore hesaplanir. Simulasyonu etkilemez.
+	var start_date: String = "2030-01-01"
 	var seed_value: int = 0
 	var start_credits: int = 0
 	## Kredi hatti: bakiye bu kadar eksiye inebilir; borcun yillik faizi (binde).
