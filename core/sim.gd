@@ -136,10 +136,10 @@ class Ship extends RefCounted:
 	var grade_ree: int = 0
 	var fuel: int = 0
 	var berth: int = 0            ## yanastigi iskele modulu
-	## Arastirma gemisinin aletleri (docs/14 §2.3); insada secilir.
+	## Arastirma gemisinin aletleri (docs/14 §2.3): tasarimin alet yuvalarindan.
 	var instruments: Array = []
-	## Gemi tasarimi: modele eklenen parcalar (parca id -> adet).
-	var parts: Dictionary = {}
+	## Gemi tasarimi (docs/11 §2): kanonik parca listesi [{p, x, y, i?}].
+	var design: Array = []
 	## Arastirma gemisi hedefte: geri cagrildi mi (donus penceresinde kalkar).
 	var recall: bool = false
 
@@ -268,6 +268,8 @@ var _world: WeakRef = null
 var outposts: Array = []             ## Sim, station_id sirasinda
 var _next_station_id: int = 1
 var ships: Array = []                ## Ship, id sirasinda
+## Oyuncunun kaydettigi gemi tasarimlari (dunyada): [{ name, design }].
+var ship_designs: Array = []
 var _next_ship_id: int = 1
 ## Depodaki regolitin tenoru, binde (docs/10 §2.3). Gelen regolit agirlikli
 ## ortalamayla karisir; rafineri cikisini buna gore verir.
@@ -447,7 +449,11 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_recall_ship(int(action.get("ship", 0)))
 		"build_ship":
 			ok = _do_build_ship(int(action.get("at", 0)), int(action.get("slipway", 0)), action.get("instruments", []),
-				String(action.get("ship", "")), action.get("parts", {}))
+				String(action.get("ship", "")), action.get("design", null))
+		"save_design":
+			ok = _do_save_design(String(action.get("name", "")), action.get("design", []))
+		"delete_design":
+			ok = _do_delete_design(String(action.get("name", "")))
 		"cancel_ship":
 			ok = _do_cancel_ship(int(action.get("ship", 0)))
 		"launch":
@@ -1140,7 +1146,7 @@ func research_ships() -> Array:
 
 
 func is_research_ship(sh: Ship) -> bool:
-	return not ship_def(sh).instruments.is_empty()
+	return ship_def(sh).slots > 0
 
 
 func institute_max_budget() -> int:
@@ -1605,52 +1611,122 @@ func stuck_order() -> Order:
 
 # ------------------------------------------------------------------ gemiler ---
 
-## Kizakta gemi insasi baslatir (docs/10 §2.4). Fatura kizagin istasyonunun
-## deposundan, malzeme tamamlaninca odenir; kizak basina bir gemi.
+## Kizakta gemi insasi baslatir (docs/11 §2). Fatura kizagin istasyonunun
+## deposundan, malzeme tamamlaninca odenir; kizak basina bir gemi. design
+## verilmezse turun hazir tasarimi kurulur; instruments o zaman hazir tasarimin
+## alet yuvalarina sirayla takilir (eski eylem bicimi).
 func _do_build_ship(at: int, slipway_id: int, raw_inst: Variant, def_id: String,
-		raw_parts: Variant = {}) -> bool:
-	var sd := content.get_ship(def_id)
+		raw_design: Variant = null) -> bool:
 	var st := get_station(at)
-	if _world != null or sd == null or st == null:
+	if _world != null or st == null:
 		return false
 	var m := st.get_module(slipway_id)
 	if m == null or not m.is_built() or not content.get_module(m.def_id).has_zone():
 		return false
 	if st.slipway_ship(slipway_id) != null:
 		return false
-	if not ship_unlocked(def_id):
-		return false
-	var inst: Array = []
-	if raw_inst is Array:
-		for iid in raw_inst:
-			if not sd.instruments.has(String(iid)):
+	var design: Array = []
+	if raw_design != null:
+		design = ContentDb.canon_design(raw_design)
+	else:
+		var cls := content.get_ship(def_id)
+		if cls == null:
+			return false
+		design = cls.design.duplicate(true)
+		if raw_inst is Array:
+			var inst: Array = []
+			for iid in raw_inst:
+				if content.get_instrument(String(iid)) == null:
+					return false
+				if not inst.has(String(iid)):
+					inst.append(String(iid))
+			inst.sort()
+			var k := 0
+			for e in design:
+				if content.get_ship_part(String(e["p"])).slot:
+					if k < inst.size():
+						e["i"] = inst[k]
+					else:
+						e.erase("i")
+					k += 1
+			if k < inst.size():
 				return false
-			if not inst.has(String(iid)):
-				inst.append(String(iid))
-	inst.sort()
-	# Gemi tasarimi: ek parcalar; motorlar dolu tasarimi kaldirmali.
-	var parts := {}
-	if raw_parts is Dictionary:
-		for pid in (raw_parts as Dictionary).keys():
-			var part := content.get_ship_part(String(pid))
-			var n := int(raw_parts[pid])
-			if part == null or n < 0 or n > part.max_count:
-				return false
-			if n > 0:
-				parts[String(pid)] = n
-	if not content.ship_variant(def_id, inst, parts).thrust_ok():
+			design = ContentDb.canon_design(design)
+	if design_blocker(design) != "":
 		return false
+	var sd := content.design_def(design)
 	var sh := Ship.new()
-	sh.instruments = inst
-	sh.parts = parts
+	sh.design = design
+	sh.instruments = sd.instruments.duplicate()
 	sh.id = _next_ship_id
 	_next_ship_id += 1
-	sh.def_id = def_id
+	sh.def_id = sd.id
 	sh.at = at
 	sh.slipway = slipway_id
 	sh.state = ShipState.AWAITING
 	ships.append(sh)
 	return true
+
+
+## Tasarim neden kurulamaz? "" = kurulabilir. Kurallar (ContentDb.design_error)
+## ve kilitler: turun ve her parcanin arastirmasi, kurulu modulu.
+func design_blocker(raw: Array) -> String:
+	var design := ContentDb.canon_design(raw)
+	var why := content.design_error(design)
+	if why != "":
+		return why
+	for e in design:
+		var p := content.get_ship_part(String(e["p"]))
+		var lock := _part_lock(p)
+		if lock != "":
+			return "%s kilitli: %s." % [p.name, lock]
+	var sd := content.design_def(design)
+	if not ship_unlocked(sd.id):
+		var cls := content.get_ship(sd.id)
+		if cls.requires_research != "" and research_level(cls.requires_research) < 1:
+			return "%s için %s araştırması gerekir." % [cls.short_name, content.get_science(cls.requires_research).name]
+		if cls.requires_anywhere != "" and not has_built_anywhere(cls.requires_anywhere):
+			return "%s için önce bir %s kurulmalı." % [cls.short_name, content.get_module(cls.requires_anywhere).display_name]
+		return "%s henüz açılmadı." % cls.short_name
+	return ""
+
+
+## Parcanin kilidi: "" = acik; degilse eksik olan.
+func _part_lock(p: ContentDb.ShipPart) -> String:
+	if p.requires_research != "" and research_level(p.requires_research) < 1:
+		return "%s araştırması gerekir" % content.get_science(p.requires_research).name
+	if p.requires_anywhere != "" and not has_built_anywhere(p.requires_anywhere):
+		return "önce bir %s kurulmalı" % content.get_module(p.requires_anywhere).display_name
+	return ""
+
+
+func ship_part_unlocked(part_id: String) -> bool:
+	var p := content.get_ship_part(part_id)
+	return p != null and _part_lock(p) == ""
+
+
+## Tasarimi adiyla saklar (ayni ad varsa yerine yazar). En cok 24 tasarim.
+func _do_save_design(name: String, raw: Variant) -> bool:
+	var design := ContentDb.canon_design(raw)
+	name = name.strip_edges()
+	if _world != null or name == "" or name.length() > 40 or content.design_error(design) != "":
+		return false
+	for e in ship_designs:
+		if String(e["name"]) == name:
+			e["design"] = design
+			return true
+	if ship_designs.size() >= 24:
+		return false
+	ship_designs.append({ "name": name, "design": design })
+	return true
+
+
+func _do_delete_design(name: String) -> bool:
+	for i in ship_designs.size():
+		if String(ship_designs[i]["name"]) == name:
+			ship_designs.remove_at(i)
+			return true
+	return false
 
 
 ## Kizaktaki gemiyi soker. Odenmis fatura TAM iade edilir (modul sokumu gibi).
@@ -1898,7 +1974,7 @@ func _ship_build(sh: Ship) -> void:
 ## gemisi); -2 = rota yok.
 func ship_dest(sh: Ship) -> int:
 	var sd := ship_def(sh)
-	if not sd.instruments.is_empty():
+	if sd.slots > 0:
 		# Arastirma gemisi: -1 = hedef aday, 0 = eve donus.
 		if sh.at < 0:
 			return 0 if sh.recall else -2
@@ -2094,8 +2170,10 @@ func _ship_load(sh: Ship, st: Sim, dest: int) -> void:
 	list.sort()
 	for rid in list:
 		var r := content.get_resource(String(rid))
-		var free := sd.cargo_capacity - content.order_payload(sh.cargo)
-		if r == null or free <= 0:
+		if r == null:
+			continue
+		var free := cargo_room(sh, r.cargo)
+		if free <= 0:
 			continue
 		var by_space := free * maxi(r.scale, 1) / maxi(r.payload, 1)
 		var want := by_space
@@ -2113,6 +2191,23 @@ func _ship_load(sh: Ship, st: Sim, dest: int) -> void:
 			sh.grade_ree = (have * sh.grade_ree + n * st.grade_ree) / (have + n)
 		st.store[rid] = st.amount_of(rid) - n
 		sh.cargo[rid] = int(sh.cargo.get(rid, 0)) + n
+
+
+## Bu kargo sinifina kalan yer (payload birimi): sinifin kendi tankinda bos
+## kalan + genel ambarda bos kalan. Sinif tankini asan yuk genel ambarda durur.
+func cargo_room(sh: Ship, cls: String) -> int:
+	var sd := ship_def(sh)
+	var used := {}
+	for rid in sh.cargo.keys():
+		var r := content.get_resource(String(rid))
+		if r == null:
+			continue
+		used[r.cargo] = int(used.get(r.cargo, 0)) + content.order_payload({ rid: sh.cargo[rid] })
+	var spill := 0
+	for c in used.keys():
+		spill += maxi(0, int(used[c]) - int(sd.cargo_caps.get(c, 0)))
+	var general := maxi(0, int(sd.cargo_caps.get("general", 0)) - spill)
+	return maxi(0, int(sd.cargo_caps.get(cls, 0)) - int(used.get(cls, 0))) + general
 
 
 func _ship_refuel(sh: Ship, st: Sim) -> void:
@@ -3230,8 +3325,12 @@ func has_built_anywhere(def_id: String) -> bool:
 
 
 ## Geminin tasarimi: modeli + aletleri + ek parcalari (turetilmis).
+## Geminin tanimi: tasarimindan turetilir. Tasarimsiz gemi (test ve araclarin
+## elle kurdugu) turunun hazir tasarimini kullanir.
 func ship_def(sh: Ship) -> ContentDb.ShipDef:
-	return content.ship_variant(sh.def_id, sh.instruments, sh.parts)
+	if sh.design.is_empty():
+		return content.get_ship(sh.def_id)
+	return content.design_def(sh.design)
 
 
 func get_ship(ship_id: int) -> Ship:
@@ -3437,7 +3536,7 @@ func to_dict() -> Dictionary:
 			"fuel": sh.fuel,
 			"berth": sh.berth,
 			"instruments": sh.instruments.duplicate(),
-			"parts": sh.parts.duplicate(),
+			"design": sh.design.duplicate(true),
 			"recall": sh.recall,
 		})
 	return {
@@ -3501,6 +3600,7 @@ func to_dict() -> Dictionary:
 		"_next_station_id": _next_station_id,
 		"ships": shs,
 		"_next_ship_id": _next_ship_id,
+		"ship_designs": ship_designs.duplicate(true),
 		"grade_water": grade_water,
 		"grade_carbon": grade_carbon,
 		"grade_metal": grade_metal,
@@ -3663,6 +3763,9 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.work_crew = int(d.get("work_crew", 0))
 	s._next_station_id = int(d.get("_next_station_id", s._next_station_id))
 	s._next_ship_id = int(d.get("_next_ship_id", s._next_ship_id))
+	for e in d.get("ship_designs", []):
+		if e is Dictionary and String(e.get("name", "")) != "":
+			s.ship_designs.append({ "name": String(e["name"]), "design": ContentDb.canon_design(e.get("design", [])) })
 	for e in d.get("outposts", []):
 		var o := Sim.from_dict(content_db, e, s)
 		if o == null:
@@ -3672,6 +3775,13 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		var def_id := String(e.get("def_id", ""))
 		if content_db.get_ship(def_id) == null:
 			return null
+		# Izgara tasarimindan onceki kayitlarin gemileri silinir (docs/11 G8).
+		# Bos tasarim: elle kurulmus (test/arac) gemi, turunun hazir tasarimi.
+		if not e.has("design"):
+			continue
+		var raw_design := ContentDb.canon_design(e["design"])
+		if not raw_design.is_empty() and content_db.design_error(raw_design) != "":
+			continue
 		var sh := Ship.new()
 		sh.id = int(e.get("id", 0))
 		sh.def_id = def_id
@@ -3703,11 +3813,12 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			if content_db.get_instrument(String(iid)) != null:
 				sh.instruments.append(String(iid))
 		sh.recall = bool(e.get("recall", false))
-		var raw_parts: Variant = e.get("parts", {})
-		if raw_parts is Dictionary:
-			for pid in (raw_parts as Dictionary).keys():
-				if content_db.get_ship_part(String(pid)) != null and int(raw_parts[pid]) > 0:
-					sh.parts[String(pid)] = int(raw_parts[pid])
+		sh.design = raw_design
+		if not sh.design.is_empty():
+			# Tur ve aletler tasarimdan (icerik degistiyse de tutarli kalsin).
+			var sdv := content_db.design_def(sh.design)
+			sh.def_id = sdv.id
+			sh.instruments = sdv.instruments.duplicate()
 		s.ships.append(sh)
 	return s
 

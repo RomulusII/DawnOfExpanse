@@ -406,7 +406,7 @@
       "display_name": "İnşaat Kızağı",
       "short_name": "Kızak",
       "category": "industry",
-      "description": "Gemi inşasının bağlantı noktası. Üssün ucuna tek komşuyla takılır; önünde 11×20 hücrelik inşaat bölgesi ayrılır ve bölgeye üs modülü konamaz.",
+      "description": "Gemi inşasının bağlantı noktası. Üssün ucuna tek komşuyla takılır; önünde 9×9 hücrelik inşaat bölgesi ayrılır (18×18 gemi hücresi) ve bölgeye üs modülü konamaz.",
       "build_work": 6000,
       "work_tier": "karmasik",
       "maint_interval": 10080,
@@ -415,7 +415,7 @@
       "power_use": 20,
       "heat_out": 10,
       "drag_area": 2,
-      "build_zone": { "width": 11, "length": 20 },
+      "build_zone": { "width": 9, "length": 9 },
       "cost": { "struct": 14, "mech": 6, "elec": 2 }
     },
     {

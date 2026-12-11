@@ -159,28 +159,68 @@ func _test_pgm(db: ContentDb) -> void:
 	_test_ship_parts(db)
 
 
-## Gemi tasarimi: ek parcalar faturaya, kutleye, isa, yakit ve kargoya eklenir;
-## motorlar dolu kutleyi kaldiramazsa tasari reddedilir.
+## Gemi tasarimi (docs/11 §2): degerler parcalardan; kurallar (kokpit, motor,
+## yakit, halka, tek parca, motor agzi, itki) reddeder; tur parcalardan cikar.
 func _test_ship_parts(db: ContentDb) -> void:
-	var base := db.get_ship("tanker")
-	check(db.ship_variant("tanker", [], {}).thrust_ok(), "parcasiz model motor sinirini asiyor")
 	for sid in db.ship_order:
 		var sd := db.get_ship(sid)
-		check(db.ship_variant(sid, sd.instruments, {}).thrust_ok(), "%s tum aletleriyle kalkamiyor" % sid)
-	var tank := db.get_ship_part("fuel_tank")
-	var bay := db.get_ship_part("cargo_bay")
-	var v := db.ship_variant("tanker", [], { "fuel_tank": 2, "cargo_bay": 1 })
-	eq(v.fuel_capacity, base.fuel_capacity + 2 * tank.fuel_capacity, "tank yakit kapasitesine eklenmedi")
-	eq(v.cargo_capacity, base.cargo_capacity + bay.cargo_capacity, "kargo bolmesi eklenmedi")
-	eq(v.mass, base.mass + 2 * tank.mass + bay.mass, "parca kutlesi eklenmedi")
-	eq(v.build_work, base.build_work + 2 * tank.build_work + bay.build_work, "parca isi eklenmedi")
-	eq(int(v.cost["struct"]), int(base.cost["struct"]) + 2 * int(tank.cost["struct"]) + int(bay.cost["struct"]),
-		"parca bedeli faturaya eklenmedi")
-	gte(v.fuel_for(5000), base.fuel_for(5000) * v.mass / base.mass, "agir tasarim daha cok yakmiyor")
-	check(not v.thrust_ok(), "iki tank + kargo bolmesi motorsuz kalkiyor (sinir anlamsiz)")
-	check(db.ship_variant("tanker", [], { "fuel_tank": 2, "cargo_bay": 1, "engine": 1 }).thrust_ok(),
-		"ek motor siniri acmadi")
-
+		eq(db.design_error(sd.design), "", "%s hazir tasarimi gecersiz" % sid)
+		eq(db.design_class(sd.design), sid, "%s hazir tasarimi baska tur" % sid)
+		check(sd.thrust_ok(), "%s dolu kalkamiyor" % sid)
+	var base: Array = db.get_ship("tanker").design
+	var tk := db.design_def(base)
+	# Degerler parcalarin toplami.
+	var mass := 0
+	var work := 0
+	var fuel := 0
+	for e in base:
+		var p := db.get_ship_part(String(e["p"]))
+		mass += p.mass
+		work += p.build_work
+		fuel += p.fuel_capacity
+	eq(tk.mass, mass, "kutle parcalarin toplami degil")
+	eq(tk.build_work, work, "is parcalarin toplami degil")
+	eq(tk.fuel_capacity, fuel, "yakit parcalarin toplami degil")
+	eq(int(tk.cargo_caps.get("liquid", 0)), 4000, "sivi tanki kapasitesi")
+	eq(int(tk.cargo_caps.get("solid", 0)), 4000, "kati ambar kapasitesi")
+	# Bir yakit tanki daha: kutle ve yakit artar, yakit tuketimi kutleyle buyur.
+	var more := base.duplicate(true)
+	more.append({ "p": "fuel_tank", "x": 9, "y": 11 })
+	var v := db.design_def(more)
+	eq(v.fuel_capacity, tk.fuel_capacity + db.get_ship_part("fuel_tank").fuel_capacity, "tank yakit eklemedi")
+	gte(v.fuel_for(5000), tk.fuel_for(5000) + 1, "agir tasarim daha cok yakmiyor")
+	eq(db.design_error(more), "", "gecerli ek tank reddedildi")
+	# Kurallar.
+	var without := func(pid: String) -> Array:
+		return base.filter(func(e: Dictionary) -> bool: return e["p"] != pid)
+	check(db.design_error(without.call("cockpit")) != "", "kokpitsiz tasari gecti")
+	check(db.design_error(without.call("dock_ring")) != "", "halkasiz tasari gecti")
+	check(db.design_error(without.call("engine")) != "", "motorsuz tasari gecti")
+	var over := base.duplicate(true)
+	over.append({ "p": "hold", "x": 7, "y": 13 })
+	check(db.design_error(over) != "", "ust uste binen parca gecti")
+	var loose := base.duplicate(true)
+	loose.append({ "p": "hold", "x": 0, "y": 0 })
+	check(db.design_error(loose) != "", "kopuk parca gecti")
+	var nozzle := base.duplicate(true)
+	nozzle.append({ "p": "spine", "x": 7, "y": 14 })
+	check(db.design_error(nozzle) != "", "agzi kapali motor gecti")
+	var outside := base.duplicate(true)
+	outside.append({ "p": "tank_gas", "x": 17, "y": 0 })
+	check(db.design_error(outside) != "", "izgara disina tasan parca gecti")
+	var heavy := base.duplicate(true)
+	heavy.append({ "p": "tank_cryo", "x": 9, "y": 7 })
+	check(db.design_error(heavy).begins_with("Motor az"), "motoru yetmeyen tasari gecti")
+	heavy.append({ "p": "engine", "x": 9, "y": 13 })
+	for y in range(9, 13):
+		heavy.append({ "p": "spine", "x": 9, "y": y })
+	eq(db.design_error(heavy), "", "ek motorlu agir tasari reddedildi")
+	# Tur parcalardan cikar.
+	var crewed := base.duplicate(true)
+	crewed.append({ "p": "cabin", "x": 9, "y": 7 })
+	eq(db.design_class(crewed), "work_ship", "kabinli gemi is gemisi degil")
+	eq(db.design_def(crewed).crew, 3, "kabin murettebat eklemedi")
+	# Kargo siniflari: su sivi tankina, sonra genel ambara.
 	var sim := Sim.new(db)
 	sim.credits = 10000000
 	sim.ever_built["mining_core"] = true
@@ -194,17 +234,45 @@ func _test_ship_parts(db: ContentDb) -> void:
 		return
 	slip.state = Sim.ModuleState.IDLE
 	sim.module_at(1, 0).state = Sim.ModuleState.IDLE    # fatura yalniz gemininki kalsin
-	var act := func(parts: Dictionary) -> bool:
-		return sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker", "parts": parts })
-	check(not act.call({ "yok": 1 }), "tanimsiz parca kabul edildi")
-	check(not act.call({ "fuel_tank": tank.max_count + 1 }), "ust sinir asildi")
-	check(not act.call({ "fuel_tank": 2, "cargo_bay": 1 }), "motoru yetmeyen tasari kabul edildi")
-	check(act.call({ "fuel_tank": 2, "cargo_bay": 1, "engine": 1 }), "gecerli tasari reddedildi")
+	var act := func(design: Variant) -> bool:
+		return sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "design": design })
+	check(not act.call([{ "p": "yok", "x": 0, "y": 0 }]), "tanimsiz parca kabul edildi")
+	check(not act.call(over), "kurala uymayan tasari kabul edildi")
+	check(not act.call("bozuk"), "bicimsiz tasari kabul edildi")
+	var mixed := base.duplicate(true)
+	mixed.append({ "p": "hold", "x": 9, "y": 7 })
+	check(act.call(mixed), "gecerli tasari reddedildi")
 	var sh: Sim.Ship = sim.ships[sim.ships.size() - 1]
+	eq(sh.def_id, "tanker", "tur tasarimdan cikmadi")
 	eq(sim.pending_bill(), sim.ship_def(sh).cost, "kizak faturasi tasarimin bedeli degil")
-	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	eq(sim.cargo_room(sh, "liquid"), 4000 + 200, "sivi yeri tank + genel ambar degil")
+	sh.cargo["water"] = 4100 * 1000
+	eq(sim.cargo_room(sh, "liquid"), 100, "tanki asan su genel ambara gecmedi")
+	eq(sim.cargo_room(sh, "gas"), 100, "gaz yalniz genel ambarda durmali")
+	eq(sim.cargo_room(sh, "solid"), 4000 + 100, "kati yeri")
+	sh.cargo.clear()
+	# Kayit: tasarim doner; tasarimsiz (eski) gemi silinir.
+	var dict: Dictionary = JSON.parse_string(JSON.stringify(sim.to_dict()))
+	var loaded := Sim.from_dict(db, dict)
 	var back: Sim.Ship = loaded.ships[loaded.ships.size() - 1]
-	eq(back.parts, sh.parts, "parcalar kayittan donmedi")
+	eq(back.design, sh.design, "tasarim kayittan donmedi")
+	(dict["ships"][0] as Dictionary).erase("design")
+	eq(Sim.from_dict(db, dict).ships.size(), 0, "tasarimsiz eski gemi silinmedi")
+	# Tasarim kaydi.
+	check(sim.apply_action({ "type": "save_design", "name": "Tanker+", "design": mixed }), "tasarim kaydedilemedi")
+	check(not sim.apply_action({ "type": "save_design", "name": "Bozuk", "design": over }), "gecersiz tasarim kaydedildi")
+	check(sim.apply_action({ "type": "save_design", "name": "Tanker+", "design": base }), "ayni ad guncellenmedi")
+	eq(sim.ship_designs.size(), 1, "ayni adla ikinci kayit")
+	eq(Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict()))).ship_designs.size(), 1,
+		"tasarimlar kayittan donmedi")
+	check(sim.apply_action({ "type": "delete_design", "name": "Tanker+" }), "tasarim silinemedi")
+	eq(sim.ship_designs.size(), 0, "tasarim silinmedi")
+	# Kilitli parca: metan motoru arastirmasiz.
+	var meth := base.duplicate(true)
+	for e in meth:
+		if e["p"] == "engine":
+			e["p"] = "engine_methane"
+	check(sim.design_blocker(meth) != "", "kilitli metan motoru kabul edildi")
 	stage_done("gemi_tasarimi")
 
 

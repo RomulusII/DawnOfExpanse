@@ -158,7 +158,7 @@ Gemiler üsse bağlı olarak, inşaat kızağında (`slipway`, ağır sınıf) y
 5. **Birden çok kızak** kurulabilir; bölgeleri **çakışamaz**.
 6. Kızak sökülünce bölgesi boşalır. *(İleride: üzerinde gemi varken sökülemez.)*
 
-Gemi ızgarası üs ızgarasının yarısıdır: bölge 22×40 gemi hücresidir (docs/07 §5.4).
+Gemi ızgarası üs ızgarasının yarısıdır: bölge 18×18 gemi hücresidir (docs/11 G1–G2).
 
 Hatalar: `IN_BUILD_ZONE`, `SLIPWAY_EDGE`, `ZONE_BLOCKED`, `ZONE_OVERLAP`
 (`core/sim.gd` → `place_error`). Bölge sorguları: `build_zones()`,

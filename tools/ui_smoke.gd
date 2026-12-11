@@ -179,44 +179,63 @@ func _check_nea() -> void:
 	_check(slip != null and slip.is_built(), "kizak kurulmadi")
 	if slip == null:
 		return
-	# Spektroskopi I yokken cekirdek gemisi kapali ve nedeni dugmede yazar.
+	# Bos kizakta tek dugme: gemi tasarimcisi (docs/11 §2.4).
 	main._open_inspector(slip.id)
-	var locked := _button_with(main._inspect_actions, "Çekirdek Gemisi")
-	_check(locked != null and locked.disabled and locked.text.contains("Spektroskopi I gerekir"),
-		"spektroskopisiz cekirdek gemisi kilidi gorunmuyor: %s" % ("" if locked == null else locked.text))
+	var open_b := _button_with(main._inspect_actions, "Gemi tasarla")
+	_check(open_b != null, "bos kizakta gemi tasarla dugmesi yok")
+	if open_b != null:
+		open_b.pressed.emit()
+	_check(main._sd_slip == slip.id and main._sd_bar.visible and not main._view_bar.visible,
+		"gemi tasarimcisi acilmadi")
+	_check(main._sd_status.text.begins_with("Boş kızak"), "bos tasarim mesaji yok")
+	# Spektroskopi I yokken cekirdek bolmesi kilitli: konamaz.
+	main._sd_set_tool("core_bay")
+	main._sd_tap(7, 8)
+	_check(main._sd_design.is_empty(), "kilitli cekirdek bolmesi kondu")
 	sim.research["kes_spec_water"] = 1
-	main._open_inspector(slip.id)
-	var names: Array[String] = []
-	for b in main._inspect_actions.get_children():
-		names.append((b as Button).text)
-	_check(names.has("Çekirdek Gemisi ▸") and names.has("Tanker"), "bos kizakta gemi dugmeleri yok: %s" % str(names))
-	_check(names.has("Araştırma Gemisi ▸"), "bos kizakta arastirma gemisi yok: %s" % str(names))
-	# Gemi tasarimi: aletler ve ek parcalar pencerede secilir.
-	main._open_shipyard(slip.id, "research_ship")
-	_check(main._shipyard.visible, "gemi tasarimi acilmadi")
-	_check(_button_with(main._shipyard_rows, "Alet: İniş aracı") != null, "tasarimda alet secimi yok")
-	main._close_shipyard()
-	main._open_shipyard(slip.id, "core_ship")
-	for _i in 3:
-		main._ship_part_add("fuel_tank", 1)
-	_check(main._shipyard_build.disabled and _grid_has(main._shipyard_stats, "YETMİYOR"),
-		"motorsuz agir tasarim onaylanabiliyor")
-	main._ship_part_add("engine", 1)
-	_check(not main._shipyard_build.disabled, "ek motorla tasarim hala onaylanmiyor")
-	var fuel_cap: int = main._shipyard_variant().fuel_capacity
-	_check(fuel_cap == main.content.get_ship("core_ship").fuel_capacity + 3 * main.content.get_ship_part("fuel_tank").fuel_capacity,
-		"ek tanklar yakit kapasitesine eklenmedi")
-	main._shipyard_build.pressed.emit()
-	_check(not main._shipyard.visible, "insa et tasarimi kapatmadi")
+	# Hazir cekirdek gemisi; bir yakit tanki daha (motor yine yeter).
+	main._sd_load(main.content.get_ship("core_ship").design, "")
+	_check(main._sd_status.text.contains("kurulabilir"), "hazir cekirdek gemisi kurulamaz gorunuyor: " + main._sd_status.text)
+	main._sd_set_tool("fuel_tank")
+	main._sd_tap(9, 11)
+	_check(main._sd_design.size() == main.content.get_ship("core_ship").design.size() + 1, "parca konmadi")
+	# Dolu hucreye dokunmak parcayi kaldirir; geri koy.
+	main._sd_tap(9, 11)
+	_check(main._sd_design.size() == main.content.get_ship("core_ship").design.size(), "parca kaldirilmadi")
+	main._sd_tap(9, 11)
+	# Motor agzini kapatmak kurali bozar ve insa dugmesini kapatir.
+	main._sd_set_tool("spine")
+	main._sd_tap(7, 14)
+	_check(main._sd_build.disabled and main._sd_status.text.contains("ağzının önü dolu"),
+		"agzi kapali motor kabul edildi: " + main._sd_status.text)
+	main._sd_tap(7, 14)
+	_check(not main._sd_build.disabled, "kural duzelince insa acilmadi")
+	# Kaydet: adlandirilir ve kutuphanede gorunur.
+	main._sd_save()
+	_check(sim.ship_designs.size() == 1 and String(sim.ship_designs[0]["name"]) == "Çekirdek Gemisi 1",
+		"tasarim kaydedilmedi: %s" % str(sim.ship_designs))
+	main._open_ship_library()
+	_check(main._sd_lib.visible and _button_with(main._sd_lib_rows, "Çekirdek Gemisi 1") != null,
+		"kaydedilen tasarim listede yok")
+	main._sd_lib.visible = false
+	var fuel_cap: int = main.content.design_def(main._sd_design).fuel_capacity
+	_check(fuel_cap == main.content.get_ship("core_ship").fuel_capacity + main.content.get_ship_part("fuel_tank").fuel_capacity,
+		"ek tank yakit kapasitesine eklenmedi")
+	main._sync_view(true)
+	_check(main.view._ships_root.get_child_count() == main._sd_design.size(), "taslak 3D'de cizilmedi")
+	main._sd_build.pressed.emit()
+	_check(main._sd_slip == 0 and main._view_bar.visible, "insa et tasarimciyi kapatmadi")
 	var sh: Sim.Ship = null
 	for s in sim.ships:
 		if s.def_id == "core_ship":
 			sh = s
 	_check(sh != null, "cekirdek gemisi listede yok")
-	_check(sh != null and sh.parts == { "fuel_tank": 3, "engine": 1 }, "gemi tasarimin parcalariyla kurulmadi")
+	_check(sh != null and sh.design.size() == main.content.get_ship("core_ship").design.size() + 1,
+		"gemi tasarimin parcalariyla kurulmadi")
 	if sh == null:
 		return
 	_fill_until(func() -> bool: return sh.state == Sim.ShipState.READY)
+	main._open_inspector(slip.id)    # tasarimci denetciyi kapatmisti
 	main._refresh()
 	_check(sh.state == Sim.ShipState.READY, "cekirdek gemisi bitmedi")
 	_check(main._inspect_label.text.contains("hazır"), "denetci hazir gemiyi soylemiyor")

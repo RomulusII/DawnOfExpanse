@@ -12,6 +12,7 @@ class ResourceDef extends RefCounted:
 	var scale: int = 1        ## Kac ic birim = 1 gosterim birimi
 	## Bir birimin kapladigi kargo hacmi (roket tasima kapasitesi icin).
 	var payload: int = 0
+	var cargo: String = "solid"  ## gemi kargo sinifi (docs/11 §2.1)
 
 ## Bir modulun icindeki donusum sureci (varsa).
 class ProcessDef extends RefCounted:
@@ -200,42 +201,40 @@ class SupplierDef extends RefCounted:
 			return invest_credits
 		return invest_credits + (at_tick - opens_tick) / late_step_ticks * late_step_credits
 
-## Gemi modeli (data/ships.json, docs/10 §2.4). Serbest tasarimci yok; sabit modeller.
+## Gemi (data/ships.json, docs/11 §2). Turun tanimi (adi, kilidi, hazir
+## tasarimi) ya da bir tasarimdan turetilmis tanim (design_def): degerler
+## hep parcalardan gelir.
 class ShipDef extends RefCounted:
-	var id: String
+	var id: String                   ## tur: core_ship, tanker, research_ship...
 	var display_name: String
 	var short_name: String
 	var description: String = ""
-	var build_work: int = 0          ## kizaktaki insaat isi (gemiler karmasik istir)
-	var mass: int = 0
+	var build_work: int = 0          ## kizaktaki insaat isi
+	var mass: int = 0                ## kuru kutle (aletler dahil)
 	var drag_area: int = 0
 	var cost: Dictionary = {}
 	## Murettebat (is gemisi, docs/12 W9): gemi bir istasyondayken insanlari
 	## o istasyonun is havuzuna katilir.
 	var crew: int = 0
-	var fuel: String = ""            ## yaktigi kaynak
+	var fuel: String = ""            ## yaktigi kaynak (motorlardan)
 	var fuel_capacity: int = 0       ## mili-kg
 	var fuel_per_kms: int = 0        ## 1 km/s icin mili-kg
-	var cargo_capacity: int = 0      ## payload birimi
+	var cargo_capacity: int = 0      ## payload birimi, siniflarin toplami
+	var cargo_caps: Dictionary = {}  ## sinif (general dahil) -> payload birimi
 	var founds: String = ""          ## varinca kurdugu istasyonun kok modulu
 	var requires_anywhere: String = ""
 	var requires_license: String = ""
 	var requires_research: String = ""
-	## Insada secilebilen aletler (arastirma gemisi, docs/14 §2.3).
+	## Alet yuvalarindaki aletler (sirali, tekrarsiz) ve yuva sayisi.
 	var instruments: Array[String] = []
-	## Turetilmis tasarim (ship_variant): modelin kendi kuru kutlesi, motorlarin
-	## tasiyabildigi en buyuk dolu kutle ve eklenen parcalar.
-	var base_mass: int = 0
-	var thrust_mass: int = 0
-	var parts: Dictionary = {}
+	var slots: int = 0
+	var thrust_mass: int = 0         ## motorlarin kaldirdigi dolu kutle
+	var design: Array = []           ## kanonik tasarim (hazir ya da oyuncunun)
+	var cells: int = 0
 
-	## Verilen delta-v (m/s) icin gereken yakit. Agir tasarim (aletler, ek
-	## parcalar) kutlesi oraninda daha cok yakar.
+	## Verilen delta-v (m/s) icin gereken yakit.
 	func fuel_for(dv: int) -> int:
-		var f := Fixed.div_ceil(fuel_per_kms * dv, 1000)
-		if base_mass > 0 and base_mass != mass:
-			f = f * mass / base_mass
-		return f
+		return Fixed.div_ceil(fuel_per_kms * dv, 1000)
 
 	## Yakit ve kargo dolu kutle (kargo payload birimi ~1 kg sayilir).
 	func full_mass() -> int:
@@ -246,18 +245,29 @@ class ShipDef extends RefCounted:
 		return full_mass() <= thrust_mass
 
 
-## Gemi tasariminda eklenebilen parca (docs/12 gemi tasarimi).
+## Gemi parcasi (docs/11 §2.2). Izgarada w x h gemi hucresi kaplar.
 class ShipPart extends RefCounted:
 	var id: String
 	var name: String
+	var short: String
 	var description: String = ""
+	var w: int = 1
+	var h: int = 1
 	var mass: int = 0
 	var cost: Dictionary = {}
 	var build_work: int = 0
 	var fuel_capacity: int = 0
-	var cargo_capacity: int = 0
+	var cargo: Dictionary = {}       ## sinif -> payload birimi
 	var thrust_mass: int = 0
-	var max_count: int = 8
+	var fuel: String = ""            ## motorun yaktigi
+	var fuel_rate: int = 0           ## 1 km/s icin tonaj basina mili-kg
+	var crew: int = 0
+	var slot: bool = false
+	var dock: bool = false
+	var root: bool = false
+	var founds: String = ""
+	var requires_research: String = ""
+	var requires_anywhere: String = ""
 
 ## Asteroit aday araliklari (scenario.json "nea").
 class NeaConfig extends RefCounted:
@@ -489,7 +499,8 @@ var ships: Dictionary = {}           ## id -> ShipDef
 var ship_order: Array[String] = []
 var ship_parts: Dictionary = {}      ## id -> ShipPart
 var ship_part_order: Array[String] = []
-var _variants: Dictionary = {}       ## turetilmis veri: tasarim anahtari -> ShipDef
+var _designs: Dictionary = {}        ## turetilmis veri: tasarim anahtari -> ShipDef
+const SHIP_GRID := 18                ## gemi izgarasi (gemi hucresi), docs/11 G1
 var nea: NeaConfig = NeaConfig.new()
 var _nea_targets: Array = []
 var licenses: Dictionary = {}        ## id -> LicenseDef
@@ -511,58 +522,199 @@ func get_ship_part(id: String) -> ShipPart:
 	return ship_parts.get(id, null)
 
 
-## Modelin motorlarinin kaldirabildigi dolu kutle: tum aletleriyle dolu
-## model + %10 pay. Ek parca bu payi yer; asinca ek motor gerekir.
-func base_thrust_mass(sd: ShipDef) -> int:
-	var m := sd.mass + sd.fuel_capacity + sd.cargo_capacity * 1000
-	for iid in sd.instruments:
-		var i := get_instrument(iid)
-		if i != null:
-			m += i.mass
-	return m * 11 / 10
+## Ham tasarimi (eylem ya da kayittan) kanonik bicime cevirir: [{p,x,y,i?}],
+## y sonra x sirasinda. Bicim bozuksa bos dizi.
+static func canon_design(raw: Variant) -> Array:
+	var out: Array = []
+	if not raw is Array:
+		return out
+	for e in raw:
+		if not e is Dictionary:
+			return []
+		var d := e as Dictionary
+		var c := { "p": String(d.get("p", "")), "x": int(d.get("x", -1)), "y": int(d.get("y", -1)) }
+		if String(d.get("i", "")) != "":
+			c["i"] = String(d["i"])
+		out.append(c)
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["y"]) < int(b["y"]) or (int(a["y"]) == int(b["y"]) and int(a["x"]) < int(b["x"])))
+	return out
 
 
-## Modelin bu aletler ve ek parcalarla tasarimi (turetilmis, onbellekte).
-## Bedel, kutle, is, yakit ve kargo kapasitesi, itki siniri buradan okunur.
-func ship_variant(def_id: String, inst: Array, parts: Dictionary) -> ShipDef:
-	var key := "%s|%s|%s" % [def_id, ",".join(inst), _parts_key(parts)]
-	if _variants.has(key):
-		return _variants[key]
-	var sd := get_ship(def_id)
-	if sd == null:
-		return null
-	var v := ShipDef.new()
-	for prop in ["id", "display_name", "short_name", "description", "build_work", "mass", "drag_area",
-			"crew", "fuel", "fuel_capacity", "fuel_per_kms", "cargo_capacity",
-			"founds", "requires_anywhere", "requires_license", "requires_research", "instruments"]:
-		v.set(prop, sd.get(prop))
-	v.cost = ship_cost_with(sd, inst)
-	v.mass = ship_mass_with(sd, inst)
-	v.base_mass = sd.mass
-	v.thrust_mass = base_thrust_mass(sd)
-	for pid in ship_part_order:
-		var n := int(parts.get(pid, 0))
-		if n <= 0:
-			continue
-		var p: ShipPart = ship_parts[pid]
-		v.parts[pid] = n
-		v.mass += p.mass * n
-		v.build_work += p.build_work * n
-		v.fuel_capacity += p.fuel_capacity * n
-		v.cargo_capacity += p.cargo_capacity * n
-		v.thrust_mass += p.thrust_mass * n
-		for rid in p.cost.keys():
-			v.cost[rid] = int(v.cost.get(rid, 0)) + int(p.cost[rid]) * n
-	_variants[key] = v
-	return v
-
-
-func _parts_key(parts: Dictionary) -> String:
+static func design_key(design: Array) -> String:
 	var bits: Array[String] = []
-	for pid in ship_part_order:
-		if int(parts.get(pid, 0)) > 0:
-			bits.append("%s%d" % [pid, int(parts[pid])])
-	return ",".join(bits)
+	for e in design:
+		bits.append("%s@%d,%d%s" % [e["p"], int(e["x"]), int(e["y"]), (":" + String(e["i"])) if e.has("i") else ""])
+	return ";".join(bits)
+
+
+## Tasarimin hucre haritasi: "x:y" -> tasarimdaki sira. Cakisma ya da izgara
+## disi varsa bos sozluk.
+func design_cells(design: Array) -> Dictionary:
+	var cells := {}
+	for k in design.size():
+		var e: Dictionary = design[k]
+		var p := get_ship_part(String(e["p"]))
+		if p == null:
+			return {}
+		for dx in p.w:
+			for dy in p.h:
+				var x := int(e["x"]) + dx
+				var y := int(e["y"]) + dy
+				if x < 0 or y < 0 or x >= SHIP_GRID or y >= SHIP_GRID:
+					return {}
+				var key := "%d:%d" % [x, y]
+				if cells.has(key):
+					return {}
+				cells[key] = k
+	return cells
+
+
+## Tasarim kurallari (docs/11 §2.2). "" = gecerli; degilse oyuncuya yazilan neden.
+## Kilitler (arastirma, kurulu modul) dunyaya baglidir: Sim.design_blocker.
+func design_error(design: Array) -> String:
+	if design.is_empty():
+		return "Izgara boş: bir kokpitle başla."
+	var cells := design_cells(design)
+	if cells.is_empty():
+		for e in design:
+			if get_ship_part(String(e["p"])) == null:
+				return "Bilinmeyen parça."
+		return "Parçalar üst üste biniyor ya da ızgaranın dışında."
+	var roots := 0
+	var engines := 0
+	var tanks := 0
+	var rings := 0
+	var fuels := {}
+	for e in design:
+		var p := get_ship_part(String(e["p"]))
+		if p.root:
+			roots += 1
+		if p.dock:
+			rings += 1
+		if p.fuel_capacity > 0:
+			tanks += 1
+		if p.thrust_mass > 0:
+			engines += 1
+			fuels[p.fuel] = true
+			# Motor agzi guneye bakar: alttaki hucre bos olmali.
+			for dx in p.w:
+				if cells.has("%d:%d" % [int(e["x"]) + dx, int(e["y"]) + p.h]):
+					return "%s ağzının önü dolu: motorun altındaki hücre boş kalmalı." % p.name
+		if p.slot and e.has("i") and get_instrument(String(e["i"])) == null:
+			return "Bilinmeyen alet."
+		if not p.slot and e.has("i"):
+			return "Alet yalnız alet yuvasına takılır."
+	if roots != 1:
+		return "Kokpit yok." if roots == 0 else "Bir gemide tek kokpit olur."
+	if engines == 0:
+		return "Motor yok."
+	if fuels.size() > 1:
+		return "Motorlar aynı yakıtı yakmalı."
+	if tanks == 0:
+		return "Yakıt tankı yok."
+	if rings == 0:
+		return "Kenetlenme halkası yok."
+	# Tek parca: kokpitten kenar komsulugu ile butun hucrelere ulasilmali.
+	var start := ""
+	for key in cells.keys():
+		if get_ship_part(String(design[cells[key]]["p"])).root:
+			start = key
+			break
+	var seen := { start: true }
+	var todo: Array = [start]
+	while not todo.is_empty():
+		var key: String = todo.pop_back()
+		var x := int(key.get_slice(":", 0))
+		var y := int(key.get_slice(":", 1))
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nk := "%d:%d" % [x + d.x, y + d.y]
+			if cells.has(nk) and not seen.has(nk):
+				seen[nk] = true
+				todo.append(nk)
+	if seen.size() != cells.size():
+		return "Bütün parçalar kokpite bağlı tek parça olmalı."
+	var sd := design_def(design)
+	if not sd.thrust_ok():
+		return "Motor az: dolu gemi %.1f t, motorlar %.1f t kaldırır." % [sd.full_mass() / 1e6, sd.thrust_mass / 1e6]
+	return ""
+
+
+## Tasarimin turu (docs/11 G6).
+func design_class(design: Array) -> String:
+	var founds := false
+	var slot := false
+	var crew := false
+	var fuel := ""
+	for e in design:
+		var p := get_ship_part(String(e["p"]))
+		if p == null:
+			continue
+		founds = founds or p.founds != ""
+		slot = slot or p.slot
+		crew = crew or p.crew > 0
+		if p.fuel != "":
+			fuel = p.fuel
+	if founds:
+		return "core_ship"
+	if slot:
+		return "research_ship"
+	if crew:
+		return "work_ship"
+	return "methane_tanker" if fuel == "methalox" else "tanker"
+
+
+## Tasarimin turetilmis tanimi (onbellekte): butun degerler parcalardan.
+## Kurallara uyup uymadigini design_error soyler; bu her tasarim icin bir tanim verir.
+func design_def(raw: Array) -> ShipDef:
+	var design := canon_design(raw)
+	var key := design_key(design)
+	if _designs.has(key):
+		return _designs[key]
+	var v := ShipDef.new()
+	var cls := get_ship(design_class(design))
+	if cls != null:
+		for prop in ["id", "display_name", "short_name", "description", "requires_anywhere",
+				"requires_license", "requires_research"]:
+			v.set(prop, cls.get(prop))
+	var rate := 0
+	for e in design:
+		var p := get_ship_part(String(e["p"]))
+		if p == null:
+			continue
+		v.cells += p.w * p.h
+		v.mass += p.mass
+		v.build_work += p.build_work
+		v.fuel_capacity += p.fuel_capacity
+		v.thrust_mass += p.thrust_mass
+		v.crew += p.crew
+		for c in p.cargo.keys():
+			v.cargo_caps[c] = int(v.cargo_caps.get(c, 0)) + int(p.cargo[c])
+			v.cargo_capacity += int(p.cargo[c])
+		for rid in p.cost.keys():
+			v.cost[rid] = int(v.cost.get(rid, 0)) + int(p.cost[rid])
+		if p.fuel != "":
+			v.fuel = p.fuel
+			rate = maxi(rate, p.fuel_rate)
+		if p.founds != "":
+			v.founds = p.founds
+		if p.slot:
+			v.slots += 1
+			var inst := get_instrument(String(e.get("i", "")))
+			if inst != null:
+				v.mass += inst.mass
+				for rid in inst.cost.keys():
+					v.cost[rid] = int(v.cost.get(rid, 0)) + int(inst.cost[rid])
+				if not v.instruments.has(inst.id):
+					v.instruments.append(inst.id)
+		if p.requires_research != "" and v.requires_research == "":
+			v.requires_research = p.requires_research
+	v.instruments.sort()
+	v.fuel_per_kms = v.mass / 1000 * rate / 1000
+	v.drag_area = 2 + v.cells / 8
+	v.design = design
+	_designs[key] = v
+	return v
 
 
 func get_license(id: String) -> LicenseDef:
@@ -618,28 +770,6 @@ func stage_cost(n: ScienceNode, level: int) -> int:
 				c = c * science.repeat_growth / 1000
 			return c
 	return base
-
-
-## Gemi modelinin aletler dahil insa faturasi.
-func ship_cost_with(sd: ShipDef, inst: Array) -> Dictionary:
-	var out := sd.cost.duplicate()
-	for iid in inst:
-		var i := get_instrument(String(iid))
-		if i == null:
-			continue
-		for rid in i.cost.keys():
-			out[rid] = int(out.get(rid, 0)) + int(i.cost[rid])
-	return out
-
-
-## Bu gemi modelinin alet kutlesi dahil kutlesi.
-func ship_mass_with(sd: ShipDef, inst: Array) -> int:
-	var m := sd.mass
-	for iid in inst:
-		var i := get_instrument(String(iid))
-		if i != null:
-			m += i.mass
-	return m
 
 
 ## Asteroit istasyonunun kok modulu.
@@ -1011,9 +1141,26 @@ func _validate_science() -> Array[String]:
 		var sh: ShipDef = ships[sid]
 		if sh.requires_research != "" and not science_nodes.has(sh.requires_research):
 			errors.append("gemi %s: tanimsiz bilim dugumu '%s'" % [sid, sh.requires_research])
-		for iid in sh.instruments:
-			if get_instrument(iid) == null:
-				errors.append("gemi %s: tanimsiz alet '%s'" % [sid, iid])
+		var why := design_error(sh.design)
+		if why != "":
+			errors.append("gemi %s: hazir tasarim gecersiz: %s" % [sid, why])
+		elif design_class(sh.design) != sid:
+			errors.append("gemi %s: hazir tasarim %s turu veriyor" % [sid, design_class(sh.design)])
+	for pid in ship_part_order:
+		var sp: ShipPart = ship_parts[pid]
+		if sp.requires_research != "" and not science_nodes.has(sp.requires_research):
+			errors.append("parca %s: tanimsiz bilim dugumu '%s'" % [pid, sp.requires_research])
+		if sp.requires_anywhere != "" and not modules.has(sp.requires_anywhere):
+			errors.append("parca %s: tanimsiz modul '%s'" % [pid, sp.requires_anywhere])
+		if sp.founds != "" and not modules.has(sp.founds):
+			errors.append("parca %s: tanimsiz kok modul '%s'" % [pid, sp.founds])
+		if sp.fuel != "" and not resources.has(sp.fuel):
+			errors.append("parca %s: tanimsiz yakit '%s'" % [pid, sp.fuel])
+		if sp.w < 1 or sp.h < 1 or sp.w > SHIP_GRID or sp.h > SHIP_GRID:
+			errors.append("parca %s: boyut gecersiz" % pid)
+		for c in sp.cargo.keys():
+			if not ["general", "liquid", "gas", "cryo", "solid"].has(c):
+				errors.append("parca %s: tanimsiz kargo sinifi '%s'" % [pid, c])
 	var used := {}
 	for aid in anomaly_order:
 		var a: AnomalyDef = anomalies[aid]

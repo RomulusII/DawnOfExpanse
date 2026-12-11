@@ -441,6 +441,99 @@ static func ship_mesh(kind: String) -> ArrayMesh:
 	return _meshes[key]
 
 
+## Gemi hucresi (m): istasyon hucresinin yarisi (docs/11 G1).
+const SHIP_CELL := CELL * 0.5
+
+
+## Gemi parcasinin agi (docs/11 §2.2). Orijin parcanin kapladigi alanin
+## ortasi, eksen AXIS yuksekliginde; burun -Z (kuzey), motor agzi +Z (guney).
+## inst: alet yuvasindaki alet (gorunumu degistirir).
+static func ship_part_mesh(pid: String, w: int, h: int, inst := "") -> ArrayMesh:
+	var key := "part:%s:%d:%d:%s" % [pid, w, h, inst]
+	if _meshes.has(key):
+		return _meshes[key]
+	var k := Kit.new()
+	var sx := SHIP_CELL * w
+	var sz := SHIP_CELL * h
+	var r := minf(sx, sz) * 0.5
+	match pid:
+		"cockpit":
+			k.add(_cyl(1.5, 2.2, 24), "hull", Vector3(0, AXIS, 0.6), _HZ)
+			k.add(_cyl(1.5, 1.4, 24, 0.55), "hull", Vector3(0, AXIS, -1.2), Vector3(-PI / 2, 0, 0))
+			k.add(_sphere(0.55, 16), "hull", Vector3(0, AXIS, -1.9))
+			for x in [-0.6, 0.0, 0.6]:
+				k.add(_box(Vector3(0.42, 0.3, 0.12)), "win", Vector3(x, AXIS + 0.85, -1.35), Vector3(-0.7, 0, 0))
+			k.add(_sphere(0.08, 8), "red", Vector3(-1.5, AXIS, 0.4))
+			k.add(_sphere(0.08, 8), "green", Vector3(1.5, AXIS, 0.4))
+		"spine":
+			k.truss(Vector3(0, AXIS, -sz * 0.5), Vector3(0, AXIS, sz * 0.5), 1.1, 0.07)
+			k.truss(Vector3(-sx * 0.5, AXIS, 0), Vector3(sx * 0.5, AXIS, 0), 1.1, 0.07)
+		"engine", "engine_methane":
+			k.add(_box(Vector3(2.4, 2.0, 2.2)), "dark", Vector3(0, AXIS, -0.9))
+			k.add(_cyl(0.5, 0.8, 16), "steel", Vector3(0, AXIS, 0.5), _HZ)
+			k.add(_cyl(0.45, 1.6, 20, 1.15), "bell", Vector3(0, AXIS, 1.6), _HZ)
+			if pid == "engine_methane":
+				k.add(_torus(1.22, 0.08), "blue", Vector3(0, AXIS, 2.35), Vector3(PI / 2, 0, 0))
+		"fuel_tank":
+			k.add(_sphere(1.9, 20), "silver", Vector3(0, AXIS, 0))
+			k.add(_torus(1.92, 0.08), "steel", Vector3(0, AXIS, 0))
+			k.truss(Vector3(0, AXIS, -sz * 0.5), Vector3(0, AXIS, sz * 0.5), 0.8, 0.05)
+		"hold":
+			k.add(_box(Vector3(sx - 1.0, 2.6, sz - 1.0)), "orange", Vector3(0, AXIS, 0))
+			k.add(_box(Vector3(sx - 0.8, 0.2, sz - 0.8)), "steel", Vector3(0, AXIS + 1.35, 0))
+		"tank_liquid", "tank_gas", "tank_cryo":
+			var m := { "tank_liquid": "silver", "tank_gas": "silver", "tank_cryo": "hull" }[pid] as String
+			var band := { "tank_liquid": "blue", "tank_gas": "green", "tank_cryo": "dish" }[pid] as String
+			k.add(_capsule(r - 0.9, sz - 1.2, 24), m, Vector3(0, AXIS, 0), _HZ)
+			for z in [-sz * 0.22, sz * 0.22]:
+				k.add(_torus(r - 0.85, 0.12), band if band != "green" else "steel", Vector3(0, AXIS, z), Vector3(PI / 2, 0, 0))
+			k.truss(Vector3(-sx * 0.5 + 0.4, AXIS - r + 0.5, 0), Vector3(sx * 0.5 - 0.4, AXIS - r + 0.5, 0), 0.6, 0.05)
+		"hold_solid":
+			k.add(_box(Vector3(sx - 1.2, 3.6, sz - 1.2)), "orange", Vector3(0, AXIS, 0))
+			for x in [-sx * 0.25, sx * 0.25]:
+				k.add(_box(Vector3(0.18, 3.7, sz - 1.0)), "steel", Vector3(x, AXIS, 0))
+		"cabin":
+			k.add(_cyl(1.7, sz - 1.0, 24), "hull", Vector3(0, AXIS, 0), _HZ)
+			for z in [-0.9, 0.0, 0.9]:
+				k.add(_cyl(0.22, 0.1, 12), "win", Vector3(1.66, AXIS + 0.4, z), Vector3(0, 0, PI / 2))
+				k.add(_cyl(0.22, 0.1, 12), "win", Vector3(-1.66, AXIS + 0.4, z), Vector3(0, 0, PI / 2))
+			k.add(_sphere(0.07, 8), "lamp", Vector3(0, AXIS + 1.72, 0))
+		"slot":
+			k.add(_box(Vector3(3.2, 0.25, 3.2)), "truss", Vector3(0, AXIS - 0.9, 0))
+			for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+				k.beam(Vector3(c.x * 1.5, AXIS - 0.9, c.y * 1.5), Vector3(c.x * 1.5, AXIS + 0.6, c.y * 1.5), 0.12, "steel")
+			match inst:
+				"spectrometer":
+					k.add(_cyl(0.6, 1.8, 16), "dark", Vector3(0, AXIS + 0.2, 0), Vector3(-0.5, 0, 0))
+					k.add(_cyl(0.45, 0.1, 16), "win", Vector3(0, AXIS + 1.0, -0.4), Vector3(-0.5, 0, 0))
+				"radar":
+					k.add(_cyl(1.3, 0.12, 20, 0.35), "dish", Vector3(0, AXIS + 0.6, 0), Vector3(0.4, 0, 0))
+				"lander":
+					k.add(_box(Vector3(1.8, 1.2, 1.8)), "gold", Vector3(0, AXIS, 0))
+					for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+						k.beam(Vector3(c.x * 0.8, AXIS - 0.4, c.y * 0.8), Vector3(c.x * 1.3, AXIS - 0.9, c.y * 1.3), 0.08, "steel")
+				"dosimeter":
+					k.add(_box(Vector3(0.9, 0.9, 0.9)), "hull", Vector3(0, AXIS, 0))
+					k.add(_sphere(0.08, 8), "green", Vector3(0, AXIS + 0.5, 0))
+				_:
+					k.add(_box(Vector3(0.6, 0.6, 0.6)), "dark", Vector3(0, AXIS - 0.5, 0))
+		"dock_ring":
+			k.add(_cyl(1.1, 2.6, 20), "hull", Vector3(0, AXIS, 0), _HZ)
+			k.add(_cyl(0.9, 1.4, 20), "hull", Vector3(0, AXIS + 1.1, 0))
+			k.add(_torus(0.95, 0.15), "steel", Vector3(0, AXIS + 1.8, 0))
+			k.add(_torus(0.75, 0.08), "dark", Vector3(0, AXIS + 1.85, 0))
+			k.add(_sphere(0.08, 8), "green", Vector3(1.05, AXIS + 1.5, 0))
+		"core_bay":
+			k.add(_box(Vector3(sx - 1.4, 4.0, sz - 1.4)), "hull", Vector3(0, AXIS, 0))
+			k.add(_box(Vector3(sx - 1.2, 0.5, sz - 1.2)), "orange", Vector3(0, AXIS + 1.2, 0))
+			k.add(_cyl(1.6, 0.8, 20), "steel", Vector3(0, AXIS + 2.3, 0))
+			k.truss(Vector3(-sx * 0.3, AXIS + 2.0, sz * 0.3), Vector3(-sx * 0.3, AXIS + 4.5, sz * 0.3), 0.5, 0.05)
+		_:
+			k.add(_box(Vector3(sx - 1.0, 2.0, sz - 1.0)), "hull", Vector3(0, AXIS, 0))
+	_meshes[key] = k.commit()
+	return _meshes[key]
+
+
 static func _truss_node(k: Kit) -> void:
 	# Yapisal omurga dugumu: kutu kafes + dort yone cikan baglanti flanslari.
 	var a := 1.6

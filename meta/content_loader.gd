@@ -36,6 +36,9 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		r.unit = String(entry.get("unit", ""))
 		r.scale = int(entry.get("scale", 1))
 		r.payload = int(entry.get("payload", 0))
+		r.cargo = String(entry.get("cargo", "solid"))
+		if not ["liquid", "gas", "cryo", "solid"].has(r.cargo):
+			errors.append("resources.json: %s tanimsiz kargo sinifi '%s'" % [r.id, r.cargo])
 		if r.id == "":
 			errors.append("resources.json: id'siz kayit")
 			continue
@@ -226,49 +229,61 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	nc.home_name = String(nea_doc.get("home_name", s.station_name))
 	db.nea = nc
 
+	# Parcalar once: turlerin degerleri hazir tasarimlarindan turetilir.
+	for entry in ship_doc.get("parts", []):
+		var p := ContentDb.ShipPart.new()
+		p.id = String(entry.get("id", ""))
+		p.name = String(entry.get("name", p.id))
+		p.short = String(entry.get("short", p.name))
+		p.description = String(entry.get("description", ""))
+		p.w = int(entry.get("w", 1))
+		p.h = int(entry.get("h", 1))
+		p.mass = int(entry.get("mass", 0))
+		p.cost = _int_map(entry.get("cost", {}))
+		p.build_work = int(entry.get("build_work", 0))
+		p.fuel_capacity = int(entry.get("fuel_capacity", 0))
+		p.cargo = _int_map(entry.get("cargo", {}))
+		p.thrust_mass = int(entry.get("thrust_mass", 0))
+		p.fuel = String(entry.get("fuel", ""))
+		p.fuel_rate = int(entry.get("fuel_rate", 0))
+		p.crew = int(entry.get("crew", 0))
+		p.slot = bool(entry.get("slot", false))
+		p.dock = bool(entry.get("dock", false))
+		p.root = bool(entry.get("root", false))
+		p.founds = String(entry.get("founds", ""))
+		p.requires_research = String(entry.get("requires_research", ""))
+		p.requires_anywhere = String(entry.get("requires_anywhere", ""))
+		if p.id == "":
+			errors.append("ships.json: id'siz parca")
+			continue
+		db.ship_parts[p.id] = p
+		db.ship_part_order.append(p.id)
 	for entry in ship_doc.get("ships", []):
 		var sh := ContentDb.ShipDef.new()
 		sh.id = String(entry.get("id", ""))
 		sh.display_name = String(entry.get("display_name", sh.id))
 		sh.short_name = String(entry.get("short_name", sh.display_name))
 		sh.description = String(entry.get("description", ""))
-		sh.build_work = int(entry.get("build_work", 0))
-		sh.crew = int(entry.get("crew", 0))
-		sh.mass = int(entry.get("mass", 0))
-		sh.drag_area = int(entry.get("drag_area", 0))
-		sh.cost = _int_map(entry.get("cost", {}))
-		sh.fuel = String(entry.get("fuel", ""))
-		sh.fuel_capacity = int(entry.get("fuel_capacity", 0))
-		sh.fuel_per_kms = int(entry.get("fuel_per_kms", 0))
-		sh.cargo_capacity = int(entry.get("cargo_capacity", 0))
-		sh.founds = String(entry.get("founds", ""))
 		sh.requires_anywhere = String(entry.get("requires_anywhere", ""))
 		sh.requires_license = String(entry.get("requires_license", ""))
 		sh.requires_research = String(entry.get("requires_research", ""))
-		for iid in entry.get("instruments", []):
-			sh.instruments.append(String(iid))
 		if sh.id == "":
 			errors.append("ships.json: id'siz kayit")
 			continue
 		db.ships[sh.id] = sh
 		db.ship_order.append(sh.id)
-	for entry in ship_doc.get("parts", []):
-		var p := ContentDb.ShipPart.new()
-		p.id = String(entry.get("id", ""))
-		p.name = String(entry.get("name", p.id))
-		p.description = String(entry.get("description", ""))
-		p.mass = int(entry.get("mass", 0))
-		p.cost = _int_map(entry.get("cost", {}))
-		p.build_work = int(entry.get("build_work", 0))
-		p.fuel_capacity = int(entry.get("fuel_capacity", 0))
-		p.cargo_capacity = int(entry.get("cargo_capacity", 0))
-		p.thrust_mass = int(entry.get("thrust_mass", 0))
-		p.max_count = int(entry.get("max_count", 8))
-		if p.id == "":
-			errors.append("ships.json: id'siz parca")
+	# Turun degerleri = hazir tasariminin degerleri (adi ve kilidi turun kendisi).
+	for entry in ship_doc.get("ships", []):
+		var sh: ContentDb.ShipDef = db.ships.get(String(entry.get("id", "")), null)
+		if sh == null:
 			continue
-		db.ship_parts[p.id] = p
-		db.ship_part_order.append(p.id)
+		var v := db.design_def(ContentDb.canon_design(entry.get("design", [])))
+		for prop in ["build_work", "mass", "drag_area", "cost", "crew", "fuel", "fuel_capacity",
+				"fuel_per_kms", "cargo_capacity", "cargo_caps", "founds", "instruments", "slots",
+				"thrust_mass", "design", "cells"]:
+			sh.set(prop, v.get(prop))
+	# Tanimlar turlerin adiyla yeniden turetilsin (onbellek tur adindan once doldu).
+	db._designs.clear()
 
 	errors.append_array(db.validate())
 	return db

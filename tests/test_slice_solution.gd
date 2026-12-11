@@ -252,7 +252,7 @@ func _test_mass_scales_altitude() -> void:
 
 func _test_build_zone() -> void:
 	# Insaat kizagi (docs/08 §7): tek komsuyla ussun ucuna konur, komsunun tersi
-	# yonunde 11x20 hucrelik bolge ayrilir; bolgeye modul konamaz, bolgeler
+	# yonunde 9x9 hucrelik bolge ayrilir (docs/11 G2); bolgeye modul konamaz, bolgeler
 	# cakisamaz. Kontrol (0,0), dok (0,-1).
 	var db := ContentLoader.new().load_all()
 	var d := db.get_module("slipway")
@@ -264,12 +264,12 @@ func _test_build_zone() -> void:
 	check(sim.apply_action({ "type": "place", "x": 3, "y": 0, "module": "slipway" }), "uctaki kizak konamadi")
 	var east := sim.module_at(3, 0)
 	eq(east.zone_dir, "e", "bolge komsunun tersine bakmiyor")
-	# Bolge: x 4..23, y -5..5
+	# Bolge: x 4..12, y -4..4
 	eq(sim.zone_owner_at(4, 0), east.id, "kizagin onu bolgede degil")
-	eq(sim.zone_owner_at(23, 0), east.id, "bolge 20 hucre uzanmiyor")
-	eq(sim.zone_owner_at(24, 0), 0, "bolge 20 hucreden uzun")
-	eq(sim.zone_owner_at(4, 5), east.id, "bolge 11 hucre genis degil")
-	eq(sim.zone_owner_at(4, 6), 0, "bolge 11 hucreden genis")
+	eq(sim.zone_owner_at(12, 0), east.id, "bolge 9 hucre uzanmiyor")
+	eq(sim.zone_owner_at(13, 0), 0, "bolge 9 hucreden uzun")
+	eq(sim.zone_owner_at(4, 4), east.id, "bolge 9 hucre genis degil")
+	eq(sim.zone_owner_at(4, 5), 0, "bolge 9 hucreden genis")
 	eq(sim.zone_owner_at(3, 1), 0, "kizagin yani bolgeye girdi")
 	eq(sim.place_error(4, 0, "truss"), Sim.PlaceError.IN_BUILD_ZONE, "bolgeye omurga kondu")
 	eq(sim.place_error(3, 1, "truss"), Sim.PlaceError.OK, "kizagin yanina omurga konamadi")
@@ -279,7 +279,7 @@ func _test_build_zone() -> void:
 	eq(sim.place_error(1, -1, "slipway"), Sim.PlaceError.SLIPWAY_EDGE, "iki komsulu hucreye kizak kondu")
 	# (2,-1) kuzeye bakar: bolgesi (0,-2)'deki omurgayi icine alir.
 	eq(sim.place_error(2, -1, "slipway"), Sim.PlaceError.ZONE_BLOCKED, "bolgesi modulun ustune dusen kizak kondu")
-	# (1,1) guneye bakar: bolgesi (x -4..6, y 2..21) dogu bolgesiyle cakisir.
+	# (1,1) guneye bakar: bolgesi (x -3..5, y 2..10) dogu bolgesiyle cakisir.
 	eq(sim.place_error(1, 1, "slipway"), Sim.PlaceError.ZONE_OVERLAP, "cakisan bolgeli kizak kondu")
 
 	# Bati ucunda ikinci kizak: bolgeler ayrik, kurulabilir.

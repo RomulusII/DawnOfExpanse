@@ -135,7 +135,7 @@ Fatura: yapı elemanı / mekanizma / elektronik.
 | Yakıt İkmal Kolu | ağır | 3 kg yakıt / 10 tick satar, 1140 ₢. İskele ister. Asıl gelir kaynağı. Yakıtın %10'unu depoda bırakır (`reserve_permille`; römorkör de), itici aç kalmasın. | 4/3/2 |
 | Montaj Tezgâhı | ağır | +1 eşzamanlı inşaat; 150 Wh/tick. Römorkörün ön koşulu. | 10/5/5 |
 | Yörünge Römorkörü | ağır | Görev başına 15 kg yakıt, 40 tick, 10.000 ₢. Tezgâh gerekir, iskele ister. | 12/10/6 |
-| İnşaat Kızağı | ağır | Ucunda 11×20 hücrelik inşaat bölgesi ayırır (docs/08 §7). | 14/6/2 |
+| İnşaat Kızağı | ağır | Ucunda 9×9 hücrelik inşaat bölgesi ayırır (docs/08 §7, docs/11 G2). | 14/6/2 |
 
 **Henüz yok (insan yolu):** Yaşam birimi, yaşam desteği (ECLSS), airlock, radyasyon
 sığınağı. Bunlar birlikte konsept dökümü §7'deki insan/robot gerilimini oluşturacak:

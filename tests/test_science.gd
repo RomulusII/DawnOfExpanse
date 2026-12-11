@@ -363,21 +363,26 @@ func _test_ship(db: ContentDb) -> Sim:
 	slip.state = Sim.ModuleState.IDLE
 	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "research_ship",
 		"instruments": ["laser"] }), "tanimsiz aletle gemi baslatildi")
-	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker",
-		"instruments": ["lander"] }), "aletsiz gemiye alet takildi")
+	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "research_ship",
+		"instruments": ["lander", "spectrometer", "radar"] }), "yuvadan fazla alet takildi")
 	check(sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "research_ship",
 		"instruments": ["lander", "spectrometer"] }), "arastirma gemisi baslatilamadi")
 	var sh: Sim.Ship = sim.ships[0]
 	eq(sh.instruments, ["lander", "spectrometer"], "aletler")
 	# Fatura ve eksik aletlerin bedelini de sayar; gövde bedeli kadar stok
 	# gemiyi baslatmaz ve siparis eksigi gosterir.
-	var full := db.ship_cost_with(db.get_ship("research_ship"), sh.instruments)
+	var full := sim.ship_def(sh).cost
 	eq(sim.pending_bill(), full, "kizak faturasi alet bedelini saymiyor")
+	# Aletsiz govde: ayni tasarim, yuvalar bos.
+	var bare_design: Array = sh.design.duplicate(true)
+	for e in bare_design:
+		e.erase("i")
+	var body := db.design_def(bare_design).cost
 	for rid in ["struct", "mech", "elec"]:
-		sim.store[rid] = int(db.get_ship("research_ship").cost.get(rid, 0))
+		sim.store[rid] = int(body.get(rid, 0))
 	sim.step()
 	eq(sh.state, Sim.ShipState.AWAITING, "alet bedeli eksikken insaat basladi")
-	eq(int(sim.shortfall().get("elec", 0)), int(full["elec"]) - int(db.get_ship("research_ship").cost["elec"]),
+	eq(int(sim.shortfall().get("elec", 0)), int(full["elec"]) - int(body["elec"]),
 		"eksik alet bedelini gostermiyor")
 	for rid in ["struct", "mech", "elec"]:
 		sim.store[rid] = sim.capacity_of(rid)
@@ -385,14 +390,14 @@ func _test_ship(db: ContentDb) -> Sim:
 	sim.step()
 	sim.step()
 	eq(sh.state, Sim.ShipState.BUILDING, "insaat baslamadi")
-	var cost := db.ship_cost_with(db.get_ship("research_ship"), sh.instruments)
-	eq(elec - sim.amount_of("elec"), int(cost["elec"]), "alet bedeli faturaya eklenmedi")
-	gte(int(cost["elec"]), int(db.get_ship("research_ship").cost["elec"]) + 7, "alet bedeli")
+	eq(elec - sim.amount_of("elec"), int(full["elec"]), "alet bedeli faturaya eklenmedi")
+	gte(int(full["elec"]), int(body["elec"]) + 7, "alet bedeli")
 	# Aletler kutle ekler: yakit artar.
 	var bare := Sim.Ship.new()
 	bare.def_id = "research_ship"
+	bare.design = bare_design
 	gte(sim.ship_fuel_for(sh, 5000), sim.ship_fuel_for(bare, 5000) + 1, "alet kutlesi yakiti artirmadi")
-	sh.progress = db.get_ship("research_ship").build_work
+	sh.progress = sim.ship_def(sh).build_work
 	sim.step()
 	eq(sh.state, Sim.ShipState.READY, "gemi bitmedi")
 	var t: ContentDb.NeaTarget = sim.visible_targets()[0]

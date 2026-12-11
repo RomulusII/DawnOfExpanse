@@ -260,13 +260,13 @@ Ayrı ayrı tabloya yazılmadı.
     arasındaki ızgara mesafesine bağlıdır. Montaj limanını kızağa yakın koymak
     inşaatı hızlandırır.
   - **İnşaat bölgesi** (uygulandı, docs/08 §7): kızak üssün ucuna tek komşuyla
-    takılır; önünde 11×20 hücrelik bölge ayrılır. Bölgeye üs modülü konamaz,
+    takılır; önünde 9×9 hücrelik bölge ayrılır (2026-12-11; önce 11×20). Bölgeye üs modülü konamaz,
     birden çok kızak kurulabilir ama bölgeleri çakışamaz.
 - **Gemi ızgarası = üs ızgarasının yarısı.** Bir üs hücresi 2×2 gemi hücresidir
   (Space Engineers'taki küçük/büyük ızgara gibi). Gemi parçaları (motor, tank, alet
   bölmesi, kol) istasyon modüllerinden küçüktür; aynı ızgarada gemi ya devasa ya da
   tek hücrelik olurdu. Tam yarı ölçek iki ızgarayı üst üste hizalar: bölge üs
-  hücreleriyle (11×20 → 22×40 gemi hücresi), gemi küçük hücrelerle tanımlanır.
+  hücreleriyle (9×9 → 18×18 gemi hücresi), gemi küçük hücrelerle tanımlanır.
   Gemi parçalarının kendi sınıfları ve bağlantı tablosu olur; yerleşim mantığı
   (bağlanabilirlik, bir yanı boş kalması gereken motor ağzı, sökme kuralları)
   üstekiyle aynıdır ve kod paylaşılır. Henüz uygulanmadı.

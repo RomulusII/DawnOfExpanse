@@ -14,6 +14,8 @@ extends Node3D
 ## - Tasarim modunda kamera 90 derece tepeye gecer.
 
 signal cell_tapped(cell: Vector2i)
+## Dokunulan zemin noktasi (gemi tasariminda yarim hucre icin).
+signal ground_tapped(point: Vector3)
 signal camera_turned(yaw: float)
 
 const CELL := ModuleArt.CELL
@@ -35,6 +37,7 @@ enum Look { OK, ADD, REMOVE, BUILD }
 var _shake := 0.0
 var _shake_t := 0.0
 var design := false
+var top_down := false                ## gemi tasarimi: tasarim izgarasi olmadan tepeden bakis
 var yaw := 0.0
 var pitch := PITCH_VIEW
 var dist := 95.0
@@ -57,6 +60,8 @@ var _hover: MeshInstance3D
 var _marks_root: Node3D
 var _zones_root: Node3D
 var _zones: Array = []               ## Sim.build_zones() sozlukleri
+var _ships_root: Node3D              ## kizaklardaki gemiler (docs/11 §2.4)
+var _ship_grid: MeshInstance3D       ## gemi tasariminda yarim hucre izgarasi
 var _traffic: ShipTraffic
 
 var _ghost_mats: Dictionary = {}
@@ -179,6 +184,13 @@ func _build_world() -> void:
 	_zones_root = Node3D.new()
 	_zones_root.name = "InsaatBolgeleri"
 	add_child(_zones_root)
+	_ships_root = Node3D.new()
+	_ships_root.name = "KizakGemileri"
+	add_child(_ships_root)
+	_ship_grid = MeshInstance3D.new()
+	_ship_grid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ship_grid.visible = false
+	add_child(_ship_grid)
 	_traffic = ShipTraffic.new()
 	_traffic.name = "GemiTrafigi"
 	add_child(_traffic)
@@ -485,6 +497,69 @@ func set_zones(zones: Array) -> void:
 		_zones_root.add_child(frame)
 
 
+## Bolgenin (zone_rect) sol ust kosesi: gemi izgarasinin (0,0) hucresinin
+## kuzeybati kenari.
+static func zone_origin(zone: Dictionary) -> Vector3:
+	return cell_to_world(Vector2i(int(zone["x0"]), int(zone["y0"]))) - Vector3(CELL * 0.5, 0, CELL * 0.5)
+
+
+## Zemin noktasinin bolgedeki gemi hucresi (izgara disindaysa (-1,-1)).
+static func ship_cell_at(zone: Dictionary, p: Vector3, size: int) -> Vector2i:
+	var o := zone_origin(zone)
+	var c := Vector2i(floori((p.x - o.x) / ModuleArt.SHIP_CELL), floori((p.z - o.z) / ModuleArt.SHIP_CELL))
+	if c.x < 0 or c.y < 0 or c.x >= size or c.y >= size:
+		return Vector2i(-1, -1)
+	return c
+
+
+## Kizaklardaki gemiler: [{ zone, design: [{p,x,y,w,h,i}], look }]. Look.OK
+## bitmis gemi, BUILD insaatta, ADD tasarimdaki taslak.
+func show_ships(list: Array) -> void:
+	for c in _ships_root.get_children():
+		c.queue_free()
+	for e in list:
+		var o := zone_origin(e["zone"])
+		var look: int = e["look"]
+		for part in e["design"]:
+			var w := int(part["w"])
+			var h := int(part["h"])
+			var mi := MeshInstance3D.new()
+			mi.mesh = ModuleArt.ship_part_mesh(String(part["p"]), w, h, String(part.get("i", "")))
+			mi.position = o + Vector3((int(part["x"]) + w * 0.5) * ModuleArt.SHIP_CELL, 0,
+				(int(part["y"]) + h * 0.5) * ModuleArt.SHIP_CELL)
+			if look != Look.OK:
+				mi.material_override = _ghost_mats[look]
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_ships_root.add_child(mi)
+
+
+## Gemi tasarim izgarasi: bolgede size x size yarim hucre; null kapatir.
+func set_ship_grid(zone: Variant, size: int = 18) -> void:
+	if zone == null:
+		_ship_grid.visible = false
+		return
+	var o := zone_origin(zone)
+	var step := ModuleArt.SHIP_CELL
+	var im := ImmediateMesh.new()
+	im.surface_begin(Mesh.PRIMITIVE_LINES, _flat_mat(Color(1.0, 0.72, 0.35, 0.35)))
+	for i in size + 1:
+		im.surface_add_vertex(o + Vector3(i * step, 0.06, 0))
+		im.surface_add_vertex(o + Vector3(i * step, 0.06, size * step))
+		im.surface_add_vertex(o + Vector3(0, 0.06, i * step))
+		im.surface_add_vertex(o + Vector3(size * step, 0.06, i * step))
+	im.surface_end()
+	_ship_grid.mesh = im
+	_ship_grid.visible = true
+
+
+## Kamerayi bir noktaya ve uzakliga getirir (gemi tasarimi).
+func look_at_point(p: Vector3, distance: float) -> void:
+	target = Vector3(p.x, 0, p.z)
+	dist = clampf(distance, DIST_MIN, DIST_MAX)
+	_clamp_target()
+	_update_camera()
+
+
 ## Tasarim modunda taslak konabilecek hucreler (silik yesil).
 func set_valid_cells(cells: Array) -> void:
 	var mm := _valid.multimesh
@@ -567,7 +642,7 @@ func reset_north() -> void:
 
 func _process(delta: float) -> void:
 	# Kamera egimi moda gore yumusakca gecer.
-	var goal := PITCH_TOP if design else PITCH_VIEW
+	var goal := PITCH_TOP if (design or top_down) else PITCH_VIEW
 	if absf(pitch - goal) > 0.0005:
 		pitch = lerpf(pitch, goal, clampf(delta * 6.0, 0.0, 1.0))
 		_update_camera()
@@ -759,6 +834,7 @@ func _end_press(p: Vector2) -> void:
 	var h: Variant = _ground_at(p)
 	if h == null:
 		return
+	ground_tapped.emit(h)
 	var cell := world_to_cell(h)
 	if design:
 		_hover.position = cell_to_world(cell) + Vector3(0, 0.04, 0)

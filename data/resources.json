@@ -2,6 +2,8 @@
   "_aciklama": [
     "Kaynak tanimlari. scale = kac ic birim 1 gosterim birimine esittir.",
     "Kutleler mili-kg tutulur (scale 1000); yapi taslari adet sayilir (scale 1).",
+    "cargo: gemi kargo sinifi (liquid/gas/cryo/solid, docs/11 §2.1); ozel tank",
+    "yalniz kendi sinifini, genel ambar her seyi tasir.",
     "",
     "Uc yapi tasi, uc farkli URETIM ZORLUGUNA karsilik gelir ve konsept",
     "dokumundeki uc kaynak seviyesiyle birebir ortusur:",
@@ -16,84 +18,84 @@
   ],
   "resources": [
     {
-      "id": "water",
+      "id": "water", "cargo": "liquid",
       "display_name": "Su",
       "unit": "kg",
       "scale": 1000,
       "payload": 1
     },
     {
-      "id": "h2",
+      "id": "h2", "cargo": "gas",
       "display_name": "Hidrojen",
       "unit": "kg",
       "scale": 1000,
       "payload": 1
     },
     {
-      "id": "o2",
+      "id": "o2", "cargo": "gas",
       "display_name": "Oksijen",
       "unit": "kg",
       "scale": 1000,
       "payload": 1
     },
     {
-      "id": "propellant",
+      "id": "propellant", "cargo": "cryo",
       "display_name": "İtki Yakıtı",
       "unit": "kg",
       "scale": 1000,
       "payload": 3
     },
     {
-      "id": "methalox",
+      "id": "methalox", "cargo": "cryo",
       "display_name": "Metan Yakıtı",
       "unit": "kg",
       "scale": 1000,
       "payload": 3
     },
     {
-      "id": "regolith",
+      "id": "regolith", "cargo": "solid",
       "display_name": "Regolit",
       "unit": "kg",
       "scale": 1000,
       "payload": 1
     },
     {
-      "id": "carbon",
+      "id": "carbon", "cargo": "solid",
       "display_name": "Karbon",
       "unit": "kg",
       "scale": 1000,
       "payload": 1
     },
     {
-      "id": "feni",
+      "id": "feni", "cargo": "solid",
       "display_name": "Fe-Ni Tanesi",
       "unit": "kg",
       "scale": 1000,
       "payload": 1
     },
     {
-      "id": "metal",
+      "id": "metal", "cargo": "solid",
       "display_name": "Saf Metal",
       "unit": "kg",
       "scale": 1000,
       "payload": 1
     },
     {
-      "id": "pgm",
+      "id": "pgm", "cargo": "solid",
       "display_name": "PGM",
       "unit": "kg",
       "scale": 1000,
       "payload": 1
     },
     {
-      "id": "ree",
+      "id": "ree", "cargo": "solid",
       "display_name": "Nadir Toprak",
       "unit": "kg",
       "scale": 1000,
       "payload": 1
     },
     {
-      "id": "struct",
+      "id": "struct", "cargo": "solid",
       "display_name": "Yapı Elemanı",
       "unit": "adet",
       "scale": 1,
@@ -101,7 +103,7 @@
       "payload": 3
     },
     {
-      "id": "mech",
+      "id": "mech", "cargo": "solid",
       "display_name": "Mekanizma",
       "unit": "adet",
       "scale": 1,
@@ -109,7 +111,7 @@
       "payload": 5
     },
     {
-      "id": "elec",
+      "id": "elec", "cargo": "solid",
       "display_name": "Elektronik",
       "unit": "adet",
       "scale": 1,

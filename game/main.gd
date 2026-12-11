@@ -307,17 +307,25 @@ var _builds_list: VBoxContainer
 var _builds_show_total := false
 var _builds_open_row := 0                ## eksik listesi acik satirin modul id'si
 ## Arastirma gemisinin kizakta secilen aletleri.
-var _ship_instruments: Array = []
 ## Gemi tasarimi penceresi (kizak): model + ek parcalar + aletler.
-var _shipyard: Control
-var _shipyard_title: Label
-var _shipyard_desc: Label
-var _shipyard_rows: VBoxContainer
-var _shipyard_stats: GridContainer
-var _shipyard_build: Button
-var _shipyard_def := ""
-var _shipyard_slip := 0
-var _ship_parts: Dictionary = {}    ## model id -> { parca id -> adet }
+## Gemi tasarimcisi (docs/11 §2.4)
+var _sd_bar: Control
+var _sd_status: Label
+var _sd_stats: Label
+var _sd_palette: HBoxContainer
+var _sd_tools: Dictionary = {}       ## parca id -> palet dugmesi
+var _sd_inst_row: HBoxContainer
+var _sd_inst_buttons: Dictionary = {}
+var _sd_build: Button
+var _sd_lib: Control
+var _sd_lib_rows: VBoxContainer
+var _sd_slip := 0                    ## tasarlanan kizak (0 = kapali)
+var _sd_design: Array = []           ## taslak [{p,x,y,i?}]
+var _sd_tool := "cockpit"
+var _sd_inst := "spectrometer"
+var _sd_name := ""                   ## yuklenen kayitli tasarimin adi
+var _ship_view_key := ""
+var _top_ui: Control                 ## ust serit (istasyon paneli, hiz); gemi tasariminda gizli
 var _strip: Control                  ## secili adayin takvim seridi
 var _strip_target := ""
 var _order_row: Control
@@ -348,6 +356,7 @@ func _ready() -> void:
 		return content.can_link(content.get_module(a), content.get_module(b)))
 	add_child(view)
 	view.cell_tapped.connect(_on_cell_tapped)
+	view.ground_tapped.connect(_on_ground_tapped)
 	view.camera_turned.connect(_on_camera_turned)
 
 	_new_run()
@@ -392,7 +401,6 @@ func _new_run(start_id := "") -> void:
 	_map_extra_sig = ""
 	_sci_key = ""
 	_sci_selected = ""
-	_ship_instruments = content.instrument_order.duplicate()
 	_focus = 0
 	view.set_site("leo")
 	if _title != null:
@@ -423,6 +431,7 @@ func _build_ui() -> void:
 	top_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_margin.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_ui.add_child(top_margin)
+	_top_ui = top_margin
 	top.add_child(_build_stats())
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -472,6 +481,7 @@ func _build_ui() -> void:
 
 	bottom.add_child(_build_view_bar())
 	bottom.add_child(_build_design_bar())
+	bottom.add_child(_build_ship_bar())
 	bottom.add_child(_build_map_bar())
 	_build_science()
 
@@ -479,7 +489,7 @@ func _build_ui() -> void:
 	_build_builds()
 	_build_info()
 	_build_stalled()
-	_build_shipyard()
+	_build_ship_library()
 	_build_confirm()    # en ustte: ana menudeki "Yeni oyun" onayi da bunu kullanir
 
 
@@ -1510,6 +1520,7 @@ func _sync_view(force := false) -> void:
 	view.set_ship_clock(sim.tick + _tick_fraction(), content.scenario.dock_ticks)
 	view.set_shake(_shake_strength())
 	_sync_ships()
+	_sync_slip_ships()
 
 
 ## Siparis gemileri (yalnizca gorsel). Sim kargoyu cogu zaman ayni tick'te
@@ -1602,6 +1613,8 @@ func _on_camera_turned(yaw: float) -> void:
 # ------------------------------------------------------------- dokunuslar ---
 
 func _on_cell_tapped(cell: Vector2i) -> void:
+	if _sd_slip != 0:
+		return    # gemi tasariminda dokunus yarim hucreye gider (_on_ground_tapped)
 	if design:
 		_design_tap(cell)
 		return
@@ -2680,7 +2693,7 @@ func _map_ship(ship_id: int, acts: Array) -> void:
 			lines.append("hedef: %s · kit: %s" % [content.get_target(sh.target).name, _items_text(sh.deliver)])
 		elif sh.state == Sim.ShipState.READY:
 			lines.append("Haritada bir adaya dokun ve gemiyi oraya gönder.")
-	elif not sd.instruments.is_empty():
+	elif sd.slots > 0:
 		lines.append("Aletler: %s" % _instrument_names(sh.instruments))
 		if sh.target != "":
 			lines.append("Hedef: %s%s" % [content.get_target(sh.target).name,
@@ -2910,31 +2923,14 @@ func _slipway_text(module_id: int) -> String:
 	return _ship_status(sh)
 
 
-## Bos kizak: gemi modelleri. Dolu kizak: hazirsa gorev, her durumda sokum.
+## Bos kizak: gemi tasarimcisi. Dolu kizak: hazirsa gorev, her durumda sokum.
 func _slipway_actions(module_id: int) -> void:
 	var sh := st().slipway_ship(module_id)
 	if sh == null:
-		for sid in content.ship_order:
-			var sd := content.get_ship(sid)
-			var b := _flow_button(sd.short_name, _open_shipyard.bind(module_id, sid))
-			b.tooltip_text = "%s\n%s\nfatura: %s · %s inşa" % [
-				sd.display_name, sd.description, _items_text(sd.cost), _work_text(sd.build_work, true)]
-			if not sim.ship_unlocked(sid):
-				# Tek adim uzaktaki gemi soluk; daha uzaktaki gizli (docs/13).
-				if sd.requires_anywhere == "" or not sim.module_unlocked(sd.requires_anywhere):
-					b.queue_free()
-					continue
-				b.disabled = true
-				if sd.requires_research != "" and sim.research_level(sd.requires_research) < 1:
-					# Arastirma eksigi dugmede yazar (mobilde ipucu gorunmez).
-					var node := content.get_science(sd.requires_research)
-					b.text = "%s · %s gerekir" % [sd.short_name, node.name.get_slice(":", 0)]
-					b.tooltip_text += "\nYörüngede %s araştırmasıyla açılır (Bilim)" % node.name
-				else:
-					b.tooltip_text += "\n%s açılır" % _milestone_text(sd.requires_anywhere)
-			else:
-				b.text += " ▸"    # dokun: gemi tasarimi acilir
-			_inspect_actions.add_child(b)
+		var b := _flow_button("Gemi tasarla ▸", _open_ship_designer.bind(module_id, ""))
+		b.theme_type_variation = "PrimaryButton"
+		b.tooltip_text = "Kızağın 18×18 ızgarasına parça parça gemi kur; hazır tasarımlarla da başlanabilir."
+		_inspect_actions.add_child(b)
 		return
 	if sh.state == Sim.ShipState.READY:
 		var go := _flow_button("Görev ver ▸", _show_ship.bind(sh.id))
@@ -2942,20 +2938,6 @@ func _slipway_actions(module_id: int) -> void:
 		_inspect_actions.add_child(go)
 	_inspect_actions.add_child(_flow_button("Gemiyi sök", _cancel_ship.bind(sh.id)))
 
-
-func _build_ship(slipway_id: int, ship_def: String) -> void:
-	var action := { "type": "build_ship", "at": _focus, "slipway": slipway_id, "ship": ship_def }
-	var sd := content.get_ship(ship_def)
-	if not sd.instruments.is_empty():
-		action["instruments"] = _chosen_instruments(sd)
-	var parts: Dictionary = _ship_parts.get(ship_def, {})
-	if not parts.is_empty():
-		action["parts"] = parts.duplicate()
-	if _do(action):
-		_close_shipyard()
-		_toast_msg("%s kızakta — malzeme depoya gelince inşa başlar" % content.get_ship(ship_def).short_name)
-	else:
-		_toast_msg("Gemi inşası başlatılamadı")
 
 
 func _cancel_ship(ship_id: int) -> void:
@@ -3124,7 +3106,7 @@ func _ship_status(sh: Sim.Ship) -> String:
 				_eta_text(sd.build_work - sh.progress, true)]
 		Sim.ShipState.READY:
 			return "%s hazır — %s" % [sd.short_name,
-				"haritada bir aday seç" if (sd.founds != "" or not sd.instruments.is_empty()) else "haritadan rota ver"]
+				"haritada bir aday seç" if (sd.founds != "" or sd.slots > 0) else "haritadan rota ver"]
 		Sim.ShipState.TRANSIT:
 			return "yolda → %s · varış %s sonra" % [_dest_name(sh), _span_text(sh.arrive_tick - sim.tick)]
 	if sh.at < 0:
@@ -3133,7 +3115,7 @@ func _ship_status(sh: Sim.Ship) -> String:
 			return here
 		var why_back := _ship_stall_text(sh)
 		return here + " · geri çağrıldı" + ("" if why_back == "" else ", " + why_back)
-	if not sd.instruments.is_empty() and sh.target == "" and sh.at == 0:
+	if sd.slots > 0 and sh.target == "" and sh.at == 0:
 		return "%s yörüngesinde bekliyor · görev yok" % _station_name(0)
 	var where := _station_name(sh.at)
 	var line := "%s yörüngesinde bekliyor" % where
@@ -4619,176 +4601,402 @@ func _instrument_names(ids: Array) -> String:
 	return "yok" if out.is_empty() else ", ".join(out)
 
 
-func _chosen_instruments(sd: ContentDb.ShipDef) -> Array:
-	var out: Array = []
-	for iid in sd.instruments:
-		if _ship_instruments.has(iid):
-			out.append(iid)
-	return out
-
-
-func _toggle_instrument(iid: String) -> void:
-	if _ship_instruments.has(iid):
-		_ship_instruments.erase(iid)
-	else:
-		_ship_instruments.append(iid)
-	_refresh_shipyard()
-
-
 # ------------------------------------------------------------ gemi tasarimi ---
-# Kizakta bir modele dokununca acilir: ek yakit tanki, kargo bolmesi ve motor
-# istenildigi kadar eklenir; aletli gemide aletler secilir. Altta tasarimin
-# faturasi, kutlesi, menzili ve motor siniri canli guncellenir.
+# Kizakta "Gemi tasarla" ile acilir (docs/11 §2.4): kamera kizak bolgesine doner,
+# bolgede 18x18 yarim hucre izgara gorunur. Altta parca paleti; parca secilip
+# hucreye dokunulur. Konmus parcaya dokunmak onu kaldirir (alet yuvasi aracinda
+# yuvaya dokunmak aleti degistirir). Ustte degerler ve eksik kural canli.
 
-func _build_shipyard() -> void:
+func _build_ship_bar() -> Control:
+	_sd_bar = _panel()
+	_sd_bar.visible = false
+	var vb := _vbox(8)
+	_sd_bar.add_child(_margin(vb, 20, 14))
+	_sd_status = _label(FONT_SMALL)
+	_sd_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(_sd_status)
+	_sd_stats = _label(FONT_SMALL, C_DIM)
+	_sd_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(_sd_stats)
+	# Palet: tek satir, yatay kaydirilir (telefonda dikey yer dar).
+	var scroll := ScrollContainer.new()
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, TOUCH_HEIGHT + 22)
+	vb.add_child(scroll)
+	_sd_palette = _hbox(6)
+	scroll.add_child(_sd_palette)
+	for pid in content.ship_part_order:
+		var p := content.get_ship_part(pid)
+		var b := _button("%s\n%d×%d" % [p.short, p.w, p.h], _sd_set_tool.bind(pid), Vector2(132, TOUCH_HEIGHT + 10))
+		b.toggle_mode = true
+		b.clip_text = false
+		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		b.tooltip_text = "%s — %s\n%s" % [p.name, p.description, _items_text(p.cost)]
+		_sd_palette.add_child(b)
+		_sd_tools[pid] = b
+	_sd_inst_row = _hbox(6)
+	vb.add_child(_sd_inst_row)
+	for iid in content.instrument_order:
+		var inst := content.get_instrument(iid)
+		var ib := _button(inst.name, _sd_set_inst.bind(iid))
+		ib.toggle_mode = true
+		ib.add_theme_font_size_override("font_size", FONT_SMALL)
+		ib.tooltip_text = "%s · %.1f t · %s" % [inst.name, inst.mass / 1e6, _items_text(inst.cost)]
+		_sd_inst_row.add_child(ib)
+		_sd_inst_buttons[iid] = ib
+	var row := _hbox(8)
+	vb.add_child(row)
+	for spec in [["Hazır ▾", _open_ship_library], ["Kaydet", _sd_save], ["Temizle", _sd_clear]]:
+		var b := _button(spec[0], spec[1])
+		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		row.add_child(b)
+	var close := _button("✕", _close_ship_designer, Vector2(TOUCH_HEIGHT, TOUCH_HEIGHT))
+	close.tooltip_text = "Tasarımdan çık (taslak kalır)"
+	row.add_child(close)
+	_sd_build = _button("İnşa et", _sd_build_ship)
+	_sd_build.theme_type_variation = "PrimaryButton"
+	vb.add_child(_sd_build)
+	return _sd_bar
+
+
+## Hazir ve kayitli tasarimlar listesi.
+func _build_ship_library() -> void:
 	var shade := ColorRect.new()
 	shade.color = Color(0, 0, 0, 0.55)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	shade.visible = false
 	_ui.add_child(shade)
-	_shipyard = shade
+	_sd_lib = shade
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shade.add_child(center)
 	var panel := _panel()
-	panel.custom_minimum_size = Vector2(760, 0)
-	_fit_panels.append([panel, 760, 32])
+	panel.custom_minimum_size = Vector2(700, 0)
+	_fit_panels.append([panel, 700, 32])
 	center.add_child(panel)
 	var outer := _vbox(12)
 	panel.add_child(_margin(outer, 28, 24))
-	_shipyard_title = _label(FONT_TITLE)
-	_shipyard_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	outer.add_child(_shipyard_title)
+	var title := _label(FONT_TITLE)
+	title.text = "Gemi tasarımları"
+	outer.add_child(title)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 900)
+	scroll.custom_minimum_size = Vector2(0, 700)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_fit_scrolls.append([scroll, 900, 560])
+	_fit_scrolls.append([scroll, 700, 420])
 	outer.add_child(scroll)
-	var box := _vbox(12)
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(box)
-	_shipyard_desc = _label(FONT_SMALL, C_DIM)
-	_shipyard_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_shipyard_desc)
-	_shipyard_rows = _vbox(10)
-	box.add_child(_shipyard_rows)
-	_shipyard_stats = GridContainer.new()
-	_shipyard_stats.columns = 2
-	_shipyard_stats.add_theme_constant_override("h_separation", 16)
-	_shipyard_stats.add_theme_constant_override("v_separation", 4)
-	box.add_child(_shipyard_stats)
-	var row := _grid_row(2, 2)
-	outer.add_child(row)
-	_shipyard_build = _button("İnşa et", func() -> void: _build_ship(_shipyard_slip, _shipyard_def))
-	_shipyard_build.theme_type_variation = "PrimaryButton"
-	row.add_child(_shipyard_build)
-	row.add_child(_button("Kapat ×", _close_shipyard))
+	_sd_lib_rows = _vbox(10)
+	_sd_lib_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_sd_lib_rows)
+	outer.add_child(_button("Kapat ×", func() -> void: _sd_lib.visible = false))
 
 
-func _open_shipyard(slipway_id: int, def_id: String) -> void:
-	_shipyard_slip = slipway_id
-	_shipyard_def = def_id
-	_shipyard.visible = true
-	_refresh_shipyard()
-
-
-func _close_shipyard() -> void:
-	if _shipyard != null:
-		_shipyard.visible = false
-
-
-func _ship_part_add(pid: String, step: int) -> void:
-	var parts: Dictionary = _ship_parts.get(_shipyard_def, {})
-	var p := content.get_ship_part(pid)
-	var n := clampi(int(parts.get(pid, 0)) + step, 0, p.max_count)
-	if n == 0:
-		parts.erase(pid)
-	else:
-		parts[pid] = n
-	_ship_parts[_shipyard_def] = parts
-	_refresh_shipyard()
-
-
-## Tasarimin turetilmis tanimi (secili aletler + parcalar).
-func _shipyard_variant() -> ContentDb.ShipDef:
-	var sd := content.get_ship(_shipyard_def)
-	return content.ship_variant(_shipyard_def, _chosen_instruments(sd), _ship_parts.get(_shipyard_def, {}))
-
-
-func _refresh_shipyard() -> void:
-	if _shipyard == null or not _shipyard.visible:
-		return
-	var sd := content.get_ship(_shipyard_def)
-	var v := _shipyard_variant()
-	_shipyard_title.text = "Gemi tasarımı · " + sd.short_name
-	_shipyard_desc.text = sd.description
-	for c in _shipyard_rows.get_children():
+func _open_ship_library() -> void:
+	for c in _sd_lib_rows.get_children():
 		c.queue_free()
-	var parts: Dictionary = _ship_parts.get(_shipyard_def, {})
-	for pid in content.ship_part_order:
-		var p := content.get_ship_part(pid)
-		var n := int(parts.get(pid, 0))
-		# Ustte ad ve etkisi tam genislikte; altinda bedel ve − adet + .
-		var cell := _vbox(4)
-		var txt := _label(FONT_SMALL)
-		txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		txt.text = "%s — %s" % [p.name, p.description]
-		cell.add_child(txt)
-		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 10)
-		cell.add_child(line)
-		var bill := _label(FONT_SMALL, C_DIM)
-		bill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		bill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		bill.text = "adet başı " + _items_text(p.cost)
-		line.add_child(bill)
-		var minus := _button("−", _ship_part_add.bind(pid, -1), Vector2(TOUCH_HEIGHT, TOUCH_HEIGHT - 12))
-		minus.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		minus.disabled = n <= 0
-		line.add_child(minus)
-		var count := _label(FONT_BASE)
-		count.text = str(n)
-		count.custom_minimum_size = Vector2(48, 0)
-		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		line.add_child(count)
-		var plus := _button("+", _ship_part_add.bind(pid, 1), Vector2(TOUCH_HEIGHT, TOUCH_HEIGHT - 12))
-		plus.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		plus.disabled = n >= p.max_count
-		line.add_child(plus)
-		_shipyard_rows.add_child(cell)
-	if not sd.instruments.is_empty():
-		# Arastirma gemisi: aletler insada secilir (docs/14 §2.3).
-		var chosen := _chosen_instruments(sd)
-		for iid in sd.instruments:
-			var inst := content.get_instrument(iid)
-			var tb := _button("Alet: %s · %s" % [inst.name, _items_text(inst.cost)], _toggle_instrument.bind(iid))
-			tb.toggle_mode = true
-			tb.set_pressed_no_signal(chosen.has(iid))
-			tb.clip_text = false
-			tb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			_shipyard_rows.add_child(tb)
-	var per_kms := sim.def_fuel_for(v, 1000)
-	var reach := 0.0 if per_kms <= 0 else float(v.fuel_capacity) / per_kms
-	var text := Color(0.91, 0.93, 0.96)
-	var rows: Array = [
-		[["Fatura", _items_text(v.cost)], text],
-		[["İnşa", _work_text(v.build_work, true)], text],
-		[["Kütle", "kuru %.1f t · dolu %.1f t" % [v.mass / 1e6, v.full_mass() / 1e6]], text],
-		[["Motor sınırı", "%.1f t · %s" % [v.thrust_mass / 1e6,
-			"yeterli" if v.thrust_ok() else "YETMİYOR — ek motor ekle"]], C_OK if v.thrust_ok() else C_WARN],
-		[["Yakıt", "%s · 1 km/s için %s · tam depoyla ~%.1f km/s" % [_fmt(v.fuel_capacity, v.fuel),
-			_fmt(per_kms, v.fuel), reach]], text],
-		[["Kargo", "%d birim" % v.cargo_capacity], text],
-	]
+	var h := _label(FONT_SMALL, C_DIM)
+	h.text = "Hazır tasarımlar"
+	_sd_lib_rows.add_child(h)
+	for sid in content.ship_order:
+		var sd := content.get_ship(sid)
+		var b := _button("%s\n%s" % [sd.short_name, _ship_summary(sd)], _sd_load.bind(sd.design, ""))
+		b.clip_text = false
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		var lock := sim.design_blocker(sd.design)
+		if lock != "":
+			b.text += "\nKilitli: " + lock
+			b.add_theme_color_override("font_color", C_DIM)
+		_sd_lib_rows.add_child(b)
+	var h2 := _label(FONT_SMALL, C_DIM)
+	h2.text = "Kaydettiklerin" if not sim.ship_designs.is_empty() else "Kaydettiğin tasarım yok: tasarlarken “Kaydet”."
+	_sd_lib_rows.add_child(h2)
+	for e in sim.ship_designs:
+		var name := String(e["name"])
+		var line := _hbox(6)
+		_sd_lib_rows.add_child(line)
+		var v := content.design_def(e["design"])
+		var b := _button("%s\n%s · %s" % [name, v.short_name, _ship_summary(v)], _sd_load.bind(e["design"], name))
+		b.clip_text = false
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		line.add_child(b)
+		var del := _button("✕", _sd_delete.bind(name), Vector2(TOUCH_HEIGHT, 0))
+		del.tooltip_text = "Tasarımı sil"
+		line.add_child(del)
+	_sd_lib.visible = true
+
+
+## Kisa ozet: kargo, yakit menzili, murettebat.
+func _ship_summary(v: ContentDb.ShipDef) -> String:
+	var bits: Array[String] = ["%.1f t" % (v.mass / 1e6)]
+	if v.cargo_capacity > 0:
+		bits.append("kargo %d" % v.cargo_capacity)
+	var per := sim.def_fuel_for(v, 1000)
+	if per > 0:
+		bits.append("~%.1f km/s" % (float(v.fuel_capacity) / per))
 	if v.crew > 0:
-		rows.append([["Mürettebat", "%d kişi" % v.crew], text])
-	_set_table(_shipyard_stats, rows, 1)
-	_shipyard_build.disabled = not v.thrust_ok()
-	_shipyard_build.text = "İnşa et" if v.thrust_ok() else "Motor az"
+		bits.append("%d kişi" % v.crew)
+	if v.slots > 0:
+		bits.append("%d alet yuvası" % v.slots)
+	return " · ".join(bits)
+
+
+func _open_ship_designer(slipway_id: int, def_id := "") -> void:
+	if design or _sd_slip != 0:
+		return
+	_close_inspector()
+	_close_science()
+	_close_builds()
+	_sd_slip = slipway_id
+	if def_id != "":
+		_sd_design = content.get_ship(def_id).design.duplicate(true)
+		_sd_name = ""
+	_view_bar.visible = false
+	_sd_bar.visible = true
+	_top_ui.visible = false
+	var zone := _sd_zone()
+	view.set_ship_grid(zone, ContentDb.SHIP_GRID)
+	# Tepeden bakis; alt cubuk ekranin altini kapladigi icin izgara yukari kayar.
+	view.top_down = true
+	view.reset_north()
+	var mid := BaseView.zone_origin(zone) + Vector3(ContentDb.SHIP_GRID, 0, ContentDb.SHIP_GRID) * ModuleArt.SHIP_CELL * 0.5
+	view.look_at_point(mid + Vector3(0, 0, 22), 105.0)
+	_sd_refresh()
+
+
+func _close_ship_designer() -> void:
+	if _sd_slip == 0:
+		return
+	_sd_slip = 0
+	_sd_bar.visible = false
+	if _sd_lib != null:
+		_sd_lib.visible = false
+	_view_bar.visible = true
+	_top_ui.visible = true
+	view.set_ship_grid(null)
+	view.top_down = false
+	_ship_view_key = ""
+
+
+func _sd_zone() -> Dictionary:
+	for z in st().build_zones():
+		if int(z["module"]) == _sd_slip:
+			return z
+	return {}
+
+
+func _sd_set_tool(pid: String) -> void:
+	_sd_tool = pid
+	_sd_refresh()
+
+
+func _sd_set_inst(iid: String) -> void:
+	_sd_inst = iid
+	_sd_refresh()
+
+
+func _on_ground_tapped(p: Vector3) -> void:
+	if _sd_slip == 0:
+		return
+	var zone := _sd_zone()
+	if zone.is_empty():
+		_close_ship_designer()
+		return
+	var c := BaseView.ship_cell_at(zone, p, ContentDb.SHIP_GRID)
+	if c.x < 0:
+		return
+	_sd_tap(c.x, c.y)
+
+
+## Hucreye dokunus: dolu hucre parcayi kaldirir (alet araciyla yuvanin aletini
+## degistirir); bos hucreye secili parca, sol ust kosesi orada olacak sekilde.
+func _sd_tap(x: int, y: int) -> void:
+	var cells := _sd_cells()
+	var key := "%d:%d" % [x, y]
+	if cells.has(key):
+		var k: int = cells[key]
+		var e: Dictionary = _sd_design[k]
+		if _sd_tool == "slot" and String(e["p"]) == "slot" and String(e.get("i", "")) != _sd_inst:
+			e["i"] = _sd_inst
+		else:
+			_sd_design.remove_at(k)
+		_sd_refresh()
+		return
+	var p := content.get_ship_part(_sd_tool)
+	if p == null:
+		return
+	if not sim.ship_part_unlocked(_sd_tool):
+		_toast_msg("%s kilitli: %s" % [p.name, sim._part_lock(p)])
+		return
+	for dx in p.w:
+		for dy in p.h:
+			if x + dx >= ContentDb.SHIP_GRID or y + dy >= ContentDb.SHIP_GRID or cells.has("%d:%d" % [x + dx, y + dy]):
+				_toast_msg("%s buraya sığmıyor (%d×%d)" % [p.name, p.w, p.h])
+				return
+	var e := { "p": _sd_tool, "x": x, "y": y }
+	if p.slot:
+		e["i"] = _sd_inst
+	_sd_design.append(e)
+	_sd_refresh()
+
+
+## Taslagin hucre haritasi "x:y" -> sira (cakisma olsa da: ilk gelen).
+func _sd_cells() -> Dictionary:
+	var cells := {}
+	for k in _sd_design.size():
+		var e: Dictionary = _sd_design[k]
+		var p := content.get_ship_part(String(e["p"]))
+		if p == null:
+			continue
+		for dx in p.w:
+			for dy in p.h:
+				var key := "%d:%d" % [int(e["x"]) + dx, int(e["y"]) + dy]
+				if not cells.has(key):
+					cells[key] = k
+	return cells
+
+
+func _sd_load(d: Array, name: String) -> void:
+	_sd_design = d.duplicate(true)
+	_sd_name = name
+	_sd_lib.visible = false
+	_sd_refresh()
+
+
+func _sd_clear() -> void:
+	_sd_design = []
+	_sd_name = ""
+	_sd_refresh()
+
+
+func _sd_save() -> void:
+	var why := content.design_error(_sd_design)
+	if why != "":
+		_toast_msg("Kaydedilemedi: " + why)
+		return
+	var name := _sd_name
+	if name == "":
+		var base := content.design_def(_sd_design).short_name
+		var n := 1
+		var taken := {}
+		for e in sim.ship_designs:
+			taken[String(e["name"])] = true
+		while taken.has("%s %d" % [base, n]):
+			n += 1
+		name = "%s %d" % [base, n]
+	if _do({ "type": "save_design", "name": name, "design": ContentDb.canon_design(_sd_design) }):
+		_sd_name = name
+		_toast_msg("Kaydedildi: " + name)
+		_autosave()
+	else:
+		_toast_msg("Kaydedilemedi (en çok 24 tasarım)")
+	_sd_refresh()
+
+
+func _sd_delete(name: String) -> void:
+	if _do({ "type": "delete_design", "name": name }):
+		if _sd_name == name:
+			_sd_name = ""
+		_open_ship_library()
+
+
+func _sd_build_ship() -> void:
+	var action := { "type": "build_ship", "at": _focus, "slipway": _sd_slip,
+		"design": ContentDb.canon_design(_sd_design) }
+	if _do(action):
+		var v := content.design_def(_sd_design)
+		_close_ship_designer()
+		_toast_msg("%s kızakta — malzeme depoya gelince inşa başlar" % v.short_name)
+	else:
+		_toast_msg("Gemi inşası başlatılamadı: " + sim.design_blocker(_sd_design))
+
+
+func _sd_refresh() -> void:
+	if _sd_slip == 0:
+		return
+	for pid in _sd_tools.keys():
+		var b: Button = _sd_tools[pid]
+		b.set_pressed_no_signal(pid == _sd_tool)
+		var open := sim.ship_part_unlocked(pid)
+		b.modulate = Color(1, 1, 1, 1.0 if open else 0.45)
+	_sd_inst_row.visible = _sd_tool == "slot"
+	for iid in _sd_inst_buttons.keys():
+		(_sd_inst_buttons[iid] as Button).set_pressed_no_signal(iid == _sd_inst)
+	var why := sim.design_blocker(_sd_design)
+	var v := content.design_def(_sd_design)
+	var tool := content.get_ship_part(_sd_tool)
+	var head := ("%s · " % _sd_name) if _sd_name != "" else ""
+	if _sd_design.is_empty():
+		_sd_status.text = "Boş kızak. Önce bir Kokpit seç ve ızgaraya dokun, ya da “Hazır ▾” ile başla."
+		_sd_status.add_theme_color_override("font_color", C_DIM)
+	elif why != "":
+		_sd_status.text = "%s%s · ✗ %s" % [head, v.short_name, why]
+		_sd_status.add_theme_color_override("font_color", C_WARN)
+	else:
+		_sd_status.text = "%s%s · ✓ kurulabilir" % [head, v.short_name]
+		_sd_status.add_theme_color_override("font_color", C_OK)
+	var lines: Array[String] = []
+	if not _sd_design.is_empty():
+		var per := sim.def_fuel_for(v, 1000)
+		var reach := 0.0 if per <= 0 else float(v.fuel_capacity) / per
+		var bits: Array[String] = ["%.1f t (dolu %.1f, motor %.0f t)" % [v.mass / 1e6, v.full_mass() / 1e6,
+			v.thrust_mass / 1e6], "yakıt ~%.0f km/s" % reach]
+		for c in ["liquid", "gas", "cryo", "solid", "general"]:
+			if int(v.cargo_caps.get(c, 0)) > 0:
+				bits.append("%s %d" % [CARGO_NAMES[c], int(v.cargo_caps[c])])
+		if v.crew > 0:
+			bits.append("%d kişi" % v.crew)
+		if v.slots > 0:
+			bits.append("aletler: " + _instrument_names(v.instruments))
+		lines.append(" · ".join(bits))
+		lines.append("%s · %s" % [_items_text(v.cost), _work_text(v.build_work, true)])
+	if tool != null and _sd_design.size() < 3:
+		lines.append("%s (%d×%d): %s" % [tool.name, tool.w, tool.h, tool.description])
+	_sd_stats.text = "\n".join(lines)
+	_sd_build.disabled = why != ""
+	_ship_view_key = ""
+
+
+const CARGO_NAMES := { "liquid": "sıvı", "gas": "gaz", "cryo": "kriyo", "solid": "katı", "general": "genel" }
+
+
+## Kizaklardaki gemileri ve tasarimdaki taslagi 3D'ye verir (degisince).
+func _sync_slip_ships() -> void:
+	var list: Array = []
+	var key := ""
+	var zones := {}
+	for z in st().build_zones():
+		zones[int(z["module"])] = z
+	for sh in sim.ships:
+		if sh.slipway == 0 or sh.at != _focus or not zones.has(sh.slipway):
+			continue
+		if sh.slipway == _sd_slip:
+			continue
+		var look := BaseView.Look.OK if sh.state == Sim.ShipState.READY else BaseView.Look.BUILD
+		list.append({ "zone": zones[sh.slipway], "design": _sd_view_parts(sim.ship_def(sh).design), "look": look })
+		key += "%d:%d:%d;" % [sh.id, sh.slipway, look]
+	if _sd_slip != 0 and zones.has(_sd_slip):
+		list.append({ "zone": zones[_sd_slip], "design": _sd_view_parts(_sd_design), "look": BaseView.Look.OK })
+		key += "d%d:%s" % [_sd_slip, ContentDb.design_key(ContentDb.canon_design(_sd_design))]
+	key += str(_focus)
+	if key == _ship_view_key:
+		return
+	_ship_view_key = key
+	view.show_ships(list)
+
+
+func _sd_view_parts(d: Array) -> Array:
+	var out: Array = []
+	for e in d:
+		var p := content.get_ship_part(String(e["p"]))
+		if p == null:
+			continue
+		out.append({ "p": p.id, "x": int(e["x"]), "y": int(e["y"]), "w": p.w, "h": p.h, "i": String(e.get("i", "")) })
+	return out
 
 
 # ------------------------------------------------------------ insaat sirasi ---

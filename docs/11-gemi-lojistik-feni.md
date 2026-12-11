@@ -17,7 +17,7 @@
 | F3 | Ürün | Metalden **yapı elemanı** ve **mekanizma**; ayrıca ham metal Şafak'ta **ucuza satılabilir**. Elektronik Dünya'dan gelmeye devam eder (PGM: 3. perde). |
 | F4 | Açılış | M-tipi adaylar haritada **kilitli** görünür; ilk asteroit istasyonu kurulunca açılır (B5). Önce su, sonra metal. |
 | F5 | Gemi | **Oyuncu tasarlar.** Sıvı taşıyan gemide sıvı tankı, gaz taşıyanda gaz tankı, katı taşıyanda ambar: hangi parçadan çok varsa o yükü çok taşır. Sabit modeller yalnızca hazır tasarım örneğidir. |
-| F6 | Tasarımcı | **Kızak bölgesinde yarım ızgara** (docs/07 §5.4): gemi 22×40 gemi hücrelik bölgede parça parça kurulur; istasyon tasarım moduyla aynı kod ve dokunuşlar. Tasarım kaydedilir, tekrar inşa edilir. |
+| F6 | Tasarımcı | **Kızak bölgesinde yarım ızgara:** gemi hücresi istasyon hücresinin yarısıdır; gemi en çok 18×18 gemi hücresidir (kızak ve liman alanı 9×9 istasyon hücresi). İstasyon tasarım moduna benzer: parçalar ızgaraya tek tek konur, gemi dünyada görünür. (2026-12-11: ilk karar 22×40 idi.) |
 | F7 | Tahsis | Hangi geminin hangi taşımaya ayrılacağına **oyuncu** karar verir. Bir gemi **birden çok üsse** tahsis edilebilir; yetmezse üssün depoları dolar ve **üretim durur** (sihirli taşıma yok). |
 | F8 | Lojistik | **Lojistik ekranı, iki katman:** istasyon başına **kurallar** ("Şafak'ta karbon 500 kg altına düşmesin", "M-tipinden Fe-Ni'yi topla") ve **gemi tahsisi**; gemiler yükü ve kalkışı kurallara göre kendisi seçer. Bir gemiye **sabit manifesto** verilirse kuralları geçersiz kılar. İşleme yeri kısıtsızdır: hangi malzemenin nereye gideceğine oyuncu karar verir. |
 | F9 | Danışman | Oyunun **kural tabanlı, deterministik** danışmanı **önerir, oyuncu onaylar**: hat başına uygun gemi, gereken sefer sıklığı, "bu tahsis yetmez, X günde depo dolar" uyarısı, bir yük için hangi parçalarla gemi tasarlanacağı. "Uygula" ile öneri tahsise dönüşür. Dış yapay zekâ yok. |
@@ -26,74 +26,83 @@
 
 ## 2. Adım 1 — Gemi tasarımcısı
 
-### 2.0 Uygulanan ilk sürüm: liste tasarımı (2026-12-10)
+### 2.0 Kararlar (2026-12-11)
 
-Izgara ve kargo sınıfları (aşağıdaki taslak) henüz yok. Bugünkü sürüm:
+İlk sürüm (2026-12-10) gemiyi bir **parça listesiyle** tasarlıyordu ve gemi dünyada
+görünmüyordu. Oyuncu bunu istemedi: gemi, istasyon gibi **parça parça ızgaraya
+kurulmalı** ve görünmeli. Kararlar:
 
-- Kızakta bir modele dokununca **Gemi tasarımı** penceresi açılır. Model (Tanker,
-  İş Gemisi…) gemi rolünü belirler; üstüne `ships.json` → `parts` parçaları − / + ile
-  eklenir (her biri en çok 8). Aletli gemide aletler de burada seçilir.
-- Parçalar: **Ek yakıt tankı** (+500 kg yakıt, 0,6 t), **Kargo bölmesi** (+1000 birim,
-  1 t), **Ek motor** (motor sınırı +10 t, 0,8 t). Her parça faturaya, işe ve kütleye eklenir.
-- Yakıt kütleyle orantılı yanar (`ShipDef.fuel_for`): ağır tasarım daha çok yakar.
-- **Motor sınırı:** modelin motorları, tüm aletleriyle dolu modelin %110'unu
-  kaldırır. Dolu kütle (kuru + yakıt + kargo) bunu aşarsa tasarım onaylanmaz
-  ("Motor az"); ek motor gerekir. Sim de reddeder (`build_ship` → `parts`).
-- Pencerenin altında fatura, inşa işi, kuru/dolu kütle, motor sınırı, yakıt
-  (1 km/s başına ve tam depoyla Δv) ve kargo canlı güncellenir.
-- Gemi `parts` taşır (kayıtta); bütün kurallar `Sim.ship_def(sh)` türetilmiş
-  tanımını okur (`ContentDb.ship_variant`).
+| # | Konu | Karar |
+|---|---|---|
+| G1 | Ölçek | Gemi hücresi = istasyon hücresinin **yarısı**. Gemi en çok **18×18** gemi hücresi. |
+| G2 | Kızak | Kızağın inşaat bölgesi **9×9 istasyon hücresi** (= 18×18 gemi hücresi); eskiden 11×20. |
+| G3 | Parçalar | Kokpit, omurga, motor (H₂/O₂ ya da metan), yakıt tankı, genel ambar (1×1), sıvı / gaz / kriyo tankı ve katı yük ambarı (2×2, 20 genel ambar kadar), mürettebat kabini, alet yuvası, kenetlenme halkası. |
+| G4 | Zorunlu | Her gemide tam bir **kokpit**, en az bir **motor**, bir **yakıt tankı** ve bir **kenetlenme halkası**. Kabin zorunlu değil: kabinsiz gemi otonom uçar. |
+| G5 | Değerler | Kütle, fatura, inşa işi, yakıt, kargo, itki ve menzil **parçalardan** hesaplanır; tasarım ekranında canlı görünür. Gemi kızakta modüller gibi işgücüyle kurulur. |
+| G6 | Rol | Gemi türü parçalardan çıkar: çekirdek bölmesi → çekirdek gemisi; alet yuvası → araştırma gemisi; kabin → iş gemisi; diğerleri → tanker (metan motorluysa metan tankeri). |
+| G7 | Hazır tasarım | Bugünkü gemiler (çekirdek gemisi, tanker, metan tankeri, iş gemisi, araştırma gemisi) **hazır tasarım** olur; oyuncu kendi tasarımını adlandırıp kaydeder. |
+| G8 | Eski kayıt | Eski kayıtlardaki gemiler **silinir**; dönüştürülmez. |
+| G9 | Liman (adım 1b) | **Gemi Limanı** modülü: basınçsız, herhangi bir modüle bitişik kurulur; sabit **3 hücre** derin koridor; merkezinde **9×9** kilitli alan (yalnız tasarımda görünür, limanlar çakışmaz). Şafak'ta aşağı, asteroitte yukarı (uzaya) bakar. Limana bir gemi yanaşır; gemi geminin **kenetlenme halkasından** limanın ucuna bağlanır. Dünya'dan gelen kargo kapsülleri dok modülünü kullanmaya devam eder. |
+| G10 | Alet yuvası (adım 1c) | Yuvadaki alet değiştirilebilir: sökülen alet yapı taşlarına ayrılır, bedeli **tam** geri gelir. Limandaysa yapı taşları istasyon deposundan gelir (eksik siparişe eklenir), değilse geminin ambarından. Değiştirme **sabit süre**, işgücü istemez. |
+| G11 | Robotik kol (adım 1c) | Alet yuvasına takılan **robotik kol** çekirdek bölmesinin yerini alır: kargosunda yeterli malzeme varsa her şeyi kurar, maden istasyonu dahil. Limandayken o istasyonun işgücüne katılır. |
+| G12 | Asteroit kurulumu (adım 1c) | Kol, asteroitte ilk modülleri kendisi yerleştirir: **Çapa** (kök, asteroide tutunur), **Kontrol**, **Gemi Limanı**, **Genel Ambar**. Kalan malzeme ambara iner; gerisi oyuncunun. |
+| G13 | İş gemisi | Dünya'dan kontrat yok (docs/12 W10). İş gemisi kızakta yapılan hazır bir tasarım: kokpit, kabinler, (adım 1c'de) robotik kol. |
 
-Aşağısı sonraki adımların taslağıdır.
-
-Sayılar ve parça listesi uygularken netleşir; denge `tools/` ölçümüyle ayarlanır.
+Teslim sırası: **1a** ızgara tasarımcısı + türetilmiş değerler + hazır tasarımlar,
+**1b** Gemi Limanı ve yanaşan geminin görüntüsü, **1c** alet yuvası, robotik kol ve
+asteroit kurulumu. Her biri test edilip yayınlanır.
 
 ### 2.1 Kargo sınıfları
 
-Her kaynağın bir **kargo sınıfı** olur (`resources.json` → `cargo`). Bir gemi bir
-kaynağı ancak o sınıfın parçası varsa taşır; kapasite o sınıftaki parçaların toplamıdır.
+Her kaynağın bir **kargo sınıfı** vardır (`resources.json` → `cargo`). Özel tank yalnız
+kendi sınıfını taşır; genel ambar her şeyi taşır. Yükleme önce sınıfın tankını, sonra
+genel ambarı doldurur.
 
-| Sınıf | Parça | Kaynaklar |
+| Sınıf | Parça (2×2) | Kaynaklar |
 |---|---|---|
 | Sıvı | sıvı tankı | su |
 | Gaz | gaz tankı | H₂, O₂ |
 | Kriyo | kriyo tankı | itki yakıtı, metan yakıtı |
-| Katı | ambar | regolit, karbon, (Fe-Ni, metal), yapı elemanı, mekanizma, elektronik |
+| Katı | katı yük ambarı | regolit, karbon, Fe-Ni, metal, PGM, nadir toprak, yapı taşları |
 
-Bugünkü tek `cargo_capacity` sayısı yerini sınıf başına kapasiteye bırakır. Gemi
-deposu hâlâ tek sözlüktür (`Ship.cargo`); yükleme sınıf kapasitesine bakar.
+### 2.2 Parçalar ve kurallar (1a)
 
-### 2.2 Parçalar
+Katalog `data/ships.json` → `parts`; sayılar ölçümle ayarlanır.
 
-Gemi parçaları istasyon modüllerinden küçüktür ve **kendi kataloğundadır**
-(`data/ship_parts.json`). Her parçanın kütlesi, maliyeti, inşaat süresi ve bağlantı
-yanları vardır; yerleşim kuralları istasyonunkiyle aynıdır, kod paylaşılır.
+| Parça | Boyut | Rolü |
+|---|---|---|
+| Kokpit | 1×1 | Geminin kökü; tam bir tane |
+| Omurga | 1×1 | Bağlantı; hafif |
+| Motor / Metan motoru | 1×1 | İtki; geminin yakıtını belirler (hepsi aynı yakıtı yakmalı). Ağzı güneye bakar, altındaki hücre boş kalmalı |
+| Yakıt tankı | 1×1 | Geminin kendi yakıtı |
+| Genel ambar | 1×1 | Her yükü taşır, az |
+| Sıvı / gaz / kriyo tankı, katı yük ambarı | 2×2 | Kendi sınıfı, 20 genel ambar kadar |
+| Mürettebat kabini | 1×1 | 3 kişi; yanaştığı istasyonun işgücüne katılır |
+| Alet yuvası | 1×1 | Bir alet (spektrometre, radar, iniş aracı, dozimetre) |
+| Kenetlenme halkası | 1×1 | Limana bağlanma noktası |
+| Çekirdek bölmesi | 2×2 | Gemiyi tek yönlü yapar; varınca asteroit istasyonunun kökü olur (1c'de robotik kola dönüşür) |
 
-| Parça | Rolü |
-|---|---|
-| Kokpit / kontrol | Her geminin kökü, tam bir tane |
-| Omurga | Bağlantı; kütlesi az |
-| Motor (H₂/O₂ ya da metan) | İtki; geminin yaktığı yakıtı belirler. Ağzının önü boş kalmalı |
-| Yakıt tankı | Geminin kendi yakıtı (Δv bütçesi) |
-| Sıvı / gaz / kriyo tankı, ambar | Kargo, §2.1 |
-| Çekirdek bölmesi | Gemiyi tek yönlü yapar: varınca yeni istasyonun kökü olur (bugünkü çekirdek gemisi) |
+Kurallar: parçalar 18×18 içinde, üst üste binmez, kenardan birbirine bağlı tek parça
+oluşturur. Zorunlu parçalar G4. Motorlar dolu kütleyi (kuru + yakıt + kargo)
+kaldırmalı.
 
 ### 2.3 Türetilen değerler
 
-- **Kuru kütle** = parçaların kütlesi. **Maliyet ve inşaat süresi** = parçaların toplamı.
-- **Yakıt tüketimi** kütleye bağlıdır: ağır gemi aynı Δv için daha çok yakar. Yüklü
-  gidiş boş dönüşten pahalıdır. (Bugünkü sabit `fuel_per_kms` bu hesabın sonucu olur.)
-- Tasarım ekranında kapasite, kütle, dolu/boş Δv ve tahmini sefer yakıtı **canlı**
-  görünür.
-- Tasarım dünyaya kaydedilir (eylem olarak; replay aynen oynar), adlandırılır ve
-  kızakta tekrar inşa edilir. Bugünkü üç model (çekirdek gemisi, tanker, metan
-  tankeri) **hazır tasarım** olarak gelir.
+- **Kuru kütle, fatura, inşa işi, yakıt, kargo, itki, mürettebat** = parçaların toplamı.
+- **Yakıt tüketimi** kütleyle orantılı, oranı motordan: `1 km/s yakıtı = kuru kütle ×
+  motor oranı` (H₂/O₂ 4,5 kg/t, metan 5 kg/t).
+- Tasarım ekranında bu değerler, eksik kural ve tam depoyla Δv canlı görünür.
+- Gemi tasarımı kayda girer (`Ship.design`); eylem `build_ship` → `design`. Hazır
+  tasarım modelin kendi tanımıdır (`ships.json` → `ships[].design`); modelin değerleri
+  ondan türetilir.
 
-### 2.4 Bu adımda değişmeyen
+### 2.4 Arayüz (1a)
 
-Rota, tahsis ve "getir/götür" bugünkü gibi kalır (adım 2'de lojistik ekranına
-taşınır). Kayıtlar ve eski replay'ler çalışmaya devam eder: hazır tasarımlar bugünkü
-modellerle aynı değerleri verir.
+- Boş kızağa dokunup **Gemi tasarla** → kamera kızağa döner, bölgede yarım ızgara
+  görünür. Altta parça paleti; üstte değerler ve eksikler.
+- Parça seçilir, hücreye dokunulur: konur. Konmuş parçaya dokunmak onu kaldırır.
+- **Hazır tasarım** listesi ızgarayı doldurur; **Kaydet** tasarımı adlandırıp saklar.
+- **İnşa et** gemiyi kızağa koyar; gemi inşa sürerken soluk, bitince tam görünür.
 
 ## 3. Adım 2 — Lojistik ekranı ve danışman (çerçeve)
 
