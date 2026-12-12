@@ -247,6 +247,7 @@ var _continue_button: Button
 var _menu_box: Control                 ## ana menunun dugmeleri
 var _start_box: Control                ## yeni oyun: baslangic duzeni secimi
 var _continue_info: Label
+var _fullscreen_button: Button         ## yalniz tarayicida gorunur
 var _deorbit_shown := false
 
 var _confirm: Control                ## evet/hayir onayi (tasarimi at, yeni oyun)
@@ -386,6 +387,7 @@ func _ready() -> void:
 		ui_scale = _default_ui_scale()
 	_apply_ui_scale()
 	get_viewport().size_changed.connect(_fit_widths)
+	get_viewport().size_changed.connect(_refresh_fullscreen)
 	# Acilista son kayit hemen yuklenir; ana menu onun ustunde acilir ve
 	# "Devam et" yalnizca menuyu kapatir.
 	if persist:
@@ -832,6 +834,11 @@ func _build_main_menu() -> void:
 	_continue_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_continue_info)
 	box.add_child(_button("Yeni oyun", _on_new_game_pressed, Vector2(0, TOUCH_HEIGHT + 16)))
+	# Tam ekran: tarayicida sayfa cubuklari yer kaplar. Masaustunde pencere
+	# zaten oyunun; dugme yalniz web'de gorunur.
+	_fullscreen_button = _button("Tam ekran", _toggle_fullscreen, Vector2(0, TOUCH_HEIGHT + 16))
+	_fullscreen_button.visible = OS.has_feature("web")
+	box.add_child(_fullscreen_button)
 	# Yazi boyutu: tum arayuz birlikte buyur/kuculur.
 	var scale_title := _label(FONT_BASE, C_DIM)
 	scale_title.text = "Yazı boyutu"
@@ -3562,6 +3569,7 @@ func _open_main_menu() -> void:
 	_on_speed_selected(0)
 	_close_inspector()
 	_show_start_choice(false)
+	_refresh_fullscreen()
 	_continue_button.visible = _has_run and not sim.deorbited
 	_continue_info.visible = _has_run or sim.deorbited
 	_continue_info.text = "Oyun saati %s" % _clock_text(sim.tick)
@@ -3572,6 +3580,27 @@ func _open_main_menu() -> void:
 	else:
 		_continue_info.remove_theme_color_override("font_color")
 	_main_menu.visible = true
+
+
+## Tam ekrana gecer ya da cikar. Tarayici tam ekrani yalniz bir kullanici
+## hareketiyle acar; dugmenin basilmasi o harekettir. Esc ile cikilinca
+## pencere boyu degisir ve yazi yenilenir.
+func _toggle_fullscreen() -> void:
+	if _is_fullscreen():
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	_refresh_fullscreen()
+
+
+func _is_fullscreen() -> bool:
+	var m := DisplayServer.window_get_mode()
+	return m == DisplayServer.WINDOW_MODE_FULLSCREEN or m == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+
+
+func _refresh_fullscreen() -> void:
+	if _fullscreen_button != null:
+		_fullscreen_button.text = "Tam ekrandan çık" if _is_fullscreen() else "Tam ekran"
 
 
 func _on_main_menu_pressed() -> void:
@@ -5419,21 +5448,22 @@ func _sync_slip_ships() -> void:
 	# Limanlar: koridor her zaman, yanasik gemi varsa ucunda (docs/11 G9).
 	# Alici gemi (docs/11 §4.1) yanasirken, yuklenirken ve ayrilirken limanda.
 	var buyer_cell := Vector2i(-1, -1)
-	var buyer_out := -1.0
+	var buyer_motion := Vector2(-1, 0)
 	for m in st().modules:
 		if content.get_module(m.def_id).port_area <= 0 or not m.is_built():
 			continue
 		var e := { "port": Vector2i(m.x, m.y), "up": st().site != "", "look": BaseView.Look.OK }
 		var docked := st().ship_at_port(m.id)
-		var out := -1.0 if docked != null else _buyer_out(m.id)
+		var motion := Vector2(-1, 0) if docked != null else _buyer_motion(m.id)
 		if docked != null:
 			e["design"] = _sd_view_parts(sim.ship_def(docked).design)
-		elif out >= 0.0:
+		elif motion.x >= 0.0:
 			e["design"] = _sd_view_parts(content.scenario.buyer.design)
+			e["motion"] = true
 			buyer_cell = e["port"]
-			buyer_out = out
+			buyer_motion = motion
 		list.append(e)
-		key += "p%d:%d%s;" % [m.id, 0 if docked == null else docked.id, "b" if out >= 0.0 else ""]
+		key += "p%d:%d%s;" % [m.id, 0 if docked == null else docked.id, "b" if motion.x >= 0.0 else ""]
 	if _sd_slip != 0 and zones.has(_sd_slip):
 		list.append({ "zone": zones[_sd_slip], "design": _sd_view_parts(_sd_design), "look": BaseView.Look.OK })
 		key += "d%d:%s" % [_sd_slip, ContentDb.design_key(ContentDb.canon_design(_sd_design))]
@@ -5441,31 +5471,26 @@ func _sync_slip_ships() -> void:
 	if key != _ship_view_key:
 		_ship_view_key = key
 		view.show_ships(list)
-	if buyer_out >= 0.0:
-		view.set_port_ship_out(buyer_cell, buyer_out)
+	if buyer_motion.x >= 0.0:
+		view.set_port_ship_motion(buyer_cell, int(buyer_motion.x), buyer_motion.y)
 
 
-## Alici gemi yanasirken ve ayrilirken koridordan uzaklik (m).
-const BUYER_APPROACH_M := 90.0
-
-
-## Alici gemi bu limanda mi: koridordan uzakligi (m; 0 kenetli), yoksa -1.
+## Alici gemi bu limanda mi: (BaseView.PortMotion, ilerleme 0..1), yoksa x = -1.
 ## Yanasma sim'in dock_ticks suresine bagli; satis bitince ayni surede ayrilir.
-func _buyer_out(port: int) -> float:
+func _buyer_motion(port: int) -> Vector2:
 	var s := st()
 	var now := s.tick + _tick_fraction()
 	var dt := float(maxi(content.scenario.dock_ticks, 1))
 	if s.buyer_port == port:
 		if s.buyer_state == Sim.BuyerState.LOADING:
-			return 0.0
+			return Vector2(BaseView.PortMotion.DOCKED, 0.0)
 		if s.buyer_state == Sim.BuyerState.DOCKING:
-			var u := clampf((now - float(s.buyer_tick) + dt) / dt, 0.0, 1.0)
-			return BUYER_APPROACH_M * pow(1.0 - u, 2.0)
+			return Vector2(BaseView.PortMotion.APPROACH, clampf((now - float(s.buyer_tick) + dt) / dt, 0.0, 1.0))
 	if int(s.buyer_last.get("port", 0)) == port and s.buyer_port != port:
 		var v := (now - float(s.buyer_last.get("tick", 0))) / dt
 		if v >= 0.0 and v < 1.0:
-			return BUYER_APPROACH_M * v * v
-	return -1.0
+			return Vector2(BaseView.PortMotion.DEPART, v)
+	return Vector2(-1, 0)
 
 
 func _sd_view_parts(d: Array) -> Array:

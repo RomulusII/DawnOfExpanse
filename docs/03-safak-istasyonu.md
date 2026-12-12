@@ -70,8 +70,23 @@ Bunun sonucu: modül bağlamak bir *yönlendirme* kararı değil, bir *oran* kar
 üretimi sıfırdır, istasyon bataryadan yaşar. Panel sayısı tek başına yetmez — **enerji
 bir hesap değil, bir ritimdir.**
 
-**Atık ısı.** Vakumda ısı yalnızca ışımayla atılır. Elektrolizör tek başına 1200 ısı/tick
-üretir; radyatör yüzeyi yetmezse süreç durur. Isı, enerjinin ikiz kısıtıdır.
+**Atık ısı.** Vakumda ısı yalnızca ışımayla atılır; radyatör yüzeyi yetmezse süreç durur.
+Isı, enerjinin ikiz kısıtıdır.
+
+**Isı kuralı (2026-12-12).** Harcanan elektriğin hepsi sonunda ısıya döner; yalnızca
+kimyasal olarak depolanan pay döndürülmez. `modules.json`'daki ısı sayıları bu kurala göre
+bir kez hesaplandı (oyun her tick hesaplamaz, sayılar elle yazılıdır):
+- Modülün taban ısısı (`heat_out`) = taban tüketimi (`power_use`). Batarya ayrık: şarj
+  kaybı (30/tick).
+- Sürecin ısısı (`heat_per_tick`) = sürecin tick başına enerjisi; istisnalar:
+  - **Elektroliz** 1030: 9 kg suyun H₂ + O₂'ye ayrılması 39,7 kWh'ı (yanma ısısı) gazlarda
+    depolar; 50 kWh'lık çevrimin 10,3 kWh'ı ısıdır.
+  - **Yakıt işleme** 440: elektriğin (250) üstüne, sıvılaştırılan H₂ ve O₂'den çekilen
+    duyulur ve gizli ısı (çevrimde ~1,9 kWh) da atılır.
+  - **Metan ünitesi** 730: C + 2H₂ → CH₄ tepkimesi ısı verir (çevrimde ~1,3 kWh).
+- Radyatör kapasitesi aynı anda 2000'den 3000'e, Çapa'nınki 1500'den 3000'e çıkarıldı;
+  eski yerleşimler aynı radyatör sayısıyla çalışır. Asteroitte beşten fazla
+  kazıcı + rafineri çiftinde bir radyatör fazladan gerekebilir.
 
 **Sürükleme ve reboost.** İstasyon irtifa kaybeder ve **büyüdükçe daha hızlı kaybeder**
 (panel ve radyatör alanı sürüklemeye eklenir). İticiler bunu telafi eder ama bunun için
@@ -123,11 +138,11 @@ Fatura: yapı elemanı / mekanizma / elektronik.
 | Yük Ambarı | ağır | Yapı taşı deposu (150/80/80). Büyük parti siparişin ön koşulu. | 8/1/– |
 | Güneş Paneli Dizisi | kanat | 2500 Wh/tick, yalnızca güneşte. Yüksek sürükleme. Yalnızca omurgaya ya da panele bağlanır. | 6/–/2 |
 | Batarya Modülü | küçük | 120 kWh; tick başına en çok 8 kWh şarj/deşarj. Bataryaya da bağlanır (batarya bankası). | 4/–/3 |
-| Radyatör Paneli | kanat | 2000 ısı/tick atar. Yalnızca omurgaya ya da radyatöre bağlanır. | 8/1/– |
+| Radyatör Paneli | kanat | 3000 ısı/tick atar (2026-12-12'ye dek 2000). Yalnızca omurgaya ya da radyatöre bağlanır. | 8/1/– |
 | Su Tankı | ağır | Su 120 kg. | 6/1/– |
 | Gaz Tankı | ağır | O₂ 16 kg, H₂ 10 kg. Dolarsa elektroliz geri basınçla durur. | 6/2/1 |
 | Kriyojenik Tank | ağır | Yakıt 200 kg; soğutma sürekli 100 Wh/tick yer. | 8/3/2 |
-| Su Elektrolizörü | ağır | 9 kg su → 1 kg H₂ + 8 kg O₂ / 10 tick; 50 kWh/çevrim. Çok ısı (1200/tick). H₂ deposu dolunca durur. İncelemedeki **"Fazla H₂ atılsın"** seçeneği (istasyon geneli, bütün elektrolizörler; varsayılan kapalı, `vent_excess`) açılırsa durmaz, yalnız depoda yer kalmayan H₂'yi atar (`vent_outputs`). O₂ H₂'den hızlı tükeniyorsa gerekir. O₂ deposu dolunca her durumda durur. | 8/6/4 |
+| Su Elektrolizörü | ağır | 9 kg su → 1 kg H₂ + 8 kg O₂ / 10 tick; 50 kWh/çevrim. Enerjinin çoğu H₂/O₂'de depolanır; ısı 1030/tick. H₂ deposu dolunca durur. İncelemedeki **"Fazla H₂ atılsın"** seçeneği (istasyon geneli, bütün elektrolizörler; varsayılan kapalı, `vent_excess`) açılırsa durmaz, yalnız depoda yer kalmayan H₂'yi atar (`vent_outputs`). O₂ H₂'den hızlı tükeniyorsa gerekir. O₂ deposu dolunca her durumda durur. | 8/6/4 |
 | Yakıt İşleme Ünitesi | ağır | 1 H₂ + 6 O₂ → 7 kg yakıt / 10 tick. Fazla O₂ kalır. | 8/6/4 |
 | Oksijen Tahliyesi | küçük | 2 kg O₂ / 10 tick uzaya; bedava ama boşa. Bir yanı boş kalmalı. O₂ deposunun yarısının altına inmez (`reserve_permille` 500); rezervde beklemek "durdu" sayılmaz. | 2/1/– |
 | Oksijen Transfer Modülü | küçük | 2 kg O₂ / 10 tick tankere satar, 70 ₢; enerji ister. Sembolik gelir. | 3/2/1 |
@@ -236,6 +251,9 @@ sonraki üçü bir şey ekler ya da değiştirir.
 | O₂ satışı (tahliye yerine transfer) | — | O₂ tıkandı (tick 132) | 97.560 |
 | + Yakıt ikmal kolu | 265 tick | — hedefe ulaşır | 88.080 |
 | + Römorkör | 265 tick | — hedefe ulaşır | 78.600 |
+
+> 2026-12-12: radyatör 3000'e çıktı; tek radyatörde ısı 2070/3000, sınırda değil
+> (ısı kuralı, §4). Aşağıdaki paragraf eski sayılarla yazıldı.
 
 **Beş kısıt bağlayıcı, ısı sınırda.** Radyatör yüzeyi 4000'den 2000'e inince istasyon
 hâlâ hedefe ulaşıyor ama payı yalnızca 60 birim: yeni bir ısı kaynağı (ikmal kolu,

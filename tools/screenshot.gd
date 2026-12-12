@@ -191,7 +191,8 @@ func _process(_delta: float) -> bool:
 		main.view._update_camera()
 	# "liman": odaktaki istasyona Gemi Limani kurulur, tanker yanasik
 	# ("liman=tasarim": tasarim modunda liman alani gorunur; "liman=alici":
-	# alici gemi yukleniyor; "liman=yaklas": alici gemi yanasiyor).
+	# alici gemi yukleniyor; "liman=yaklas": alici gemi yanasiyor;
+	# "liman=ayril": alici gemi ana motorla ayriliyor).
 	if frame == 7 and _arg_prefix("liman"):
 		_port_shot()
 	# "borc": kredi hattindan 250.000 kullanilmis, bir gunluk faiz odenmis;
@@ -462,12 +463,16 @@ func _port_shot() -> void:
 	var port := here.module_at(spot.x, spot.y)
 	port.state = Sim.ModuleState.IDLE
 	var args := OS.get_cmdline_user_args()
-	if args.has("liman=alici") or args.has("liman=yaklas"):
-		# Alici gemi (docs/11 §4.1): yukleniyor ya da yanasmanin yarisinda.
+	if args.has("liman=ayril"):
+		# Alici gemi satistan sonra ayriliyor: ana motor yaniyor.
+		here.buyer_last = { "tick": here.tick - main.content.scenario.dock_ticks * 65 / 100,
+			"credits": 1, "items": {}, "port": port.id }
+	elif args.has("liman=alici") or args.has("liman=yaklas"):
+		# Alici gemi (docs/11 §4.1): yukleniyor ya da yanasmanin %70'inde (RCS).
 		here.buyer_port = port.id
 		if args.has("liman=yaklas"):
 			here.buyer_state = Sim.BuyerState.DOCKING
-			here.buyer_tick = here.tick + main.content.scenario.dock_ticks / 2
+			here.buyer_tick = here.tick + main.content.scenario.dock_ticks * 3 / 10
 		else:
 			here.buyer_state = Sim.BuyerState.LOADING
 			here.buyer_tick = here.tick + main.content.scenario.buyer.load_ticks
@@ -481,6 +486,6 @@ func _port_shot() -> void:
 	if OS.get_cmdline_user_args().has("liman=tasarim"):
 		main._enter_design()
 	else:
-		main.view.target = BaseView.cell_to_world(spot) + Vector3(0, 0, 0)
+		main.view.target = BaseView.cell_to_world(spot) + (Vector3(0, -20, 30) if args.has("liman=ayril") or args.has("liman=yaklas") else Vector3.ZERO)
 		main.view.dist = 120.0
 		main.view._update_camera()

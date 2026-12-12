@@ -88,6 +88,11 @@ func _check_main_menu() -> void:
 	main._on_main_menu_pressed()
 	_check(main._main_menu.visible and main._speed == 0, "Ana menu oyunu durdurup acilmadi")
 	_check(main._continue_button.visible, "kosu varken Devam et yok")
+	# Tam ekran dugmesi yalniz tarayicida; yazisi pencere kipine uyar.
+	_check(main._fullscreen_button != null and main._fullscreen_button.visible == OS.has_feature("web"),
+		"tam ekran dugmesi yalniz web'de gorunmeli")
+	_check(main._fullscreen_button.text == ("Tam ekrandan çık" if main._is_fullscreen() else "Tam ekran"),
+		"tam ekran yazisi pencere kipine uymuyor: '%s'" % main._fullscreen_button.text)
 	main._on_new_game_pressed()
 	_check(not main._confirm.visible, "secim yapilmadan Yeni oyun sordu")
 	main._on_start_chosen("normal")
@@ -930,15 +935,32 @@ func _check_buyer_ship(main: Node, sim: Sim) -> void:
 	sim.buyer_tick = sim.tick + dt
 	main._sync_slip_ships()
 	_check(main.view._port_ships.has(cell), "yanasan alici gemi limanda gorunmuyor")
-	var far: Vector3 = (main.view._port_ships[cell][0] as Node3D).position if main.view._port_ships.has(cell) else Vector3.ZERO
+	var far := Vector3.ZERO
+	if main.view._port_ships.has(cell):
+		var ps: Dictionary = main.view._port_ships[cell]
+		far = (ps["root"] as Node3D).position
+		_check((ps["flames"] as Array).size() == 2, "alici geminin iki motor alevi yok: %d" % (ps["flames"] as Array).size())
+		_check((ps["puffs"] as Array).size() == 8, "alici geminin sekiz iticisi yok: %d" % (ps["puffs"] as Array).size())
+		# Yanasma sonunda RCS puskurur, ana motor yanmaz.
+		var rcs := false
+		for k in 40:
+			main.view.set_port_ship_motion(cell, BaseView.PortMotion.APPROACH, 0.8 + k * 0.004)
+			for q in ps["puffs"]:
+				rcs = rcs or (q as Node3D).visible
+		_check(rcs, "yanasirken itici puskurmuyor")
+		_check(not (ps["flames"][0] as Node3D).visible, "yanasirken ana motor yaniyor")
+		main.view.set_port_ship_motion(cell, BaseView.PortMotion.DEPART, 0.8)
+		_check((ps["flames"][0] as Node3D).visible, "ayrilirken ana motor yanmiyor")
+		main.view.set_port_ship_motion(cell, BaseView.PortMotion.APPROACH, 0.0)
 	sim.buyer_state = Sim.BuyerState.LOADING
 	sim.buyer_tick = sim.tick + 10
 	main._sync_slip_ships()
 	_check(main.view._port_ships.has(cell), "yuklenen alici gemi limanda gorunmuyor")
 	if main.view._port_ships.has(cell):
-		var e: Array = main.view._port_ships[cell]
-		var near: Vector3 = (e[0] as Node3D).position
-		_check(near.is_equal_approx(e[1]), "yuklenen gemi kenetli degil")
+		var e: Dictionary = main.view._port_ships[cell]
+		var near: Vector3 = (e["root"] as Node3D).position
+		_check(near.is_equal_approx(e["base"]), "yuklenen gemi kenetli degil")
+		_check(not (e["flames"][0] as Node3D).visible, "kenetli gemide motor yaniyor")
 		_check(far.distance_to(near) > 40.0, "yanasan gemi uzaktan gelmiyor: %.1f m" % far.distance_to(near))
 	sim.buyer_state = Sim.BuyerState.NONE
 	sim.buyer_port = 0

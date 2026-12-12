@@ -98,7 +98,7 @@ Sayılar `tools/nea_report.gd` ölçümüyle ayarlandı (§5).
 | Çekirdek gemisi | 30 yapı / 16 mekanizma / 12 elektronik, 240 tick; tank 1500 kg, 150 kg/(km/s); kargo 300 |
 | Tanker | 24/10/6, 180 tick; tank 1500 kg, **80 kg/(km/s)**; kargo 4000 |
 | Metan tankeri | 22/9/5; metan yakıtı, 90 kg/(km/s); metan ünitesi kurulunca |
-| Madencilik çekirdeği (kök) | güneş 144 kW, ısı atımı 90 kW (bir kazıcı + bir rafineri yeter), 1 iskele, küçük depolar |
+| Madencilik çekirdeği (kök) | güneş 144 kW, ısı atımı 90 kW (bir kazıcı + bir rafineri yeter), 1 iskele, küçük depolar. G12'den beri yerini Çapa aldı; Çapa'nın ısı atımı 2026-12-12'de 180 kW'a çıktı (ısı kuralı, docs/03 §4) |
 | Kazıcı | 20 kg regolit / 10 tick (yalnızca asteroitte) |
 | Rafineri | 20 kg regolit / 10 tick → tenörde su + karbon (iki istasyonda da) |
 | Büyük Su Tankı | 1000 kg su; 14 yapı / 3 mekanizma; 8 t, sürükleme alanı 4 |

@@ -198,5 +198,6 @@ karbon 35, metal 15, Fe-Ni tanesi 8; derinlikler (kg): 10, 40, 1500, 3000, 5000.
 Kasa defterinde "Satış: <ürün>". Testler: `tests/test_buyer.gd`.
 
 Görüntü: alıcı gemi limanda görünür (`buyer.design`, yalnız görsel; beş katı ambarlı
-dökme yük gemisi). Yanaşma süresince (`dock_ticks`) uzaktan yaklaşır, yükleme boyunca
-kenetli durur, satıştan sonra aynı sürede ayrılıp uzaklaşır.
+dökme yük gemisi). Yanaşma süresince (`dock_ticks`) kıçtan ve dışarıdan süzülerek gelir,
+yavaşlarken yön iticileri (RCS) püskürür; yükleme boyunca kenetli durur. Satıştan sonra
+aynı sürede iticilerle geri çekilir, yarım tur döner ve ana motorları alev alarak uzaklaşır.

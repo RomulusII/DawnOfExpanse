@@ -61,7 +61,7 @@ var _marks_root: Node3D
 var _zones_root: Node3D
 var _zones: Array = []               ## Sim.build_zones() sozlukleri
 var _ships_root: Node3D              ## kizaklardaki gemiler (docs/11 §2.4)
-var _port_ships: Dictionary = {}     ## liman hucresi -> [gemi koku, kenetli konum, disari yonu]
+var _port_ships: Dictionary = {}     ## liman hucresi -> { root, base, out, flames, puffs } (set_port_ship_motion)
 var _ship_grid: MeshInstance3D       ## gemi tasariminda yarim hucre izgarasi
 var _traffic: ShipTraffic
 
@@ -545,20 +545,144 @@ func show_ships(list: Array) -> void:
 			else:
 				root.position = p + Vector3(0, -depth, 0)
 			_fill_ship(root, -ring, e["design"], look)
-			_port_ships[e["port"]] = [root, root.position, Vector3(0, 1 if up else -1, 0)]
+			var ps := { "root": root, "base": root.position, "basis": root.basis, "out": Vector3(0, 1 if up else -1, 0),
+				"flames": [], "puffs": [] }
+			if e.get("motion", false):
+				_add_thrusters(root, -ring, e["design"], ps)
+				ps["center"] = _design_center(e["design"]) - ring
+			_port_ships[e["port"]] = ps
 		else:
 			root.position = zone_origin(e["zone"])
 			_fill_ship(root, Vector3.ZERO, e["design"], look)
 
 
-## Limandaki gemiyi koridorun ucundan out metre disari kaydirir (yanasma ve
-## ayrilma; 0 = kenetli). Gemi istasyondan uzaklasirken biraz da yana kayar.
-func set_port_ship_out(cell: Vector2i, out: float) -> void:
-	var e: Array = _port_ships.get(cell, [])
-	if e.is_empty() or not is_instance_valid(e[0]):
+## Limana gelip giden gemi (alici gemi) icin motor alevleri ve RCS
+## puskurmeleri: her motor parcasinin agzinda bir alev, kokpitin ve ilk motor
+## sirasinin cevresinde dorder itici. Hepsi gizli baslar.
+func _add_thrusters(root: Node3D, o: Vector3, design: Array, ps: Dictionary) -> void:
+	var drop := SphereMesh.new()
+	drop.radius = 0.5
+	drop.height = 1.0
+	drop.radial_segments = 12
+	drop.rings = 6
+	var puff := SphereMesh.new()
+	puff.radius = 0.3
+	puff.height = 0.6
+	puff.radial_segments = 8
+	puff.rings = 4
+	var aft: int = -1000000
+	for part in design:
+		if String(part["p"]).begins_with("engine"):
+			aft = maxi(aft, int(part["y"]))
+	for part in design:
+		var pid := String(part["p"])
+		var c := o + Vector3((int(part["x"]) + int(part["w"]) * 0.5) * ModuleArt.SHIP_CELL, ModuleArt.AXIS,
+			(int(part["y"]) + int(part["h"]) * 0.5) * ModuleArt.SHIP_CELL)
+		if pid.begins_with("engine"):
+			var f := MeshInstance3D.new()
+			f.mesh = drop
+			f.material_override = ModuleArt.mat("flame")
+			f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			f.position = c + Vector3(0, 0, ENGINE_MOUTH)
+			f.set_meta("mouth", f.position.z)
+			f.visible = false
+			root.add_child(f)
+			ps["flames"].append(f)
+		if pid == "cockpit" or (pid.begins_with("engine") and int(part["y"]) == aft and (ps["puffs"] as Array).size() < 8):
+			for d in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+				var q := MeshInstance3D.new()
+				q.mesh = puff
+				q.material_override = ModuleArt.mat("puff")
+				q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				q.position = c + Vector3(d.x * 1.9, d.y * 1.7, -0.4 if pid == "cockpit" else -1.4)
+				q.set_meta("shape", Vector3(1.0 + absf(d.x) * 1.6, 1.0 + absf(d.y) * 1.6, 1.0))
+				q.visible = false
+				root.add_child(q)
+				ps["puffs"].append(q)
+
+
+## Tasarimin kapladigi alanin ortasi (gemi koku cercevesinde, halka kaydirilmadan).
+func _design_center(design: Array) -> Vector3:
+	var lo := Vector2(1e9, 1e9)
+	var hi := Vector2(-1e9, -1e9)
+	for part in design:
+		lo = lo.min(Vector2(int(part["x"]), int(part["y"])))
+		hi = hi.max(Vector2(int(part["x"]) + int(part["w"]), int(part["y"]) + int(part["h"])))
+	var c := (lo + hi) * 0.5 * ModuleArt.SHIP_CELL
+	return Vector3(c.x, ModuleArt.AXIS, c.y)
+
+
+## Motor agzinin parca merkezine uzakligi (m, +Z; ModuleArt motor cani).
+const ENGINE_MOUTH := 2.4
+
+enum PortMotion { APPROACH, DOCKED, DEPART }
+
+const PORT_APPROACH_OUT := 70.0       ## yanasma: koridordan disari baslangic (m)
+const PORT_APPROACH_AFT := 90.0       ## yanasma: kictan (motor yonunden) gelis (m)
+const PORT_BACK_OUT := 10.0           ## ayrilma: iticilerle geri cekilme (m)
+const PORT_DEPART_RUN := 160.0        ## ayrilma: ana motorla burun yonunde (m)
+
+
+## Limana gelip giden geminin konumu ve iticileri. APPROACH: u 0..1 boyunca
+## kictan ve disaridan suzulerek gelir, yavaslarken RCS puskurur. DOCKED:
+## kenetli. DEPART: once iticilerle koridordan geri cekilir, RCS ile yarim tur
+## doner (burnu istasyondan disa), sonra ana motor yanar ve hizlanarak uzaklasir.
+func set_port_ship_motion(cell: Vector2i, motion: int, u: float) -> void:
+	var ps: Dictionary = _port_ships.get(cell, {})
+	if ps.is_empty() or not is_instance_valid(ps["root"]):
 		return
-	var dir: Vector3 = e[2]
-	(e[0] as Node3D).position = (e[1] as Vector3) + dir * out + Vector3(0.6, 0, 0.25) * out
+	var root: Node3D = ps["root"]
+	var base: Vector3 = ps["base"]
+	var out: Vector3 = ps["out"]
+	var basis0: Basis = ps["basis"]
+	var nose := (basis0 * Vector3(0, 0, -1)).normalized()
+	u = clampf(u, 0.0, 1.0)
+	var pos := base
+	var basis := basis0
+	var thrust := 0.0
+	var rcs := false
+	match motion:
+		PortMotion.APPROACH:
+			var e := 1.0 - u
+			pos = base + out * (PORT_APPROACH_OUT * e * e) - nose * (PORT_APPROACH_AFT * e * e * e)
+			rcs = u > 0.55 or (u > 0.2 and u < 0.27)
+		PortMotion.DEPART:
+			if u < 0.25:
+				var k := u / 0.25
+				pos = base + out * (PORT_BACK_OUT * k * k * (3.0 - 2.0 * k))
+				rcs = k < 0.3 or k > 0.85
+			elif u < 0.5:
+				var k := (u - 0.25) / 0.25
+				pos = base + out * PORT_BACK_OUT
+				basis = Basis(out, PI * k * k * (3.0 - 2.0 * k)) * basis0
+				rcs = k < 0.25 or k > 0.75
+			else:
+				var w := (u - 0.5) / 0.5
+				basis = Basis(out, PI) * basis0
+				pos = base + out * PORT_BACK_OUT - nose * (PORT_DEPART_RUN * pow(w, 2.2))
+				thrust = clampf(w / 0.15, 0.0, 1.0)
+	# Donus gemi govdesinin ortasi etrafinda: orta nokta yerinde kalir.
+	var center: Vector3 = ps.get("center", Vector3.ZERO)
+	root.basis = basis
+	root.position = pos + basis0 * center - basis * center
+	var clock := Time.get_ticks_msec() * 0.001
+	var i := 0
+	for f in ps["flames"]:
+		var fl := f as MeshInstance3D
+		fl.visible = thrust > 0.01
+		if fl.visible:
+			var length := lerpf(1.0, 7.0, thrust) * (1.0 + 0.12 * sin(clock * 37.0 + i * 1.7))
+			fl.scale = Vector3(1.1, 1.1, length)
+			fl.position.z = float(fl.get_meta("mouth")) + length * 0.5
+		i += 1
+	i = 0
+	for q in ps["puffs"]:
+		var pm := q as MeshInstance3D
+		var on := rcs and fposmod(clock * 6.0 + i * 0.37, 1.0) < 0.45
+		pm.visible = on
+		if on:
+			pm.scale = (pm.get_meta("shape") as Vector3) * (0.75 + 0.5 * fposmod(clock * 17.0 + i, 1.0))
+		i += 1
 
 
 const PORT_DEPTH := 3                 ## liman koridoru, istasyon hucresi (docs/11 G9)
