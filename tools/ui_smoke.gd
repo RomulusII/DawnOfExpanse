@@ -323,6 +323,7 @@ func _check_nea() -> void:
 	_check(main._map_text.text.contains("robot gibi"), "panel kolun calistigini soylemiyor")
 	main._close_map()
 	main._refresh()
+	_check_logistics(main, sim)
 	main._on_map_node(t.id)
 	main._on_map_node(t.id)
 	_check(not main.map_open and main._focus == 1, "asteroit istasyonuna gecilmedi")
@@ -857,3 +858,51 @@ func _report() -> void:
 			print("  KALDI - " + f)
 	print("")
 	quit(1 if not failures.is_empty() else 0)
+
+
+## Lojistik ekrani (docs/11 §3): kural ekle/degistir, danisman, tasiyici tahsisi.
+func _check_logistics(main: Node, sim: Sim) -> void:
+	_check(main._logi_button.visible, "asteroit varken Lojistik dugmesi yok")
+	var tk := sim.spawn_ship_from_earth("tanker")
+	main._open_logistics()
+	_check(main._logi.visible, "Lojistik acilmadi")
+	main._toggle_rule_list(1)
+	main._refresh_logistics()
+	# Yeni asteroitte yalniz Capa'nin deposu kurulu: itki yakiti.
+	_check(_all_texts(main._logi_list).has(main._res_name("propellant")), "+ Kural listesinde yakit yok")
+	_check(not _all_texts(main._logi_list).has(main._res_name("water")), "deposu olmayan su listede")
+	main._add_rule(1, "propellant")
+	var o: Sim = sim.outposts[0]
+	_check(o.rules.get("propellant", []) == [0, 0], "yeni asteroit kurali hepsini topla degil: %s" % str(o.rules))
+	main._cycle_rule(1, "propellant", false)
+	_check(o.rule_max("propellant") > 0, "en cok basamagi ilerlemedi")
+	main._cycle_rule(1, "propellant", true)
+	_check(o.rule_min("propellant") > 0 and o.rule_max("propellant") >= o.rule_min("propellant"), "en az basamagi ilerlemedi")
+	main._add_rule(0, "water")
+	_check(sim.rule_min("water") > 0, "Safak kurali en az degil")
+	main._refresh_logistics()
+	var all := "\n".join(_all_texts(main._logi_list))
+	_check(all.contains("Danışman"), "danisman satiri yok")
+	_check(all.contains("Taşıyıcılar"), "tasiyici bolumu yok")
+	_check(_all_texts(main._logi_list).has("↔ %s" % main._station_name(1)), "tasiyici tahsis dugmesi yok")
+	main._toggle_alloc(tk.id, 1)
+	_check(tk.routes == [1], "Lojistik'ten tahsis yapilmadi")
+	main._toggle_manifest(tk.id)
+	_check(tk.manifest and tk.bring == ["water"], "manifesto acilmadi")
+	main._refresh_logistics()
+	_check(_all_texts(main._logi_list).has("Getir: Su"), "manifesto listesi gorunmuyor")
+	main._toggle_manifest(tk.id)
+	main._close_logistics()
+	_check(not main._logi.visible, "Lojistik kapanmadi")
+
+
+
+## Etiket ve dugme yazilari (Lojistik denetimi).
+func _all_texts(n: Node) -> Array[String]:
+	var out: Array[String] = []
+	for c in n.find_children("*", "", true, false):
+		if c is Label:
+			out.append((c as Label).text)
+		elif c is Button:
+			out.append((c as Button).text)
+	return out

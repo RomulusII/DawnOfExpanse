@@ -625,6 +625,7 @@ func _test_rules(db: ContentDb) -> void:
 	# Hep hizli rota, hizliya yetmeyen yakit: yesilde ekonomik kalkar.
 	sim.ships.append(sh)
 	sh.at = 0
+	sh.leg = 1    # Safak'ta secilmis sefer (docs/11 L2)
 	sh.cargo = {}
 	sh.fast = true
 	sh.state = Sim.ShipState.WAITING

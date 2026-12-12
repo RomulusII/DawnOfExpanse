@@ -19,6 +19,7 @@ const SUITES := [
 	"res://tests/test_unlock.gd",
 	"res://tests/test_science.gd",
 	"res://tests/test_arm.gd",
+	"res://tests/test_logistics.gd",
 ]
 
 

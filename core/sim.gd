@@ -105,7 +105,9 @@ enum ShipState {
 ## Gemi neden bekliyor?
 ## SWAP: alet yuvasinda alet degisiyor ya da yeni aletin malzemesi bekleniyor
 ## (docs/11 G10). Kayittaki sayilar degismesin diye sona eklendi.
-enum ShipStall { NONE, NO_ROUTE, NO_BERTH, NO_SPACE, NO_FUEL, WINDOW, SWAP }
+## NO_WORK: tahsisli gemi Safak'ta bekliyor, kurallar tasinacak yuk istemiyor
+## (docs/11 L3).
+enum ShipStall { NONE, NO_ROUTE, NO_BERTH, NO_SPACE, NO_FUEL, WINDOW, SWAP, NO_WORK }
 
 ## Durakta hangi evrede: varista bosaltir, sonra yukler; Safak'ta yukleme bitince
 ## iskeleyi birakip pencereyi bekler (READY).
@@ -122,7 +124,13 @@ class Ship extends RefCounted:
 	var slipway: int = 0          ## kizaktaysa kizagin modul id'si
 	var progress: int = 0         ## yapilan insaat isi
 	var target: String = ""       ## cekirdek gemisinin adayi
-	var route: int = 0            ## tankerin asteroit istasyonu (0 = rota yok)
+	var route: int = 0            ## is gemisinin gorev yeri (0 = Safak)
+	## Tasiyicinin tahsisi (docs/11 L2): hizmet ettigi asteroit istasyonlari, sirayla.
+	var routes: Array = []
+	var next_route: int = 0       ## sirada bakilacak tahsis (routes indeksi)
+	var leg: int = 0              ## Safak'tan bu sefer gidilecek istasyon (0 = secilmedi)
+	## Sabit manifesto (docs/11 L4): kurallar yerine deliver/bring tasinir.
+	var manifest: bool = false
 	var deliver: Dictionary = {}  ## Safak'tan her sefer goturulecek: kaynak -> miktar
 	var bring: Array = []         ## asteroitten getirilecek kaynaklar (sirali)
 	var fast: bool = false        ## rota hep hizli kalksin mi
@@ -224,6 +232,10 @@ var sunlit: bool = true
 ## istatistiktir; oyun kurali degildir. (Eski yakit hedefi/zafer sayaci burada
 ## yasiyordu; docs/05 A1 ile oyundan cikti, olcumu tests/fuel_goal.gd yapar.)
 var produced: Dictionary = {}
+
+## Lojistik kurallari (docs/11 L1): kaynak -> [en az, en cok]. En az 0 = alt
+## sinir yok; en cok -1 = ust sinir yok. Tasiyicilar yuku bunlara gore secer.
+var rules: Dictionary = {}
 
 ## Yatirimla acilmis tedarikciler, tedarikci_id -> true (docs/09). Bastan acik
 ## tedarikciler burada tutulmaz.
@@ -477,6 +489,18 @@ func apply_action(action: Dictionary) -> bool:
 				action.get("deliver", {}), action.get("bring", []), bool(action.get("fast", false)))
 		"hurry":
 			ok = _do_hurry(int(action.get("ship", 0)))
+		"set_rule":
+			ok = _do_set_rule(String(action.get("resource", "")), int(action.get("min", 0)),
+				int(action.get("max", -1)))
+		"allocate":
+			ok = _do_allocate(int(action.get("ship", 0)), int(action.get("to", 0)), bool(action.get("on", true)))
+		"set_manifest":
+			ok = _do_set_manifest(int(action.get("ship", 0)), bool(action.get("on", false)),
+				action.get("deliver", null), action.get("bring", null))
+		"set_fast":
+			ok = _do_set_fast(int(action.get("ship", 0)), bool(action.get("fast", false)))
+		"advisor_apply":
+			ok = _do_advisor_apply()
 		"build_robot":
 			ok = _do_build_robot()
 		"queue_robot":
@@ -1950,19 +1974,359 @@ func _do_set_route(ship_id: int, route: int, raw_deliver: Variant, raw_bring: Va
 		return false
 	if sh.state != ShipState.TRANSIT:
 		sh.target = ""
-	sh.route = route
 	sh.deliver = _clean_items(raw_deliver)
-	var bring: Array = []
-	if raw_bring is Array:
-		for rid in raw_bring:
-			if content.get_resource(String(rid)) != null and not bring.has(String(rid)):
-				bring.append(String(rid))
-	bring.sort()
-	sh.bring = bring
+	sh.bring = _clean_list(raw_bring)
 	sh.fast = fast
+	if is_hauler(sh):
+		# Eski tek rotali eylem (docs/11 L5): tek istasyona tahsis + sabit manifesto.
+		sh.routes = [] if route == 0 else [route]
+		sh.next_route = 0
+		sh.manifest = true
+		if sh.state != ShipState.TRANSIT and sh.at == 0 and sh.leg != route:
+			sh.leg = 0
+	else:
+		sh.route = route
 	if sh.state == ShipState.READY:
 		_leave_slipway(sh)
 	return true
+
+
+func _clean_list(raw: Variant) -> Array:
+	var out: Array = []
+	if raw is Array:
+		for rid in raw:
+			if content.get_resource(String(rid)) != null and not out.has(String(rid)):
+				out.append(String(rid))
+	out.sort()
+	return out
+
+
+# ------------------------------------------------------------ lojistik ---
+# docs/11 §3: istasyon kurallari, cok uslu tahsis, sabit manifesto, danisman.
+
+## Tasiyici: rota ve kurallarla yuk tasiyan gemi (tanker turleri). Is gemisi,
+## kollu gemi ve arastirma gemisi tasiyici degildir.
+func is_hauler(sh: Ship) -> bool:
+	var sd := ship_def(sh)
+	return sd.crew <= 0 and sd.founds == "" and sd.id != "research_ship"
+
+
+## Kural: en az (0 = yok), en cok (-1 = yok). Ikisi de yoksa kural silinir.
+func _do_set_rule(rid: String, lo: int, hi: int) -> bool:
+	if content.get_resource(rid) == null or lo < 0 or hi < -1 or (hi >= 0 and hi < lo):
+		return false
+	if lo == 0 and hi == -1:
+		rules.erase(rid)
+	else:
+		rules[rid] = [lo, hi]
+	return true
+
+
+func rule_min(rid: String) -> int:
+	return int(rules[rid][0]) if rules.has(rid) else 0
+
+
+func rule_max(rid: String) -> int:
+	return int(rules[rid][1]) if rules.has(rid) else -1
+
+
+## Tasiyiciyi bir asteroit istasyonuna tahsis eder ya da tahsisten cikarir.
+func _do_allocate(ship_id: int, sid: int, on: bool) -> bool:
+	var sh := get_ship(ship_id)
+	if _world != null or sh == null or sh.state < ShipState.READY or not is_hauler(sh):
+		return false
+	if sid <= 0 or get_station(sid) == null:
+		return false
+	if on == sh.routes.has(sid):
+		return false
+	if on:
+		sh.routes.append(sid)
+	else:
+		var i := sh.routes.find(sid)
+		sh.routes.remove_at(i)
+		if sh.next_route > i:
+			sh.next_route -= 1
+		if sh.leg == sid and sh.at == 0 and sh.state != ShipState.TRANSIT:
+			sh.leg = 0
+	sh.next_route = 0 if sh.routes.is_empty() else sh.next_route % sh.routes.size()
+	if sh.state == ShipState.READY:
+		_leave_slipway(sh)
+	return true
+
+
+## Sabit manifesto ac/kapat; deliver/bring verilirse listeleri degistirir.
+func _do_set_manifest(ship_id: int, on: bool, raw_deliver: Variant, raw_bring: Variant) -> bool:
+	var sh := get_ship(ship_id)
+	if _world != null or sh == null or not is_hauler(sh):
+		return false
+	sh.manifest = on
+	if raw_deliver != null:
+		sh.deliver = _clean_items(raw_deliver)
+	if raw_bring != null:
+		sh.bring = _clean_list(raw_bring)
+	return true
+
+
+func _do_set_fast(ship_id: int, fast: bool) -> bool:
+	var sh := get_ship(ship_id)
+	if _world != null or sh == null or ship_def(sh).founds != "":
+		return false
+	sh.fast = fast
+	return true
+
+
+## Bu istasyona gelmekte olan yuk (sh haric): yoldaki, inmeyi bekleyen ve
+## buraya yuklenip kalkisi bekleyen gemilerin kargosu.
+func incoming(sid: int, rid: String, except: Ship = null) -> int:
+	var n := 0
+	for o in world().ships:
+		if o == except or not o.cargo.has(rid) or o.slipway != 0:
+			continue
+		var coming := false
+		if o.state == ShipState.TRANSIT:
+			coming = o.at == sid
+		elif o.at == sid:
+			coming = o.phase == ShipPhase.UNLOAD
+		elif o.at >= 0 and o.phase != ShipPhase.UNLOAD:
+			coming = ship_dest(o) == sid
+		if coming:
+			n += int(o.cargo[rid])
+	return n
+
+
+## Kurallara gore from'dan to'ya bu sefer tasinacaklar (docs/11 L1):
+## - itme: from'da en coktan fazlasi, to'da yer oldukca;
+## - cekme: to'da en azdan eksigi (yoldakiler dahil), from'da en azin ustu kadar.
+## Hicbir kural yoksa hicbir sey tasinmaz.
+func transfer_plan(from: Sim, to: Sim, except: Ship = null) -> Dictionary:
+	var ids := {}
+	for rid in from.rules.keys():
+		ids[rid] = true
+	for rid in to.rules.keys():
+		ids[rid] = true
+	var keys: Array = ids.keys()
+	keys.sort()
+	var plan := {}
+	for rid in keys:
+		var cap := to.capacity_of(rid)
+		if cap <= 0:
+			continue
+		var have := to.amount_of(rid) + incoming(to.station_id, rid, except)
+		var top := cap if to.rule_max(rid) < 0 else mini(cap, to.rule_max(rid))
+		var room := maxi(0, top - have)
+		var amount := from.amount_of(rid)
+		var push := 0
+		if from.rule_max(rid) >= 0:
+			push = mini(maxi(0, amount - from.rule_max(rid)), room)
+		var pull := mini(maxi(0, to.rule_min(rid) - have), maxi(0, amount - from.rule_min(rid)))
+		var n := mini(maxi(push, pull), room)
+		if n > 0:
+			plan[rid] = n
+	return plan
+
+
+## Gemi bu istasyonla bir sefer yapmali mi (docs/11 L3: yuk yoksa beklenir)?
+## Donus yukunu buraya zaten giden gemilerin bos yeri karsilamiyorsa is var.
+func hauler_has_work(sh: Ship, sid: int) -> bool:
+	var st := get_station(sid)
+	var home := world()
+	if st == null:
+		return false
+	if sh.manifest:
+		for rid in sh.deliver.keys():
+			if home.amount_of(rid) > 0 and st.capacity_of(rid) > 0:
+				return true
+		for rid in sh.bring:
+			if st.amount_of(rid) > 0 and home.capacity_of(rid) > 0:
+				return true
+		return false
+	if not transfer_plan(home, st, sh).is_empty():
+		return true
+	var back := content.order_payload(transfer_plan(st, home, sh))
+	if back <= 0:
+		return false
+	var claimed := 0
+	for o in home.ships:
+		if o == sh or not is_hauler(o) or o.slipway != 0:
+			continue
+		var going: bool = (o.state == ShipState.TRANSIT and o.at == sid) or \
+			(o.at == 0 and o.leg == sid and o.state != ShipState.TRANSIT) or \
+			(o.at == sid and o.state != ShipState.TRANSIT)
+		if going:
+			claimed += ship_def(o).cargo_capacity
+	return back > claimed
+
+
+## Istasyonun gunluk net uretimi (nominal; docs/11 L6): kurulu ve acik
+## surecli modullerin cevrim basina cikti/girdisi gune olceklenir. Durmalar
+## sayilmaz: danisman "tasinmazsa ne olur"u sorar; dolu depo uretimi durdurur.
+func nominal_flow() -> Dictionary:
+	var day := Fixed.TICKS_PER_HOUR * 24
+	var flow := {}
+	for m in modules:
+		if not m.is_built() or not m.enabled:
+			continue
+		var p := content.get_module(m.def_id).process
+		if p == null:
+			continue
+		var cyc := maxi(p.cycle_ticks, 1)
+		var outs := _outputs_of(p, m.def_id)
+		for rid in outs.keys():
+			flow[rid] = int(flow.get(rid, 0)) + int(outs[rid]) * day / cyc
+		for rid in p.inputs.keys():
+			flow[rid] = int(flow.get(rid, 0)) - int(p.inputs[rid]) * day / cyc
+	return flow
+
+
+## Bir gidis-donus: yesilde kalkan gemi donus penceresine az bekler (docs/10
+## §2.2); yolculuk periyottan uzunsa sonraki pencereler.
+func round_trip_ticks(t: ContentDb.NeaTarget) -> int:
+	return t.period * maxi(1, Fixed.div_ceil(2 * t.transit_eco, maxi(t.period, 1)))
+
+
+## Geminin bu kaynaklar icin kullanabilecegi yer (payload birimi): kaynaklarin
+## siniflarinin tanklari + genel ambar.
+func hauler_payload(sd: ContentDb.ShipDef, items: Dictionary) -> int:
+	var classes := {}
+	for rid in items.keys():
+		var r := content.get_resource(String(rid))
+		if r != null:
+			classes[r.cargo] = true
+	if classes.is_empty():
+		return 0
+	var n := int(sd.cargo_caps.get("general", 0))
+	for c in classes.keys():
+		n += int(sd.cargo_caps.get(c, 0))
+	return mini(n, sd.cargo_capacity)
+
+
+## Bosta tasiyicilar: tahsisi yok, kizakta degil (id sirasinda).
+func idle_haulers() -> Array:
+	var out: Array = []
+	for sh in world().ships:
+		if is_hauler(sh) and sh.routes.is_empty() and sh.slipway == 0 and sh.state >= ShipState.READY:
+			out.append(sh)
+	return out
+
+
+## Danisman (docs/11 L6): Safak <-> istasyon hattinda kurallarin gerektirdigi
+## gunluk tasima (uretim hizindan) ile tahsisli filonun kapasitesini karsilastirir.
+## Kural tabanli ve deterministik; oneriyi oyuncu "Uygula" ile tahsise cevirir.
+##   back/out: kaynak -> gunluk miktar (donus: Safak'a; gidis: istasyona)
+##   need_*, cap_*: gunluk payload birimi; ships: tahsisli gemi id'leri
+##   full_ticks/full_rid: tasima yetmezse istasyonda deponun dolmasina kalan
+##   empty_ticks/empty_rid: gidis yetmezse istasyonda stokun bitmesine kalan
+##   apply: Uygula'nin tahsis edecegi bosta gemiler; extra: yine eksik kalirsa
+##   gereken hazir tanker sayisi; classes: yukun kargo siniflari
+##   unruled: [kaynak, tick] kurali olmayan, uretilip dolacak depolar
+func advice(sid: int) -> Dictionary:
+	var st := get_station(sid)
+	var home := world()
+	if st == null or sid == 0:
+		return {}
+	var t := content.get_target(st.site)
+	var day := Fixed.TICKS_PER_HOUR * 24
+	var flow := st.nominal_flow()
+	var hflow := home.nominal_flow()
+	var ids := {}
+	for rid in flow.keys():
+		ids[rid] = true
+	var keys: Array = ids.keys()
+	keys.sort()
+	var back := {}
+	var out := {}
+	var unruled: Array = []
+	for rid in keys:
+		var f := int(flow[rid])
+		if f > 0 and st.rule_max(rid) >= 0:
+			back[rid] = f
+		elif f > 0 and home.rule_min(rid) > 0 and int(hflow.get(rid, 0)) < 0:
+			back[rid] = mini(f, -int(hflow.get(rid, 0)))
+		elif f < 0 and st.rule_min(rid) > 0:
+			out[rid] = -f
+		elif f > 0 and not st.rules.has(rid) and st.capacity_of(rid) > st.amount_of(rid):
+			unruled.append([rid, (st.capacity_of(rid) - st.amount_of(rid)) * day / f])
+	var a := {
+		"back": back, "out": out,
+		"need_back": content.order_payload(back), "need_out": content.order_payload(out),
+		"cap_back": 0, "cap_out": 0, "ships": [], "round_trip": round_trip_ticks(t),
+		"full_ticks": -1, "full_rid": "", "empty_ticks": -1, "empty_rid": "",
+		"apply": [], "extra": 0, "classes": [], "unruled": unruled,
+	}
+	var rt: int = a["round_trip"]
+	for sh in home.ships:
+		if is_hauler(sh) and sh.routes.has(sid):
+			a["ships"].append(sh.id)
+			a["cap_back"] += hauler_payload(ship_def(sh), back) * day / (rt * sh.routes.size())
+			a["cap_out"] += hauler_payload(ship_def(sh), out) * day / (rt * sh.routes.size())
+	# Yetmezlik: tasinamayan pay depoda birikir (ya da stok erir).
+	if a["cap_back"] < a["need_back"]:
+		for rid in back.keys():
+			var fill: int = int(back[rid]) * (a["need_back"] - a["cap_back"]) / maxi(a["need_back"], 1)
+			if fill > 0:
+				var n: int = maxi(0, st.capacity_of(rid) - st.amount_of(rid)) * day / fill
+				if a["full_ticks"] < 0 or n < a["full_ticks"]:
+					a["full_ticks"] = n
+					a["full_rid"] = rid
+	if a["cap_out"] < a["need_out"]:
+		for rid in out.keys():
+			var drain: int = int(out[rid]) * (a["need_out"] - a["cap_out"]) / maxi(a["need_out"], 1)
+			if drain > 0:
+				var n: int = st.amount_of(rid) * day / drain
+				if a["empty_ticks"] < 0 or n < a["empty_ticks"]:
+					a["empty_ticks"] = n
+					a["empty_rid"] = rid
+	# Oneri: once bosta gemiler, yetmezse kac hazir tanker gerektigi.
+	var cb: int = a["cap_back"]
+	var co: int = a["cap_out"]
+	for sh in idle_haulers():
+		if cb >= a["need_back"] and co >= a["need_out"]:
+			break
+		var sd := ship_def(sh)
+		var gb := hauler_payload(sd, back) * day / rt
+		var go := hauler_payload(sd, out) * day / rt
+		if (cb < a["need_back"] and gb > 0) or (co < a["need_out"] and go > 0):
+			a["apply"].append(sh.id)
+			cb += gb
+			co += go
+	var tk := content.get_ship("tanker")
+	if tk != null and (cb < a["need_back"] or co < a["need_out"]):
+		var rb := hauler_payload(tk, back) * day / rt
+		var ro := hauler_payload(tk, out) * day / rt
+		var nb := 0 if cb >= a["need_back"] or rb <= 0 else Fixed.div_ceil(a["need_back"] - cb, rb)
+		var no := 0 if co >= a["need_out"] or ro <= 0 else Fixed.div_ceil(a["need_out"] - co, ro)
+		a["extra"] = maxi(nb, no)
+	var cls := {}
+	for rid in back.keys() + out.keys():
+		cls[content.get_resource(String(rid)).cargo] = true
+	var cl: Array = cls.keys()
+	cl.sort()
+	a["classes"] = cl
+	return a
+
+
+## Danismanin onerisini uygular: bosta gemileri bu istasyona tahsis eder.
+func _do_advisor_apply() -> bool:
+	if _world == null:
+		return false
+	var w := world()
+	var a := w.advice(station_id)
+	var ok := false
+	for id in a.get("apply", []):
+		ok = w._do_allocate(int(id), station_id, true) or ok
+	return ok
+
+
+## Safak'ta siradaki seferi secer: tahsisler sirayla, isi olmayan atlanir.
+func _pick_leg(sh: Ship) -> int:
+	var n := sh.routes.size()
+	for k in n:
+		var i := (sh.next_route + k) % n
+		var sid := int(sh.routes[i])
+		if hauler_has_work(sh, sid):
+			sh.next_route = (i + 1) % n
+			return sid
+	return 0
 
 
 ## Siradaki kalkis pencere beklemeden, hizli ve pahali olur.
@@ -2319,9 +2683,11 @@ func ship_dest(sh: Ship) -> int:
 	if sd.founds != "":
 		# Kurdugu istasyonda kalir; geri cagrilinca Safak'a doner.
 		return 0 if (sh.recall and sh.at > 0) else -2
-	if sh.route == 0 or get_station(sh.route) == null:
-		return -2
-	return sh.route if sh.at != sh.route else 0
+	# Tasiyici (docs/11 L2): asteroitten hep Safak'a doner; Safak'tan secilen
+	# sefere gider (hep Safak uzerinden, F10).
+	if sh.at > 0:
+		return 0
+	return sh.leg if (sh.leg != 0 and get_station(sh.leg) != null) else -2
 
 
 ## Bacagin takvimi: asteroit ucunun adayi.
@@ -2388,10 +2754,16 @@ func _ship_at_station(sh: Ship) -> void:
 	var home := sh.at == 0
 	var worker := sd.crew > 0
 	var founder := sd.founds != ""
+	var hauler := is_hauler(sh)
+	if hauler and home and sh.leg == 0 and sh.phase != ShipPhase.UNLOAD:
+		sh.leg = _pick_leg(sh)
+		dest = ship_dest(sh)
 	if dest == -2 and sh.phase != ShipPhase.UNLOAD:
 		# Is gemisi hedefinde: yorungede kalir ve calisir. Kollu gemi de
 		# istasyonda kalir; kolu orada calisir (docs/11 G11).
 		sh.stall = ShipStall.NONE if (worker or founder) else ShipStall.NO_ROUTE
+		if hauler and not sh.routes.is_empty():
+			sh.stall = ShipStall.NO_WORK
 		if founder:
 			_ship_settle(sh, st)
 		_ship_release(sh, st)
@@ -2463,6 +2835,8 @@ func _ship_try_depart(sh: Ship, dest: int) -> void:
 		return
 	sh.fuel -= need
 	_ship_undock(sh)
+	if dest == 0:
+		sh.leg = 0
 	sh.from_station = sh.at
 	sh.at = dest
 	sh.depart_tick = tick
@@ -2517,7 +2891,15 @@ func _ship_unload(sh: Ship, st: Sim) -> bool:
 ## "getirilecekler" (yer oldukca). Kargo hacmi payload birimiyle sinirlidir.
 func _ship_load(sh: Ship, st: Sim, dest: int) -> void:
 	var sd := ship_def(sh)
+	var plan := {}
+	if is_hauler(sh) and not sh.manifest:
+		# Kurallar (docs/11 L1): plan miktari kadar, yer oldukca.
+		var to := get_station(dest)
+		if to != null:
+			plan = transfer_plan(st, to, sh)
 	var list: Array = sh.deliver.keys() if dest != 0 else sh.bring
+	if is_hauler(sh) and not sh.manifest:
+		list = plan.keys()
 	list = list.duplicate()
 	list.sort()
 	for rid in list:
@@ -2529,7 +2911,9 @@ func _ship_load(sh: Ship, st: Sim, dest: int) -> void:
 			continue
 		var by_space := free * maxi(r.scale, 1) / maxi(r.payload, 1)
 		var want := by_space
-		if dest != 0:
+		if plan.has(rid):
+			want = int(plan[rid])
+		elif dest != 0:
 			want = int(sh.deliver[rid]) - int(sh.cargo.get(rid, 0))
 		var n := mini(mini(want, st.amount_of(rid)), by_space)
 		if n <= 0:
@@ -3980,6 +4364,10 @@ func to_dict() -> Dictionary:
 			"progress": sh.progress,
 			"target": sh.target,
 			"route": sh.route,
+			"routes": sh.routes.duplicate(),
+			"next_route": sh.next_route,
+			"leg": sh.leg,
+			"manifest": sh.manifest,
 			"deliver": sh.deliver.duplicate(),
 			"bring": sh.bring.duplicate(),
 			"fast": sh.fast,
@@ -4041,6 +4429,7 @@ func to_dict() -> Dictionary:
 		"station_mass": station_mass,
 		"sunlit": sunlit,
 		"produced": produced.duplicate(),
+		"rules": rules.duplicate(true),
 		"unlocked": _sorted_keys(unlocked),
 		"licenses": _sorted_keys(licenses),
 		"ever_built": _sorted_keys(ever_built),
@@ -4180,6 +4569,11 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.station_mass = int(d.get("station_mass", s.station_mass))
 	s.sunlit = bool(d.get("sunlit", s.sunlit))
 	s.produced = _int_map(d.get("produced", {}))
+	var raw_rules: Dictionary = d.get("rules", {})
+	for rid in raw_rules.keys():
+		var r: Array = raw_rules[rid]
+		if content_db.get_resource(String(rid)) != null and r.size() == 2:
+			s.rules[String(rid)] = [int(r[0]), int(r[1])]
 	for lid in d.get("licenses", []):
 		if content_db.get_license(String(lid)) != null:
 			s.licenses[String(lid)] = true
@@ -4269,6 +4663,11 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		sh.progress = int(e.get("progress", 0))
 		sh.target = String(e.get("target", ""))
 		sh.route = int(e.get("route", 0))
+		for sid in e.get("routes", []):
+			sh.routes.append(int(sid))
+		sh.next_route = int(e.get("next_route", 0))
+		sh.leg = int(e.get("leg", 0))
+		sh.manifest = bool(e.get("manifest", false))
 		sh.deliver = _int_map(e.get("deliver", {}))
 		for rid in e.get("bring", []):
 			sh.bring.append(String(rid))
@@ -4299,6 +4698,14 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			var sdv := content_db.design_def(sh.design)
 			sh.def_id = sdv.id
 			sh.instruments = sdv.instruments.duplicate()
+		if not e.has("routes") and s.is_hauler(sh) and sh.route > 0:
+			# Lojistik oncesi kayit (docs/11 L5): tek rota tahsis olur, yuk
+			# listeleri sabit manifesto olarak kalir; yoldaki sefer korunur.
+			sh.routes = [sh.route]
+			sh.manifest = true
+			if sh.at == 0 and sh.state != ShipState.TRANSIT and sh.phase != ShipPhase.UNLOAD:
+				sh.leg = sh.route
+			sh.route = 0
 		s.ships.append(sh)
 	return s
 

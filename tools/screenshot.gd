@@ -18,6 +18,7 @@ extends SceneTree
 ## haritada baska bir adayi (takvim seridi) secili gosterir; "gemi" ile tankeri,
 ## "feni" ile Spektroskopi II acilip ilk M-tipi aday; "tersane" ile kizakta
 ## gemi tasarimcisi (tanker + gaz tanki).
+## "lojistik" ile (nea) Lojistik ekrani: kurallar, danisman, tahsisli tanker.
 ## "asteroit": ayni dunyada asteroit istasyonuna gecer (kazici, rafineri, silo).
 ## "bilim" / "bilim=Y" / "bilim=G": bilim ekranini o sekmede acar ("kaydir=<px>"
 ## listeyi kaydirir). "lab" ile
@@ -150,7 +151,14 @@ func _process(_delta: float) -> bool:
 		main._open_map()
 	if frame == 5 and (nea or asteroid):
 		_nea_world()
-	if frame == 6 and nea:
+	if frame == 6 and nea and _arg_prefix("lojistik"):
+		_logistics_shot()
+	if frame == 30 and nea and _arg_prefix("lojistik="):
+		# "lojistik=<px>": liste kaydirilmis (danisman ve tasiyicilar).
+		for a in OS.get_cmdline_user_args():
+			if String(a).begins_with("lojistik="):
+				(main._logi_list.get_parent() as ScrollContainer).scroll_vertical = int(String(a).substr(9))
+	elif frame == 6 and nea:
 		main._open_map()
 		if OS.get_cmdline_user_args().has("gemi"):
 			main._on_map_node("ship:%d" % main.sim.ships[main.sim.ships.size() - 1].id)
@@ -322,18 +330,19 @@ func _nea_world() -> void:
 		sim.step()
 	var o: Sim = sim.outposts[0]
 	# Rafineri bir kazici kurulunca acilir (docs/13).
-	for a in [{ "type": "place", "station": 1, "x": 1, "y": 0, "module": "regolith_digger" },
-			{ "type": "place", "station": 1, "x": 0, "y": 1, "module": "regolith_silo" },
+	# (1,0) Kontrol, (-1,0) Genel Ambar, (0,-1) Gemi Limani: kolun yerlesimi.
+	for a in [{ "type": "place", "station": 1, "x": 0, "y": 1, "module": "regolith_digger" },
+			{ "type": "place", "station": 1, "x": 0, "y": 2, "module": "regolith_silo" },
 			{ "type": "commit", "station": 1 }]:
 		sim.apply_action(a)
-	var dig := o.module_at(1, 0)
+	var dig := o.module_at(0, 1)
 	var guard := 0
 	while not dig.is_built() and guard < 20000:
 		for rid in ["struct", "mech", "elec"]:
 			o.store[rid] = o.capacity_of(rid)
 		sim.step()
 		guard += 1
-	sim.apply_action({ "type": "place", "station": 1, "x": -1, "y": 0, "module": "refinery" })
+	sim.apply_action({ "type": "place", "station": 1, "x": -1, "y": 1, "module": "refinery" })
 	sim.apply_action({ "type": "commit", "station": 1 })
 	for rid in ["struct", "mech", "elec"]:
 		o.store[rid] = o.capacity_of(rid)
@@ -349,6 +358,21 @@ func _nea_world() -> void:
 	for _i in 300:
 		sim.step()
 	main._refresh()
+
+
+## "lojistik": kurallar (asteroitte su ve karbonu topla, Safak'ta su en az),
+## tanker tahsisli; Lojistik ekrani acik.
+func _logistics_shot() -> void:
+	var sim: Sim = main.sim
+	sim.apply_action({ "type": "set_rule", "station": 1, "resource": "water", "min": 0, "max": 0 })
+	sim.apply_action({ "type": "set_rule", "station": 1, "resource": "carbon", "min": 0, "max": 2000 })
+	sim.apply_action({ "type": "set_rule", "station": 1, "resource": "regolith", "min": 0, "max": 0 })
+	sim.apply_action({ "type": "set_rule", "resource": "water", "min": sim.capacity_of("water") / 4, "max": -1 })
+	var tk: Sim.Ship = sim.ships[sim.ships.size() - 1]
+	sim.apply_action({ "type": "set_manifest", "ship": tk.id, "on": false })
+	sim.step()
+	main._refresh()
+	main._open_logistics()
 
 
 ## Bilim ekrani icin: enstitu, kuyruk, ARGE cekirdegi ve proses unitesi.

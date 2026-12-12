@@ -305,6 +305,15 @@ var _sci_detail_actions: HFlowContainer
 var _sci_msg: Label
 ## Insaat kutucugu ve sirasi (ust panelde; dokununca acilan liste).
 var _build_box: Button
+## Lojistik ekrani (docs/11 §3): kurallar, danisman, tahsis.
+var _logi: Control
+var _logi_key := ""
+var _logi_list: VBoxContainer
+var _logi_button: Button
+var _logi_add := -1                      ## "+ Kural" listesi acik istasyon (-1 = yok)
+var _logi_warn := false
+var _logi_warn_tick := -1
+
 var _builds: Control
 var _builds_key := ""
 var _builds_title: Label
@@ -501,6 +510,7 @@ func _build_ui() -> void:
 
 	_build_main_menu()
 	_build_builds()
+	_build_logistics()
 	_build_info()
 	_build_stalled()
 	_build_ship_library()
@@ -757,7 +767,7 @@ func _build_view_bar() -> Control:
 	_view_bar = _panel()
 	var vb := _vbox(8)
 	_view_bar.add_child(_margin(vb, 20, 14))
-	var r2 := _grid_row(4, 2)
+	var r2 := _grid_row(5, 3)
 	vb.add_child(r2)
 	var design_b := _button("Tasarım modu", _enter_design)
 	_narrow_texts.append([design_b, "Tasarım modu", "Tasarım"])
@@ -770,6 +780,9 @@ func _build_view_bar() -> Control:
 	_sci_button = _button("Bilim", _open_science)
 	_sci_button.tooltip_text = "Araştırma: Dünya enstitüsü, yörünge laboratuvarı, araştırma gemisi."
 	r2.add_child(_sci_button)
+	_logi_button = _button("Lojistik", _open_logistics)
+	_logi_button.tooltip_text = "İstasyon kuralları, gemi tahsisi ve danışman."
+	r2.add_child(_logi_button)
 	var menu_b := _button("☰ Ana menü", _on_main_menu_pressed)
 	_narrow_texts.append([menu_b, "☰ Ana menü", "☰ Menü"])
 	menu_b.tooltip_text = "Koşuyu kaydeder ve ana menüye döner."
@@ -2888,21 +2901,9 @@ func _map_ship(ship_id: int, acts: Array) -> void:
 	elif sh.state >= Sim.ShipState.READY:
 		lines.append(_route_text(sh))
 		if sim.outposts.is_empty():
-			lines.append("Rota için önce bir asteroit istasyonu kur (Çekirdek Gemisi).")
-		for o in sim.outposts:
-			acts.append({ "text": "Rota: %s" % _station_name(o.station_id),
-				"call": _route_to.bind(sh.id, o.station_id), "toggled": sh.route == o.station_id })
-		if sh.route != 0:
-			for rid in BRING_CHOICES:
-				if (rid == "feni" or rid == "metal") and sim.research_level("mad_magsep") < 1:
-					continue    # Fe-Ni zinciri acilmadan gosterme
-				if (rid == "pgm" or rid == "ree") and sim.research_level("kes_spec_pgm") < 1:
-					continue
-				acts.append({ "text": "Getir: %s" % _res_name(rid), "call": _toggle_bring.bind(sh.id, rid),
-					"toggled": sh.bring.has(rid) })
-			acts.append({ "text": "Götür: yapı taşı", "call": _toggle_deliver.bind(sh.id),
-				"toggled": not sh.deliver.is_empty() })
-			acts.append({ "text": "Hep hızlı", "call": _toggle_fast.bind(sh.id), "toggled": sh.fast })
+			lines.append("Tahsis için önce bir asteroit istasyonu kur (kollu gemi).")
+		_hauler_acts(sh, acts)
+		acts.append({ "text": "Lojistik ▸", "call": _open_logistics_from_map })
 	var dest := sim.ship_dest(sh)
 	if sh.state >= Sim.ShipState.DOCKING and sh.state != Sim.ShipState.TRANSIT and dest != -2:
 		lines.append("Hemen kalkış: %s yakıt, yol %s" % [_fmt(sim.ship_leg_fuel(sh, true), sd.fuel),
@@ -2961,6 +2962,10 @@ func _check_windows() -> void:
 			_toast_msg("%s'da asteroit istasyonu kuruldu — haritadan geç" % _station_name(o.station_id))
 	_map_button.text = "Harita ●" if pending else "Harita"
 	_sci_button.text = "Bilim ●" if _science_idle() else "Bilim"
+	_logi_button.visible = not sim.outposts.is_empty()
+	_logi_button.text = "Lojistik ●" if _logistics_warn() else "Lojistik"
+	if _logi.visible:
+		_refresh_logistics()
 
 
 # ----------------------------------------------------------------- gemiler ---
@@ -3178,17 +3183,6 @@ func _launch(ship_id: int, target_id: String, fast: bool) -> void:
 
 
 ## Tankerin rotasi: bir dokunusla acilir/kapanir. Ilk rotada su getirilir.
-func _route_to(ship_id: int, station_id: int) -> void:
-	var sh := sim.get_ship(ship_id)
-	if sh == null:
-		return
-	var route := 0 if sh.route == station_id else station_id
-	var bring: Array = sh.bring.duplicate()
-	if bring.is_empty():
-		bring = ["water"]
-	_set_route(sh, route, sh.deliver.duplicate(), bring, sh.fast)
-
-
 ## Is gemisini bir istasyona gonderir; orada kalip calisir.
 func _send_worker(ship_id: int, station_id: int) -> void:
 	var sh := sim.get_ship(ship_id)
@@ -3196,6 +3190,7 @@ func _send_worker(ship_id: int, station_id: int) -> void:
 		_set_route(sh, station_id, sh.deliver.duplicate(), sh.bring.duplicate(), sh.fast)
 
 
+## Tasiyicinin manifesto listesinde bir kaynagi ac/kapat (docs/11 L4).
 func _toggle_bring(ship_id: int, rid: String) -> void:
 	var sh := sim.get_ship(ship_id)
 	if sh == null:
@@ -3205,21 +3200,75 @@ func _toggle_bring(ship_id: int, rid: String) -> void:
 		bring.erase(rid)
 	else:
 		bring.append(rid)
-	_set_route(sh, sh.route, sh.deliver.duplicate(), bring, sh.fast)
+	_do({ "type": "set_manifest", "ship": ship_id, "on": sh.manifest, "bring": bring })
+	_logi_dirty()
 
 
+## "Gotur: yapi tasi": tasiyicida manifesto, is gemisinde gorev yerine kit.
 func _toggle_deliver(ship_id: int) -> void:
 	var sh := sim.get_ship(ship_id)
 	if sh == null:
 		return
 	var deliver := {} if not sh.deliver.is_empty() else TANKER_DELIVER.duplicate()
-	_set_route(sh, sh.route, deliver, sh.bring.duplicate(), sh.fast)
+	if sim.is_hauler(sh):
+		_do({ "type": "set_manifest", "ship": ship_id, "on": sh.manifest, "deliver": deliver })
+		_logi_dirty()
+	else:
+		_set_route(sh, sh.route, deliver, sh.bring.duplicate(), sh.fast)
 
 
 func _toggle_fast(ship_id: int) -> void:
 	var sh := sim.get_ship(ship_id)
 	if sh != null:
-		_set_route(sh, sh.route, sh.deliver.duplicate(), sh.bring.duplicate(), not sh.fast)
+		_do({ "type": "set_fast", "ship": ship_id, "fast": not sh.fast })
+		_logi_dirty()
+
+
+func _toggle_alloc(ship_id: int, station_id: int) -> void:
+	var sh := sim.get_ship(ship_id)
+	if sh == null:
+		return
+	if not _do({ "type": "allocate", "ship": ship_id, "to": station_id, "on": not sh.routes.has(station_id) }):
+		_toast_msg("Tahsis değiştirilemedi")
+	_logi_dirty()
+
+
+func _toggle_manifest(ship_id: int) -> void:
+	var sh := sim.get_ship(ship_id)
+	if sh == null:
+		return
+	var on := not sh.manifest
+	var a := { "type": "set_manifest", "ship": ship_id, "on": on }
+	if on and sh.bring.is_empty() and sh.deliver.is_empty():
+		a["bring"] = ["water"]
+	_do(a)
+	_logi_dirty()
+
+
+func _logi_dirty() -> void:
+	_map_key = ""
+	_logi_key = ""
+
+
+## Tasiyici dugmeleri (harita gemi paneli ve Lojistik ekrani ortak).
+func _hauler_acts(sh: Sim.Ship, acts: Array) -> void:
+	for o in sim.outposts:
+		acts.append({ "text": "↔ %s" % _station_name(o.station_id),
+			"call": _toggle_alloc.bind(sh.id, o.station_id), "toggled": sh.routes.has(o.station_id) })
+	if sh.routes.is_empty():
+		return
+	acts.append({ "text": "Sabit manifesto", "call": _toggle_manifest.bind(sh.id), "toggled": sh.manifest })
+	if sh.manifest:
+		for rid in BRING_CHOICES:
+			if (rid == "feni" or rid == "metal") and sim.research_level("mad_magsep") < 1:
+				continue    # Fe-Ni zinciri acilmadan gosterme
+			if (rid == "pgm" or rid == "ree") and sim.research_level("kes_spec_pgm") < 1:
+				continue
+			acts.append({ "text": "Getir: %s" % _res_name(rid), "call": _toggle_bring.bind(sh.id, rid),
+				"toggled": sh.bring.has(rid) })
+		acts.append({ "text": "Götür: yapı taşı", "call": _toggle_deliver.bind(sh.id),
+			"toggled": not sh.deliver.is_empty() })
+	acts.append({ "text": "Hep hızlı", "call": _toggle_fast.bind(sh.id), "toggled": sh.fast })
 
 
 func _set_route(sh: Sim.Ship, route: int, deliver: Dictionary, bring: Array, fast: bool) -> void:
@@ -3402,6 +3451,8 @@ func _ship_stall_text(sh: Sim.Ship) -> String:
 			return "rota yok"
 		Sim.ShipStall.SWAP:
 			return "alet değişiyor"
+		Sim.ShipStall.NO_WORK:
+			return "taşınacak yük yok (kurallar)"
 		Sim.ShipStall.NO_BERTH:
 			return "iskele dolu"
 		Sim.ShipStall.NO_SPACE:
@@ -3418,14 +3469,22 @@ func _ship_stall_text(sh: Sim.Ship) -> String:
 
 
 func _route_text(sh: Sim.Ship) -> String:
-	if sh.route == 0:
-		return "Rota yok."
-	var bring: Array[String] = []
-	for rid in sh.bring:
-		bring.append(_res_name(String(rid)))
-	return "rota: %s ⇄ %s · götür: %s · getir: %s%s" % [
-		content.scenario.station_name, _station_name(sh.route), _items_text(sh.deliver),
-		"—" if bring.is_empty() else ", ".join(bring), " · hep hızlı" if sh.fast else ""]
+	if not sim.is_hauler(sh):
+		return "Görev yeri: %s" % _station_name(sh.route)
+	if sh.routes.is_empty():
+		return "Tahsis yok: bir asteroit istasyonu seç."
+	var names: Array[String] = []
+	for sid in sh.routes:
+		names.append(_station_name(int(sid)))
+	var how := "kurallara göre"
+	if sh.manifest:
+		var bring: Array[String] = []
+		for rid in sh.bring:
+			bring.append(_res_name(String(rid)))
+		how = "sabit manifesto: götür %s · getir %s" % [_items_text(sh.deliver),
+			"—" if bring.is_empty() else ", ".join(bring)]
+	return "tahsis: %s ⇄ %s (sırayla) · %s%s" % [content.scenario.station_name, ", ".join(names), how,
+		" · hep hızlı" if sh.fast else ""]
 
 
 func _cargo_text(sh: Sim.Ship) -> String:
@@ -5446,6 +5505,296 @@ func _build_builds() -> void:
 	_builds_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_builds_list)
 	box.add_child(_button("Kapat ×", _close_builds))
+
+
+## Lojistik ekrani (docs/11 §3): istasyon kurallari, hat basina danisman,
+## tasiyicilarin tahsisi. Bilgi penceresi gibi ortu + panel.
+func _build_logistics() -> void:
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.55)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	shade.visible = false
+	shade.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed:
+			_close_logistics())
+	_ui.add_child(shade)
+	_logi = shade
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.add_child(center)
+	var panel := _panel()
+	panel.custom_minimum_size = Vector2(1000, 0)
+	_fit_panels.append([panel, 1000, 32])
+	center.add_child(panel)
+	var box := _vbox(14)
+	panel.add_child(_margin(box, 28, 24))
+	var title := _label(FONT_TITLE)
+	title.text = "Lojistik"
+	box.add_child(title)
+	var intro := _label(FONT_SMALL, C_DIM)
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro.text = "“En az”ın altına düşeni gemiler getirir, “en çok”u aşanı götürür. Gemiler Şafak üzerinden sırayla uçar; yük yoksa bekler."
+	box.add_child(intro)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 760)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_fit_scrolls.append([scroll, 760, 560])
+	box.add_child(scroll)
+	_logi_list = _vbox(12)
+	_logi_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_logi_list)
+	box.add_child(_button("Kapat ×", _close_logistics))
+
+
+func _open_logistics() -> void:
+	if design:
+		return
+	_close_map()
+	_close_inspector()
+	_logi_add = -1
+	_logi_key = ""
+	_logi.visible = true
+	_refresh_logistics()
+
+
+func _open_logistics_from_map() -> void:
+	_open_logistics()
+
+
+func _close_logistics() -> void:
+	if _logi != null:
+		_logi.visible = false
+
+
+## Danisman bir hatta yetmezlik goruyor mu (dugmede ●)?
+func _logistics_warn() -> bool:
+	if sim.tick % 60 != 0 and _logi_warn_tick >= 0 and sim.tick - _logi_warn_tick < 60:
+		return _logi_warn
+	_logi_warn_tick = sim.tick
+	_logi_warn = false
+	for o in sim.outposts:
+		var a := sim.advice(o.station_id)
+		if int(a.get("full_ticks", -1)) >= 0 or int(a.get("empty_ticks", -1)) >= 0:
+			_logi_warn = true
+	return _logi_warn
+
+
+func _refresh_logistics() -> void:
+	var parts: Array[String] = [str(sim.tick / 60), str(_logi_add)]
+	for stn in [sim] + sim.outposts:
+		parts.append(str((stn as Sim).rules))
+	for sh in sim.ships:
+		parts.append("%d:%s:%s:%s:%s:%d:%d" % [sh.id, str(sh.routes), sh.manifest, str(sh.bring), sh.fast, sh.state, sh.stall])
+	var key := "|".join(parts)
+	if key == _logi_key:
+		return
+	_logi_key = key
+	_clear(_logi_list)
+	for stn in [sim] + sim.outposts:
+		_logi_station(stn as Sim)
+	var head := _label(FONT_BASE)
+	head.text = "Taşıyıcılar"
+	_logi_list.add_child(head)
+	var any := false
+	for sh in sim.ships:
+		if not sim.is_hauler(sh) or sh.state < Sim.ShipState.READY:
+			continue
+		any = true
+		var l := _label(FONT_SMALL)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.text = "%s #%d — %s\n%s" % [sim.ship_def(sh).display_name, sh.id, _ship_status(sh), _route_text(sh)]
+		_logi_list.add_child(l)
+		var acts: Array = []
+		_hauler_acts(sh, acts)
+		_logi_list.add_child(_logi_flow(acts))
+	if not any:
+		var l := _label(FONT_SMALL, C_DIM)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.text = "Taşıyıcı yok: kızakta bir tanker inşa et (Hazır tasarımlar: Tanker, Metan Tankeri)."
+		_logi_list.add_child(l)
+
+
+func _logi_flow(acts: Array) -> HFlowContainer:
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 8)
+	flow.add_theme_constant_override("v_separation", 8)
+	for a in acts:
+		var b := _flow_button(String(a["text"]), a["call"])
+		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		b.disabled = bool(a.get("disabled", false))
+		if a.has("toggled"):
+			b.toggle_mode = true
+			b.set_pressed_no_signal(bool(a["toggled"]))
+		if bool(a.get("primary", false)):
+			b.theme_type_variation = "PrimaryButton"
+		flow.add_child(b)
+	return flow
+
+
+## Istasyonun kurallari, "+ Kural" listesi ve (asteroitte) hattin danismani.
+func _logi_station(stn: Sim) -> void:
+	var sid := stn.station_id
+	var head := _label(FONT_BASE)
+	head.text = _station_name(sid)
+	_logi_list.add_child(head)
+	var keys: Array = stn.rules.keys()
+	keys.sort()
+	for rid in keys:
+		var l := _label(FONT_SMALL)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var lo := stn.rule_min(rid)
+		var hi := stn.rule_max(rid)
+		l.text = "%s — en az %s · en çok %s · stok %s / %s" % [_res_name(rid),
+			"—" if lo == 0 else _fmt(lo, rid), "—" if hi < 0 else ("0 (hepsini taşı)" if hi == 0 else _fmt(hi, rid)),
+			_fmt(stn.amount_of(rid), rid), _fmt(stn.capacity_of(rid), rid)]
+		_logi_list.add_child(l)
+		_logi_list.add_child(_logi_flow([
+			{ "text": "En az ▸", "call": _cycle_rule.bind(sid, rid, true) },
+			{ "text": "En çok ▸", "call": _cycle_rule.bind(sid, rid, false) },
+			{ "text": "Kuralı sil ✕", "call": _set_rule.bind(sid, rid, 0, -1) }]))
+	if _logi_add == sid:
+		var acts: Array = []
+		for rid in content.resource_order:
+			if stn.capacity_of(rid) > 0 and not stn.rules.has(rid):
+				acts.append({ "text": _res_name(rid), "call": _add_rule.bind(sid, rid) })
+		acts.append({ "text": "Vazgeç", "call": _toggle_rule_list.bind(sid) })
+		_logi_list.add_child(_logi_flow(acts))
+	else:
+		_logi_list.add_child(_logi_flow([{ "text": "+ Kural", "call": _toggle_rule_list.bind(sid) }]))
+	if sid == 0:
+		return
+	var a := sim.advice(sid)
+	var l := _label(FONT_SMALL, C_WARN if int(a["full_ticks"]) >= 0 or int(a["empty_ticks"]) >= 0 else C_DIM)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.text = "\n".join(_advice_lines(a))
+	_logi_list.add_child(l)
+	var apply: Array = a["apply"]
+	if not apply.is_empty():
+		_logi_list.add_child(_logi_flow([{ "text": "Uygula: %d gemi tahsis et" % apply.size(),
+			"call": _advisor_apply.bind(sid), "primary": true }]))
+
+
+## Danismanin satirlari (docs/11 L6).
+func _advice_lines(a: Dictionary) -> Array[String]:
+	var lines: Array[String] = []
+	var back: Dictionary = a["back"]
+	var out: Dictionary = a["out"]
+	var day := Fixed.TICKS_PER_HOUR * 24
+	if back.is_empty() and out.is_empty():
+		lines.append("Danışman: bu hatta kurala bağlı üretim yok. Toplamak için “en çok”, getirmek için “en az” kuralı koy.")
+	else:
+		var ships: Array = a["ships"]
+		lines.append("Danışman · gidiş-dönüş %s · tahsisli %d gemi" % [_span_text(int(a["round_trip"])), ships.size()])
+		if not back.is_empty():
+			lines.append("Toplanacak: günde %s — filo günde %d / gereken %d yük birimi" % [
+				_items_text(back), int(a["cap_back"]), int(a["need_back"])])
+		if not out.is_empty():
+			lines.append("Götürülecek: günde %s — filo günde %d / gereken %d yük birimi" % [
+				_items_text(out), int(a["cap_out"]), int(a["need_out"])])
+		var ok: bool = int(a["cap_back"]) >= int(a["need_back"]) and int(a["cap_out"]) >= int(a["need_out"])
+		if ok:
+			lines.append("✓ Tahsis yetiyor.")
+		var full := int(a["full_ticks"])
+		if full == 0:
+			lines.append("● Tahsis yetmiyor: %s deposu dolu, üretim duruyor." % _res_name(String(a["full_rid"])))
+		elif full > 0:
+			lines.append("● Tahsis yetmiyor: %s deposu %s içinde dolar, üretim durur." % [
+				_res_name(String(a["full_rid"])), _span_text(full)])
+		var empty := int(a["empty_ticks"])
+		if empty == 0:
+			lines.append("● Tahsis yetmiyor: %s stoku bitti." % _res_name(String(a["empty_rid"])))
+		elif empty > 0:
+			lines.append("● Tahsis yetmiyor: %s stoku %s içinde biter." % [
+				_res_name(String(a["empty_rid"])), _span_text(empty)])
+		var apply: Array = a["apply"]
+		if not apply.is_empty():
+			var names: Array[String] = []
+			for id in apply:
+				var sh := sim.get_ship(int(id))
+				names.append("%s #%d" % [sim.ship_def(sh).short_name, sh.id])
+			lines.append("Öneri: boştaki %s bu hatta tahsis edilsin." % ", ".join(names))
+		if int(a["extra"]) > 0:
+			lines.append("Öneri: %d tanker daha gerekli. Kızakta inşa et; yük için %s ekle." % [
+				int(a["extra"]), _class_parts_text(a["classes"])])
+	for u in a["unruled"]:
+		if int(u[1]) < day * 30:
+			# Kuralsiz ve dolmak uzere: tasiyici bunu gormez.
+			lines.append("Kuralsız: %s deposu %s içinde dolar." % [_res_name(String(u[0])), _span_text(int(u[1]))])
+	return lines
+
+
+## Kargo siniflari icin tasarimcidaki parca adlari ("sivi tanki, kati yuk ambari").
+func _class_parts_text(classes: Array) -> String:
+	var names: Array[String] = []
+	for c in classes:
+		for pid in content.ship_part_order:
+			var part := content.get_ship_part(pid)
+			if part.cargo.has(c) and not names.has(part.name):
+				names.append(part.name)
+				break
+	return "genel ambar" if names.is_empty() else ", ".join(names)
+
+
+func _toggle_rule_list(sid: int) -> void:
+	_logi_add = -1 if _logi_add == sid else sid
+	_logi_key = ""
+
+
+## Yeni kural: asteroitte hepsini topla (en cok 0), Safak'ta kapasitenin
+## dortte biri en az.
+func _add_rule(sid: int, rid: String) -> void:
+	var stn := sim.get_station(sid)
+	_logi_add = -1
+	if sid == 0:
+		_set_rule(sid, rid, maxi(1, stn.capacity_of(rid) / 4), -1)
+	else:
+		_set_rule(sid, rid, 0, 0)
+
+
+const RULE_STEPS := [0, 100, 250, 500, 750, 1000]    ## kapasitenin binde kaci
+
+
+## Kural degerini sonraki basamaga gecirir (kapasitenin %0/10/25/50/75/100'u;
+## en cokta once "yok", sonra 0). En cok en azin altina inemez.
+func _cycle_rule(sid: int, rid: String, low: bool) -> void:
+	var stn := sim.get_station(sid)
+	if stn == null:
+		return
+	var cap := stn.capacity_of(rid)
+	var lo := stn.rule_min(rid)
+	var hi := stn.rule_max(rid)
+	var vals: Array = []
+	if not low:
+		vals.append(-1)
+	for pm in RULE_STEPS:
+		vals.append(cap * int(pm) / 1000)
+	var cur := lo if low else hi
+	var i := vals.find(cur)
+	for k in vals.size():
+		var v: int = vals[(i + 1 + k) % vals.size()]
+		if low:
+			if v == 0 and hi < 0:
+				continue    # iki sinir da bos kalirsa kural silinir; ✕ bunun icin
+			_set_rule(sid, rid, v, hi if (hi < 0 or hi >= v) else -1)
+			return
+		if v < 0 and lo == 0:
+			continue
+		if v < 0 or v >= lo:
+			_set_rule(sid, rid, lo, v)
+			return
+
+
+func _set_rule(sid: int, rid: String, lo: int, hi: int) -> void:
+	_do({ "type": "set_rule", "station": sid, "resource": rid, "min": lo, "max": hi })
+	_logi_key = ""
+
+
+func _advisor_apply(sid: int) -> void:
+	if _do({ "type": "advisor_apply", "station": sid }):
+		_toast_msg("Danışmanın önerisi uygulandı")
+	_logi_dirty()
 
 
 ## Duran moduller penceresi: bilgi kutusunun alt satirina dokununca acilir.

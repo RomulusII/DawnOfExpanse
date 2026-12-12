@@ -1,0 +1,332 @@
+extends TestCase
+## Lojistik (docs/11 §3): istasyon kurallari (en az / en cok), cok uslu tahsis
+## (sirayla, isi olmayan atlanir), yuk yoksa Safak'ta bekleme, sabit manifesto,
+## danisman (gereken tasima, "X gunde depo dolar", Uygula) ve kayit.
+
+const LIMIT := 20000
+
+
+func expected_stages() -> Array[String]:
+	return ["kural", "plan", "yoldaki", "sira", "bekleme", "sefer", "manifesto", "danisman", "kayit", "eski_kayit"]
+
+
+func run() -> void:
+	var db := ContentLoader.new().load_all()
+	db.scenario.drag_factor_milli = 0
+	_test_rules(db)
+	_test_plan(db)
+	_test_incoming(db)
+	_test_rotation(db)
+	_test_wait(db)
+	_test_trip(db)
+	_test_manifest(db)
+	_test_advisor(db)
+	_test_save(db)
+	_test_old_save(db)
+
+
+## Safak + bir ya da iki asteroit istasyonu (depolu), elle kurulmus.
+func _world(db: ContentDb, count := 1) -> Sim:
+	var sim := Sim.new(db)
+	for i in count:
+		var t: ContentDb.NeaTarget = db.nea_targets()[i]
+		var o := Sim.new(db, t.id, sim)
+		o.station_id = sim._next_station_id
+		sim._next_station_id += 1
+		sim.outposts.append(o)
+		o._spawn_built("general_store", -1, 0)
+		o._recalc_station()
+	return sim
+
+
+func _tanker(sim: Sim) -> Sim.Ship:
+	var sh := Sim.Ship.new()
+	sh.id = sim._next_ship_id
+	sim._next_ship_id += 1
+	sh.design = sim.content.get_ship("tanker").design.duplicate(true)
+	sh.def_id = sim.ship_def(sh).id
+	sh.state = Sim.ShipState.WAITING
+	sh.phase = Sim.ShipPhase.LOAD
+	sh.fuel = sim.ship_def(sh).fuel_capacity
+	sim.ships.append(sh)
+	return sh
+
+
+func _run_until(sim: Sim, cond: Callable) -> void:
+	var guard := 0
+	while not cond.call() and guard < LIMIT:
+		sim.step()
+		guard += 1
+
+
+func _test_rules(db: ContentDb) -> void:
+	var sim := _world(db)
+	var o: Sim = sim.outposts[0]
+	check(sim.apply_action({ "type": "set_rule", "station": 1, "resource": "water", "min": 0, "max": 0 }),
+		"en cok kurali konamadi")
+	eq(o.rules, { "water": [0, 0] }, "kural istasyona yazilmadi")
+	eq(sim.rules, {}, "asteroit kurali Safak'a yazildi")
+	check(sim.apply_action({ "type": "set_rule", "resource": "water", "min": 500, "max": -1 }),
+		"Safak'a en az kurali konamadi")
+	eq(sim.rule_min("water"), 500, "en az okunmuyor")
+	eq(sim.rule_max("water"), -1, "ust sinir yokken en cok -1 degil")
+	check(not sim.apply_action({ "type": "set_rule", "resource": "water", "min": 500, "max": 100 }),
+		"en coku en azdan kucuk kural kabul edildi")
+	check(not sim.apply_action({ "type": "set_rule", "resource": "yok", "min": 1, "max": -1 }),
+		"tanimsiz kaynaga kural kondu")
+	check(not sim.apply_action({ "type": "set_rule", "resource": "water", "min": -1, "max": -1 }),
+		"negatif en az kabul edildi")
+	check(sim.apply_action({ "type": "set_rule", "resource": "water", "min": 0, "max": -1 }), "kural silinemedi")
+	check(not sim.rules.has("water"), "bos kural kaldi")
+	stage_done("kural")
+
+
+func _test_plan(db: ContentDb) -> void:
+	var sim := _world(db)
+	var o: Sim = sim.outposts[0]
+	eq(sim.transfer_plan(o, sim), {}, "kuralsiz plan bos degil")
+	# Itme: asteroitte en cok 1000; fazlasi Safak'ta yer oldukca.
+	o.rules["water"] = [0, 1000]
+	o.store["water"] = 5000
+	sim.store["water"] = 0
+	eq(sim.transfer_plan(o, sim), { "water": mini(4000, sim.capacity_of("water")) }, "en cok fazlasi itilmiyor")
+	sim.store["water"] = sim.capacity_of("water") - 100
+	eq(sim.transfer_plan(o, sim), { "water": 100 }, "itme Safak'taki yerle sinirli degil")
+	# Safak'ta en cok kurali hedefin ustunu de sinirlar.
+	sim.store["water"] = 0
+	sim.rules["water"] = [0, 300]
+	eq(sim.transfer_plan(o, sim), { "water": 300 }, "hedefin en cok kurali uyulmadi")
+	sim.rules.erase("water")
+	# Cekme: Safak'ta en az 2000; kaynak kendi en azinin altina inmez.
+	o.rules["water"] = [4500, -1]
+	sim.rules["water"] = [2000, -1]
+	eq(sim.transfer_plan(o, sim), { "water": 500 }, "cekme kaynagin en azini delmedi mi")
+	o.rules.erase("water")
+	eq(sim.transfer_plan(o, sim), { "water": 2000 }, "en az eksigi cekilmiyor")
+	sim.store["water"] = 1500
+	eq(sim.transfer_plan(o, sim), { "water": 500 }, "cekme mevcut stoku saymiyor")
+	# Hedefte deposu olmayan kaynak tasinmaz.
+	sim.rules["carbon"] = [100, -1]
+	o.store["carbon"] = 1000
+	if sim.capacity_of("carbon") == 0:
+		check(not sim.transfer_plan(o, sim).has("carbon"), "deposu olmayan yere karbon planlandi")
+	stage_done("plan")
+
+
+## Yoldaki ve yuklenmis kargo eksik sayilir: iki gemi ayni eksige kosmaz.
+func _test_incoming(db: ContentDb) -> void:
+	var sim := _world(db)
+	var o: Sim = sim.outposts[0]
+	o.rules["water"] = [3000, -1]
+	sim.store["water"] = 10000
+	eq(sim.transfer_plan(sim, o), { "water": 3000 }, "asteroitin eksigi planlanmadi")
+	var a := _tanker(sim)
+	a.state = Sim.ShipState.TRANSIT
+	a.at = 1
+	a.cargo = { "water": 1200 }
+	eq(sim.incoming(1, "water"), 1200, "yoldaki kargo sayilmadi")
+	eq(sim.transfer_plan(sim, o), { "water": 1800 }, "yoldaki kargo eksikten dusulmedi")
+	eq(sim.transfer_plan(sim, o, a), { "water": 3000 }, "gemi kendi kargosunu saydi")
+	stage_done("yoldaki")
+
+
+## Cok uslu tahsis: sirayla, isi olmayan atlanir (docs/11 L2).
+func _test_rotation(db: ContentDb) -> void:
+	var sim := _world(db, 2)
+	var sh := _tanker(sim)
+	check(sim.apply_action({ "type": "allocate", "ship": sh.id, "to": 1, "on": true }), "tahsis edilemedi")
+	check(sim.apply_action({ "type": "allocate", "ship": sh.id, "to": 2, "on": true }), "ikinci tahsis edilemedi")
+	check(not sim.apply_action({ "type": "allocate", "ship": sh.id, "to": 2, "on": true }), "cift tahsis kabul edildi")
+	check(not sim.apply_action({ "type": "allocate", "ship": sh.id, "to": 9, "on": true }), "olmayan istasyona tahsis")
+	eq(sh.routes, [1, 2], "tahsis sirasi yanlis")
+	sim.store["water"] = 0    # Safak'ta yer olsun
+	for o in sim.outposts:
+		o.rules["water"] = [0, 0]
+		o.store["water"] = 2000
+	eq(sim._pick_leg(sh), 1, "ilk sefer ilk istasyona degil")
+	eq(sim._pick_leg(sh), 2, "ikinci sefer siradakine degil")
+	eq(sim._pick_leg(sh), 1, "sira donmuyor")
+	(sim.outposts[0] as Sim).store["water"] = 0
+	eq(sim._pick_leg(sh), 2, "isi olmayan istasyon atlanmadi")
+	eq(sim._pick_leg(sh), 2, "tek isli istasyona yeniden gidilmiyor")
+	(sim.outposts[1] as Sim).store["water"] = 0
+	eq(sim._pick_leg(sh), 0, "is yokken sefer secildi")
+	# Ayni fazlaya ikinci gemi kosmaz: yoldakinin bos yeri karsiliyor.
+	(sim.outposts[0] as Sim).store["water"] = 100
+	var b := _tanker(sim)
+	sim.apply_action({ "type": "allocate", "ship": b.id, "to": 1, "on": true })
+	sh.leg = 1
+	check(not sim.hauler_has_work(b, 1), "kucuk fazlaya ikinci gemi gonderiliyor")
+	sh.leg = 0
+	check(sim.hauler_has_work(b, 1), "giden yokken fazla is sayilmadi")
+	check(sim.apply_action({ "type": "allocate", "ship": sh.id, "to": 1, "on": false }), "tahsis kaldirilamadi")
+	eq(sh.routes, [2], "tahsis cikmadi")
+	stage_done("sira")
+
+
+## Yuk yoksa Safak'ta bekler; kural is dogurunca kalkar (docs/11 L3).
+func _test_wait(db: ContentDb) -> void:
+	var sim := _world(db)
+	var o: Sim = sim.outposts[0]
+	var sh := _tanker(sim)
+	sim.step()
+	eq(sh.stall, Sim.ShipStall.NO_ROUTE, "tahsissiz gemi rota beklemiyor")
+	sim.apply_action({ "type": "allocate", "ship": sh.id, "to": 1, "on": true })
+	for i in 5:
+		sim.step()
+	eq(sh.stall, Sim.ShipStall.NO_WORK, "kuralsiz tahsisli gemi beklemiyor")
+	check(sh.state != Sim.ShipState.TRANSIT and sh.at == 0, "yuksuz gemi kalkti")
+	check(sh.state != Sim.ShipState.BERTHED, "bekleyen gemi iskeleyi tutuyor")
+	o.rules["water"] = [0, 0]
+	o.store["water"] = 0
+	sim.store["water"] = 0
+	sim.step()
+	eq(sh.stall, Sim.ShipStall.NO_WORK, "toplanacak su yokken gemi kalkmaya hazirlandi")
+	o.store["water"] = 3000
+	sim.store["water"] = 0
+	sim.step()
+	eq(sh.leg, 1, "su birikince sefer secilmedi")
+	# Safak'ta yer yoksa toplanacak su is sayilmaz (deposu dolu).
+	var sh2 := _tanker(sim)
+	sim.apply_action({ "type": "allocate", "ship": sh2.id, "to": 1, "on": true })
+	sim.store["water"] = sim.capacity_of("water")
+	sh.leg = 0
+	check(not sim.hauler_has_work(sh2, 1), "Safak deposu doluyken su toplamaya gidiliyor")
+	stage_done("bekleme")
+
+
+## Tam sefer: Safak'taki fazla asteroite, asteroitteki su Safak'a.
+func _test_trip(db: ContentDb) -> void:
+	var sim := _world(db)
+	var o: Sim = sim.outposts[0]
+	var sh := _tanker(sim)
+	sim.apply_action({ "type": "allocate", "ship": sh.id, "to": 1, "on": true })
+	sim.apply_action({ "type": "set_rule", "station": 1, "resource": "water", "min": 0, "max": 0 })
+	sim.apply_action({ "type": "set_rule", "station": 1, "resource": "struct", "min": 10, "max": -1 })
+	o.store["water"] = 4000
+	sim.store["struct"] = 30
+	sim.store["water"] = 0
+	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.TRANSIT)
+	eq(sh.at, 1, "gemi asteroite kalkmadi")
+	eq(int(sh.cargo.get("struct", 0)), 10, "asteroitin eksigi kadar yapi elemani yuklenmedi")
+	eq(sim.amount_of("struct"), 20, "Safak'tan fazla yapi elemani alindi")
+	_run_until(sim, func() -> bool: return sh.at == 1 and sh.state == Sim.ShipState.TRANSIT)
+	_run_until(sim, func() -> bool: return sh.at == 0 and sh.state == Sim.ShipState.TRANSIT)
+	eq(o.amount_of("struct"), 10, "yapi elemani asteroite inmedi")
+	gte(int(sh.cargo.get("water", 0)), 1, "su yuklenmedi")
+	eq(o.amount_of("water") + int(sh.cargo.get("water", 0)), 4000, "su kayboldu ya da coğaldı")
+	eq(sh.leg, 0, "donuste sefer temizlenmedi")
+	var carried := int(sh.cargo.get("water", 0))
+	_run_until(sim, func() -> bool: return sh.at == 0 and sh.state != Sim.ShipState.TRANSIT and sh.cargo.is_empty())
+	gte(sim.amount_of("water"), mini(carried, sim.capacity_of("water")) - 50, "su Safak'a inmedi")
+	stage_done("sefer")
+
+
+## Sabit manifesto kurallari gecersiz kilar (docs/11 L4).
+func _test_manifest(db: ContentDb) -> void:
+	var sim := _world(db)
+	var o: Sim = sim.outposts[0]
+	var sh := _tanker(sim)
+	sim.apply_action({ "type": "allocate", "ship": sh.id, "to": 1, "on": true })
+	o.store["water"] = 2000
+	check(not sim.hauler_has_work(sh, 1), "kuralsiz ve manifestosuz is var")
+	check(sim.apply_action({ "type": "set_manifest", "ship": sh.id, "on": true, "bring": ["water"] }),
+		"manifesto acilamadi")
+	check(sh.manifest and sh.bring == ["water"], "manifesto yazilmadi")
+	check(sim.hauler_has_work(sh, 1), "manifestodaki su is sayilmadi")
+	o.rules["water"] = [2000, -1]    # kural suyu birakmaz ama manifesto gecerli
+	check(sim.hauler_has_work(sh, 1), "kural manifestoyu ezdi")
+	sim.apply_action({ "type": "set_manifest", "ship": sh.id, "on": false })
+	check(not sim.hauler_has_work(sh, 1), "manifesto kapaninca kural gecerli degil")
+	# Eski tek rotali eylem: tek tahsis + manifesto.
+	var b := _tanker(sim)
+	check(sim.apply_action({ "type": "set_route", "ship": b.id, "route": 1, "bring": ["water"],
+		"deliver": { "struct": 5 } }), "eski rota eylemi reddedildi")
+	eq(b.routes, [1], "eski rota tahsis olmadi")
+	check(b.manifest and b.route == 0, "eski rota manifesto olmadi")
+	check(not sim.apply_action({ "type": "allocate", "ship": 99, "to": 1, "on": true }), "olmayan gemi tahsis edildi")
+	stage_done("manifesto")
+
+
+func _test_advisor(db: ContentDb) -> void:
+	var sim := _world(db)
+	var o: Sim = sim.outposts[0]
+	o._spawn_built("regolith_digger", 0, 1)
+	o._recalc_station()
+	var flow := o.nominal_flow()
+	gte(int(flow.get("regolith", 0)), 1, "kazicinin uretimi olculmedi")
+	var a := sim.advice(1)
+	check((a["unruled"] as Array).size() > 0 and String(a["unruled"][0][0]) == "regolith",
+		"kuralsiz dolacak depo uyarisi yok: %s" % str(a["unruled"]))
+	o.rules["regolith"] = [0, 0]
+	a = sim.advice(1)
+	eq(int(a["back"].get("regolith", 0)), int(flow["regolith"]), "toplanacak gunluk regolit yanlis")
+	gte(a["need_back"], 1, "gereken tasima yok")
+	eq(a["cap_back"], 0, "tahsissiz hatta kapasite var")
+	gte(a["full_ticks"], 0, "depo dolma suresi yok")
+	eq(a["full_rid"], "regolith", "dolan depo regolit degil")
+	eq(a["apply"], [], "bosta gemi yokken oneri var")
+	gte(a["extra"], 1, "gereken tanker sayisi yok")
+	eq(a["classes"], ["solid"], "kargo sinifi yanlis")
+	var sh := _tanker(sim)
+	a = sim.advice(1)
+	eq(a["apply"], [sh.id], "bosta tanker onerilmedi")
+	check(sim.apply_action({ "type": "advisor_apply", "station": 1 }), "oneri uygulanamadi")
+	eq(sh.routes, [1], "Uygula gemiyi tahsis etmedi")
+	a = sim.advice(1)
+	gte(a["cap_back"], 1, "tahsisli geminin kapasitesi sayilmadi")
+	eq(a["ships"], [sh.id], "tahsisli gemi listede yok")
+	check(not sim.apply_action({ "type": "advisor_apply", "station": 1 }), "bos oneri uygulandi")
+	check(not sim.apply_action({ "type": "advisor_apply" }), "Safak'a oneri uygulandi")
+	eq(a["round_trip"], sim.round_trip_ticks(db.get_target(o.site)), "gidis-donus suresi")
+	stage_done("danisman")
+
+
+func _test_save(db: ContentDb) -> void:
+	var sim := _world(db, 2)
+	var sh := _tanker(sim)
+	sim.apply_action({ "type": "allocate", "ship": sh.id, "to": 2, "on": true })
+	sim.apply_action({ "type": "allocate", "ship": sh.id, "to": 1, "on": true })
+	sim.apply_action({ "type": "set_rule", "station": 2, "resource": "water", "min": 0, "max": 0 })
+	sim.apply_action({ "type": "set_rule", "resource": "water", "min": 800, "max": -1 })
+	(sim.outposts[1] as Sim).store["water"] = 3000
+	sim.step()
+	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(loaded != null, "lojistikli kayit yuklenemedi")
+	if loaded == null:
+		return
+	var lsh: Sim.Ship = loaded.ships[0]
+	eq(lsh.routes, [2, 1], "tahsis kayittan donmedi")
+	eq(lsh.leg, sh.leg, "sefer kayittan donmedi")
+	eq(lsh.next_route, sh.next_route, "sira kayittan donmedi")
+	eq((loaded.outposts[1] as Sim).rules, { "water": [0, 0] }, "istasyon kurali kayittan donmedi")
+	eq(loaded.rules, { "water": [800, -1] }, "Safak kurali kayittan donmedi")
+	for i in 3000:
+		sim.step()
+		loaded.step()
+	eq(loaded.fingerprint(), sim.fingerprint(), "lojistikli kayit ayristi")
+	stage_done("kayit")
+
+
+## Lojistik oncesi kayit: tek rota tahsis + manifesto olur, yoldaki sefer surer.
+func _test_old_save(db: ContentDb) -> void:
+	var sim := _world(db)
+	var sh := _tanker(sim)
+	var d: Dictionary = JSON.parse_string(JSON.stringify(sim.to_dict()))
+	var e: Dictionary = d["ships"][0]
+	e.erase("routes")
+	e.erase("leg")
+	e.erase("manifest")
+	e.erase("next_route")
+	e["route"] = 1
+	e["bring"] = ["water"]
+	var loaded := Sim.from_dict(db, d)
+	check(loaded != null, "eski kayit yuklenemedi")
+	if loaded == null:
+		return
+	var lsh: Sim.Ship = loaded.ships[0]
+	eq(lsh.routes, [1], "eski rota tahsis olmadi")
+	check(lsh.manifest, "eski yuk listesi manifesto olmadi")
+	eq(lsh.route, 0, "eski rota alani kaldi")
+	eq(lsh.leg, 1, "Safak'ta yuklenen eski seferin hedefi kayboldu")
+	stage_done("eski_kayit")

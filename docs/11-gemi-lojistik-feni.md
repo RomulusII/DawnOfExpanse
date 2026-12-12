@@ -134,7 +134,27 @@ kaldırmalı.
   limanın tam altında (asteroitte üstünde, gemi ters). Denetçi limandaki gemiyi
   yazar.
 
-## 3. Adım 2 — Lojistik ekranı ve danışman (çerçeve)
+## 3. Adım 2 — Lojistik ekranı ve danışman (uygulandı 2026-12-12)
+
+### 3.0 Kararlar (2026-12-12)
+
+| # | Konu | Karar |
+|---|---|---|
+| L1 | Kurallar | İstasyon başına, kaynak başına **iki eşik**: *en az* (altına düşerse gemiler getirir) ve *en çok* (üstündeki fazlayı gemiler alıp götürür; 0 = hepsini topla). Belgedeki üç kural bunlarla ifade edilir: *en az tut* = en az; *topla* = asteroitte en çok 0; *gönder* = asteroitte en az. Gemi bir yönde yükü şöyle seçer: kaynakta en çoktan fazlası (itme) ya da hedefte en azdan eksiği (çekme; kaynak kendi en azının altına inmez); hedefte yer (ve en çoğu) oldukça. Yoldaki ve yüklenmiş kargo eksikten düşülür. Kuralı olmayan kaynak taşınmaz. |
+| L2 | Tahsis | Taşıyıcı (tanker türleri; iş gemisi, kollu ve araştırma gemisi değil) bir ya da birden çok asteroit istasyonuna tahsis edilir. Asteroitten hep Şafak'a döner; Şafak'tan tahsisli istasyonlara **sırayla** gider, **işi olmayanı atlar**. Aynı fazlaya, oraya zaten giden gemilerin boş yeri yetiyorsa ikinci gemi gitmez. |
+| L3 | Bekleme | Taşınacak yük yoksa gemi **Şafak'ta bekler** ("taşınacak yük yok"), iskeleyi tutmaz; kural yeni ihtiyaç doğurunca kalkar. Kalkış bugünkü pencere mantığıyla. |
+| L4 | Manifesto | **Sabit manifesto** (götür: miktarlar, getir: kaynaklar) kuralların yerine geçer; tahsis ve sıra aynen işler. |
+| L5 | Eski kayıt | Tek rotalı eski tanker: o istasyona tahsis + manifesto (eski götür/getir listeleri). Eski `set_route` eylemi de böyle çalışır. |
+| L6 | Danışman | Hat (Şafak ↔ istasyon) başına, kural tabanlı ve deterministik: istasyonun **nominal** günlük üretiminden (kurulu, açık süreçler; durmalar sayılmaz) kuralların gerektirdiği taşıma; tahsisli filonun günlük kapasitesi (gidiş-dönüş süresi, gemi birden çok istasyona tahsisliyse payı); yetmezse "X içinde depo dolar / stok biter"; öneri: boştaki taşıyıcılar (**Uygula** onları tahsis eder), yine yetmezse kaç hazır tanker gerektiği ve yük için hangi kargo parçası. Kuralsız ama dolacak depolar da uyarılır. |
+
+**Arayüz:** alt çubukta **Lojistik** (ilk asteroit istasyonuyla görünür; danışman bir
+hatta yetmezlik görünce ●). Ekranda istasyon başına kurallar ("En az ▸ / En çok ▸"
+kapasitenin %0/10/25/50/75/100'ü arasında döner; "+ Kural" deposu olan kaynakları
+listeler: asteroitte "hepsini topla", Şafak'ta kapasitenin dörtte biri "en az" ile
+başlar), asteroit başına danışman ve Uygula, en altta taşıyıcılar (tahsis, sabit
+manifesto, hep hızlı). Haritadaki gemi paneli aynı düğmeleri gösterir.
+
+### 3.1 Çerçeve (2026-12-07)
 
 - **Kurallar** istasyon başınadır: *en az tut* (altına düşerse getir), *topla* (üretileni
   Şafak'a taşı), *gönder* (Şafak'tan buraya şu kadar götür).
