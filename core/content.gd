@@ -262,6 +262,7 @@ class ShipPart extends RefCounted:
 	var id: String
 	var name: String
 	var short: String
+	var category: String = "structure"  ## tasarim paletindeki grup (main.gd SHIP_PALETTE_GROUPS)
 	var description: String = ""
 	var w: int = 1
 	var h: int = 1

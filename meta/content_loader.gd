@@ -251,6 +251,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		p.id = String(entry.get("id", ""))
 		p.name = String(entry.get("name", p.id))
 		p.short = String(entry.get("short", p.name))
+		p.category = String(entry.get("category", "structure"))
 		p.description = String(entry.get("description", ""))
 		p.w = int(entry.get("w", 1))
 		p.h = int(entry.get("h", 1))

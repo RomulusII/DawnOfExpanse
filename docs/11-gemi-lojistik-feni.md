@@ -115,6 +115,11 @@ kaldırmalı.
   ızgara görünür, gemi boş alana sığdırılır. **Sol üstte bilgi kutusu:** tür, kütle,
   itki, yakıt ve menzil, enerji, batarya, kargo, mürettebat, aletler, fatura, iş.
   Altta eksik kural ya da seçili parça, parça paleti ve düğmeler.
+- **Parça paleti (2026-12-12):** üs tasarımındaki gibi gruplu: **Yapı** (kokpit, omurga,
+  halka, kabin), **İtki** (motorlar, yakıt tankı), **Enerji** (panel, batarya), **Depo**
+  (ambar ve tanklar), **Alet** (alet yuvası, her alet ayrı satır). Grup düğmesi kendi
+  menüsünü açar; satırda sembol, ad, boyut ve fatura. Grup `ships.json` → parçanın
+  `category` alanından (`main.gd` SHIP_PALETTE_GROUPS).
 - Parça seçilir, hücreye dokunulur: konur. Konmuş parçaya dokunmak onu kaldırır.
 - **Hazır tasarım** listesi ızgarayı doldurur; **Kaydet** tasarımı adlandırıp saklar.
 - **İnşa et** gemiyi kızağa koyar; gemi inşa sürerken soluk, bitince tam görünür.
@@ -133,6 +138,11 @@ kaldırmalı.
   gemi koridorun ucunda istasyon düzlemine paralel durur, kenetlenme halkası
   limanın tam altında (asteroitte üstünde, gemi ters). Denetçi limandaki gemiyi
   yazar.
+- **Yanaşma ve ayrılma animasyonu (2026-12-12):** sim gemiyi limana anında yanaştırır;
+  görünüm yeni gelen gemiyi `dock_ticks` boyunca kıçtan ve dışarıdan süzülerek getirir
+  (yön iticileri püskürür), kalkan gemiyi aynı sürede geri çeker, yarım tur döndürür ve
+  ana motorları yanarak uzaklaştırır. Alıcı gemi (§4.1) de aynı hareketi yapar. Kayıt
+  yüklenince ya da istasyon değişince limandaki gemi animasyonsuz kenetli görünür.
 
 ## 3. Adım 2 — Lojistik ekranı ve danışman (uygulandı 2026-12-12)
 

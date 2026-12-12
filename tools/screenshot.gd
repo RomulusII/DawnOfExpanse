@@ -185,6 +185,12 @@ func _process(_delta: float) -> bool:
 			main._on_map_node(main.content.nea_targets()[main.content.c_target_total()].id)
 		else:
 			main._on_map_node(main.content.nea_targets()[1].id)
+	# "paletmenu=<grup>" (tersane ile): o grubun parca menusu acik. Duzen
+	# yerlessin diye tasarimci acildiktan birkac kare sonra.
+	if frame == 12 and _arg_prefix("paletmenu="):
+		for a in OS.get_cmdline_user_args():
+			if String(a).begins_with("paletmenu="):
+				main._sd_toggle_group_menu(String(a).substr(10))
 	if frame == 6 and asteroid:
 		main._set_focus(1)
 		main.view.dist = 70.0
@@ -192,7 +198,8 @@ func _process(_delta: float) -> bool:
 	# "liman": odaktaki istasyona Gemi Limani kurulur, tanker yanasik
 	# ("liman=tasarim": tasarim modunda liman alani gorunur; "liman=alici":
 	# alici gemi yukleniyor; "liman=yaklas": alici gemi yanasiyor;
-	# "liman=ayril": alici gemi ana motorla ayriliyor).
+	# "liman=ayril": alici gemi ana motorla ayriliyor; "liman=gemi": oyuncunun
+	# tankeri yanasiyor).
 	if frame == 7 and _arg_prefix("liman"):
 		_port_shot()
 	# "borc": kredi hattindan 250.000 kullanilmis, bir gunluk faiz odenmis;
@@ -482,10 +489,16 @@ func _port_shot() -> void:
 		sh.state = Sim.ShipState.BERTHED
 		sh.phase = Sim.ShipPhase.READY
 		sh.berth = port.id
+		# "liman=gemi": tanker yanasmanin %70'inde; yoksa zaten kenetli.
+		if args.has("liman=gemi"):
+			main._sync_slip_ships()
+			main._port_watch[port.id]["start"] = float(here.tick) - main.content.scenario.dock_ticks * 0.7
+		else:
+			main._reset_ship_watch()
 	main._sync_view(true)
 	if OS.get_cmdline_user_args().has("liman=tasarim"):
 		main._enter_design()
 	else:
-		main.view.target = BaseView.cell_to_world(spot) + (Vector3(0, -20, 30) if args.has("liman=ayril") or args.has("liman=yaklas") else Vector3.ZERO)
+		main.view.target = BaseView.cell_to_world(spot) + (Vector3(0, -20, 30) if args.has("liman=ayril") or args.has("liman=yaklas") or args.has("liman=gemi") else Vector3.ZERO)
 		main.view.dist = 120.0
 		main.view._update_camera()

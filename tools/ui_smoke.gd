@@ -239,6 +239,26 @@ func _check_nea() -> void:
 	_check(main._sd_slip == slip.id and main._sd_bar.visible and not main._view_bar.visible,
 		"gemi tasarimcisi acilmadi")
 	_check(main._sd_status.text.begins_with("Boş kızak"), "bos tasarim mesaji yok")
+	# Palet us tasarimi gibi gruplu: grup dugmesi menusunu acar, satir araci secer.
+	_check(main._sd_group_buttons.size() == main.SHIP_PALETTE_GROUPS.size(),
+		"gemi paletinde %d grup var" % main._sd_group_buttons.size())
+	var grouped := 0
+	for gid in main._sd_group_members.keys():
+		grouped += (main._sd_group_members[gid] as Array).size()
+	_check(grouped == main.content.ship_part_order.size() - 1 + main.content.instrument_order.size(),
+		"her parca (yuva her aletle) bir gruba dusmeli: %d" % grouped)
+	main._sd_toggle_group_menu("storage")
+	_check(main._sd_group_menus["storage"].visible and main._menu_shade.visible, "Depo menusu acilmadi")
+	main._sd_pick("tank_gas")
+	_check(main._sd_tool == "tank_gas" and not main._sd_group_menus["storage"].visible and not main._menu_shade.visible,
+		"menuden secim araci kurmadi ya da menuyu kapatmadi")
+	_check((main._sd_group_buttons["storage"].get_meta("sub") as Label).text.contains(main.content.get_ship_part("tank_gas").short),
+		"grup dugmesi secili parcayi yazmiyor")
+	_check(main._sd_group_buttons["storage"].button_pressed and not main._sd_group_buttons["build"].button_pressed,
+		"secili aracin grubu basili gorunmuyor")
+	main._sd_pick("slot:lander")
+	_check(main._sd_tool == "slot" and main._sd_inst == "lander", "Alet menusu yuvayi aletiyle secmedi")
+	main._sd_set_tool("cockpit")
 	# Spektroskopi I yokken cekirdek bolmesi kilitli: konamaz.
 	# Spektroskopi I yokken robotik kollu tasarim kurulamaz.
 	main._sd_load(main.content.get_ship("core_ship").design, "")
@@ -971,6 +991,45 @@ func _check_buyer_ship(main: Node, sim: Sim) -> void:
 	main._sync_slip_ships()
 	_check(not main.view._port_ships.has(cell), "ayrilan alici gemi limanda kaldi")
 	sim.buyer_last = {}
+	_check_player_port_ship(main, sim, port_id, cell)
+
+
+## Oyuncu gemisi limana yanasir (sim aninda, gorunum dock_ticks boyunca),
+## kenetli durur, kalkinca doner ve motorlariyla ayrilir.
+func _check_player_port_ship(main: Node, sim: Sim, port_id: int, cell: Vector2i) -> void:
+	var dt: int = sim.content.scenario.dock_ticks
+	main._sync_slip_ships()
+	var sh := sim.spawn_ship_from_earth("tanker")
+	sh.at = 0
+	sh.state = Sim.ShipState.BERTHED
+	sh.phase = Sim.ShipPhase.READY
+	sh.berth = port_id
+	main._sync_slip_ships()
+	_check(main.view._port_ships.has(cell), "yanasan oyuncu gemisi limanda gorunmuyor")
+	if not main.view._port_ships.has(cell):
+		sim.ships.erase(sh)
+		return
+	var ps: Dictionary = main.view._port_ships[cell]
+	var far := (ps["root"] as Node3D).position
+	_check(far.distance_to(ps["base"]) > 40.0, "oyuncu gemisi uzaktan yanasmiyor: %.1f m" % far.distance_to(ps["base"]))
+	_check(not (ps["flames"] as Array).is_empty(), "oyuncu gemisinde motor alevi yok")
+	sim.tick += dt
+	main._sync_slip_ships()
+	ps = main.view._port_ships[cell]
+	_check((ps["root"] as Node3D).position.is_equal_approx(ps["base"]), "oyuncu gemisi yanasma suresi sonunda kenetli degil")
+	sh.state = Sim.ShipState.WAITING
+	sh.berth = 0
+	main._sync_slip_ships()
+	_check(main.view._port_ships.has(cell), "kalkan oyuncu gemisi hemen kayboldu")
+	sim.tick += dt * 8 / 10
+	main._sync_slip_ships()
+	if main.view._port_ships.has(cell):
+		_check((main.view._port_ships[cell]["flames"][0] as Node3D).visible, "kalkan oyuncu gemisinin motoru yanmiyor")
+	sim.tick += dt
+	main._sync_slip_ships()
+	_check(not main.view._port_ships.has(cell), "ayrilan oyuncu gemisi limanda kaldi")
+	sim.tick -= dt * 2 + dt * 8 / 10
+	sim.ships.erase(sh)
 
 
 ## Etiket ve dugme yazilari (Lojistik denetimi).
