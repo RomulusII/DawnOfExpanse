@@ -19,6 +19,8 @@
     "  crew kisi; slot = alet yuvasi; dock = kenetlenme halkasi; root = kokpit;",
     "  power kW uretim (gunes paneli), power_use kW tuketim, battery kWh.",
     "  Uretim tuketimi karsilamali (aletlerin tuketimi science.json'da).",
+    "  heat_reject kW: parcanin attigi isi (govde kendiliginden az, radyator cok).",
+    "  Harcanan enerjinin hepsi isiya doner: power_use <= heat_reject toplami.",
     "  requires_research / requires_anywhere: parcanin kilidi.",
     "",
     "tool_swap_ticks: alet yuvasinda alet degistirmenin sabit suresi (docs/11 G10)."
@@ -36,10 +38,9 @@
         { "p": "cockpit", "x": 8, "y": 6 }, { "p": "dock_ring", "x": 8, "y": 7 },
         { "p": "solar", "x": 6, "y": 8 }, { "p": "slot", "x": 8, "y": 8, "i": "robotic_arm" }, { "p": "solar", "x": 9, "y": 8 },
         { "p": "battery", "x": 8, "y": 9 },
-        { "p": "hold", "x": 7, "y": 10 }, { "p": "hold", "x": 8, "y": 10 },
-        { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "fuel_tank", "x": 8, "y": 11 },
-        { "p": "fuel_tank", "x": 7, "y": 12 }, { "p": "spine", "x": 8, "y": 12 },
-        { "p": "engine", "x": 7, "y": 13 }, { "p": "engine", "x": 8, "y": 13 }
+        { "p": "radiator", "x": 5, "y": 10 }, { "p": "hold", "x": 7, "y": 10 }, { "p": "spine", "x": 8, "y": 10 }, { "p": "hold", "x": 9, "y": 10 }, { "p": "radiator", "x": 10, "y": 10 },
+        { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "fuel_tank", "x": 8, "y": 11 }, { "p": "fuel_tank", "x": 9, "y": 11 },
+        { "p": "engine", "x": 7, "y": 12 }, { "p": "engine", "x": 9, "y": 12 }
       ]
     },
     {
@@ -49,12 +50,10 @@
       "short_name": "Tanker",
       "description": "İki istasyon arasında gidip gelir: asteroitten su ve karbon getirir, Şafak'tan yapı taşı götürür. İtki yakıtı (H₂/O₂) yakar.",
       "design": [
-        { "p": "cockpit", "x": 8, "y": 5 }, { "p": "dock_ring", "x": 8, "y": 6 },
-        { "p": "battery", "x": 7, "y": 6 }, { "p": "solar", "x": 9, "y": 6 },
-        { "p": "tank_liquid", "x": 7, "y": 7 }, { "p": "hold_solid", "x": 7, "y": 9 },
-        { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "fuel_tank", "x": 8, "y": 11 },
-        { "p": "fuel_tank", "x": 7, "y": 12 }, { "p": "spine", "x": 8, "y": 12 },
-        { "p": "engine", "x": 7, "y": 13 }, { "p": "engine", "x": 8, "y": 13 }
+        { "p": "cockpit", "x": 8, "y": 6 }, { "p": "dock_ring", "x": 8, "y": 7 }, { "p": "solar", "x": 6, "y": 7 }, { "p": "solar", "x": 9, "y": 7 },
+        { "p": "tank_liquid", "x": 6, "y": 8 }, { "p": "spine", "x": 8, "y": 8 }, { "p": "hold_solid", "x": 9, "y": 8 }, { "p": "battery", "x": 8, "y": 9 },
+        { "p": "fuel_tank", "x": 7, "y": 10 }, { "p": "fuel_tank", "x": 8, "y": 10 }, { "p": "fuel_tank", "x": 9, "y": 10 },
+        { "p": "engine", "x": 7, "y": 11 }, { "p": "engine", "x": 9, "y": 11 }
       ]
     },
     {
@@ -65,12 +64,10 @@
       "short_name": "Metan Tankeri",
       "description": "Metan motorlu tanker: asteroitte karbon ve sudan yakıt üretilip dönüş yerinde doldurulabilir. Bir metan ünitesi kurulunca açılır.",
       "design": [
-        { "p": "cockpit", "x": 8, "y": 5 }, { "p": "dock_ring", "x": 8, "y": 6 },
-        { "p": "battery", "x": 7, "y": 6 }, { "p": "solar", "x": 9, "y": 6 },
-        { "p": "tank_liquid", "x": 7, "y": 7 }, { "p": "hold_solid", "x": 7, "y": 9 },
-        { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "fuel_tank", "x": 8, "y": 11 },
-        { "p": "fuel_tank", "x": 7, "y": 12 }, { "p": "spine", "x": 8, "y": 12 },
-        { "p": "engine_methane", "x": 7, "y": 13 }, { "p": "engine_methane", "x": 8, "y": 13 }
+        { "p": "cockpit", "x": 8, "y": 6 }, { "p": "dock_ring", "x": 8, "y": 7 }, { "p": "solar", "x": 6, "y": 7 }, { "p": "solar", "x": 9, "y": 7 },
+        { "p": "tank_liquid", "x": 6, "y": 8 }, { "p": "spine", "x": 8, "y": 8 }, { "p": "hold_solid", "x": 9, "y": 8 }, { "p": "battery", "x": 8, "y": 9 },
+        { "p": "fuel_tank", "x": 7, "y": 10 }, { "p": "fuel_tank", "x": 8, "y": 10 }, { "p": "fuel_tank", "x": 9, "y": 10 },
+        { "p": "engine_methane", "x": 7, "y": 11 }, { "p": "engine_methane", "x": 9, "y": 11 }
       ]
     },
     {
@@ -80,9 +77,8 @@
       "description": "Yaşam destekli inşaat gemisi. Mürettebatı yanaştığı üssün kurulumunu ve ağır modüllerin bakımını hızla yapar. Alet yuvasındaki robotik kolla bir adaya gidip istasyonu da kurabilir; kol kilitliyken yuva boş gelir.",
       "design": [
         { "p": "cockpit", "x": 8, "y": 6 }, { "p": "dock_ring", "x": 8, "y": 7 },
-        { "p": "solar", "x": 4, "y": 8 }, { "p": "battery", "x": 6, "y": 8 }, { "p": "cabin", "x": 7, "y": 8 }, { "p": "cabin", "x": 8, "y": 8 },
-        { "p": "solar", "x": 9, "y": 8 },
-        { "p": "hold", "x": 7, "y": 9 }, { "p": "hold", "x": 8, "y": 9 }, { "p": "slot", "x": 9, "y": 9, "i": "robotic_arm" },
+        { "p": "solar", "x": 5, "y": 8 }, { "p": "cabin", "x": 7, "y": 8 }, { "p": "slot", "x": 8, "y": 8, "i": "robotic_arm" }, { "p": "cabin", "x": 9, "y": 8 }, { "p": "solar", "x": 10, "y": 8 },
+        { "p": "radiator", "x": 5, "y": 9 }, { "p": "hold", "x": 7, "y": 9 }, { "p": "battery", "x": 8, "y": 9 }, { "p": "hold", "x": 9, "y": 9 }, { "p": "radiator", "x": 10, "y": 9 },
         { "p": "fuel_tank", "x": 7, "y": 10 }, { "p": "fuel_tank", "x": 8, "y": 10 }, { "p": "fuel_tank", "x": 9, "y": 10 },
         { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "fuel_tank", "x": 8, "y": 11 }, { "p": "fuel_tank", "x": 9, "y": 11 },
         { "p": "engine", "x": 7, "y": 12 }, { "p": "engine", "x": 8, "y": 12 }, { "p": "engine", "x": 9, "y": 12 }
@@ -95,21 +91,20 @@
       "short_name": "Araştırma Gemisi",
       "description": "Aletli küçük gemi. Bir adaya gider, geri çağrılana kadar orada kalır ve aletleriyle yerinde araştırma yapar. Her alet yuvası bir alet taşır.",
       "design": [
-        { "p": "cockpit", "x": 8, "y": 6 }, { "p": "battery", "x": 7, "y": 7 }, { "p": "dock_ring", "x": 8, "y": 7 },
-        { "p": "solar", "x": 5, "y": 8 }, { "p": "slot", "x": 7, "y": 8, "i": "spectrometer" },
-        { "p": "slot", "x": 8, "y": 8, "i": "lander" }, { "p": "solar", "x": 9, "y": 8 },
-        { "p": "fuel_tank", "x": 7, "y": 9 }, { "p": "fuel_tank", "x": 8, "y": 9 },
-        { "p": "engine", "x": 7, "y": 10 }, { "p": "engine", "x": 8, "y": 10 }
+        { "p": "cockpit", "x": 8, "y": 6 }, { "p": "dock_ring", "x": 8, "y": 7 },
+        { "p": "solar", "x": 6, "y": 8 }, { "p": "slot", "x": 8, "y": 8, "i": "spectrometer" }, { "p": "solar", "x": 9, "y": 8 },
+        { "p": "radiator", "x": 5, "y": 9 }, { "p": "fuel_tank", "x": 7, "y": 9 }, { "p": "slot", "x": 8, "y": 9, "i": "lander" }, { "p": "fuel_tank", "x": 9, "y": 9 }, { "p": "radiator", "x": 10, "y": 9 },
+        { "p": "engine", "x": 7, "y": 10 }, { "p": "battery", "x": 8, "y": 10 }, { "p": "engine", "x": 9, "y": 10 }
       ]
     }
   ],
   "parts": [
     { "id": "cockpit", "category": "structure", "name": "Kokpit", "short": "Kokpit", "w": 1, "h": 1, "root": true,
       "description": "Geminin kökü ve beyni. Her gemide tam bir tane. 3 kW harcar.",
-      "power_use": 3, "mass": 2000000, "cost": { "struct": 3, "mech": 2, "elec": 4 }, "build_work": 12000 },
+      "power_use": 3, "mass": 2000000, "cost": { "struct": 3, "mech": 2, "elec": 4 }, "build_work": 12000, "heat_reject": 1 },
     { "id": "spine", "category": "structure", "name": "Omurga", "short": "Omurga", "w": 1, "h": 1,
       "description": "Parçaları birbirine bağlayan hafif kafes.",
-      "mass": 300000, "cost": { "struct": 1 }, "build_work": 1000 },
+      "mass": 300000, "cost": { "struct": 1 }, "build_work": 1000, "heat_reject": 1 },
     { "id": "engine", "category": "propulsion", "name": "Motor (H₂/O₂)", "short": "Motor", "w": 1, "h": 1,
       "description": "12 t dolu kütleyi kaldırır; itki yakıtı yakar. Ağzı güneye bakar: altındaki hücre boş kalmalı.",
       "mass": 1500000, "cost": { "mech": 3, "elec": 1 }, "build_work": 8000,
@@ -121,36 +116,39 @@
       "thrust_mass": 12000000, "fuel": "methalox", "fuel_rate": 5000 },
     { "id": "fuel_tank", "category": "propulsion", "name": "Yakıt tankı", "short": "Yakıt", "w": 1, "h": 1,
       "description": "Geminin kendi yakıtı: 500 kg.",
-      "mass": 600000, "cost": { "struct": 2, "mech": 1 }, "build_work": 3000, "fuel_capacity": 500000 },
+      "mass": 600000, "cost": { "struct": 2, "mech": 1 }, "build_work": 3000, "heat_reject": 1, "fuel_capacity": 500000 },
     { "id": "hold", "category": "storage", "name": "Genel ambar", "short": "Ambar", "w": 1, "h": 1,
       "description": "Her yükü taşır ama az: 200 birim.",
-      "mass": 500000, "cost": { "struct": 2 }, "build_work": 2000, "cargo": { "general": 200 } },
+      "mass": 500000, "cost": { "struct": 2 }, "build_work": 2000, "heat_reject": 1, "cargo": { "general": 200 } },
     { "id": "tank_liquid", "category": "storage", "name": "Sıvı tankı", "short": "Sıvı t.", "w": 2, "h": 2,
       "description": "Yalnız su: 4000 birim (20 genel ambar kadar).",
-      "mass": 2000000, "cost": { "struct": 6, "mech": 1 }, "build_work": 8000, "cargo": { "liquid": 4000 } },
+      "mass": 2000000, "cost": { "struct": 6, "mech": 1 }, "build_work": 8000, "heat_reject": 4, "cargo": { "liquid": 4000 } },
     { "id": "tank_gas", "category": "storage", "name": "Gaz tankı", "short": "Gaz t.", "w": 2, "h": 2,
       "description": "Yalnız H₂ ve O₂: 4000 birim.",
-      "mass": 2400000, "cost": { "struct": 6, "mech": 2 }, "build_work": 8000, "cargo": { "gas": 4000 } },
+      "mass": 2400000, "cost": { "struct": 6, "mech": 2 }, "build_work": 8000, "heat_reject": 4, "cargo": { "gas": 4000 } },
     { "id": "tank_cryo", "category": "storage", "name": "Kriyo tankı", "short": "Kriyo t.", "w": 2, "h": 2,
       "description": "Yalnız itki ve metan yakıtı (yük olarak): 4000 birim.",
-      "mass": 2800000, "cost": { "struct": 6, "mech": 2, "elec": 1 }, "build_work": 8000, "cargo": { "cryo": 4000 } },
+      "mass": 2800000, "cost": { "struct": 6, "mech": 2, "elec": 1 }, "build_work": 8000, "heat_reject": 4, "cargo": { "cryo": 4000 } },
     { "id": "hold_solid", "category": "storage", "name": "Katı yük ambarı", "short": "Katı amb.", "w": 2, "h": 2,
       "description": "Regolit, karbon, metal ve yapı taşları: 4000 birim.",
-      "mass": 2000000, "cost": { "struct": 6 }, "build_work": 8000, "cargo": { "solid": 4000 } },
+      "mass": 2000000, "cost": { "struct": 6 }, "build_work": 8000, "heat_reject": 4, "cargo": { "solid": 4000 } },
     { "id": "cabin", "category": "crew", "name": "Mürettebat kabini", "short": "Kabin", "w": 1, "h": 1,
       "description": "3 kişi. Yanaştığı istasyonun işgücüne katılır. 2 kW harcar.",
-      "power_use": 2, "mass": 3000000, "cost": { "struct": 4, "mech": 2, "elec": 3 }, "build_work": 12000, "crew": 3 },
+      "power_use": 2, "mass": 3000000, "cost": { "struct": 4, "mech": 2, "elec": 3 }, "build_work": 12000, "heat_reject": 1, "crew": 3 },
     { "id": "slot", "category": "tool", "name": "Alet yuvası", "short": "Alet", "w": 1, "h": 1, "slot": true,
       "description": "Bir alet taşır (araştırma aleti ya da robotik kol); aleti seçip yuvaya dokun. Aletin kütlesi, bedeli ve enerjisi eklenir. Yuva 2 kW harcar.",
-      "power_use": 2, "mass": 800000, "cost": { "struct": 1, "mech": 1, "elec": 2 }, "build_work": 5000 },
+      "power_use": 2, "mass": 800000, "cost": { "struct": 1, "mech": 1, "elec": 2 }, "build_work": 5000, "heat_reject": 1 },
     { "id": "dock_ring", "category": "structure", "name": "Kenetlenme halkası", "short": "Halka", "w": 1, "h": 1, "dock": true,
       "description": "Gemi istasyona bu halkadan bağlanır. Her gemide en az bir tane.",
-      "mass": 500000, "cost": { "struct": 1, "mech": 1 }, "build_work": 3000 },
+      "mass": 500000, "cost": { "struct": 1, "mech": 1 }, "build_work": 3000, "heat_reject": 1 },
     { "id": "solar", "category": "power", "name": "Güneş paneli", "short": "Panel", "w": 2, "h": 1,
       "description": "Gemiye 8 kW enerji verir. Kokpit, kabin ve aletler enerji ister.",
       "mass": 300000, "cost": { "struct": 1, "elec": 2 }, "build_work": 3000, "power": 8 },
     { "id": "battery", "category": "power", "name": "Batarya", "short": "Batarya", "w": 1, "h": 1,
       "description": "40 kWh. Gölgede ve panel yetmediğinde gemiyi besler.",
-      "mass": 400000, "cost": { "mech": 1, "elec": 3 }, "build_work": 3000, "battery": 40 }
+      "mass": 400000, "cost": { "mech": 1, "elec": 3 }, "build_work": 3000, "heat_reject": 1, "battery": 40 },
+    { "id": "radiator", "category": "power", "name": "Radyatör", "short": "Radyatör", "w": 2, "h": 1,
+      "description": "8 kW ısı atar. Harcanan enerji ısıya döner; gövde kendiliğinden az atar (hücre başına ~1 kW), fazlası için radyatör gerekir.",
+      "mass": 250000, "cost": { "struct": 1, "mech": 1 }, "build_work": 2500, "heat_reject": 8 }
   ]
 }

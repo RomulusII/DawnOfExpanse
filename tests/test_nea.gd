@@ -186,9 +186,36 @@ func _test_ship_parts(db: ContentDb) -> void:
 			bare_power.append(e.duplicate())
 	check(db.design_error(bare_power).begins_with("Enerji az"), "panelsiz tanker kabul edildi: " + db.design_error(bare_power))
 	var tkp := db.design_def(db.get_ship("tanker").design)
-	eq(tkp.power, db.get_ship_part("solar").power, "panel enerjisi sayilmadi")
+	eq(tkp.power, 2 * db.get_ship_part("solar").power, "panel enerjisi sayilmadi")
 	eq(tkp.power_use, db.get_ship_part("cockpit").power_use, "kokpit tuketimi sayilmadi")
 	eq(tkp.battery, db.get_ship_part("battery").battery, "batarya sayilmadi")
+	# Isi (docs/11 §2.2): harcanan enerji isiya doner; govde hucre basina az
+	# atar, fazlasi icin radyator. Cekirdek gemisinin kolu radyatorsuz isinir.
+	var core_d: Array = db.get_ship("core_ship").design
+	eq(db.design_error(core_d), "", "cekirdek gemisi gecersiz: " + db.design_error(core_d))
+	var no_rad := core_d.filter(func(e: Dictionary) -> bool: return e["p"] != "radiator")
+	check(db.design_error(no_rad).begins_with("Isı fazla"), "radyatorsuz kollu gemi isinmadi: " + db.design_error(no_rad))
+	gte(db.design_def(core_d).heat_reject, db.design_def(core_d).power_use, "cekirdek gemisinin isisi atilmiyor")
+	# Hazir tasarimlar ayna simetrik: kokpitin ekseninde, itki eksende.
+	for sid in ["core_ship", "tanker", "methane_tanker", "work_ship", "research_ship"]:
+		var d: Array = db.get_ship(sid).design
+		var axis2 := 0
+		var foot := {}
+		for e in d:
+			var p := db.get_ship_part(String(e["p"]))
+			if p.root:
+				axis2 = 2 * int(e["x"]) + 1
+			for dx in p.w:
+				for dy in p.h:
+					foot[Vector2i(int(e["x"]) + dx, int(e["y"]) + dy)] = true
+		var sym := true
+		for c in foot.keys():
+			sym = sym and foot.has(Vector2i(axis2 - 1 - (c as Vector2i).x, (c as Vector2i).y))
+		check(sym, "%s hazir tasarimi simetrik degil" % sid)
+		check(absi(db.design_def(d).axis_offset) < 150, "%s itki ekseninde degil: %d" % [sid, db.design_def(d).axis_offset])
+	var lopsided: Array = db.get_ship("tanker").design.duplicate(true)
+	lopsided.append({ "p": "cabin", "x": 11, "y": 8 })
+	check(db.design_def(lopsided).axis_offset > 150, "yana kayik kutle denge uyarisi vermiyor")
 	# Robotik kol (docs/11 G11): yuvadaki kol gemiyi cekirdek gemisi yapar.
 	var core := db.get_ship("core_ship")
 	eq(core.founds, "anchor", "kollu gemi istasyon kurmuyor")
@@ -231,7 +258,7 @@ func _test_ship_parts(db: ContentDb) -> void:
 	eq(int(tk.cargo_caps.get("solid", 0)), 4000, "kati ambar kapasitesi")
 	# Bir yakit tanki daha: kutle ve yakit artar, yakit tuketimi kutleyle buyur.
 	var more := base.duplicate(true)
-	more.append({ "p": "fuel_tank", "x": 9, "y": 11 })
+	more.append({ "p": "fuel_tank", "x": 6, "y": 10 })
 	var v := db.design_def(more)
 	eq(v.fuel_capacity, tk.fuel_capacity + db.get_ship_part("fuel_tank").fuel_capacity, "tank yakit eklemedi")
 	gte(v.fuel_for(5000), tk.fuel_for(5000) + 1, "agir tasarim daha cok yakmiyor")
@@ -243,27 +270,25 @@ func _test_ship_parts(db: ContentDb) -> void:
 	check(db.design_error(without.call("dock_ring")) != "", "halkasiz tasari gecti")
 	check(db.design_error(without.call("engine")) != "", "motorsuz tasari gecti")
 	var over := base.duplicate(true)
-	over.append({ "p": "hold", "x": 7, "y": 13 })
+	over.append({ "p": "hold", "x": 7, "y": 11 })
 	check(db.design_error(over) != "", "ust uste binen parca gecti")
 	var loose := base.duplicate(true)
 	loose.append({ "p": "hold", "x": 0, "y": 0 })
 	check(db.design_error(loose) != "", "kopuk parca gecti")
 	var nozzle := base.duplicate(true)
-	nozzle.append({ "p": "spine", "x": 7, "y": 14 })
+	nozzle.append({ "p": "spine", "x": 7, "y": 12 })
 	check(db.design_error(nozzle) != "", "agzi kapali motor gecti")
 	var outside := base.duplicate(true)
 	outside.append({ "p": "tank_gas", "x": 17, "y": 0 })
 	check(db.design_error(outside) != "", "izgara disina tasan parca gecti")
 	var heavy := base.duplicate(true)
-	heavy.append({ "p": "tank_cryo", "x": 9, "y": 7 })
-	check(db.design_error(heavy).begins_with("Motor az"), "motoru yetmeyen tasari gecti")
-	heavy.append({ "p": "engine", "x": 9, "y": 13 })
-	for y in range(9, 13):
-		heavy.append({ "p": "spine", "x": 9, "y": y })
+	heavy.append({ "p": "tank_cryo", "x": 11, "y": 8 })
+	check(db.design_error(heavy).begins_with("Motor az"), "motoru yetmeyen tasari gecti: " + db.design_error(heavy))
+	heavy.append({ "p": "engine", "x": 8, "y": 11 })
 	eq(db.design_error(heavy), "", "ek motorlu agir tasari reddedildi")
 	# Tur parcalardan cikar.
 	var crewed := base.duplicate(true)
-	crewed.append({ "p": "cabin", "x": 9, "y": 7 })
+	crewed.append({ "p": "cabin", "x": 11, "y": 8 })
 	eq(db.design_class(crewed), "work_ship", "kabinli gemi is gemisi degil")
 	eq(db.design_def(crewed).crew, 3, "kabin murettebat eklemedi")
 	# Kargo siniflari: su sivi tankina, sonra genel ambara.
@@ -286,7 +311,7 @@ func _test_ship_parts(db: ContentDb) -> void:
 	check(not act.call(over), "kurala uymayan tasari kabul edildi")
 	check(not act.call("bozuk"), "bicimsiz tasari kabul edildi")
 	var mixed := base.duplicate(true)
-	mixed.append({ "p": "hold", "x": 9, "y": 7 })
+	mixed.append({ "p": "hold", "x": 11, "y": 8 })
 	check(act.call(mixed), "gecerli tasari reddedildi")
 	var sh: Sim.Ship = sim.ships[sim.ships.size() - 1]
 	eq(sh.def_id, "tanker", "tur tasarimdan cikmadi")

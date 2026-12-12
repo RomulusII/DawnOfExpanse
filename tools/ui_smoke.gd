@@ -266,23 +266,42 @@ func _check_nea() -> void:
 		"kilitli robotik kol kurulabiliyor: " + main._sd_status.text)
 	main._sd_clear()
 	sim.research["kes_spec_water"] = 1
-	# Hazir cekirdek gemisi; bir yakit tanki daha (motor yine yeter).
+	# Hazir cekirdek gemisi; eksende bir yakit tanki daha (motor yine yeter).
+	# Eksendeki parcanin aynadaki esi kendisi: tek parca konur.
 	main._sd_load(main.content.get_ship("core_ship").design, "")
 	_check(main._sd_status.text.contains("kurulabilir"), "hazir cekirdek gemisi kurulamaz gorunuyor: " + main._sd_status.text)
+	_check(main._sd_mirror and main._sd_mirror_button.button_pressed, "ayna acik baslamadi")
+	_check(main._sd_info_table.get_children().any(func(c: Node) -> bool: return c is Label and (c as Label).text.contains("itki eksende")),
+		"denge satiri itkiyi eksende gostermiyor")
 	main._sd_set_tool("fuel_tank")
-	main._sd_tap(9, 11)
+	main._sd_tap(8, 12)
 	_check(main._sd_design.size() == main.content.get_ship("core_ship").design.size() + 1, "parca konmadi")
 	# Dolu hucreye dokunmak parcayi kaldirir; geri koy.
-	main._sd_tap(9, 11)
+	main._sd_tap(8, 12)
 	_check(main._sd_design.size() == main.content.get_ship("core_ship").design.size(), "parca kaldirilmadi")
-	main._sd_tap(9, 11)
-	# Motor agzini kapatmak kurali bozar ve insa dugmesini kapatir.
+	main._sd_tap(8, 12)
+	# Motor agzini kapatmak kurali bozar ve insa dugmesini kapatir. Ayna esini
+	# obur motorun agzina da koyar; dokunus ikisini birden kaldirir.
 	main._sd_set_tool("spine")
-	main._sd_tap(7, 14)
+	main._sd_tap(7, 13)
+	_check(main._sd_design.size() == main.content.get_ship("core_ship").design.size() + 3, "ayna esini koymadi")
 	_check(main._sd_build.disabled and main._sd_status.text.contains("ağzının önü dolu"),
 		"agzi kapali motor kabul edildi: " + main._sd_status.text)
-	main._sd_tap(7, 14)
+	main._sd_tap(7, 13)
+	_check(main._sd_design.size() == main.content.get_ship("core_ship").design.size() + 1, "ayna esini kaldirmadi")
 	_check(not main._sd_build.disabled, "kural duzelince insa acilmadi")
+	# Ayna kapaliyken yalniz dokunulan hucre; denge uyarisi cikar.
+	main._sd_mirror_button.button_pressed = true
+	main._sd_mirror_button.button_pressed = false
+	_check(not main._sd_mirror, "ayna kapanmadi")
+	main._sd_set_tool("cabin")
+	main._sd_tap(10, 9)
+	_check(main._sd_design.size() == main.content.get_ship("core_ship").design.size() + 2, "aynasiz tek parca konmadi")
+	_check(main._sd_info_table.get_children().any(func(c: Node) -> bool: return c is Label and (c as Label).text.contains("kütle merkezi")),
+		"yana kayik kutle denge uyarisi yok")
+	main._sd_tap(10, 9)
+	main._sd_mirror_button.button_pressed = true
+	_check(main._sd_mirror, "ayna acilmadi")
 	# Kaydet: adlandirilir ve kutuphanede gorunur.
 	main._sd_save()
 	_check(sim.ship_designs.size() == 1 and String(sim.ship_designs[0]["name"]) == "Çekirdek Gemisi 1",
@@ -969,6 +988,23 @@ func _check_buyer_ship(main: Node, sim: Sim) -> void:
 				rcs = rcs or (q as Node3D).visible
 		_check(rcs, "yanasirken itici puskurmuyor")
 		_check(not (ps["flames"][0] as Node3D).visible, "yanasirken ana motor yaniyor")
+		# Govde kapaklari (docs/11 §2.4): yanasirken kapali, kenetlenince
+		# zamanla acilir; ayrilirken once kapanir, gemi o arada bekler.
+		var hinges: Array = ps["hatches"]
+		_check(hinges.size() >= 4, "alici geminin govde kapaklari yok: %d" % hinges.size())
+		_check(float(ps["hatch"]) == 0.0, "yanasirken kapaklar acik")
+		main.view.set_port_ship_motion(cell, BaseView.PortMotion.DOCKED, 0.0)
+		var first := float(ps["hatch"])
+		for k in 5:
+			ps["hatch_clock"] = float(ps["hatch_clock"]) - 0.5
+			main.view.set_port_ship_motion(cell, BaseView.PortMotion.DOCKED, 0.0)
+		_check(first < 0.5 and float(ps["hatch"]) == 1.0, "kenetlenince kapaklar zamanla acilmadi: %.2f -> %.2f" % [first, float(ps["hatch"])])
+		_check(not hinges.is_empty() and absf((hinges[0]["node"] as Node3D).rotation.z) > 1.5, "acik kapak kanadi donmedi")
+		main.view.set_port_ship_motion(cell, BaseView.PortMotion.DEPART, BaseView.DEPART_CLOSE * 0.5)
+		_check(float(ps["hatch"]) > 0.0 and float(ps["hatch"]) < 1.0, "ayrilirken kapaklar kapanmiyor: %.2f" % float(ps["hatch"]))
+		_check((ps["root"] as Node3D).position.is_equal_approx(ps["base"]), "kapaklar kapanmadan gemi ayrildi")
+		main.view.set_port_ship_motion(cell, BaseView.PortMotion.DEPART, BaseView.DEPART_CLOSE)
+		_check(float(ps["hatch"]) == 0.0, "ayrilma basladiginda kapaklar kapali degil")
 		main.view.set_port_ship_motion(cell, BaseView.PortMotion.DEPART, 0.8)
 		_check((ps["flames"][0] as Node3D).visible, "ayrilirken ana motor yanmiyor")
 		main.view.set_port_ship_motion(cell, BaseView.PortMotion.APPROACH, 0.0)

@@ -82,6 +82,7 @@ Katalog `data/ships.json` → `parts`; sayılar ölçümle ayarlanır.
 | Kenetlenme halkası | 1×1 | Limana bağlanma noktası |
 | Güneş paneli | 2×1 | 8 kW enerji |
 | Batarya | 1×1 | 40 kWh |
+| Radyatör | 2×1 | 8 kW ısı atar (2026-12-12) |
 
 **Robotik kol** (alet, Spektroskopi I ister): varınca kol asteroit istasyonunu kurar
 (Çapa, sonra Kontrol, Gemi Limanı, Genel Ambar zamanla; G12); gemi istasyonun
@@ -91,9 +92,21 @@ limanında kalır ve kolu orada 4 robot gibi çalışır (G11).
 radar 2, iniş aracı 1, robotik kol 6 kW) enerji harcar. Panellerin üretimi tüketimi
 karşılamalı ("Enerji az"); batarya süreyi gösterir.
 
+**Isı (2026-12-12):** harcanan enerjinin hepsi ısıya döner (üs ısı kuralıyla aynı,
+docs/03 §4). Gövde kendiliğinden az ısı atar: kokpit, omurga, yakıt tankı, ambar,
+kabin, alet yuvası, halka ve batarya 1 kW; 2×2 tank ve katı ambar 4 kW; motor ve
+panel atmaz. Fazlası için **radyatör** (8 kW). Atılan ısı tüketimi karşılamalı
+("Isı fazla"). Robotik kol (6 kW) ve kabinler bu yüzden radyatör ister: çekirdek,
+iş ve araştırma gemisinin hazır tasarımlarında iki radyatör var.
+
+**Denge (uyarı, kural değil):** kuru kütle merkezi motorların itki ekseninden
+0,15 hücreden fazla yana kayarsa bilgi kutusunda "⚠ kütle merkezi itki ekseninin
+… m sağında/solunda" yazar; eksendeyse "itki eksende ✓". `ShipDef.axis_offset`
+(binde hücre).
+
 **Bağlantılar (görünüm):** kenarı ortak her iki parça arasında bağlantı çizilir: iki
 basınçlı parça (kokpit, kabin, halka) arasında basınçlı tünel, diğerlerinde düz ve
-çapraz çubuklu kafes.
+çapraz çubuklu kafes. İki gövdeli parça arasında bağlantı yok (gövde birleştirir).
 
 Kurallar: parçalar 18×18 içinde, üst üste binmez, kenardan birbirine bağlı tek parça
 oluşturur. Zorunlu parçalar G4. Motorlar dolu kütleyi (kuru + yakıt + kargo)
@@ -121,8 +134,27 @@ kaldırmalı.
   menüsünü açar; satırda sembol, ad, boyut ve fatura. Grup `ships.json` → parçanın
   `category` alanından (`main.gd` SHIP_PALETTE_GROUPS).
 - Parça seçilir, hücreye dokunulur: konur. Konmuş parçaya dokunmak onu kaldırır.
+- **Ayna (2026-12-12, açık başlar):** konan parçanın eşi kokpitin ekseninin öbür
+  yanına da konur (sığıyor ve boşsa), kaldırılan parçanın eşi de kalkar; alet
+  değişimi eşine de geçer. Eksendeki parça tektir. Hazır tasarımların hepsi
+  simetrik: 2×2 parçalar çift (tankerde sıvı tankı ile katı ambar karşılıklı, kütleleri
+  eşit), eksende 1×1 parçalar. Tanker bu yüzden iki panelle gelir.
+- **Görünüm (2026-12-12):**
+  - **Gövde kaplaması:** ambar, tanklar, yakıt tankı, batarya ve omurga tek parça,
+    kenarları pahlı bir gövdeyle kaplanır (`ModuleArt.ship_hull`); kokpit, kabin,
+    halka, motor, panel, radyatör ve alet yuvası gövdeden taşar.
+  - **Kapaklar:** kaplanan her parçanın üstünde iki kanatlı kapak. Tasarımcıdaki
+    taslakta açık (iç görünür), kızakta kapalı. Limana kenetlenen gemide (oyuncu ve
+    alıcı) kapaklar ~1,6 sn'de açılır; ayrılırken önce kapanır (ayrılma süresinin ilk
+    %12'si, gemi bekler), sonra gemi geri çekilir.
+  - **Omurga:** kokpitin sütununda, kokpitten geriye dolu hücreler boyunca kalın kiriş.
+  - **Parçalar:** yakıt tankı ve 2×2 tanklar eksen boyunca yatık silindir (2×2'de iki
+    silindir); motorlar iri çanlı, itme çerçeveli; kokpit gövdeye yakın çapta.
+  - **Renk:** gövde beyaz, yanlarda sınıf şeridi: iş gemisi turuncu, çekirdek altın,
+    tanker mavi, araştırma yeşil, alıcı gemi kırmızı (`BaseView.ship_accent`).
 - **Hazır tasarım** listesi ızgarayı doldurur; **Kaydet** tasarımı adlandırıp saklar.
 - **İnşa et** gemiyi kızağa koyar; gemi inşa sürerken soluk, bitince tam görünür.
+- Bilgi kutusunda ayrıca **Isı** (harcanan / atılan) ve **Denge** satırları (§2.2).
 
 ### 2.5 Gemi Limanı (1b)
 
@@ -207,7 +239,7 @@ kendiliğinden çağrı 5.000 ₢. Taban fiyatlar (₢/kg): PGM 30.000, nadir to
 karbon 35, metal 15, Fe-Ni tanesi 8; derinlikler (kg): 10, 40, 1500, 3000, 5000.
 Kasa defterinde "Satış: <ürün>". Testler: `tests/test_buyer.gd`.
 
-Görüntü: alıcı gemi limanda görünür (`buyer.design`, yalnız görsel; beş katı ambarlı
+Görüntü: alıcı gemi limanda görünür (`buyer.design`, yalnız görsel; dört katı ambarlı simetrik
 dökme yük gemisi). Yanaşma süresince (`dock_ticks`) kıçtan ve dışarıdan süzülerek gelir,
 yavaşlarken yön iticileri (RCS) püskürür; yükleme boyunca kenetli durur. Satıştan sonra
 aynı sürede iticilerle geri çekilir, yarım tur döner ve ana motorları alev alarak uzaklaşır.

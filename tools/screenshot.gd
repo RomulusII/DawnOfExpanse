@@ -17,7 +17,8 @@ extends SceneTree
 ## "nea": cekirdek gemisiyle bir asteroit istasyonu kurar, tankeri yola cikarir,
 ## haritada baska bir adayi (takvim seridi) secili gosterir; "gemi" ile tankeri,
 ## "feni" ile Spektroskopi II acilip ilk M-tipi aday; "tersane" ile kizakta
-## gemi tasarimcisi (tanker + gaz tanki).
+## gemi tasarimcisi (tanker + aynali iki gaz tanki); "tersane=<tur>" o turun
+## hazir tasarimi, "kapali" ile govde kapaklari kapali.
 ## "lojistik" ile (nea) Lojistik ekrani: kurallar, danisman, tahsisli tanker.
 ## "asteroit": ayni dunyada asteroit istasyonuna gecer (kazici, rafineri, silo).
 ## "bilim" / "bilim=Y" / "bilim=G": bilim ekranini o sekmede acar ("kaydir=<px>"
@@ -174,7 +175,9 @@ func _process(_delta: float) -> bool:
 			main._open_ship_designer(main.sim.module_at(2, 0).id, kind if kind != "" else "tanker")
 			if kind == "":
 				main._sd_set_tool("tank_gas")
-				main._sd_tap(9, 7)
+				main._sd_tap(11, 8)
+			if OS.get_cmdline_user_args().has("kapali"):
+				main._sd_hatch = 0.0
 			main._sd_refresh()
 		elif OS.get_cmdline_user_args().has("feni"):
 			# Spektroskopi II: M-tipi adaylar haritada; ilkini sec.
@@ -270,6 +273,19 @@ func _process(_delta: float) -> bool:
 			if a.begins_with("menu="):
 				gid = a.substr(5)
 		main._open_group_menu(gid)
+	# "yakin" (tersane ile): arayuz gizli, kamera taslak gemiye yakin ve
+	# egik ("aci=<derece>" yatay donus, varsayilan 35).
+	if frame == 50 and OS.get_cmdline_user_args().has("yakin") and main._sd_slip != 0:
+		main._ui.visible = false
+		var c: Vector3 = BaseView.zone_origin(main._sd_zone()) + main.view._design_center(main._sd_view_parts(main._sd_design))
+		main.view.target = c
+		main.view.pitch = 0.62
+		main.view.yaw = deg_to_rad(35.0)
+		for a in OS.get_cmdline_user_args():
+			if String(a).begins_with("aci="):
+				main.view.yaw = deg_to_rad(float(String(a).substr(4)))
+		main.view.dist = 62.0
+		main.view._update_camera()
 	# Ilk kareler duzen hesaplanirken ve kamera tepeye donerken gecer.
 	if frame < 60:
 		return false

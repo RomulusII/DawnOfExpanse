@@ -514,9 +514,11 @@ static func ship_cell_at(zone: Dictionary, p: Vector3, size: int) -> Vector2i:
 	return c
 
 
-## Kizaklardaki gemiler: [{ zone, design: [{p,x,y,w,h,i}], look }]. Look.OK
-## bitmis gemi, BUILD insaatta, ADD tasarimdaki taslak.
-## Limandaki gemi ve koridor icin: e = { port: Vector2i, up: bool, design?, look }.
+## Kizaklardaki gemiler: [{ zone, design: [{p,x,y,w,h,i}], look, hatch? }].
+## Look.OK bitmis gemi, BUILD insaatta, ADD tasarimdaki taslak. hatch: govde
+## kapaklarinin acikligi 0..1 (tasarimdaki taslakta acik, ic gorunsun).
+## Limandaki gemi ve koridor icin: e = { port: Vector2i, up: bool, design?, look,
+## motion?, hatch? }; kapaklar set_port_ship_motion ile oynar.
 ## Gemi koridorun ucunda, istasyon duzlemine paralel durur; halkasinin hucresi
 ## limanin tam altinda (asteroitte ustunde, gemi ters cevrilmis).
 func show_ships(list: Array) -> void:
@@ -544,16 +546,17 @@ func show_ships(list: Array) -> void:
 				root.transform = Transform3D(Basis(Vector3(0, 0, 1), PI), p + Vector3(0, depth + 2.0 * ModuleArt.AXIS, 0))
 			else:
 				root.position = p + Vector3(0, -depth, 0)
-			_fill_ship(root, -ring, e["design"], look)
+			var hatches := _fill_ship(root, -ring, e["design"], look, float(e.get("hatch", 0.0)))
 			var ps := { "root": root, "base": root.position, "basis": root.basis, "out": Vector3(0, 1 if up else -1, 0),
-				"flames": [], "puffs": [] }
+				"flames": [], "puffs": [], "hatches": hatches, "hatch": float(e.get("hatch", 0.0)),
+				"hatch_clock": Time.get_ticks_msec() * 0.001 }
 			if e.get("motion", false):
 				_add_thrusters(root, -ring, e["design"], ps)
 				ps["center"] = _design_center(e["design"]) - ring
 			_port_ships[e["port"]] = ps
 		else:
 			root.position = zone_origin(e["zone"])
-			_fill_ship(root, Vector3.ZERO, e["design"], look)
+			_fill_ship(root, Vector3.ZERO, e["design"], look, float(e.get("hatch", 0.0)))
 
 
 ## Limana gelip giden gemi (alici gemi) icin motor alevleri ve RCS
@@ -613,7 +616,10 @@ func _design_center(design: Array) -> Vector3:
 
 
 ## Motor agzinin parca merkezine uzakligi (m, +Z; ModuleArt motor cani).
-const ENGINE_MOUTH := 2.4
+const ENGINE_MOUTH := 0.4 + ModuleArt.ENGINE_BELL
+const HATCH_SECONDS := 1.6            ## kenetlenince kapaklarin acilma suresi (gercek saniye)
+const HATCH_ANGLE := deg_to_rad(118.0)
+const DEPART_CLOSE := 0.12            ## ayrilmanin ilk bu kadari: kapaklar kapanir, gemi bekler
 
 enum PortMotion { APPROACH, DOCKED, DEPART }
 
@@ -623,10 +629,12 @@ const PORT_BACK_OUT := 10.0           ## ayrilma: iticilerle geri cekilme (m)
 const PORT_DEPART_RUN := 160.0        ## ayrilma: ana motorla burun yonunde (m)
 
 
-## Limana gelip giden geminin konumu ve iticileri. APPROACH: u 0..1 boyunca
-## kictan ve disaridan suzulerek gelir, yavaslarken RCS puskurur. DOCKED:
-## kenetli. DEPART: once iticilerle koridordan geri cekilir, RCS ile yarim tur
-## doner (burnu istasyondan disa), sonra ana motor yanar ve hizlanarak uzaklasir.
+## Limana gelip giden geminin konumu, iticileri ve kapaklari. APPROACH: u 0..1
+## boyunca kictan ve disaridan suzulerek gelir, yavaslarken RCS puskurur;
+## kapaklar kapali. DOCKED: kenetli; govde kapaklari HATCH_SECONDS icinde
+## acilir, ic yapi gorunur. DEPART: once kapaklar kapanir, sonra iticilerle
+## koridordan geri cekilir, RCS ile yarim tur doner (burnu istasyondan disa),
+## sonra ana motor yanar ve hizlanarak uzaklasir.
 func set_port_ship_motion(cell: Vector2i, motion: int, u: float) -> void:
 	var ps: Dictionary = _port_ships.get(cell, {})
 	if ps.is_empty() or not is_instance_valid(ps["root"]):
@@ -637,6 +645,22 @@ func set_port_ship_motion(cell: Vector2i, motion: int, u: float) -> void:
 	var basis0: Basis = ps["basis"]
 	var nose := (basis0 * Vector3(0, 0, -1)).normalized()
 	u = clampf(u, 0.0, 1.0)
+	var clock_now := Time.get_ticks_msec() * 0.001
+	var dt := clampf(clock_now - float(ps.get("hatch_clock", clock_now)), 0.0, 0.5)
+	ps["hatch_clock"] = clock_now
+	var hatch: float = ps.get("hatch", 0.0)
+	match motion:
+		PortMotion.APPROACH:
+			hatch = 0.0
+		PortMotion.DOCKED:
+			hatch = minf(1.0, hatch + dt / HATCH_SECONDS)
+		PortMotion.DEPART:
+			hatch = minf(hatch, 1.0 - clampf(u / DEPART_CLOSE, 0.0, 1.0))
+			u = clampf((u - DEPART_CLOSE) / (1.0 - DEPART_CLOSE), 0.0, 1.0)
+	ps["hatch"] = hatch
+	set_hatches(ps["hatches"], hatch)
+	if motion == PortMotion.DEPART and u <= 0.0:
+		motion = PortMotion.DOCKED
 	var pos := base
 	var basis := basis0
 	var thrust := 0.0
@@ -671,8 +695,8 @@ func set_port_ship_motion(cell: Vector2i, motion: int, u: float) -> void:
 		var fl := f as MeshInstance3D
 		fl.visible = thrust > 0.01
 		if fl.visible:
-			var length := lerpf(1.0, 7.0, thrust) * (1.0 + 0.12 * sin(clock * 37.0 + i * 1.7))
-			fl.scale = Vector3(1.1, 1.1, length)
+			var length := lerpf(2.0, 11.0, thrust) * (1.0 + 0.12 * sin(clock * 37.0 + i * 1.7))
+			fl.scale = Vector3(3.0, 3.0, length)
 			fl.position.z = float(fl.get_meta("mouth")) + length * 0.5
 		i += 1
 	i = 0
@@ -696,7 +720,36 @@ func _ring_center(design: Array) -> Vector3:
 	return Vector3.ZERO
 
 
-func _fill_ship(root: Node3D, o: Vector3, design: Array, look: int) -> void:
+## Gemiyi cizer: parcalar, govde kaplamasi, omurga, baglantilar ve kapaklar.
+## Doner: kapak kanatlarinin menteseleri [{ node, dir }] (set_hatches icin).
+func _fill_ship(root: Node3D, o: Vector3, design: Array, look: int, hatch := 0.0) -> Array:
+	var hull := ModuleArt.ship_hull(design, ship_accent(design))
+	var shell := MeshInstance3D.new()
+	shell.mesh = hull["mesh"]
+	shell.position = o
+	if look != Look.OK:
+		shell.material_override = _ghost_mats[look]
+		shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(shell)
+	var hinges: Array = []
+	var top := ModuleArt.AXIS + ModuleArt.HULL_HALF
+	for h in hull["hatches"]:
+		var r := h as Rect2
+		var lw := r.size.x * 0.5 - 0.03
+		var leaf_mesh := ModuleArt.ship_hatch_mesh(lw, r.size.y)
+		for dir in [1.0, -1.0]:
+			var pivot := Node3D.new()
+			pivot.position = o + Vector3(r.position.x if dir > 0 else r.end.x, top, r.get_center().y)
+			var leaf := MeshInstance3D.new()
+			leaf.mesh = leaf_mesh
+			leaf.scale = Vector3(dir, 1, 1)
+			if look != Look.OK:
+				leaf.material_override = _ghost_mats[look]
+				leaf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			pivot.add_child(leaf)
+			root.add_child(pivot)
+			hinges.append({ "node": pivot, "dir": dir })
+	set_hatches(hinges, hatch)
 	for part in design:
 		var w := int(part["w"])
 		var h := int(part["h"])
@@ -709,10 +762,41 @@ func _fill_ship(root: Node3D, o: Vector3, design: Array, look: int) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mi)
 	_add_ship_links(root, o, design, look)
+	return hinges
+
+
+## Kapak kanatlarini acar (0 kapali, 1 acik): kanatlar dis kenarlarindaki
+## mentese etrafinda yukari ve disa doner.
+static func set_hatches(hinges: Array, t: float) -> void:
+	var a := HATCH_ANGLE * smoothstep(0.0, 1.0, t)
+	for h in hinges:
+		var n: Node3D = h["node"]
+		if is_instance_valid(n):
+			n.rotation = Vector3(0, 0, a * float(h["dir"]))
+
+
+## Gemi sinifinin serit rengi (ModuleArt.SHIP_ACCENTS): kabin turuncu, kol
+## altin, kargo tanki mavi, alet yesil; hicbiri yoksa (alici gemi) kirmizi.
+static func ship_accent(design: Array) -> String:
+	var has := {}
+	for part in design:
+		has[String(part["p"])] = true
+		if String(part.get("i", "")) == "robotic_arm":
+			has["arm"] = true
+	if has.has("cabin"):
+		return "acc_orange"
+	if has.has("arm"):
+		return "acc_gold"
+	if has.has("tank_liquid") or has.has("tank_gas") or has.has("tank_cryo"):
+		return "acc_blue"
+	if has.has("slot"):
+		return "acc_green"
+	return "acc_red"
 
 
 ## Komsu parcalar arasi baglantilar: iki basincli parca arasi tunel, digerleri
 ## kafes. Her ortak kenar (hucre cifti) bir baglanti; omurga zaten kafestir.
+## Iki kaplanan parca arasinda baglanti yok: govde onlari birlestirir.
 func _add_ship_links(root: Node3D, o: Vector3, design: Array, look: int) -> void:
 	var owner := {}
 	for k in design.size():
@@ -729,6 +813,8 @@ func _add_ship_links(root: Node3D, o: Vector3, design: Array, look: int) -> void
 			var pa := String(design[a]["p"])
 			var pb := String(design[owner[n]]["p"])
 			if pa == "spine" or pb == "spine":
+				continue
+			if ModuleArt.SHIP_COVERED.has(pa) and ModuleArt.SHIP_COVERED.has(pb):
 				continue
 			var press := ModuleArt.SHIP_PRESSURIZED.has(pa) and ModuleArt.SHIP_PRESSURIZED.has(pb)
 			var mi := MeshInstance3D.new()

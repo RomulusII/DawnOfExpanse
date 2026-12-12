@@ -82,6 +82,10 @@ static func _build_materials() -> void:
 	_mats["bell"] = _std(Color(0.29, 0.27, 0.27), 0.35, 0.9)
 	_mats["dish"] = _std(Color(0.94, 0.94, 0.92), 0.45, 0.1)
 	_mats["blue"] = _std(Color(0.18, 0.44, 0.84), 0.5, 0.0)
+	# Gemi govdesinin ic yuzu ve sinif serit renkleri (docs/11 §2.4).
+	_mats["inner"] = _std(Color(0.48, 0.5, 0.53), 0.75, 0.3)
+	for acc in SHIP_ACCENTS.keys():
+		_mats[acc] = _std(SHIP_ACCENTS[acc], 0.5, 0.1)
 	# Siginagin regolit torbalari: mat, toz rengi, dokuma dokulu.
 	_mats["regolith"] = _std(Color(0.5, 0.45, 0.4), 0.97, 0.0, _fabric_tex(), Vector3(6, 3, 1))
 	_mats["red"] = _glow(Color(1.0, 0.23, 0.19))
@@ -444,6 +448,154 @@ static func ship_mesh(kind: String) -> ArrayMesh:
 
 ## Gemi hucresi (m): istasyon hucresinin yarisi (docs/11 G1).
 const SHIP_CELL := CELL * 0.5
+const ENGINE_BELL := 2.6              ## motor caninin boyu (m); agiz 0.4 + bu kadar geride
+
+## Govdenin kapladigi parcalar (docs/11 §2.4): kargo, tanklar, yakit, batarya,
+## omurga. Kokpit, kabin, halka, motor, panel, radyator ve alet yuvasi disarida.
+const SHIP_COVERED := ["spine", "fuel_tank", "battery", "hold", "hold_solid",
+	"tank_liquid", "tank_gas", "tank_cryo"]
+const HULL_HALF := 2.1                ## govdenin eksenden yukari/asagi yarim yuksekligi
+const HULL_BEVEL := 0.7               ## dis kenarlardaki pah (yatay ve dikey)
+const HULL_PLATE := 0.12              ## sac kalinligi
+const HATCH_INSET := 0.85             ## kapagin parca kenarindan iceride kalan cerceve
+
+## Sinif seridi renkleri (gemi basina tek serit; BaseView.ship_accent secer).
+const SHIP_ACCENTS := {
+	"acc_orange": Color(0.9, 0.48, 0.16),
+	"acc_blue": Color(0.2, 0.47, 0.86),
+	"acc_gold": Color(0.86, 0.68, 0.24),
+	"acc_green": Color(0.25, 0.68, 0.4),
+	"acc_red": Color(0.78, 0.2, 0.18),
+}
+
+
+## Tasarimin govde kaplamasi (docs/11 §2.4): kaplanan parcalarin hucrelerinin
+## birlesimi tek parca, dis kenarlari pahli bir kabuk olur; disaridaki parcalar
+## (motor, panel, kokpit...) kabuktan tasar. Her kaplanan parcanin ustunde iki
+## kanatli bir kapak vardir: kapaklar burada cizilmez, yalniz yerleri doner.
+## Omurga: kokpitin sutununda, dolu hucreler boyunca kalin kiris.
+## design: [{p,x,y,w,h}] (BaseView bicimi). Doner { mesh, hatches: [Rect2] }
+## (x/z metre, tasarimin (0,0) hucresinin kuzeybati kosesine gore).
+static func ship_hull(design: Array, accent: String) -> Dictionary:
+	var cover := {}
+	var occupied := {}
+	var keel_x := -1
+	var nose_y := 0
+	for e in design:
+		var pid := String(e["p"])
+		if pid == "cockpit":
+			keel_x = int(e["x"])
+			nose_y = int(e["y"])
+		for dx in int(e["w"]):
+			for dy in int(e["h"]):
+				var c := Vector2i(int(e["x"]) + dx, int(e["y"]) + dy)
+				occupied[c] = true
+				if SHIP_COVERED.has(pid):
+					cover[c] = true
+	var keys: Array = cover.keys()
+	keys.sort()
+	var key := "hull:%s:%d:%s" % [accent, keel_x, str(keys)]
+	var hatches: Array = []
+	for e in design:
+		if not SHIP_COVERED.has(String(e["p"])):
+			continue
+		var r := Rect2(int(e["x"]) * SHIP_CELL, int(e["y"]) * SHIP_CELL, int(e["w"]) * SHIP_CELL, int(e["h"]) * SHIP_CELL)
+		hatches.append(r.grow(-HATCH_INSET))
+	if _meshes.has(key):
+		return { "mesh": _meshes[key], "hatches": hatches }
+	var k := Kit.new()
+	var top := AXIS + HULL_HALF
+	var bot := AXIS - HULL_HALF
+	var t := HULL_PLATE
+	var b := HULL_BEVEL
+	for c in keys:
+		var cell := c as Vector2i
+		var x0 := cell.x * SHIP_CELL
+		var z0 := cell.y * SHIP_CELL
+		var x1 := x0 + SHIP_CELL
+		var z1 := z0 + SHIP_CELL
+		var open_n := not cover.has(cell + Vector2i(0, -1))
+		var open_s := not cover.has(cell + Vector2i(0, 1))
+		var open_w := not cover.has(cell + Vector2i(-1, 0))
+		var open_e := not cover.has(cell + Vector2i(1, 0))
+		# Ust ve alt yuz: dis kenarlarda pah kadar iceride.
+		var r := Rect2(x0 + (b if open_w else 0.0), z0 + (b if open_n else 0.0), 0, 0)
+		r.end = Vector2(x1 - (b if open_e else 0.0), z1 - (b if open_s else 0.0))
+		# Ust: kapaklarin acikligi disinda kalan cerceve.
+		var hole := Rect2()
+		for h in hatches:
+			var hr := (h as Rect2).intersection(r)
+			if hr.has_area():
+				hole = hr
+		for piece in _rect_minus(r, hole):
+			var pr := piece as Rect2
+			k.add(_box(Vector3(pr.size.x, t, pr.size.y)), "hull", Vector3(pr.get_center().x, top - t * 0.5, pr.get_center().y))
+		k.add(_box(Vector3(r.size.x, t, r.size.y)), "hull", Vector3(r.get_center().x, bot + t * 0.5, r.get_center().y))
+		k.add(_box(Vector3(r.size.x, 0.04, r.size.y)), "inner", Vector3(r.get_center().x, bot + t + 0.02, r.get_center().y))
+		# Dis kenarlar: duvar, ustte ve altta pah, icte koyu yuz; yanlarda serit.
+		var wall_h := 2.0 * HULL_HALF - 2.0 * b
+		var slant := Vector2(b, b).length()
+		for side in [[open_n, Vector3(0, 0, -1)], [open_s, Vector3(0, 0, 1)], [open_w, Vector3(-1, 0, 0)], [open_e, Vector3(1, 0, 0)]]:
+			if not side[0]:
+				continue
+			var n: Vector3 = side[1]
+			var along_x := absf(n.z) > 0.5
+			var length := SHIP_CELL
+			var mid := Vector3((x0 + x1) * 0.5, AXIS, (z0 + z1) * 0.5) + n * (SHIP_CELL * 0.5)
+			var size := Vector3(length, wall_h, t) if along_x else Vector3(t, wall_h, length)
+			k.add(_box(size), "hull", mid - n * (t * 0.5))
+			k.add(_box(size * Vector3(1, 1, 1) - (Vector3(0.0, 0.0, t - 0.04) if along_x else Vector3(t - 0.04, 0.0, 0.0))), "inner", mid - n * (t + 0.02))
+			# Pahlar: kenar boyunca, 45 derece egik sac.
+			var tilt_axis := Vector3(1, 0, 0) if along_x else Vector3(0, 0, 1)
+			var sgn := 1.0 if (n.z > 0.0 or n.x < 0.0) else -1.0
+			for up in [1.0, -1.0]:
+				var center := mid - n * (b * 0.5) + Vector3(0, up * (HULL_HALF - b * 0.5), 0)
+				var bs := Vector3(length, t, slant) if along_x else Vector3(slant, t, length)
+				k.add(_box(bs), "hull", center, Vector3.ZERO, Basis(tilt_axis, sgn * up * PI / 4))
+			if not along_x:
+				k.add(_box(Vector3(0.04, 0.55, length)), accent, mid + n * 0.02 + Vector3(0, 0.35, 0))
+	# Omurga: kokpitin ortasindan geriye, kokpit sutunundaki dolu hucreler boyunca.
+	if keel_x >= 0:
+		var y := nose_y
+		while occupied.has(Vector2i(keel_x, y)):
+			var z0 := (y + (0.5 if y == nose_y else 0.0)) * SHIP_CELL
+			var z1 := (y + 1) * SHIP_CELL
+			k.add(_box(Vector3(1.0, 0.7, z1 - z0)), "dark", Vector3((keel_x + 0.5) * SHIP_CELL, bot + 0.6, (z0 + z1) * 0.5))
+			y += 1
+	_meshes[key] = k.commit()
+	return { "mesh": _meshes[key], "hatches": hatches }
+
+
+## r'den hole'u cikarir: en cok dort dikdortgen (hole bos ise yalniz r).
+static func _rect_minus(r: Rect2, hole: Rect2) -> Array:
+	if not hole.has_area():
+		return [r]
+	var out: Array = []
+	if hole.position.y > r.position.y:
+		out.append(Rect2(r.position.x, r.position.y, r.size.x, hole.position.y - r.position.y))
+	if hole.end.y < r.end.y:
+		out.append(Rect2(r.position.x, hole.end.y, r.size.x, r.end.y - hole.end.y))
+	if hole.position.x > r.position.x:
+		out.append(Rect2(r.position.x, hole.position.y, hole.position.x - r.position.x, hole.size.y))
+	if hole.end.x < r.end.x:
+		out.append(Rect2(hole.end.x, hole.position.y, r.end.x - hole.end.x, hole.size.y))
+	return out
+
+
+## Kapak kanadi: w x l sac (X'te w, Z'de l), orijin mentese kenarinin ortasi,
+## kanat +X yonunde uzanir. Ustunde iki koyu ek yeri cizgisi.
+static func ship_hatch_mesh(w: float, l: float) -> ArrayMesh:
+	var key := "hatch:%.2f:%.2f" % [w, l]
+	if _meshes.has(key):
+		return _meshes[key]
+	var k := Kit.new()
+	k.add(_box(Vector3(w, HULL_PLATE, l)), "hull", Vector3(w * 0.5, -HULL_PLATE * 0.5, 0))
+	k.add(_box(Vector3(w, 0.04, l)), "inner", Vector3(w * 0.5, -HULL_PLATE - 0.02, 0))
+	for z in [-l * 0.25, l * 0.25]:
+		k.add(_box(Vector3(w - 0.3, 0.02, 0.08)), "dark", Vector3(w * 0.5, 0.01, z))
+	k.add(_cyl(0.07, l - 0.2, 8), "steel", Vector3(0, -0.02, 0), _HZ)
+	_meshes[key] = k.commit()
+	return _meshes[key]
 
 
 ## Gemi parcasinin agi (docs/11 §2.2). Orijin parcanin kapladigi alanin
@@ -456,43 +608,65 @@ static func ship_part_mesh(pid: String, w: int, h: int, inst := "") -> ArrayMesh
 	var k := Kit.new()
 	var sx := SHIP_CELL * w
 	var sz := SHIP_CELL * h
-	var r := minf(sx, sz) * 0.5
 	match pid:
 		"cockpit":
-			k.add(_cyl(1.5, 2.2, 24), "hull", Vector3(0, AXIS, 0.6), _HZ)
-			k.add(_cyl(1.5, 1.4, 24, 0.55), "hull", Vector3(0, AXIS, -1.2), Vector3(-PI / 2, 0, 0))
-			k.add(_sphere(0.55, 16), "hull", Vector3(0, AXIS, -1.9))
-			for x in [-0.6, 0.0, 0.6]:
-				k.add(_box(Vector3(0.42, 0.3, 0.12)), "win", Vector3(x, AXIS + 0.85, -1.35), Vector3(-0.7, 0, 0))
-			k.add(_sphere(0.08, 8), "red", Vector3(-1.5, AXIS, 0.4))
-			k.add(_sphere(0.08, 8), "green", Vector3(1.5, AXIS, 0.4))
+			k.add(_cyl(1.85, 2.4, 28), "hull", Vector3(0, AXIS, 0.95), _HZ)
+			k.add(_cyl(1.85, 1.6, 28, 0.6), "hull", Vector3(0, AXIS, -1.05), Vector3(-PI / 2, 0, 0))
+			k.add(_sphere(0.6, 16), "hull", Vector3(0, AXIS, -1.85))
+			for x in [-0.7, 0.0, 0.7]:
+				k.add(_box(Vector3(0.5, 0.34, 0.12)), "win", Vector3(x, AXIS + 1.05, -1.15), Vector3(-0.75, 0, 0))
+			k.add(_torus(1.86, 0.08, 28), "dark", Vector3(0, AXIS, 2.1), Vector3(PI / 2, 0, 0))
+			k.add(_sphere(0.09, 8), "red", Vector3(-1.85, AXIS, 0.8))
+			k.add(_sphere(0.09, 8), "green", Vector3(1.85, AXIS, 0.8))
 		"spine":
 			k.truss(Vector3(0, AXIS, -sz * 0.5), Vector3(0, AXIS, sz * 0.5), 1.1, 0.07)
 			k.truss(Vector3(-sx * 0.5, AXIS, 0), Vector3(sx * 0.5, AXIS, 0), 1.1, 0.07)
 		"engine", "engine_methane":
-			k.add(_box(Vector3(2.4, 2.0, 2.2)), "dark", Vector3(0, AXIS, -0.9))
-			k.add(_cyl(0.5, 0.8, 16), "steel", Vector3(0, AXIS, 0.5), _HZ)
-			k.add(_cyl(0.45, 1.6, 20, 1.15), "bell", Vector3(0, AXIS, 1.6), _HZ)
+			# Itme cercevesi (kutu ve govdeye dayanan kirisler), bogaz ve iri can.
+			k.add(_box(Vector3(3.2, 2.8, 1.2)), "dark", Vector3(0, AXIS, -1.8))
+			for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+				k.beam(Vector3(c.x * 1.4, AXIS + c.y * 1.2, -1.2), Vector3(c.x * 0.45, AXIS + c.y * 0.45, 0.1), 0.16, "steel")
+			k.add(_cyl(0.6, 0.7, 18), "steel", Vector3(0, AXIS, 0.05), _HZ)
+			k.add(_cyl(0.55, ENGINE_BELL, 28, 2.05), "bell", Vector3(0, AXIS, 0.4 + ENGINE_BELL * 0.5), _HZ)
+			k.add(_torus(2.05, 0.07, 28), "steel", Vector3(0, AXIS, 0.4 + ENGINE_BELL), Vector3(PI / 2, 0, 0))
 			if pid == "engine_methane":
-				k.add(_torus(1.22, 0.08), "blue", Vector3(0, AXIS, 2.35), Vector3(PI / 2, 0, 0))
+				k.add(_torus(1.5, 0.09, 24), "blue", Vector3(0, AXIS, 0.4 + ENGINE_BELL * 0.62), Vector3(PI / 2, 0, 0))
 		"fuel_tank":
-			k.add(_sphere(1.9, 20), "silver", Vector3(0, AXIS, 0))
-			k.add(_torus(1.92, 0.08), "steel", Vector3(0, AXIS, 0))
-			k.truss(Vector3(0, AXIS, -sz * 0.5), Vector3(0, AXIS, sz * 0.5), 0.8, 0.05)
-		"hold":
-			k.add(_box(Vector3(sx - 1.0, 2.6, sz - 1.0)), "orange", Vector3(0, AXIS, 0))
-			k.add(_box(Vector3(sx - 0.8, 0.2, sz - 0.8)), "steel", Vector3(0, AXIS + 1.35, 0))
-		"tank_liquid", "tank_gas", "tank_cryo":
-			var m := { "tank_liquid": "silver", "tank_gas": "silver", "tank_cryo": "hull" }[pid] as String
-			var band := { "tank_liquid": "blue", "tank_gas": "green", "tank_cryo": "dish" }[pid] as String
-			k.add(_capsule(r - 0.9, sz - 1.2, 24), m, Vector3(0, AXIS, 0), _HZ)
+			# Eksen boyunca yatik silindir tank.
+			k.add(_capsule(1.6, sz - 0.4, 24), "silver", Vector3(0, AXIS, 0), _HZ)
 			for z in [-sz * 0.22, sz * 0.22]:
-				k.add(_torus(r - 0.85, 0.12), band if band != "green" else "steel", Vector3(0, AXIS, z), Vector3(PI / 2, 0, 0))
-			k.truss(Vector3(-sx * 0.5 + 0.4, AXIS - r + 0.5, 0), Vector3(sx * 0.5 - 0.4, AXIS - r + 0.5, 0), 0.6, 0.05)
-		"hold_solid":
-			k.add(_box(Vector3(sx - 1.2, 3.6, sz - 1.2)), "orange", Vector3(0, AXIS, 0))
+				k.add(_torus(1.62, 0.07, 24), "steel", Vector3(0, AXIS, z), Vector3(PI / 2, 0, 0))
+			for z in [-sz * 0.3, sz * 0.3]:
+				k.beam(Vector3(-1.4, AXIS - 1.6, z), Vector3(1.4, AXIS - 1.6, z), 0.18, "steel")
+		"hold":
+			# Kargo konteyneri ve onu tutan kizaklar.
+			k.add(_box(Vector3(sx - 1.4, 2.4, sz - 1.2)), "orange", Vector3(0, AXIS, 0))
+			for x in [-(sx - 1.4) * 0.5, (sx - 1.4) * 0.5]:
+				k.add(_box(Vector3(0.12, 2.5, sz - 1.0)), "steel", Vector3(x, AXIS, 0))
+			k.add(_box(Vector3(sx - 1.0, 0.2, sz - 0.8)), "steel", Vector3(0, AXIS - 1.3, 0))
+		"tank_liquid", "tank_gas", "tank_cryo":
+			# Eksen boyunca iki yatik silindir: govdenin icine sigar.
+			var m := { "tank_liquid": "silver", "tank_gas": "silver", "tank_cryo": "hull" }[pid] as String
+			var band := { "tank_liquid": "blue", "tank_gas": "steel", "tank_cryo": "dish" }[pid] as String
+			var tr := minf(1.75, sx * 0.25 - 0.15)
 			for x in [-sx * 0.25, sx * 0.25]:
-				k.add(_box(Vector3(0.18, 3.7, sz - 1.0)), "steel", Vector3(x, AXIS, 0))
+				k.add(_capsule(tr, sz - 0.8, 24), m, Vector3(x, AXIS, 0), _HZ)
+				for z in [-sz * 0.3, 0.0, sz * 0.3]:
+					k.add(_torus(tr + 0.02, 0.1, 24), band, Vector3(x, AXIS, z), Vector3(PI / 2, 0, 0))
+			for z in [-sz * 0.35, -sz * 0.12, sz * 0.12, sz * 0.35]:
+				k.beam(Vector3(-sx * 0.5 + 0.5, AXIS - tr, z), Vector3(sx * 0.5 - 0.5, AXIS - tr, z), 0.2, "steel")
+		"hold_solid":
+			k.add(_box(Vector3(sx - 1.2, 3.2, sz - 1.2)), "orange", Vector3(0, AXIS, 0))
+			for x in [-sx * 0.25, sx * 0.25]:
+				k.add(_box(Vector3(0.18, 3.3, sz - 1.0)), "steel", Vector3(x, AXIS, 0))
+			for z in [-sz * 0.25, sz * 0.25]:
+				k.add(_box(Vector3(sx - 1.0, 3.3, 0.18)), "steel", Vector3(0, AXIS, z))
+		"radiator":
+			# Gemi radyatoru: govdeden yana uzanan isi kanadi, dipte toplayici boru.
+			k.truss(Vector3(-sx * 0.5, AXIS, 0), Vector3(sx * 0.5, AXIS, 0), 0.5, 0.05)
+			k.add(_box(Vector3(sx - 0.6, 0.06, sz - 1.4)), "rad", Vector3(0, AXIS + 0.35, 0))
+			k.add(_cyl(0.18, sx - 0.6, 12), "steel", Vector3(0, AXIS + 0.35, -(sz - 1.4) * 0.5), _HX)
+			k.add(_cyl(0.18, sx - 0.6, 12), "steel", Vector3(0, AXIS + 0.35, (sz - 1.4) * 0.5), _HX)
 		"cabin":
 			k.add(_cyl(1.7, sz - 1.0, 24), "hull", Vector3(0, AXIS, 0), _HZ)
 			for z in [-0.9, 0.0, 0.9]:

@@ -40,12 +40,12 @@
     "prices": { "pgm": 30000, "ree": 4000, "carbon": 35, "metal": 15, "feni": 8 },
     "depth": { "pgm": 10, "ree": 40, "carbon": 1500, "metal": 3000, "feni": 5000 },
     "design": [
-      { "p": "cockpit", "x": 8, "y": 3 }, { "p": "dock_ring", "x": 8, "y": 4 },
-      { "p": "battery", "x": 7, "y": 4 }, { "p": "solar", "x": 5, "y": 4 }, { "p": "solar", "x": 9, "y": 4 },
-      { "p": "hold_solid", "x": 7, "y": 5 }, { "p": "hold_solid", "x": 7, "y": 7 }, { "p": "hold_solid", "x": 7, "y": 9 },
-      { "p": "hold_solid", "x": 5, "y": 7 }, { "p": "hold_solid", "x": 9, "y": 7 },
-      { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "fuel_tank", "x": 8, "y": 11 },
-      { "p": "engine", "x": 7, "y": 12 }, { "p": "engine", "x": 8, "y": 12 }
+      { "p": "cockpit", "x": 8, "y": 3 }, { "p": "dock_ring", "x": 8, "y": 4 }, { "p": "solar", "x": 6, "y": 4 }, { "p": "solar", "x": 9, "y": 4 },
+      { "p": "hold_solid", "x": 6, "y": 5 }, { "p": "battery", "x": 8, "y": 5 }, { "p": "hold_solid", "x": 9, "y": 5 }, { "p": "spine", "x": 8, "y": 6 },
+      { "p": "radiator", "x": 4, "y": 6 }, { "p": "radiator", "x": 11, "y": 6 },
+      { "p": "hold_solid", "x": 6, "y": 7 }, { "p": "hold", "x": 8, "y": 7 }, { "p": "hold_solid", "x": 9, "y": 7 }, { "p": "hold", "x": 8, "y": 8 },
+      { "p": "fuel_tank", "x": 7, "y": 9 }, { "p": "fuel_tank", "x": 8, "y": 9 }, { "p": "fuel_tank", "x": 9, "y": 9 },
+      { "p": "engine", "x": 7, "y": 10 }, { "p": "engine", "x": 9, "y": 10 }
     ]
   },
   "orbit": {

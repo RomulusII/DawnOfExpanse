@@ -88,6 +88,7 @@ const SHIP_PART_SYMBOLS := {
 	"tank_gas": "◌",
 	"tank_cryo": "❄",
 	"slot": "⚒",
+	"radiator": "♨",
 }
 const MODULE_SYMBOLS := {
 	"control": "◉",
@@ -373,6 +374,9 @@ var _sd_design: Array = []           ## taslak [{p,x,y,i?}]
 var _sd_tool := "cockpit"
 var _sd_inst := "spectrometer"
 var _sd_name := ""                   ## yuklenen kayitli tasarimin adi
+var _sd_mirror := true               ## ayna: konan/kaldirilan parcanin eksenin obur yanindaki esi de
+var _sd_mirror_button: Button
+var _sd_hatch := 1.0                 ## taslagin govde kapaklari (acik: ic gorunur)
 var _ship_view_key := ""
 var _top_ui: Control                 ## ust serit (istasyon paneli, hiz); gemi tasariminda gizli
 var _strip: Control                  ## secili adayin takvim seridi
@@ -5069,6 +5073,13 @@ func _build_ship_bar() -> Control:
 		_sd_update_group_button(gid)
 	var row := _hbox(8)
 	vb.add_child(row)
+	_sd_mirror_button = _button("⇋ Ayna", func() -> void: pass)
+	_sd_mirror_button.toggle_mode = true
+	_sd_mirror_button.set_pressed_no_signal(_sd_mirror)
+	_sd_mirror_button.toggled.connect(_sd_set_mirror)
+	_sd_mirror_button.add_theme_font_size_override("font_size", FONT_SMALL)
+	_sd_mirror_button.tooltip_text = "Ayna simetrisi: parça kokpitin ekseninin öbür yanına da konur ve oradan da kalkar"
+	row.add_child(_sd_mirror_button)
 	for spec in [["Hazır ▾", _open_ship_library], ["Kaydet", _sd_save], ["Temizle", _sd_clear]]:
 		var b := _button(spec[0], spec[1])
 		b.add_theme_font_size_override("font_size", FONT_SMALL)
@@ -5121,6 +5132,14 @@ func _sd_refresh_info(v: ContentDb.ShipDef, why: String) -> void:
 	rows.append([["Yakıt", "%s · ~%.1f km/s" % [_fmt(v.fuel_capacity, v.fuel if v.fuel != "" else "propellant"), reach]], C_TEXT])
 	rows.append([["Enerji", "%d kW üretim · %d kW tüketim" % [v.power, v.power_use]],
 		C_TEXT if v.power >= v.power_use else C_WARN])
+	rows.append([["Isı", "%d kW harcanır · %d kW atılır" % [v.power_use, v.heat_reject]],
+		C_TEXT if v.heat_reject >= v.power_use else C_WARN])
+	if v.thrust_mass > 0:
+		var off := v.axis_offset * 0.001 * ModuleArt.SHIP_CELL
+		if absi(v.axis_offset) < 150:
+			rows.append([["Denge", "itki eksende ✓"], C_TEXT])
+		else:
+			rows.append([["Denge", "⚠ kütle merkezi itki ekseninin %.1f m %s" % [absf(off), "sağında" if off > 0 else "solunda"]], C_WARN])
 	if v.battery > 0:
 		rows.append([["Batarya", "%d kWh%s" % [v.battery,
 			(" · ~%.0f saat" % (float(v.battery) / v.power_use)) if v.power_use > 0 else ""]], C_TEXT])
@@ -5456,18 +5475,57 @@ func _on_ground_tapped(p: Vector3) -> void:
 	_sd_tap(c.x, c.y)
 
 
+func _sd_set_mirror(on: bool) -> void:
+	_sd_mirror = on
+
+
+## Ayna ekseni x 2 (gemi hucresi): kokpitin orta cizgisi; kokpit yoksa 8. sutun.
+func _sd_axis2() -> int:
+	for e in _sd_design:
+		if String(e["p"]) == "cockpit":
+			return 2 * int(e["x"]) + 1
+	return 17
+
+
+## Parcanin (sol ust x, genislik w) aynadaki sol ust x'i.
+func _sd_mirror_x(x: int, w: int) -> int:
+	return _sd_axis2() - x - w
+
+
+## Taslaktaki parcanin aynadaki esi (ayni parca, aynadaki yerde); yoksa -1.
+func _sd_mirror_of(k: int) -> int:
+	var e: Dictionary = _sd_design[k]
+	var p := content.get_ship_part(String(e["p"]))
+	if p == null or p.root:
+		return -1
+	var mx := _sd_mirror_x(int(e["x"]), p.w)
+	if mx == int(e["x"]):
+		return -1
+	for j in _sd_design.size():
+		var f: Dictionary = _sd_design[j]
+		if j != k and String(f["p"]) == p.id and int(f["x"]) == mx and int(f["y"]) == int(e["y"]):
+			return j
+	return -1
+
+
 ## Hucreye dokunus: dolu hucre parcayi kaldirir (alet araciyla yuvanin aletini
 ## degistirir); bos hucreye secili parca, sol ust kosesi orada olacak sekilde.
+## Ayna aciksa ayni is eksenin obur yanindaki esine de yapilir.
 func _sd_tap(x: int, y: int) -> void:
 	var cells := _sd_cells()
 	var key := "%d:%d" % [x, y]
 	if cells.has(key):
 		var k: int = cells[key]
 		var e: Dictionary = _sd_design[k]
+		var twin := _sd_mirror_of(k) if _sd_mirror else -1
 		if _sd_tool == "slot" and String(e["p"]) == "slot" and String(e.get("i", "")) != _sd_inst:
 			e["i"] = _sd_inst
+			if twin >= 0:
+				_sd_design[twin]["i"] = _sd_inst
 		else:
-			_sd_design.remove_at(k)
+			_sd_design.remove_at(maxi(k, twin))
+			if twin >= 0:
+				_sd_design.remove_at(mini(k, twin))
 		_sd_refresh()
 		return
 	var p := content.get_ship_part(_sd_tool)
@@ -5485,6 +5543,17 @@ func _sd_tap(x: int, y: int) -> void:
 	if p.slot:
 		e["i"] = _sd_inst
 	_sd_design.append(e)
+	# Ayna: esi eksenin obur yanina, sigiyor ve aslini ortmuyorsa.
+	var mx := _sd_mirror_x(x, p.w)
+	if _sd_mirror and not p.root and absi(mx - x) >= p.w:
+		var fits := mx >= 0 and mx + p.w <= ContentDb.SHIP_GRID
+		for dx in p.w:
+			for dy in p.h:
+				fits = fits and not cells.has("%d:%d" % [mx + dx, y + dy])
+		if fits:
+			var twin := e.duplicate()
+			twin["x"] = mx
+			_sd_design.append(twin)
 	_sd_refresh()
 
 
@@ -5674,6 +5743,8 @@ func _sync_slip_ships() -> void:
 				e["design"] = _sd_view_parts(content.scenario.buyer.design)
 		if motion.x >= 0.0:
 			e["motion"] = true
+			# Kenetli gorunen gemi (kayit, odak) kapaklari acik gelir.
+			e["hatch"] = 1.0 if int(motion.x) == BaseView.PortMotion.DOCKED else 0.0
 			moving.append([e["port"], int(motion.x), motion.y])
 		list.append(e)
 		key += "p%d:%s;" % [m.id, tag if motion.x >= 0.0 else "-"]
@@ -5685,7 +5756,8 @@ func _sync_slip_ships() -> void:
 			_port_leaving.erase(id)
 	_port_watch_ready = true
 	if _sd_slip != 0 and zones.has(_sd_slip):
-		list.append({ "zone": zones[_sd_slip], "design": _sd_view_parts(_sd_design), "look": BaseView.Look.OK })
+		list.append({ "zone": zones[_sd_slip], "design": _sd_view_parts(_sd_design), "look": BaseView.Look.OK,
+			"hatch": _sd_hatch })
 		key += "d%d:%s" % [_sd_slip, ContentDb.design_key(ContentDb.canon_design(_sd_design))]
 	key += str(_focus)
 	if key != _ship_view_key:

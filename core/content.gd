@@ -241,6 +241,10 @@ class ShipDef extends RefCounted:
 	var power: int = 0               ## kW, panellerin uretimi
 	var power_use: int = 0           ## kW, kokpit + kabin + yuva + aletler
 	var battery: int = 0             ## kWh
+	var heat_reject: int = 0         ## kW, govdenin ve radyatorlerin attigi isi
+	## Kuru kutle merkezinin itki ekseninden yana kaymasi (binde gemi hucresi;
+	## + sag). Kural degil uyari: tasarimcida "Denge" satiri (docs/11 §2.2).
+	var axis_offset: int = 0
 	var design: Array = []           ## kanonik tasarim (hazir ya da oyuncunun)
 	var cells: int = 0
 
@@ -282,6 +286,7 @@ class ShipPart extends RefCounted:
 	var power: int = 0               ## kW uretim (gunes paneli)
 	var power_use: int = 0           ## kW tuketim
 	var battery: int = 0             ## kWh
+	var heat_reject: int = 0         ## kW isi atimi (govde az, radyator cok)
 	var requires_research: String = ""
 	var requires_anywhere: String = ""
 
@@ -688,6 +693,8 @@ func design_error(design: Array) -> String:
 	var sd := design_def(design)
 	if sd.power < sd.power_use:
 		return "Enerji az: tüketim %d kW, paneller %d kW verir." % [sd.power_use, sd.power]
+	if sd.heat_reject < sd.power_use:
+		return "Isı fazla: %d kW harcanır, gövde ve radyatörler %d kW atar. Radyatör ekle." % [sd.power_use, sd.heat_reject]
 	if not sd.thrust_ok():
 		return "Motor az: dolu gemi %.1f t, motorlar %.1f t kaldırır." % [sd.full_mass() / 1e6, sd.thrust_mass / 1e6]
 	return ""
@@ -735,12 +742,19 @@ func design_def(raw: Array) -> ShipDef:
 				"requires_license", "requires_research"]:
 			v.set(prop, cls.get(prop))
 	var rate := 0
+	var moment := 0                  ## kutle * 2x (hucre merkezinin iki kati)
+	var thrust_x := 0
 	for e in design:
 		var p := get_ship_part(String(e["p"]))
 		if p == null:
 			continue
+		var cx := 2 * int(e["x"]) + p.w
+		var pm := p.mass
 		v.cells += p.w * p.h
 		v.mass += p.mass
+		v.heat_reject += p.heat_reject
+		if p.thrust_mass > 0:
+			thrust_x += cx * p.thrust_mass
 		v.build_work += p.build_work
 		v.fuel_capacity += p.fuel_capacity
 		v.thrust_mass += p.thrust_mass
@@ -763,6 +777,7 @@ func design_def(raw: Array) -> ShipDef:
 			var inst := get_instrument(String(e.get("i", "")))
 			if inst != null:
 				v.mass += inst.mass
+				pm += inst.mass
 				v.build_work += inst.build_work
 				v.power_use += inst.power_use
 				if inst.founds != "":
@@ -776,6 +791,9 @@ func design_def(raw: Array) -> ShipDef:
 					v.instruments.append(inst.id)
 		if p.requires_research != "" and v.requires_research == "":
 			v.requires_research = p.requires_research
+		moment += cx * pm
+	if v.thrust_mass > 0 and v.mass > 0:
+		v.axis_offset = moment * 500 / v.mass - thrust_x * 500 / v.thrust_mass
 	v.instruments.sort()
 	v.fuel_per_kms = v.mass / 1000 * rate / 1000
 	v.drag_area = 2 + v.cells / 8

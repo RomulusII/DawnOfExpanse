@@ -271,6 +271,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		p.power = int(entry.get("power", 0))
 		p.power_use = int(entry.get("power_use", 0))
 		p.battery = int(entry.get("battery", 0))
+		p.heat_reject = int(entry.get("heat_reject", 0))
 		p.requires_research = String(entry.get("requires_research", ""))
 		p.requires_anywhere = String(entry.get("requires_anywhere", ""))
 		if p.id == "":
