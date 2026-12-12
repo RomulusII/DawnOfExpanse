@@ -455,6 +455,23 @@ class LicenseDef extends RefCounted:
 	var description: String = ""
 	var credits: int = 0
 
+## Kati urun alicisi (scenario.json "buyer", docs/11 F3): Dunya'dan gelen yabanci
+## gemi Safak'in Gemi Limani'na yanasir, satis esiginin ustundeki stogu alir.
+class BuyerDef extends RefCounted:
+	var transit_ticks: int = 60
+	var load_ticks: int = 120
+	var capacity: int = 0            ## tasima birimi (payload)
+	var min_value: int = 0           ## kendiliginden cagrilma esigi (kredi)
+	var recover_permille_per_hour: int = 0
+	var prices: Dictionary = {}      ## kaynak -> gosterim birimi basina kredi
+	var depth: Dictionary = {}       ## kaynak -> fiyatin yariya indigi havuz (gosterim birimi)
+	var order: Array[String] = []    ## fiyat listesi sirasi
+	var design: Array = []           ## yalniz gorsel: limandaki geminin parcalari
+
+	func sells(rid: String) -> bool:
+		return prices.has(rid)
+
+
 ## Yeni oyunun baslangic duzeni (scenario.json "starts").
 class StartDef extends RefCounted:
 	var id: String
@@ -505,6 +522,7 @@ class Scenario extends RefCounted:
 	## Isgucu (docs/12): hizlar is/tick.
 	## Kargo gemisinin iskeleye yanasma suresi (tick): kargo ancak sonra aktarilir.
 	var dock_ticks: int = 40
+	var buyer: BuyerDef = BuyerDef.new()
 	var robot_rate: int = 10          ## robot basina, basit iste
 	var robot_complex_rate: int = 2   ## robot basina, karmasik iste
 	var crew_rate: int = 30           ## kisi basina, her iste
@@ -1052,6 +1070,14 @@ func validate() -> Array[String]:
 		errors.append("tam olarak bir kok modul gerekir, %d bulundu" % roots)
 	if scenario.reference_mass <= 0:
 		errors.append("senaryo: reference_mass pozitif olmali")
+	for rid in scenario.buyer.order:
+		if not resources.has(rid):
+			errors.append("alici: tanimsiz kaynak '%s'" % rid)
+		elif int(scenario.buyer.prices[rid]) <= 0:
+			errors.append("alici: '%s' fiyati pozitif olmali" % rid)
+	for part in scenario.buyer.design:
+		if not ship_parts.has(String(part.get("p", ""))):
+			errors.append("alici gemisi: tanimsiz parca '%s'" % part.get("p", ""))
 	for mid in module_order:
 		if modules[mid].thrust_propellant > 0 and not resources.has(THRUST_RESOURCE):
 			errors.append("%s: itici yakiti '%s' kaynaklarda yok" % [mid, THRUST_RESOURCE])

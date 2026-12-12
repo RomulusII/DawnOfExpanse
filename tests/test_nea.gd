@@ -152,9 +152,7 @@ func _test_pgm(db: ContentDb) -> void:
 	check(not sim.module_unlocked("pgm_refinery"), "karbonilsiz PGM ayristirici acildi")
 	sim.ever_built["carbonyl_refinery"] = true
 	check(sim.module_unlocked("pgm_refinery"), "PGM ayristirici acilmadi")
-	check(not sim.module_unlocked("pgm_export"), "PGM ayristiricisiz satis acildi")
 	sim.ever_built["pgm_refinery"] = true
-	check(sim.module_unlocked("pgm_export"), "PGM satisi acilmadi")
 	check(not sim.module_unlocked("electronics_fab"), "devre uretimsiz fabrika acildi")
 	sim.research["enj_circuits"] = 1
 	check(sim.module_unlocked("electronics_fab"), "elektronik fabrikasi acilmadi")

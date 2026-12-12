@@ -14,7 +14,7 @@
 |---|---|---|
 | F1 | Asteroit | **Ayrı M-tipi adaylar.** Seed 2–3 metal asteroit daha üretir: su yok, Fe-Ni oranı yüksek, Δv ve yolculuk C-tipinden fazla (halka 4). |
 | F2 | Teknik | **Manyetik + karbotermal.** Manyetik ayırıcı az enerjiyle ham Fe-Ni çıkarır; karbotermal fırın karbon + bol ısıyla onu metale indirger, yan ürün **O₂** verir ("her şey oksijen üretir", docs/00 §4). |
-| F3 | Ürün | Metalden **yapı elemanı** ve **mekanizma**; ayrıca ham metal Şafak'ta **ucuza satılabilir**. Elektronik Dünya'dan gelmeye devam eder (PGM: 3. perde). |
+| F3 | Ürün | Metalden **yapı elemanı** ve **mekanizma**; ayrıca ham metal Şafak'ta **ucuza satılabilir**. Elektronik Dünya'dan gelmeye devam eder (PGM: 3. perde). Satış §4.1'deki alıcı gemiyle (2026-12-12). |
 | F4 | Açılış | M-tipi adaylar haritada **kilitli** görünür; ilk asteroit istasyonu kurulunca açılır (B5). Önce su, sonra metal. |
 | F5 | Gemi | **Oyuncu tasarlar.** Sıvı taşıyan gemide sıvı tankı, gaz taşıyanda gaz tankı, katı taşıyanda ambar: hangi parçadan çok varsa o yükü çok taşır. Sabit modeller yalnızca hazır tasarım örneğidir. |
 | F6 | Tasarımcı | **Kızak bölgesinde yarım ızgara:** gemi hücresi istasyon hücresinin yarısıdır; gemi en çok 18×18 gemi hücresidir (kızak ve liman alanı 9×9 istasyon hücresi). İstasyon tasarım moduna benzer: parçalar ızgaraya tek tek konur, gemi dünyada görünür. (2026-12-11: ilk karar 22×40 idi.) |
@@ -176,3 +176,27 @@ manifesto, hep hızlı). Haritadaki gemi paneli aynı düğmeleri gösterir.
 - Metal Şafak'ta ucuza satılır; O₂ yan ürünü yakıt üretiminde suyun yükünü azaltır.
 - M-tipinde su yoktur: dönüş yakıtı gemide götürülür ya da gemiyle oraya taşınır.
 - Denge `tools/feni_report.gd` ile ölçülür.
+
+### 4.1 Katı ürün satışı: alıcı gemi (uygulandı 2026-12-12)
+
+Oksijen ve yakıt satışı modülle, sürekli ve küçük partilerle sürer: oyunun başında
+para akışını sağlar, depo dolunca üretimi durdurmaz, dokta neredeyse yer tutmaz.
+Katı ürünler (karbon, Fe-Ni tanesi, metal, PGM, nadir toprak) ise **limandan** satılır;
+ürün başına satış modülü yoktur (PGM ve Karbon Satış Modülleri kaldırıldı).
+
+| # | Konu | Karar |
+|---|---|---|
+| S1 | Alıcı | Dünya'dan **yabancı bir alıcı gemi** gelir, Şafak'ın **Gemi Limanı**'na yanaşır, yükleme boyunca limanı tutar (tankerlerle aynı iskele için yarışır), malı alıp öder ve gider. Limansız Şafak'ta katı ürün satılmaz. Asteroit limanlarından satış yok. |
+| S2 | Ne satılır | Şafak'ta ürün başına **satış eşiği**: stoğun eşiğin üstü satılır. Eşik konmayan ürün satılmaz. Lojistik ekranında "Sat ▸": satılmıyor → hepsi → kapasitenin %25 / %50 / %75'i üstü. |
+| S3 | Ne zaman | Satılacak malın değeri `buyer.min_value`'ya ulaşınca alıcı **kendiliğinden** çağrılır; "Alıcı çağır" düğmesi beklemeden çağırır. Aynı anda tek alıcı. |
+| S4 | Parti | Alıcının taşıma kapasitesi vardır; yük birimi başına en değerli üründen başlar, gemi dolunca keser. Ödeme yükleme bitince, o anki stok ve fiyatla. |
+| S5 | Fiyat eğrisi | Ürün başına **pazar havuzu**: satılan miktar havuza eklenir, havuz saatte binde `recover_permille_per_hour` erir (yaklaşık bir günde yarıya). Fiyat = taban × derinlik / (derinlik + havuz); havuz derinliğe eşitken yarı fiyat. Bir partinin geliri partinin ortasındaki fiyattan hesaplanır. |
+
+Sayılar `scenario.json` → `buyer`: yol 60 dk, yükleme 2 sa, kapasite 3000 yük birimi,
+kendiliğinden çağrı 5.000 ₢. Taban fiyatlar (₢/kg): PGM 30.000, nadir toprak 4.000,
+karbon 35, metal 15, Fe-Ni tanesi 8; derinlikler (kg): 10, 40, 1500, 3000, 5000.
+Kasa defterinde "Satış: <ürün>". Testler: `tests/test_buyer.gd`.
+
+Görüntü: alıcı gemi limanda görünür (`buyer.design`, yalnız görsel; beş katı ambarlı
+dökme yük gemisi). Yanaşma süresince (`dock_ticks`) uzaktan yaklaşır, yükleme boyunca
+kenetli durur, satıştan sonra aynı sürede ayrılıp uzaklaşır.

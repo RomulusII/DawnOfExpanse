@@ -154,6 +154,17 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		db.suppliers[sup.id] = sup
 		db.supplier_order.append(sup.id)
 	s.dock_ticks = int(scen_doc.get("dock_ticks", 40))
+	var bd: Dictionary = scen_doc.get("buyer", {})
+	s.buyer.transit_ticks = int(bd.get("transit_ticks", 60))
+	s.buyer.load_ticks = int(bd.get("load_ticks", 120))
+	s.buyer.capacity = int(bd.get("capacity", 0))
+	s.buyer.min_value = int(bd.get("min_value", 0))
+	s.buyer.recover_permille_per_hour = int(bd.get("recover_permille_per_hour", 0))
+	s.buyer.prices = _int_map(bd.get("prices", {}))
+	s.buyer.depth = _int_map(bd.get("depth", {}))
+	for rid in bd.get("prices", {}).keys():
+		s.buyer.order.append(String(rid))
+	s.buyer.design = bd.get("design", [])
 	var wf: Dictionary = scen_doc.get("workforce", {})
 	s.robot_rate = int(wf.get("robot_rate", 10))
 	s.robot_complex_rate = int(wf.get("robot_complex_rate", 2))

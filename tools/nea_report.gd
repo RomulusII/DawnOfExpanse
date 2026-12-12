@@ -20,6 +20,10 @@ const DAY := 1440
 
 func _initialize() -> void:
 	var db := ContentLoader.new().load_all()
+	# Safak burada yalnizca kuyu: iticisi yok, surukleme onu yorungeden
+	# dusurur ve zaman durur (tanker hic kalkmaz).
+	db.scenario.drag_factor_milli = 0
+	db.scenario.base_drag = 0
 	report(db)
 	quit(0)
 
@@ -81,6 +85,10 @@ static func run(db: ContentDb, target_id: String, fast: bool, pairs: int) -> Dic
 	sim._next_station_id = 2
 	o.tick = sim.tick
 	sim.outposts.append(o)
+	# Kolun kurdugu Kontrol ve Genel Ambar (docs/11 G12): ambar regolitin
+	# deposudur, yoksa kazici hic calismaz.
+	o._spawn_built("outpost_control", -1, 1)
+	o._spawn_built("general_store", -1, -1)
 	# Hazir istasyon: kilometre taslari (docs/13) gecilmis sayilir.
 	for mid in ["regolith_digger", "refinery"]:
 		sim.ever_built[mid] = true
@@ -99,12 +107,13 @@ static func run(db: ContentDb, target_id: String, fast: bool, pairs: int) -> Dic
 		acts.append({ "x": 1, "y": -2, "module": "solar" })
 		acts.append({ "x": -1, "y": -2, "module": "solar" })
 		acts.append({ "x": 0, "y": -3, "module": "radiator" })
+	# Hazir istasyon: moduller kurulu gelir (insaat hizi olculmuyor).
 	for a in acts:
-		a["type"] = "place"
-		a["station"] = 1
-		if not sim.apply_action(a):
-			print("  ! reddedildi: %s" % str(a))
-	sim.apply_action({ "type": "commit", "station": 1 })
+		if o.module_at(int(a["x"]), int(a["y"])) != null:
+			print("  ! dolu hucre: %s" % str(a))
+			continue
+		o._spawn_built(String(a["module"]), int(a["x"]), int(a["y"]))
+	o._recalc_station()
 	for rid in ["struct", "mech", "elec"]:
 		o.store[rid] = 10000
 	var sh := Sim.Ship.new()

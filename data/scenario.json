@@ -23,6 +23,31 @@
   "start_credits": 195000,
   "_dock_ticks": "Kargo gemisinin iskeleye yanasma suresi (tick = oyun dakikasi). Kargo kenetlenme bitince aktarilir; animasyon da bu sureye gore oynar.",
   "dock_ticks": 40,
+  "_buyer": [
+    "Kati urun alicisi (docs/11 F3): Dunya'dan gelen yabanci gemi Safak'in Gemi Limani'na",
+    "yanasir, satis esiginin ustundeki stogu alir. Satilacak malin degeri min_value'ya",
+    "ulasinca kendiliginden cagrilir. prices: gosterim birimi (kg) basina kredi. depth:",
+    "fiyatin yariya indigi yakin zamanda satilmis miktar (kg); havuz saatte binde",
+    "recover_permille_per_hour kadar erir. capacity: tasima birimi (payload).",
+    "design: yalniz gorsel; limana yanasan alici geminin parcalari (ships.json parts)."
+  ],
+  "buyer": {
+    "transit_ticks": 60,
+    "load_ticks": 120,
+    "capacity": 3000,
+    "min_value": 5000,
+    "recover_permille_per_hour": 29,
+    "prices": { "pgm": 30000, "ree": 4000, "carbon": 35, "metal": 15, "feni": 8 },
+    "depth": { "pgm": 10, "ree": 40, "carbon": 1500, "metal": 3000, "feni": 5000 },
+    "design": [
+      { "p": "cockpit", "x": 8, "y": 3 }, { "p": "dock_ring", "x": 8, "y": 4 },
+      { "p": "battery", "x": 7, "y": 4 }, { "p": "solar", "x": 5, "y": 4 }, { "p": "solar", "x": 9, "y": 4 },
+      { "p": "hold_solid", "x": 7, "y": 5 }, { "p": "hold_solid", "x": 7, "y": 7 }, { "p": "hold_solid", "x": 7, "y": 9 },
+      { "p": "hold_solid", "x": 5, "y": 7 }, { "p": "hold_solid", "x": 9, "y": 7 },
+      { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "fuel_tank", "x": 8, "y": 11 },
+      { "p": "engine", "x": 7, "y": 12 }, { "p": "engine", "x": 8, "y": 12 }
+    ]
+  },
   "orbit": {
     "_aciklama": "Hava yogunlugu her scale_height metrede yariya iner (drag_ref_altitude'da 1x). Oyuncu hedef irtifayi setpoint_min..max arasinda ayarlar; Dunya siparisleri ref irtifadan her 100 km icin binde price_permille_per_100km pahalanir/ucuzlar. shake_altitude altinda istasyon gorselde titrer (asagi indikce artar), critical_altitude altinda kritik uyari, deorbit_altitude'da istasyon duser (oyun sonu).",
     "drag_ref_altitude": 410000,

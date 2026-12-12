@@ -27,7 +27,7 @@ func _test_start(db: ContentDb) -> void:
 			"fuel_depot", "robot_station", "habitat"]:
 		check(sim.module_unlocked(mid), "%s baslangicta kilitli" % mid)
 	for mid in ["slipway", "assembler", "tug", "regolith_digger", "refinery", "methane_plant",
-			"carbon_silo", "methalox_tank", "composite_shop", "carbon_export", "tank_water_large",
+			"carbon_silo", "methalox_tank", "composite_shop", "tank_water_large",
 			"shelter", "regolith_silo"]:
 		check(not sim.module_unlocked(mid), "%s baslangicta acik" % mid)
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })

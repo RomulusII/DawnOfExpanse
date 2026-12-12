@@ -113,6 +113,10 @@ enum ShipStall { NONE, NO_ROUTE, NO_BERTH, NO_SPACE, NO_FUEL, WINDOW, SWAP, NO_W
 ## iskeleyi birakip pencereyi bekler (READY).
 enum ShipPhase { UNLOAD, LOAD, READY }
 
+## Kati urun alicisi (docs/11 F3): yok, Dunya'dan yolda, liman bekliyor,
+## yanasiyor, yukleniyor.
+enum BuyerState { NONE, TRANSIT, WAITING, DOCKING, LOADING }
+
 class Ship extends RefCounted:
 	var id: int
 	var def_id: String
@@ -236,6 +240,15 @@ var produced: Dictionary = {}
 ## Lojistik kurallari (docs/11 L1): kaynak -> [en az, en cok]. En az 0 = alt
 ## sinir yok; en cok -1 = ust sinir yok. Tasiyicilar yuku bunlara gore secer.
 var rules: Dictionary = {}
+## Satis esikleri (yalniz Safak): kaynak -> stogun bu miktarin ustu satilir.
+var sell_rules: Dictionary = {}
+## Pazar havuzu: kaynak -> yakin zamanda satilan miktar (depo birimi). Fiyat
+## havuz buyudukce duser, havuz saatte erir.
+var market: Dictionary = {}
+var buyer_state: int = BuyerState.NONE
+var buyer_tick: int = 0          ## evrenin bittigi ya da basladigi tick
+var buyer_port: int = 0          ## yanastigi Gemi Limani
+var buyer_last: Dictionary = {}  ## son satis: { tick, credits, items, port }
 
 ## Yatirimla acilmis tedarikciler, tedarikci_id -> true (docs/09). Bastan acik
 ## tedarikciler burada tutulmaz.
@@ -501,6 +514,10 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_set_fast(int(action.get("ship", 0)), bool(action.get("fast", false)))
 		"advisor_apply":
 			ok = _do_advisor_apply()
+		"set_sell":
+			ok = _do_set_sell(String(action.get("resource", "")), int(action.get("above", -1)))
+		"call_buyer":
+			ok = _do_call_buyer()
 		"build_robot":
 			ok = _do_build_robot()
 		"queue_robot":
@@ -3580,8 +3597,189 @@ func _step_logistics() -> void:
 			if orders[i].id == oid:
 				orders.remove_at(i)
 				break
+	if _world == null:
+		_step_buyer()
 	if auto_water:
 		_auto_water_order()
+
+
+## Satis esigi: stogun "above" ustu satilir; -1 esigi kaldirir. Yalniz Safak'ta
+## ve alicinin aldigi kaynaklarda.
+func _do_set_sell(rid: String, above: int) -> bool:
+	if _world != null or not content.scenario.buyer.sells(rid) or above < -1:
+		return false
+	if above == -1:
+		sell_rules.erase(rid)
+	else:
+		sell_rules[rid] = above
+	return true
+
+
+func sell_above(rid: String) -> int:
+	return int(sell_rules[rid]) if sell_rules.has(rid) else -1
+
+
+## Satisa ayrilan miktar (esik ustu stok).
+func sellable(rid: String) -> int:
+	if not sell_rules.has(rid):
+		return 0
+	return maxi(amount_of(rid) - int(sell_rules[rid]), 0)
+
+
+## Gemi Limani var mi (alici yalniz limana yanasir)?
+func has_port() -> bool:
+	for m in modules:
+		if m.is_built() and content.get_module(m.def_id).port_area > 0:
+			return true
+	return false
+
+
+## Fiyatin taban fiyata orani (binde): havuz derinlige esitken yari fiyat.
+func price_permille(rid: String, extra: int = 0) -> int:
+	var depth := _market_depth(rid)
+	if depth <= 0:
+		return 1000
+	return depth * 1000 / (depth + int(market.get(rid, 0)) + extra)
+
+
+func _market_depth(rid: String) -> int:
+	var b := content.scenario.buyer
+	var r := content.get_resource(rid)
+	return int(b.depth.get(rid, 0)) * (1 if r == null else maxi(r.scale, 1))
+
+
+## Bu miktari simdi satmanin geliri: fiyat satis boyunca duser, ortalamasi
+## partinin ortasindaki fiyattir.
+func sale_value(rid: String, amount: int) -> int:
+	var b := content.scenario.buyer
+	if amount <= 0 or not b.sells(rid):
+		return 0
+	var r := content.get_resource(rid)
+	var scale := 1 if r == null else maxi(r.scale, 1)
+	var depth := _market_depth(rid)
+	var base := amount * int(b.prices[rid])
+	if depth <= 0:
+		return base / scale
+	return base * depth / (scale * (depth + int(market.get(rid, 0)) + amount / 2))
+
+
+## Alicinin simdi alacaklari: tasima birimi basina en degerli urunden baslar,
+## gemi dolunca durur. kaynak -> miktar.
+func buyer_plan() -> Dictionary:
+	var b := content.scenario.buyer
+	var ranked: Array = []
+	for rid in b.order:
+		var n := sellable(rid)
+		if n <= 0:
+			continue
+		var r := content.get_resource(rid)
+		var per := maxi(r.payload, 1)
+		ranked.append([int(b.prices[rid]) * price_permille(rid) / per, rid])
+	ranked.sort_custom(func(x: Array, y: Array) -> bool:
+		return x[0] > y[0] if x[0] != y[0] else String(x[1]) < String(y[1]))
+	var room := b.capacity
+	var plan := {}
+	for e in ranked:
+		if room <= 0:
+			break
+		var rid: String = e[1]
+		var r := content.get_resource(rid)
+		var scale := maxi(r.scale, 1)
+		var per := maxi(r.payload, 1)
+		var amount := mini(sellable(rid), room * scale / per)
+		if amount <= 0:
+			continue
+		plan[rid] = amount
+		room -= Fixed.div_ceil(amount * per, scale)
+	return plan
+
+
+func plan_value(plan: Dictionary) -> int:
+	var total := 0
+	for rid in plan.keys():
+		total += sale_value(rid, int(plan[rid]))
+	return total
+
+
+## Alici neden cagrilamaz? "" = cagrilabilir.
+func buyer_blocker() -> String:
+	if buyer_state != BuyerState.NONE:
+		return "busy"
+	if not has_port():
+		return "port"
+	if buyer_plan().is_empty():
+		return "empty"
+	return ""
+
+
+func _do_call_buyer() -> bool:
+	if _world != null or buyer_blocker() != "":
+		return false
+	buyer_state = BuyerState.TRANSIT
+	buyer_tick = tick + content.scenario.buyer.transit_ticks
+	buyer_port = 0
+	return true
+
+
+## Alici: satilacak mal yeterince degerliyse kendiliginden yola cikar; varinca
+## bos limana yanasir, yukleme bitince esik ustunu alip oder. Pazar havuzu
+## her saat erir.
+func _step_buyer() -> void:
+	var b := content.scenario.buyer
+	if tick % Fixed.TICKS_PER_HOUR == 0 and not market.is_empty():
+		for rid in market.keys():
+			var left := int(market[rid]) * (1000 - b.recover_permille_per_hour) / 1000
+			if left > 0:
+				market[rid] = left
+			else:
+				market.erase(rid)
+	match buyer_state:
+		BuyerState.NONE:
+			if not sell_rules.is_empty() and has_port():
+				var plan := buyer_plan()
+				if not plan.is_empty() and plan_value(plan) >= b.min_value:
+					_do_call_buyer()
+		BuyerState.TRANSIT:
+			if tick >= buyer_tick:
+				buyer_state = BuyerState.WAITING
+	if buyer_state == BuyerState.WAITING:
+		var port := _find_free_port(_occupied_berths())
+		if port != 0:
+			buyer_port = port
+			buyer_state = BuyerState.DOCKING
+			buyer_tick = tick + content.scenario.dock_ticks
+	elif buyer_state == BuyerState.DOCKING:
+		if get_module(buyer_port) == null or not get_module(buyer_port).is_built():
+			buyer_state = BuyerState.WAITING
+			buyer_port = 0
+		elif tick >= buyer_tick:
+			buyer_state = BuyerState.LOADING
+			buyer_tick = tick + b.load_ticks
+	elif buyer_state == BuyerState.LOADING:
+		if get_module(buyer_port) == null or not get_module(buyer_port).is_built():
+			buyer_state = BuyerState.WAITING
+			buyer_port = 0
+		elif tick >= buyer_tick:
+			_buyer_sell()
+
+
+func _buyer_sell() -> void:
+	var plan := buyer_plan()
+	var total := 0
+	var keys: Array = plan.keys()
+	keys.sort()
+	for rid in keys:
+		var amount := int(plan[rid])
+		var value := sale_value(rid, amount)
+		store[rid] = int(store.get(rid, 0)) - amount
+		market[rid] = int(market.get(rid, 0)) + amount
+		credits += value
+		_book("sale:" + rid, value)
+		total += value
+	buyer_last = { "tick": tick, "credits": total, "items": plan, "port": buyer_port }
+	buyer_state = BuyerState.NONE
+	buyer_port = 0
+	buyer_tick = 0
 
 
 ## Otomatik su siparisinin esigi: kapasitenin binde kaci.
@@ -3685,6 +3883,8 @@ func _occupied_berths() -> Dictionary:
 	for sh in world().ships:
 		if sh.at == station_id and sh.state == ShipState.BERTHED and sh.berth != 0:
 			occupied[sh.berth] = int(occupied.get(sh.berth, 0)) + 1
+	if buyer_port != 0 and (buyer_state == BuyerState.DOCKING or buyer_state == BuyerState.LOADING):
+		occupied[buyer_port] = int(occupied.get(buyer_port, 0)) + 1
 	return occupied
 
 
@@ -4430,6 +4630,12 @@ func to_dict() -> Dictionary:
 		"sunlit": sunlit,
 		"produced": produced.duplicate(),
 		"rules": rules.duplicate(true),
+		"sell_rules": sell_rules.duplicate(),
+		"market": market.duplicate(),
+		"buyer_state": buyer_state,
+		"buyer_tick": buyer_tick,
+		"buyer_port": buyer_port,
+		"buyer_last": buyer_last.duplicate(true),
 		"unlocked": _sorted_keys(unlocked),
 		"licenses": _sorted_keys(licenses),
 		"ever_built": _sorted_keys(ever_built),
@@ -4574,6 +4780,25 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		var r: Array = raw_rules[rid]
 		if content_db.get_resource(String(rid)) != null and r.size() == 2:
 			s.rules[String(rid)] = [int(r[0]), int(r[1])]
+	var raw_sell: Dictionary = d.get("sell_rules", {})
+	for rid in raw_sell.keys():
+		if content_db.scenario.buyer.sells(String(rid)):
+			s.sell_rules[String(rid)] = int(raw_sell[rid])
+	var raw_market: Dictionary = d.get("market", {})
+	for rid in raw_market.keys():
+		if content_db.get_resource(String(rid)) != null:
+			s.market[String(rid)] = int(raw_market[rid])
+	s.buyer_state = clampi(int(d.get("buyer_state", 0)), 0, BuyerState.LOADING)
+	s.buyer_tick = int(d.get("buyer_tick", 0))
+	s.buyer_port = int(d.get("buyer_port", 0))
+	var raw_last: Dictionary = d.get("buyer_last", {})
+	if not raw_last.is_empty():
+		var items := {}
+		var raw_items: Dictionary = raw_last.get("items", {})
+		for rid in raw_items.keys():
+			items[String(rid)] = int(raw_items[rid])
+		s.buyer_last = { "tick": int(raw_last.get("tick", 0)), "credits": int(raw_last.get("credits", 0)),
+			"items": items, "port": int(raw_last.get("port", 0)) }
 	for lid in d.get("licenses", []):
 		if content_db.get_license(String(lid)) != null:
 			s.licenses[String(lid)] = true

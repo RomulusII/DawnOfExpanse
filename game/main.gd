@@ -103,8 +103,6 @@ const MODULE_SYMBOLS := {
 	"pgm_refinery": "◇",
 	"ree_refinery": "◎",
 	"electronics_fab": "⌬",
-	"pgm_export": "◆",
-	"carbon_export": "◆",
 	"robot_station": "⚙",
 	"habitat": "⌂",
 	"shelter": "◘",
@@ -5419,23 +5417,55 @@ func _sync_slip_ships() -> void:
 		list.append({ "zone": zones[sh.slipway], "design": _sd_view_parts(sim.ship_def(sh).design), "look": look })
 		key += "%d:%d:%d;" % [sh.id, sh.slipway, look]
 	# Limanlar: koridor her zaman, yanasik gemi varsa ucunda (docs/11 G9).
+	# Alici gemi (docs/11 §4.1) yanasirken, yuklenirken ve ayrilirken limanda.
+	var buyer_cell := Vector2i(-1, -1)
+	var buyer_out := -1.0
 	for m in st().modules:
 		if content.get_module(m.def_id).port_area <= 0 or not m.is_built():
 			continue
 		var e := { "port": Vector2i(m.x, m.y), "up": st().site != "", "look": BaseView.Look.OK }
 		var docked := st().ship_at_port(m.id)
+		var out := -1.0 if docked != null else _buyer_out(m.id)
 		if docked != null:
 			e["design"] = _sd_view_parts(sim.ship_def(docked).design)
+		elif out >= 0.0:
+			e["design"] = _sd_view_parts(content.scenario.buyer.design)
+			buyer_cell = e["port"]
+			buyer_out = out
 		list.append(e)
-		key += "p%d:%d;" % [m.id, 0 if docked == null else docked.id]
+		key += "p%d:%d%s;" % [m.id, 0 if docked == null else docked.id, "b" if out >= 0.0 else ""]
 	if _sd_slip != 0 and zones.has(_sd_slip):
 		list.append({ "zone": zones[_sd_slip], "design": _sd_view_parts(_sd_design), "look": BaseView.Look.OK })
 		key += "d%d:%s" % [_sd_slip, ContentDb.design_key(ContentDb.canon_design(_sd_design))]
 	key += str(_focus)
-	if key == _ship_view_key:
-		return
-	_ship_view_key = key
-	view.show_ships(list)
+	if key != _ship_view_key:
+		_ship_view_key = key
+		view.show_ships(list)
+	if buyer_out >= 0.0:
+		view.set_port_ship_out(buyer_cell, buyer_out)
+
+
+## Alici gemi yanasirken ve ayrilirken koridordan uzaklik (m).
+const BUYER_APPROACH_M := 90.0
+
+
+## Alici gemi bu limanda mi: koridordan uzakligi (m; 0 kenetli), yoksa -1.
+## Yanasma sim'in dock_ticks suresine bagli; satis bitince ayni surede ayrilir.
+func _buyer_out(port: int) -> float:
+	var s := st()
+	var now := s.tick + _tick_fraction()
+	var dt := float(maxi(content.scenario.dock_ticks, 1))
+	if s.buyer_port == port:
+		if s.buyer_state == Sim.BuyerState.LOADING:
+			return 0.0
+		if s.buyer_state == Sim.BuyerState.DOCKING:
+			var u := clampf((now - float(s.buyer_tick) + dt) / dt, 0.0, 1.0)
+			return BUYER_APPROACH_M * pow(1.0 - u, 2.0)
+	if int(s.buyer_last.get("port", 0)) == port and s.buyer_port != port:
+		var v := (now - float(s.buyer_last.get("tick", 0))) / dt
+		if v >= 0.0 and v < 1.0:
+			return BUYER_APPROACH_M * v * v
+	return -1.0
 
 
 func _sd_view_parts(d: Array) -> Array:
@@ -5526,6 +5556,8 @@ func _build_logistics() -> void:
 	shade.add_child(center)
 	var panel := _panel()
 	panel.custom_minimum_size = Vector2(1000, 0)
+	# Uzun, yazili liste: arkadaki harita yazilari okunmayi bozmasin.
+	panel.add_theme_stylebox_override("panel", _box(Color(C_PANEL, 1.0), Color(1, 1, 1, 0.1), 24))
 	_fit_panels.append([panel, 1000, 32])
 	center.add_child(panel)
 	var box := _vbox(14)
@@ -5585,6 +5617,7 @@ func _refresh_logistics() -> void:
 	var parts: Array[String] = [str(sim.tick / 60), str(_logi_add)]
 	for stn in [sim] + sim.outposts:
 		parts.append(str((stn as Sim).rules))
+	parts.append("%s:%d:%s:%s" % [str(sim.sell_rules), sim.buyer_state, str(sim.buyer_last), sim.has_port()])
 	for sh in sim.ships:
 		parts.append("%d:%s:%s:%s:%s:%d:%d" % [sh.id, str(sh.routes), sh.manifest, str(sh.bring), sh.fast, sh.state, sh.stall])
 	var key := "|".join(parts)
@@ -5623,6 +5656,9 @@ func _logi_flow(acts: Array) -> HFlowContainer:
 	for a in acts:
 		var b := _flow_button(String(a["text"]), a["call"])
 		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		# Tek dugmelik satir tum genislige yayilmasin.
+		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		b.custom_minimum_size.x = 160
 		b.disabled = bool(a.get("disabled", false))
 		if a.has("toggled"):
 			b.toggle_mode = true
@@ -5664,6 +5700,7 @@ func _logi_station(stn: Sim) -> void:
 	else:
 		_logi_list.add_child(_logi_flow([{ "text": "+ Kural", "call": _toggle_rule_list.bind(sid) }]))
 	if sid == 0:
+		_logi_sales()
 		return
 	var a := sim.advice(sid)
 	var l := _label(FONT_SMALL, C_WARN if int(a["full_ticks"]) >= 0 or int(a["empty_ticks"]) >= 0 else C_DIM)
@@ -5735,6 +5772,100 @@ func _class_parts_text(classes: Array) -> String:
 				names.append(part.name)
 				break
 	return "genel ambar" if names.is_empty() else ", ".join(names)
+
+
+## Safak'in satisi (docs/11 F3): alici gemi, satis esikleri ve egriyle fiyatlar.
+func _logi_sales() -> void:
+	var b := content.scenario.buyer
+	var head := _label(FONT_BASE)
+	head.text = "Satış (Şafak)"
+	_logi_list.add_child(head)
+	var intro := _label(FONT_SMALL, C_DIM)
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro.text = "Dünya'dan bir alıcı gemi Gemi Limanı'na yanaşır, satış eşiğinin üstünü alır. Aynı üründen çok satınca fiyat düşer, günler içinde toparlanır."
+	_logi_list.add_child(intro)
+	var warn := sim.buyer_state == Sim.BuyerState.WAITING or (sim.buyer_state == Sim.BuyerState.NONE
+		and not sim.has_port() and not sim.sell_rules.is_empty())
+	var st := _label(FONT_SMALL, C_WARN if warn else C_DIM)
+	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	st.text = _buyer_text()
+	_logi_list.add_child(st)
+	for rid in b.order:
+		if sim.capacity_of(rid) <= 0 and sim.amount_of(rid) <= 0 and not sim.sell_rules.has(rid):
+			continue
+		var r := content.get_resource(rid)
+		var pm := sim.price_permille(rid)
+		var above := sim.sell_above(rid)
+		var l := _label(FONT_SMALL)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.text = "%s — %s ₢/%s%s · stok %s / %s · %s" % [_res_name(rid),
+			_thousands(int(b.prices[rid]) * pm / 1000), r.unit,
+			"" if pm >= 995 else " (taban fiyatın %%%d'i)" % ((pm + 5) / 10),
+			_fmt(sim.amount_of(rid), rid), _fmt(sim.capacity_of(rid), rid),
+			"satılmıyor" if above < 0 else ("hepsi satılır" if above == 0 else "%s üstü satılır" % _fmt(above, rid))]
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		row.add_child(l)
+		var sell := _flow_button("Sat ▸", _cycle_sell.bind(rid))
+		sell.add_theme_font_size_override("font_size", FONT_SMALL)
+		sell.size_flags_horizontal = Control.SIZE_SHRINK_END
+		sell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sell.custom_minimum_size.x = 160
+		row.add_child(sell)
+		_logi_list.add_child(row)
+	if sim.buyer_state == Sim.BuyerState.NONE:
+		_logi_list.add_child(_logi_flow([{ "text": "Alıcı çağır", "call": _call_buyer,
+			"disabled": sim.buyer_blocker() != "" }]))
+	if not sim.buyer_last.is_empty():
+		var last := _label(FONT_SMALL, C_DIM)
+		last.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		last.text = "Son satış: %s → %s ₢" % [_items_text(sim.buyer_last["items"]),
+			_thousands(int(sim.buyer_last["credits"]))]
+		_logi_list.add_child(last)
+
+
+func _buyer_text() -> String:
+	var b := content.scenario.buyer
+	match sim.buyer_state:
+		Sim.BuyerState.TRANSIT:
+			return "Alıcı gemi Dünya'dan yolda: %s sonra varır." % _span_text(sim.buyer_tick - sim.tick)
+		Sim.BuyerState.WAITING:
+			return "● Alıcı gemi bekliyor: boş Gemi Limanı yok."
+		Sim.BuyerState.DOCKING:
+			return "Alıcı gemi limana yanaşıyor."
+		Sim.BuyerState.LOADING:
+			return "Alıcı gemi yükleniyor: %s sonra öder ve ayrılır (şimdiki değer %s ₢)." % [
+				_span_text(sim.buyer_tick - sim.tick), _thousands(sim.plan_value(sim.buyer_plan()))]
+	if not sim.has_port():
+		return "● Gemi Limanı yok: alıcı gemi yanaşamaz, katı ürün satılamaz."
+	var plan := sim.buyer_plan()
+	if plan.is_empty():
+		return "Alıcı gemi: satılacak mal yok. Bir ürüne satış eşiği koy (Sat ▸)."
+	return "Alıcı gemi: satılacak mal %s ₢ değerinde; %s ₢ olunca kendiliğinden gelir." % [
+		_thousands(sim.plan_value(plan)), _thousands(b.min_value)]
+
+
+const SELL_STEPS := [0, 250, 500, 750]    ## kapasitenin binde kaci (satis esigi)
+
+
+## Satis esigini sonraki basamaga gecirir: satilmiyor → hepsi → %25/50/75 ustu.
+func _cycle_sell(rid: String) -> void:
+	var cap := sim.capacity_of(rid)
+	var vals: Array = [-1]
+	for pm in SELL_STEPS:
+		var v := cap * int(pm) / 1000
+		if not vals.has(v):
+			vals.append(v)
+	var i := vals.find(sim.sell_above(rid))
+	_do({ "type": "set_sell", "resource": rid, "above": int(vals[(i + 1) % vals.size()]) })
+	_logi_key = ""
+
+
+func _call_buyer() -> void:
+	if _do({ "type": "call_buyer" }):
+		_toast_msg("Alıcı gemi Dünya'dan yola çıktı")
+	_logi_key = ""
 
 
 func _toggle_rule_list(sid: int) -> void:
@@ -6282,8 +6413,11 @@ const CASH_LABELS := {
 
 func _cash_label(cat: String) -> String:
 	if cat.begins_with("sale:"):
-		var d := content.get_module(cat.substr(5))
-		return "Satış: " + (d.short_name if d != null else cat.substr(5))
+		var id := cat.substr(5)
+		var d := content.get_module(id)
+		if d != null:
+			return "Satış: " + d.short_name
+		return "Satış: " + _res_name(id)
 	return String(CASH_LABELS.get(cat, cat))
 
 

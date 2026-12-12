@@ -139,7 +139,8 @@ görüldüğünde.
   - [x] **1c / G12** (2026-12-11) Asteroit kurulumu: Madencilik Çekirdeği Çapa, Kontrol ve Genel Ambar'a bölündü. Kol Çapa'yı çakar; Kontrol, Gemi Limanı ve Genel Ambar'ı yerleştirip işgücüyle zamanla kurar; kalan malzeme ambara iner. Gemi limanda kalır, kolu çalışır; geri çağrılıp başka adaya gönderilebilir.
   - [x] **1c / G13** (2026-12-11) İş gemisi hazır tasarımına robotik kol (kabin önce: tür iş gemisi, kol istasyon kurmayı ekler).
 - [x] **Lojistik ekranı + danışman** (docs/11 adım 2, 2026-12-12): istasyon kuralları (en az / en çok), gemi tahsisi (birden çok üs, sırayla, işi olmayan atlanır, hep Şafak üzerinden), yük yoksa Şafak'ta bekleme, sabit manifesto; danışman gereken taşımayı filoyla karşılaştırır, "X içinde depo dolar" der, Uygula boştaki gemileri tahsis eder; tahsis yetmezse depo dolar, üretim durur.
-- [~] **Fe-Ni / M-tipi NEA** (docs/14 B aşaması, 2026-12-10): Spektroskopi II ile 2 M-tipi aday; manyetik ayırıcı → karbonil rafinerisi (Mond; docs/11'deki karbotermal fırının yerine) → dökümhane (yapı elemanı) ve makine atölyesi (mekanizma). Kalan: ham metalin Şafak'ta ucuza satışı (docs/11 F3).
+- [x] **Fe-Ni / M-tipi NEA** (docs/14 B aşaması, 2026-12-10): Spektroskopi II ile 2 M-tipi aday; manyetik ayırıcı → karbonil rafinerisi (Mond; docs/11'deki karbotermal fırının yerine) → dökümhane (yapı elemanı) ve makine atölyesi (mekanizma). Ham metal Şafak'ta alıcı gemiye ucuza satılır (2026-12-12).
+- [x] **Katı ürün satışı** (docs/11 §4.1, 2026-12-12): Dünya'dan alıcı gemi Şafak'ın Gemi Limanı'na yanaşır, satış eşiğinin üstünü alır; değer yetince kendiliğinden gelir. Satış arttıkça fiyat düşer, günler içinde toparlanır. PGM ve Karbon Satış Modülleri kaldırıldı; oksijen ve yakıt satışı modülle sürer.
 - [ ] İnsan yolu: yaşam birimi, ECLSS, airlock, sığınak ↔ ARGE hızı. (Bakım ve kurulum kısmı docs/12'ye taşındı; Ar-Ge kısmı bilim ağacıyla.)
 - [x] **Bilim** (docs/14, uygulandı 2026-12-10): Dünya enstitüsü (D puanı), yörünge ARGE çekirdeği + eklentiler (Y puanı), araştırma gemisi anomalileri çözer; yerlere göre bilim ekranı (sıralı liste, bağlı ağaç, dakika dakika ilerleme). Spektroskopi omurgası A, B ve C aşamaları yapıldı.
 - [ ] Bilim, kalanlar (docs/14 §9): rakiplerle lisans alışverişi (docs/07 §5.3); docs/07'deki diğer düğümler, teknolojileri geldikçe; hedef bilgisi (adayın kesin bileşimi, uzaktan tahmin belirsizliği).
@@ -147,7 +148,7 @@ görüldüğünde.
 ### D. 3. perde — uç oyun
 - [ ] MRE/MSE, sıralı metal çıkarımı.
 - [x] PGM / nadir toprak → elektronik üretimi (docs/14 C aşaması): PGM ve nadir toprak ayrıştırıcı, elektronik fabrikası; üç yapı taşı da yerinde üretilebilir.
-- [~] İhracat + hafif PGM fiyat eğrisi: PGM ve karbon satış modülleri var; satış arttıkça düşen fiyat eğrisi yok.
+- [x] İhracat + hafif PGM fiyat eğrisi: katı ürünler alıcı gemiyle satılır, satış arttıkça fiyat düşer (docs/11 §4.1, 2026-12-12).
 - [ ] **Zafer koşulu** (tek, oyunun sonu): tam otonom 3. seviye üretim. Eşik balanstan.
 
 ### E. Sunum

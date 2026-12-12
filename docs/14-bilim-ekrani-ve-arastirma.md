@@ -366,7 +366,7 @@ Spektroskopi III olmadan haritada yalnızca "Spektroskopi III gerekir" yazar.
 | Düğüm | Kad. | Yer | İster | Açtığı modül (ayrıca kilometre taşı) |
 |---|---|---|---|---|
 | `kes_spec_pgm` Spektroskopi III | III | Y gözlemevi | Spektroskopi II | haritada PGM/nadir toprak izi |
-| `kim_pgm` PGM ayrıştırma | III | Y proses lab. | Spek. III + Karbonil | PGM Ayrıştırıcı (karbonil kurulmuşsa): 20 kg regolit + 0,2 kg karbon → PGM; PGM Satış Modülü (ayrıştırıcı kurulmuşsa, Şafak'ta): 50 g → 1500 ₢ |
+| `kim_pgm` PGM ayrıştırma | III | Y proses lab. | Spek. III + Karbonil | PGM Ayrıştırıcı (karbonil kurulmuşsa): 20 kg regolit + 0,2 kg karbon → PGM. PGM Şafak'ta alıcı gemiye satılır (taban 30.000 ₢/kg, docs/11 §4.1; ilk sürümde PGM Satış Modülü vardı, 2026-12-12 kaldırıldı) |
 | `kim_ree` Nadir toprak ayrıştırma | III | Y proses lab. | Spek. III + Manyetik ayırma | Nadir Toprak Ayrıştırıcı (ayırıcı kurulmuşsa): 20 kg regolit + 0,5 kg su → nadir toprak |
 | `enj_circuits` Devre ve yarı iletken üretimi | IV | Y güç lab. | PGM + nadir toprak ayrıştırma | Elektronik Fabrikası (PGM ayrıştırıcı kurulmuşsa): 1 kg metal + 20 g PGM + 100 g nadir toprak → 1 elektronik / 60 dk |
 

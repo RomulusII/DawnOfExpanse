@@ -340,8 +340,6 @@ static func mesh_for(def_id: String) -> ArrayMesh:
 			"methane_plant": _propellant_plant(k)
 			"composite_shop", "foundry", "machine_shop", "electronics_fab": _assembler(k)
 			"mag_separator", "carbonyl_refinery", "pgm_refinery", "ree_refinery": _electrolyzer(k)
-			"pgm_export": _o2_transfer(k)
-			"carbon_export": _o2_transfer(k)
 			# Isgucu (docs/12)
 			"habitat": _habitat(k)
 			"shelter": _shelter(k)

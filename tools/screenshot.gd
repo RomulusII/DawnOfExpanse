@@ -190,7 +190,8 @@ func _process(_delta: float) -> bool:
 		main.view.dist = 70.0
 		main.view._update_camera()
 	# "liman": odaktaki istasyona Gemi Limani kurulur, tanker yanasik
-	# ("liman=tasarim": tasarim modunda liman alani gorunur).
+	# ("liman=tasarim": tasarim modunda liman alani gorunur; "liman=alici":
+	# alici gemi yukleniyor; "liman=yaklas": alici gemi yanasiyor).
 	if frame == 7 and _arg_prefix("liman"):
 		_port_shot()
 	# "borc": kredi hattindan 250.000 kullanilmis, bir gunluk faiz odenmis;
@@ -370,6 +371,15 @@ func _logistics_shot() -> void:
 	sim.apply_action({ "type": "set_rule", "resource": "water", "min": sim.capacity_of("water") / 4, "max": -1 })
 	var tk: Sim.Ship = sim.ships[sim.ships.size() - 1]
 	sim.apply_action({ "type": "set_manifest", "ship": tk.id, "on": false })
+	# Satis (docs/11 §4.1): karbon ve metal deposu, esikler, gecmis satis.
+	sim._spawn_built("carbon_silo", 12, 12)
+	sim._spawn_built("metal_silo", 14, 12)
+	sim._recalc_station()
+	sim.store["carbon"] = 180000
+	sim.store["metal"] = 40000
+	sim.apply_action({ "type": "set_sell", "resource": "carbon", "above": 75000 })
+	sim.market["carbon"] = 600000
+	sim.buyer_last = { "tick": sim.tick, "credits": 4200, "items": { "carbon": 150000 } }
 	sim.step()
 	main._refresh()
 	main._open_logistics()
@@ -451,11 +461,22 @@ func _port_shot() -> void:
 	here.apply_action({ "type": "commit" })
 	var port := here.module_at(spot.x, spot.y)
 	port.state = Sim.ModuleState.IDLE
-	var sh := sim.spawn_ship_from_earth("tanker")
-	sh.at = here.station_id
-	sh.state = Sim.ShipState.BERTHED
-	sh.phase = Sim.ShipPhase.READY
-	sh.berth = port.id
+	var args := OS.get_cmdline_user_args()
+	if args.has("liman=alici") or args.has("liman=yaklas"):
+		# Alici gemi (docs/11 §4.1): yukleniyor ya da yanasmanin yarisinda.
+		here.buyer_port = port.id
+		if args.has("liman=yaklas"):
+			here.buyer_state = Sim.BuyerState.DOCKING
+			here.buyer_tick = here.tick + main.content.scenario.dock_ticks / 2
+		else:
+			here.buyer_state = Sim.BuyerState.LOADING
+			here.buyer_tick = here.tick + main.content.scenario.buyer.load_ticks
+	else:
+		var sh := sim.spawn_ship_from_earth("tanker")
+		sh.at = here.station_id
+		sh.state = Sim.ShipState.BERTHED
+		sh.phase = Sim.ShipPhase.READY
+		sh.berth = port.id
 	main._sync_view(true)
 	if OS.get_cmdline_user_args().has("liman=tasarim"):
 		main._enter_design()

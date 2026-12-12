@@ -892,9 +892,63 @@ func _check_logistics(main: Node, sim: Sim) -> void:
 	main._refresh_logistics()
 	_check(_all_texts(main._logi_list).has("Getir: Su"), "manifesto listesi gorunmuyor")
 	main._toggle_manifest(tk.id)
+	# Satis: limansiz Safak'ta uyari; karbon deposu ve stokla esik dongusu.
+	all = "\n".join(_all_texts(main._logi_list))
+	_check(all.contains("Satış"), "satis bolumu yok")
+	sim._spawn_built("carbon_silo", 12, 12)
+	sim._recalc_station()
+	sim.store["carbon"] = 100000
+	main._logi_key = ""
+	main._refresh_logistics()
+	_check(_all_texts(main._logi_list).has("Sat ▸"), "satis esigi dugmesi yok")
+	main._cycle_sell("carbon")
+	_check(sim.sell_above("carbon") == 0, "ilk basamak hepsini sat degil: %d" % sim.sell_above("carbon"))
+	main._cycle_sell("carbon")
+	_check(sim.sell_above("carbon") > 0, "esik basamagi ilerlemedi")
+	main._refresh_logistics()
+	all = "\n".join(_all_texts(main._logi_list))
+	_check(all.contains("üstü satılır"), "esik yazisi yok")
+	_check(_all_texts(main._logi_list).has("Alıcı çağır"), "alici cagir dugmesi yok")
+	sim.apply_action({ "type": "set_sell", "resource": "carbon", "above": -1 })
+	_check(main._cash_label("sale:carbon") == "Satış: " + main._res_name("carbon"), "kasa etiketi kaynak adini yazmiyor")
+	_check_buyer_ship(main, sim)
 	main._close_logistics()
 	_check(not main._logi.visible, "Lojistik kapanmadi")
 
+
+
+## Alici gemi limanda gorunur: yanasirken uzakta, yuklenirken kenetli,
+## satistan sonra ayrilir, sonra kaybolur (docs/11 §4.1).
+func _check_buyer_ship(main: Node, sim: Sim) -> void:
+	var port_id := sim._next_id
+	sim._spawn_built("ship_port", 16, 12)
+	sim._recalc_station()
+	var cell := Vector2i(16, 12)
+	var dt: int = sim.content.scenario.dock_ticks
+	sim.buyer_state = Sim.BuyerState.DOCKING
+	sim.buyer_port = port_id
+	sim.buyer_tick = sim.tick + dt
+	main._sync_slip_ships()
+	_check(main.view._port_ships.has(cell), "yanasan alici gemi limanda gorunmuyor")
+	var far: Vector3 = (main.view._port_ships[cell][0] as Node3D).position if main.view._port_ships.has(cell) else Vector3.ZERO
+	sim.buyer_state = Sim.BuyerState.LOADING
+	sim.buyer_tick = sim.tick + 10
+	main._sync_slip_ships()
+	_check(main.view._port_ships.has(cell), "yuklenen alici gemi limanda gorunmuyor")
+	if main.view._port_ships.has(cell):
+		var e: Array = main.view._port_ships[cell]
+		var near: Vector3 = (e[0] as Node3D).position
+		_check(near.is_equal_approx(e[1]), "yuklenen gemi kenetli degil")
+		_check(far.distance_to(near) > 40.0, "yanasan gemi uzaktan gelmiyor: %.1f m" % far.distance_to(near))
+	sim.buyer_state = Sim.BuyerState.NONE
+	sim.buyer_port = 0
+	sim.buyer_last = { "tick": sim.tick, "credits": 1, "items": {}, "port": port_id }
+	main._sync_slip_ships()
+	_check(main.view._port_ships.has(cell), "satistan sonra gemi hemen kayboldu")
+	sim.buyer_last = { "tick": sim.tick - dt, "credits": 1, "items": {}, "port": port_id }
+	main._sync_slip_ships()
+	_check(not main.view._port_ships.has(cell), "ayrilan alici gemi limanda kaldi")
+	sim.buyer_last = {}
 
 
 ## Etiket ve dugme yazilari (Lojistik denetimi).

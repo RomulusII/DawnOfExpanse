@@ -61,6 +61,7 @@ var _marks_root: Node3D
 var _zones_root: Node3D
 var _zones: Array = []               ## Sim.build_zones() sozlukleri
 var _ships_root: Node3D              ## kizaklardaki gemiler (docs/11 §2.4)
+var _port_ships: Dictionary = {}     ## liman hucresi -> [gemi koku, kenetli konum, disari yonu]
 var _ship_grid: MeshInstance3D       ## gemi tasariminda yarim hucre izgarasi
 var _traffic: ShipTraffic
 
@@ -521,6 +522,7 @@ static func ship_cell_at(zone: Dictionary, p: Vector3, size: int) -> Vector2i:
 func show_ships(list: Array) -> void:
 	for c in _ships_root.get_children():
 		c.queue_free()
+	_port_ships.clear()
 	for e in list:
 		var look: int = e["look"]
 		var root := Node3D.new()
@@ -543,9 +545,20 @@ func show_ships(list: Array) -> void:
 			else:
 				root.position = p + Vector3(0, -depth, 0)
 			_fill_ship(root, -ring, e["design"], look)
+			_port_ships[e["port"]] = [root, root.position, Vector3(0, 1 if up else -1, 0)]
 		else:
 			root.position = zone_origin(e["zone"])
 			_fill_ship(root, Vector3.ZERO, e["design"], look)
+
+
+## Limandaki gemiyi koridorun ucundan out metre disari kaydirir (yanasma ve
+## ayrilma; 0 = kenetli). Gemi istasyondan uzaklasirken biraz da yana kayar.
+func set_port_ship_out(cell: Vector2i, out: float) -> void:
+	var e: Array = _port_ships.get(cell, [])
+	if e.is_empty() or not is_instance_valid(e[0]):
+		return
+	var dir: Vector3 = e[2]
+	(e[0] as Node3D).position = (e[1] as Vector3) + dir * out + Vector3(0.6, 0, 0.25) * out
 
 
 const PORT_DEPTH := 3                 ## liman koridoru, istasyon hucresi (docs/11 G9)
