@@ -351,11 +351,11 @@ func _test_locks(db: ContentDb) -> void:
 	check(sim.module_unlocked("methane_plant"), "arastirma metan unitesini acmadi")
 	sim.ever_built["methane_plant"] = true
 	sim.ever_built["anchor"] = true
-	check(sim.variant_unlocked("tanker", "metan"), "arastirma metan tankerini acmadi")
+	check(sim.variant_unlocked("tanker", "mk1", ["metan"]), "arastirma metan tankerini acmadi")
 	var s2 := _rich(db)
 	s2.ever_built["methane_plant"] = true
 	s2.ever_built["anchor"] = true
-	check(not s2.variant_unlocked("tanker", "metan"), "arastirmasiz metan tankeri acik")
+	check(not s2.variant_unlocked("tanker", "mk1", ["metan"]), "arastirmasiz metan tankeri acik")
 	stage_done("kilitler")
 
 

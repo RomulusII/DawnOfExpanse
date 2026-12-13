@@ -250,6 +250,7 @@ var _group_choice: Dictionary = {}        ## grup id -> o grupta en son secilen 
 var _menu_shade: Control                  ## acik menunun disina dokunusu yakalar
 var _open_group := ""
 var _menu_counts: Dictionary = {}         ## modul id -> menu satirindaki sayi etiketi
+var _menu_costs: Dictionary = {}   ## modul id -> menu satirinin fatura etiketi
 var _speed_before_design := 0        ## tasarimdan cikinca geri gelen hiz
 
 var _main_menu: Control
@@ -347,6 +348,8 @@ var _sd_type_row: HBoxContainer
 var _sd_type_buttons: Dictionary = {}     ## tur id -> dugme
 var _sd_variant_row: HBoxContainer
 var _sd_variant_buttons: Dictionary = {}  ## surum id -> dugme
+var _sd_option_buttons: Dictionary = {}   ## secenek id -> dugme (ayni satirda)
+var _sd_opts: Array = []             ## secili donanim secenekleri (G15)
 var _sd_build: Button
 var _sd_slip := 0                    ## tersanesi acik kizak (0 = kapali)
 var _sd_ship := ""                   ## secili tur
@@ -1221,6 +1224,7 @@ func _menu_item(mid: String) -> Button:
 	cost.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	cost.size_flags_vertical = Control.SIZE_FILL
 	row.add_child(cost)
+	_menu_costs[mid] = cost
 	_palette_buttons[mid] = b
 	return b
 
@@ -1344,6 +1348,13 @@ func _lock_reason(d: ContentDb.ModuleDef) -> String:
 		return "%s, %s araştırmasıyla açılır (Bilim)" % [d.display_name,
 			content.get_science(d.requires_research).name]
 	return ""
+
+
+## Modulu acmak icin yalniz lisans alinmasi mi gerekiyor (simdi satin alinabilir)?
+func _license_only(d: ContentDb.ModuleDef) -> bool:
+	return d.requires_license != "" and not sim.has_license(d.requires_license) \
+		and (d.requires_anywhere == "" or sim.has_built_anywhere(d.requires_anywhere)) \
+		and (d.requires_research == "" or sim.research_level(d.requires_research) >= 1)
 
 
 ## "bir Kazıcı kurulunca"; asteroit koku icin "ilk asteroit istasyonu kurulunca".
@@ -2932,6 +2943,7 @@ func _check_unlocks() -> void:
 	if _unlocks_seeded and not done.is_empty():
 		_toast_msg("Araştırma tamamlandı: " + ", ".join(done))
 	var fresh: Array[String] = []
+	var fresh_ships: Array[String] = []
 	for mid in content.module_order:
 		var d := content.get_module(mid)
 		if d.is_root or d.outpost_root or not sim.module_unlocked(mid):
@@ -2942,9 +2954,14 @@ func _check_unlocks() -> void:
 	for sid in content.ship_order:
 		if sim.ship_unlocked(sid) and not _announced.has("unlock-ship:" + sid):
 			_announced["unlock-ship:" + sid] = true
-			fresh.append(content.get_ship(sid).short_name)
-	if _unlocks_seeded and not fresh.is_empty():
-		_toast_msg("Yeni açıldı: " + ", ".join(fresh))
+			fresh_ships.append(content.get_ship(sid).short_name)
+	var says: Array[String] = []
+	if not fresh.is_empty():
+		says.append("Tasarım paletinde artık kurulabilir: " + ", ".join(fresh))
+	if not fresh_ships.is_empty():
+		says.append("Kızakta artık inşa edilebilir: " + ", ".join(fresh_ships))
+	if _unlocks_seeded and not says.is_empty():
+		_toast_msg("\n".join(says))
 	if sim.asteroids_found and not _announced.has("asteroids"):
 		_announced["asteroids"] = true
 		if _unlocks_seeded:
@@ -3059,8 +3076,9 @@ func _map_open_ship(ship_id: int) -> void:
 func _ship_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> void:
 	var sd := sim.ship_def(sh)
 	lines.append(_ship_status(sh))
-	lines.append("yakıt %s / %s (%s) · kargo %s" % [_fmt(sh.fuel, sd.fuel), _fmt(sd.fuel_capacity, sd.fuel),
-		_res_name(sd.fuel), _cargo_text(sh)])
+	lines.append(_fuel_line(sh))
+	if sd.cargo_capacity > 0:
+		lines.append(_hold_text(sh))
 	if sd.founds != "":
 		var n := acts.size()
 		_founder_lines(sh, lines, acts)
@@ -3102,16 +3120,13 @@ func _ship_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> void:
 				acts.append({ "text": "Görevden al", "call": _dismiss_ship.bind(sh.id), "tag": "crew" })
 	elif sh.state >= Sim.ShipState.READY:
 		lines.append(_route_text(sh))
-		if sim.outposts.is_empty():
-			lines.append("Tahsis için önce bir asteroit istasyonu kur (kollu gemi).")
 		_hauler_acts(sh, acts)
 		acts.append({ "text": "Lojistik ▸", "call": _open_logistics_from_map, "tag": "route" })
 	var dest := sim.ship_dest(sh)
 	if sh.state >= Sim.ShipState.DOCKING and sh.state != Sim.ShipState.TRANSIT and dest != -2:
-		lines.append("Hemen kalkış: %s yakıt, yol %s" % [_fmt(sim.ship_leg_fuel(sh, true), sd.fuel),
-			_span_text(sim.ship_leg_target(sh).transit_fast())])
 		if not sh.hurry:
-			acts.append({ "text": "Hemen kalk", "call": _hurry.bind(sh.id), "tag": "fuel" })
+			acts.append({ "text": "Hemen kalk (%d kg, %s)" % [sim.ship_leg_fuel(sh, true) / 1000,
+				_eta_short(sim.ship_leg_target(sh).transit_fast())], "call": _hurry.bind(sh.id), "tag": "fuel" })
 	if sh.slipway != 0:
 		acts.append({ "text": "Sök", "call": _cancel_ship.bind(sh.id), "tag": "ship" })
 
@@ -3190,8 +3205,15 @@ func _filter_palette() -> void:
 			var ok := content.get_module(mid).allowed_at(kind) and (open or st().unlock_near(mid))
 			var b := _palette_buttons[mid] as Button
 			b.visible = ok
-			# Tek adim uzaktaki kilitli modul soluk gorunur (docs/13).
-			b.modulate = Color.WHITE if open else Color(1, 1, 1, 0.42)
+			# Tek adim uzaktaki kilitli modul soluk gorunur (docs/13); yalniz
+			# lisansi eksikse normal gorunur, faturasi yerine lisans bedeli yazar.
+			var buy := not open and _license_only(content.get_module(mid))
+			b.modulate = Color.WHITE if open or buy else Color(1, 1, 1, 0.42)
+			if _menu_costs.has(mid):
+				var cl: Label = _menu_costs[mid]
+				cl.text = ("lisans %s ₢" % _thousands(content.get_license(content.get_module(mid).requires_license).credits)) \
+					if buy else _cost_text(content.get_module(mid))
+				cl.add_theme_color_override("font_color", C_WARN if buy else C_DIM)
 			b.tooltip_text = _module_tooltip(content.get_module(mid)) if open else \
 				_lock_reason(content.get_module(mid)) + "\n\n" + _module_tooltip(content.get_module(mid))
 			if ok and open and first == "":
@@ -3584,38 +3606,43 @@ func _refit_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> void:
 	if not sh.refit.is_empty():
 		acts.append({ "text": "Yükseltmeyi iptal et", "call": _cancel_ship.bind(sh.id) })
 		return
-	if cls.variants.size() < 2:
-		return
-	var hint := ""
+	var opts := sim.ship_options(sh)
+	# Baska govde: secenekler uyuyorsa korunur.
 	for vv in cls.variants:
 		var sv: ContentDb.ShipVariant = vv
 		if sv.id == cur:
 			continue
-		var lock := sim.variant_blocker(sh.def_id, sv.id)
-		if lock != "":
-			if hint == "":
-				hint = "%s %s: %s" % [cls.short_name, sv.name, lock]
-			continue
-		var why := sim.refit_blocker(sh, sv.id)
-		var bill := sim.refit_cost(sh.def_id, sh.design, sv.design)
-		if why != "":
-			lines.append("%s %s'e yükseltme: %s" % [cls.short_name, sv.name, why])
-			continue
-		acts.append({ "text": "Yükselt: %s (%s)" % [sv.name, _items_text(bill) if not bill.is_empty() else "bedelsiz"],
-			"call": _refit.bind(sh.id, sv.id) })
-	if hint != "":
-		lines.append("Sonraki sürüm: " + hint)
+		var keep := opts.filter(func(o): return ContentDb.option_fits(sv, content.get_option(sh.def_id, String(o))))
+		_refit_act(sh, sv.id, keep, "Yükselt: " + content.variant_title(sh.def_id, sv.id), acts)
+	# Donanim secenegi tak/sok (ayni govde).
+	for oo in cls.options:
+		var so: ContentDb.ShipOption = oo
+		var want := opts.duplicate()
+		if want.has(so.id):
+			want.erase(so.id)
+		else:
+			want.append(so.id)
+		_refit_act(sh, cur, content.canon_opts(sh.def_id, want),
+			("Sök: " if opts.has(so.id) else "Tak: ") + so.name, acts)
 
 
-func _refit(ship_id: int, variant_id: String) -> void:
+func _refit_act(sh: Sim.Ship, vid: String, opts: Array, label: String, acts: Array) -> void:
+	if sim.refit_blocker(sh, vid, opts) != "":
+		return
+	var bill := sim.refit_cost(sh.def_id, sh.design, content.option_design(sh.def_id, vid, opts))
+	acts.append({ "text": "%s (%s)" % [label, _items_text(bill) if not bill.is_empty() else "bedelsiz"],
+		"call": _refit.bind(sh.id, vid, opts) })
+
+
+func _refit(ship_id: int, variant_id: String, opts: Array = []) -> void:
 	var sh := sim.get_ship(ship_id)
 	if sh == null:
 		return
 	var slip := sim.get_station(sh.at).free_slipway() if sim.get_station(sh.at) != null else 0
-	if _do({ "type": "refit_ship", "ship": ship_id, "slipway": slip, "variant": variant_id }):
+	if _do({ "type": "refit_ship", "ship": ship_id, "slipway": slip, "variant": variant_id, "options": opts }):
 		_toast_msg("Gemi kızağa çekildi — malzeme depoya gelince yükseltme başlar")
 	else:
-		_toast_msg("Yükseltilemedi: " + sim.refit_blocker(sh, variant_id))
+		_toast_msg("Yükseltilemedi: " + sim.refit_blocker(sh, variant_id, opts))
 	_map_key = ""
 
 
@@ -3634,7 +3661,7 @@ func _ship_status(sh: Sim.Ship) -> String:
 			return "%s hazır — %s" % [sd.short_name,
 				"haritada bir aday seç" if (sd.founds != "" or not sd.instruments.is_empty()) else "haritadan rota ver"]
 		Sim.ShipState.TRANSIT:
-			return "yolda → %s · varış %s sonra" % [_dest_name(sh), _span_text(sh.arrive_tick - sim.tick)]
+			return "yolda · hedef: %s · varış %s" % [_dest_name(sh), _eta_short(sh.arrive_tick - sim.tick)]
 	if sh.at < 0:
 		var here := "%s yörüngesinde araştırıyor" % _dest_name(sh)
 		if not sh.recall:
@@ -3677,21 +3704,19 @@ func _ship_stall_text(sh: Sim.Ship) -> String:
 
 func _route_text(sh: Sim.Ship) -> String:
 	if not sim.is_hauler(sh):
-		return "Görev yeri: %s" % _station_name(sh.route)
+		return "görev yeri: %s" % _station_name(sh.route)
 	if sh.routes.is_empty():
-		return "Tahsis yok: bir asteroit istasyonu seç."
+		return "tahsis: yok"
 	var names: Array[String] = []
 	for sid in sh.routes:
 		names.append(_station_name(int(sid)))
-	var how := "kurallara göre"
+	var how := ""
 	if sh.manifest:
 		var bring: Array[String] = []
 		for rid in sh.bring:
 			bring.append(_res_name(String(rid)))
-		how = "sabit manifesto: götür %s · getir %s" % [_items_text(sh.deliver),
-			"—" if bring.is_empty() else ", ".join(bring)]
-	return "tahsis: %s ⇄ %s (sırayla) · %s%s" % [content.scenario.station_name, ", ".join(names), how,
-		" · hep hızlı" if sh.fast else ""]
+		how = " · götür %s · getir %s" % [_items_text(sh.deliver), "—" if bring.is_empty() else ", ".join(bring)]
+	return "tahsis: %s%s%s" % [", ".join(names), how, " · hep hızlı" if sh.fast else ""]
 
 
 func _cargo_text(sh: Sim.Ship) -> String:
@@ -5344,6 +5369,8 @@ func _sd_pick_type(sid: String, refresh := true) -> void:
 	for c in _sd_variant_row.get_children():
 		c.queue_free()
 	_sd_variant_buttons.clear()
+	_sd_option_buttons.clear()
+	_sd_opts = []
 	_sd_variant = (cls.variants[0] as ContentDb.ShipVariant).id
 	for vv in cls.variants:
 		var sv: ContentDb.ShipVariant = vv
@@ -5356,6 +5383,17 @@ func _sd_pick_type(sid: String, refresh := true) -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_sd_variant_row.add_child(b)
 		_sd_variant_buttons[sv.id] = b
+		if cls.variants.size() < 2:
+			b.visible = false
+	for oo in cls.options:
+		var so: ContentDb.ShipOption = oo
+		var b := _button("+ " + so.name, _sd_toggle_option.bind(so.id))
+		b.toggle_mode = true
+		b.tooltip_text = so.description
+		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_sd_variant_row.add_child(b)
+		_sd_option_buttons[so.id] = b
 	if refresh:
 		_sd_refresh()
 		_sd_frame_later()
@@ -5363,6 +5401,20 @@ func _sd_pick_type(sid: String, refresh := true) -> void:
 
 func _sd_pick_variant(vid: String) -> void:
 	_sd_variant = vid
+	var sv := content.get_variant(_sd_ship, vid)
+	_sd_opts = _sd_opts.filter(func(o): return ContentDb.option_fits(sv, content.get_option(_sd_ship, String(o))))
+	_sd_refresh()
+	_sd_frame_later()
+
+
+## Donanim secenegi ac/kapa (G15): kizaktaki onizleme ve degerler degisir.
+func _sd_toggle_option(oid: String) -> void:
+	var want := _sd_opts.duplicate()
+	if want.has(oid):
+		want.erase(oid)
+	else:
+		want.append(oid)
+	_sd_opts = content.canon_opts(_sd_ship, want)
 	_sd_refresh()
 	_sd_frame_later()
 
@@ -5413,13 +5465,14 @@ func _sd_frame() -> void:
 
 
 func _sd_build_ship() -> void:
-	var action := { "type": "build_ship", "at": _focus, "slipway": _sd_slip, "ship": _sd_ship, "variant": _sd_variant }
+	var action := { "type": "build_ship", "at": _focus, "slipway": _sd_slip, "ship": _sd_ship, "variant": _sd_variant,
+		"options": _sd_opts.duplicate() }
 	if _do(action):
 		var v := content.design_def(_sd_design)
 		_close_ship_designer()
 		_toast_msg("%s kızakta — malzeme depoya gelince inşa başlar" % v.short_name)
 	else:
-		_toast_msg("Gemi inşası başlatılamadı: " + sim.variant_blocker(_sd_ship, _sd_variant))
+		_toast_msg("Gemi inşası başlatılamadı: " + sim.variant_blocker(_sd_ship, _sd_variant, _sd_opts))
 
 
 func _sd_refresh() -> void:
@@ -5430,7 +5483,7 @@ func _sd_refresh() -> void:
 		b.set_pressed_no_signal(sid == _sd_ship)
 		b.modulate = Color(1, 1, 1, 1.0 if sim.ship_unlocked(sid) else 0.45)
 		var vname := ""
-		if sid == _sd_ship:
+		if sid == _sd_ship and content.get_ship(sid).variants.size() > 1:
 			vname = content.get_variant(sid, _sd_variant).name
 		(b.get_meta("sub") as Label).text = vname
 	for vid in _sd_variant_buttons.keys():
@@ -5438,8 +5491,13 @@ func _sd_refresh() -> void:
 		b.set_pressed_no_signal(vid == _sd_variant)
 		b.modulate = Color(1, 1, 1, 1.0 if sim.variant_unlocked(_sd_ship, vid) else 0.45)
 	var sv := content.get_variant(_sd_ship, _sd_variant)
-	_sd_design = sv.design.duplicate(true)
-	var why := sim.variant_blocker(_sd_ship, _sd_variant)
+	for oid in _sd_option_buttons.keys():
+		var b: Button = _sd_option_buttons[oid]
+		b.set_pressed_no_signal(_sd_opts.has(oid))
+		b.visible = ContentDb.option_fits(sv, content.get_option(_sd_ship, oid))
+		b.modulate = Color(1, 1, 1, 1.0 if sim.variant_unlocked(_sd_ship, _sd_variant, [oid]) else 0.45)
+	_sd_design = content.option_design(_sd_ship, _sd_variant, _sd_opts)
+	var why := sim.variant_blocker(_sd_ship, _sd_variant, _sd_opts)
 	var v := content.design_def(_sd_design)
 	if why != "":
 		_sd_status.text = "✗ " + why
@@ -7110,8 +7168,7 @@ func _refresh_ship_panel() -> void:
 	var pid := String(parts[_ship_part]["p"]) if _ship_part >= 0 and _ship_part < parts.size() else ""
 	var p := content.get_ship_part(pid) if pid != "" else null
 	if p == null:
-		_ship_panel_title.text = "%s #%d · %s" % [sd.display_name, sh.id, _variant_name(sh)]
-		lines.append("Parçalara dokun: bilgisi ve seçenekleri. Sürükle: bakış açısı.")
+		_ship_panel_title.text = "%s #%d" % [sd.short_name, sh.id]
 		for a in all_acts:
 			if not SHIP_DETAIL_TAGS.has(String(a.get("tag", ""))):
 				acts.append(a)
@@ -7120,7 +7177,6 @@ func _refresh_ship_panel() -> void:
 		_ship_panel_title.text = p.name
 		var info: Array[String] = []
 		_ship_part_lines(sh, p, info)
-		info.append(lines[0])    # geminin durumu
 		var tags: Array = SHIP_PART_TAGS.get(p.category, [])
 		for a in all_acts:
 			if p.root or tags.has(String(a.get("tag", ""))):
@@ -7128,17 +7184,6 @@ func _refresh_ship_panel() -> void:
 		_ship_panel_text.text = "\n".join(info)
 	_ship_whole.visible = p != null
 	_set_ship_actions(acts)
-
-
-func _variant_name(sh: Sim.Ship) -> String:
-	var cls := content.get_ship(sh.def_id)
-	if cls == null:
-		return ""
-	var vid := sim.ship_variant(sh)
-	for v in cls.variants:
-		if (v as ContentDb.ShipVariant).id == vid:
-			return (v as ContentDb.ShipVariant).name
-	return vid
 
 
 ## Parcanin kendi degerleri ve gemideki karsiligi (yakit, yuk, murettebat...).
@@ -7162,12 +7207,9 @@ func _ship_part_lines(sh: Sim.Ship, p: ContentDb.ShipPart, lines: Array[String])
 	if p.thrust_mass > 0:
 		lines.append("İtki: %s dolu kütleyi kaldırır · %s yakar" % [_tons(p.thrust_mass), _res_name(p.fuel)])
 	if p.fuel_capacity > 0 or p.thrust_mass > 0:
-		lines.append("Gemide yakıt: %s / %s %s" % [_fmt(sh.fuel, sd.fuel), _fmt(sd.fuel_capacity, sd.fuel),
-			_res_name(sd.fuel)])
+		lines.append(_fuel_line(sh))
 	if not p.cargo.is_empty():
-		for cls in p.cargo.keys():
-			lines.append("Taşır: %s yük, %d birim" % [CARGO_NAMES.get(cls, cls), int(p.cargo[cls])])
-		lines.append("Gemideki yük: " + _cargo_text(sh))
+		lines.append(_hold_text(sh))
 	if p.crew > 0:
 		lines.append("%d kişilik kabin · gemide toplam %d kişi" % [p.crew, sd.crew])
 	if p.dock:
@@ -7201,3 +7243,50 @@ func _set_ship_actions(acts: Array) -> void:
 			b.set_pressed_no_signal(bool(a["toggled"]))
 		_ship_panel_acts.add_child(b)
 	_ship_panel_acts.visible = not acts.is_empty()
+
+
+## "yakıt deposu 1500/1500 kg" (itki yakıti disindaysa turu de).
+func _fuel_line(sh: Sim.Ship) -> String:
+	var sd := sim.ship_def(sh)
+	var kind := "" if sd.fuel == ContentDb.THRUST_RESOURCE else " (%s)" % _res_name(sd.fuel)
+	return "yakıt deposu %d/%d kg%s" % [sh.fuel / 1000, sd.fuel_capacity / 1000, kind]
+
+
+const HOLD_ORDER := ["liquid", "gas", "cryo", "solid", "general"]
+const HOLD_NAMES := { "liquid": "su", "gas": "gaz", "cryo": "kriyo", "solid": "katı", "general": "genel" }
+
+
+## "depo: su (0/4000) · katı (120/4000)" — sinif basina dolu/kapasite;
+## doluysa sinif yerine yukun adi.
+func _hold_text(sh: Sim.Ship) -> String:
+	var sd := sim.ship_def(sh)
+	var used := {}
+	var names := {}
+	for rid in sh.cargo.keys():
+		var amount := int(sh.cargo[rid])
+		var r := content.get_resource(String(rid))
+		if amount <= 0 or r == null:
+			continue
+		var cls := r.cargo if sd.cargo_caps.has(r.cargo) else "general"
+		used[cls] = int(used.get(cls, 0)) + Fixed.div_ceil(amount * r.payload, maxi(r.scale, 1))
+		if not names.has(cls):
+			names[cls] = []
+		(names[cls] as Array).append(_res_name(String(rid)).to_lower())
+	var parts: Array[String] = []
+	for cls in HOLD_ORDER:
+		if int(sd.cargo_caps.get(cls, 0)) <= 0:
+			continue
+		var label: String = ", ".join(names[cls]) if names.has(cls) else HOLD_NAMES[cls]
+		parts.append("%s (%d/%d)" % [label, int(used.get(cls, 0)), int(sd.cargo_caps[cls])])
+	return "depo: " + " · ".join(parts)
+
+
+## Kisa sure: 45 dk, 15 sa, 2 g 6 sa.
+func _eta_short(ticks: int) -> String:
+	ticks = maxi(ticks, 0)
+	if ticks < 60:
+		return "%d dk" % ticks
+	if ticks < 2880:
+		return "%d sa" % roundi(ticks / 60.0)
+	var h := roundi(ticks / 60.0)
+	return "%d g %d sa" % [h / 24, h % 24]

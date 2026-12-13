@@ -176,6 +176,9 @@ func _process(_delta: float) -> bool:
 			main._open_ship_designer(main.sim.module_at(2, 0).id, parts[0] if kind != "" else "tanker")
 			if parts.size() > 1:
 				main._sd_pick_variant(parts[1])
+			# "tersane=tanker:mk1:metan": secenek de takili.
+			for k in range(2, parts.size()):
+				main._sd_toggle_option(parts[k])
 			if OS.get_cmdline_user_args().has("kapali"):
 				main._sd_hatch = 0.0
 			main._sd_refresh()

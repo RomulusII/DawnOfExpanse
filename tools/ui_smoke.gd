@@ -204,7 +204,9 @@ func _check_unlocks() -> void:
 	var sim: Sim = main.sim
 	main._enter_design()
 	var slip := main._palette_buttons["slipway"] as Button
-	_check(slip.visible and slip.modulate.a < 0.9, "kilitli kizak soluk gorunmuyor")
+	# Yalniz lisansi eksik kizak normal gorunur, faturasi yerine lisans bedeli yazar.
+	_check(slip.visible and slip.modulate.a > 0.9 and (main._menu_costs["slipway"] as Label).text.begins_with("lisans"),
+		"lisansli kizak normal gorunmuyor ya da bedeli yazmiyor")
 	_check(not (main._palette_buttons["refinery"] as Control).visible, "iki adim uzaktaki rafineri gorunuyor")
 	_check((main._palette_buttons["electrolyzer"] as Button).modulate.a > 0.9, "acik elektrolizor soluk")
 	var credits := sim.credits
@@ -214,7 +216,7 @@ func _check_unlocks() -> void:
 	main._on_confirm_ok()
 	_check(sim.has_license("shipbuilding"), "onay lisansi almadi")
 	_check(sim.credits == credits - main.content.get_license("shipbuilding").credits, "lisans bedeli dusmedi")
-	_check(slip.modulate.a > 0.9, "lisanstan sonra kizak hala soluk")
+	_check(not (main._menu_costs["slipway"] as Label).text.begins_with("lisans"), "lisanstan sonra bedel hala lisans")
 	main._pick_module("slipway")
 	_check(main._tool == "slipway", "lisanstan sonra kizak secilemedi")
 	main._cancel_design()
@@ -879,28 +881,26 @@ func _report() -> void:
 
 
 ## Lojistik ekrani (docs/11 §3): kural ekle/degistir, danisman, tasiyici tahsisi.
-## Kizakta yukseltme (docs/11 G14): Safak'taki is gemisi panelden bos kizaga
-## cekilip kollu surume gecer; kizak paneli yukseltmeyi gosterir.
+## Kizakta yukseltme (docs/11 G14): Safak'taki tanker panelden bos kizaga
+## cekilip buyuk govdeye gecer; kizak paneli yukseltmeyi gosterir.
 func _check_refit(main: Node, sim: Sim, slip: Sim.StationModule) -> void:
-	var ws: Sim.Ship = null
-	for s in sim.ships:
-		if s.def_id == "work_ship":
-			ws = s
-	_check(ws != null, "is gemisi yok")
+	var ws := sim.spawn_ship_from_earth("tanker")
+	_check(ws != null, "tanker yok")
 	if ws == null:
 		return
+	sim.research["mal_composite"] = 1
 	var guard := 0
 	while (ws.state == Sim.ShipState.TRANSIT or ws.at != 0) and guard < 20000:
 		sim.step()
 		guard += 1
-	_check(sim.ship_variant(ws) == "mk1", "is gemisi Mk1 degil")
+	_check(sim.ship_variant(ws) == "mk1", "tanker kucuk degil")
 	main._show_ship(ws.id)
 	main._refresh_map()
 	var b: Button = null
 	for c in main._map_extra.get_children():
-		if (c as Button).text.begins_with("Yükselt: Mk2"):
+		if (c as Button).text.begins_with("Yükselt: Büyük Tanker"):
 			b = c
-	_check(b != null, "is gemisinde Mk2 yukseltmesi yok: %s" % str(main._map_extra.get_children().map(func(c: Node) -> String: return (c as Button).text)))
+	_check(b != null, "tankerde buyuk govde yukseltmesi yok: %s" % str(main._map_extra.get_children().map(func(c: Node) -> String: return (c as Button).text)))
 	if b == null:
 		main._close_map()
 		return
@@ -1126,7 +1126,7 @@ func _check_ship_screen(main: Node, sim: Sim, port_id: int, cell: Vector2i) -> v
 	main._on_ship_part_tapped(tank)
 	main._refresh_ship_panel()
 	_check(main._ship_panel_title.text == main.content.get_ship_part("tank_liquid").name
-		and main._ship_panel_text.text.contains("Taşır") and main._ship_whole.visible,
+		and main._ship_panel_text.text.contains("depo: su (0/4000)") and main._ship_whole.visible,
 		"tank paneli: %s / %s" % [main._ship_panel_title.text, main._ship_panel_text.text])
 	main._sync_view()
 	main.view._ship_process(0.016)
@@ -1134,7 +1134,7 @@ func _check_ship_screen(main: Node, sim: Sim, port_id: int, cell: Vector2i) -> v
 	main._on_ship_part_tapped(tank)
 	_check(main._ship_part == -1, "ayni parcaya ikinci dokunus secimi kaldirmadi")
 	main._refresh_ship_panel()
-	_check(main._ship_panel_text.text.contains("Parçalara dokun"), "genel bakis yok")
+	_check(main._ship_panel_text.text.contains("yakıt deposu") and main._ship_panel_text.text.contains("tahsis: yok"), "genel bakis yok: " + main._ship_panel_text.text)
 	# Kalkis: ayrilma limanda oynar, sonra bos uzay ve kayan toz.
 	sh.state = Sim.ShipState.TRANSIT
 	sh.berth = 0

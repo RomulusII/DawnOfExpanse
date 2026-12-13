@@ -217,6 +217,8 @@ class ShipDef extends RefCounted:
 	var variants: Array = []
 	## Turetilmis tanimda tasarimin surumu ("" = hicbir surume uymuyor).
 	var variant: String = ""
+	var options: Array = []          ## turun donanim secenekleri (ShipOption)
+	var opts: Array = []             ## tasarimdaki secenek id'leri (turun sirasiyla)
 	var display_name: String
 	var short_name: String
 	var description: String = ""
@@ -301,11 +303,25 @@ class ShipPart extends RefCounted:
 ## kilidi ve parcalarininki; teknoloji acildikca gemi kizakta yukseltilir.
 class ShipVariant extends RefCounted:
 	var id: String
-	var name: String
+	var name: String                 ## kisa etiket: "Küçük", "İniş araçlı"
+	var title: String = ""           ## tam ad: "Küçük Tanker" (bos: tur adi + name)
 	var description: String = ""
 	var requires_research: String = ""
 	var requires_anywhere: String = ""
 	var design: Array = []
+
+
+## Donanim secenegi (docs/11 G15): govdenin parcalarini ayni boyda baska
+## parcalarla degistirir (metan motoru gibi). Yeni tur ya da surum acmaz;
+## her surume uygulanabilir, birlesimlerin hepsi yuklemede dogrulanir.
+class ShipOption extends RefCounted:
+	var id: String
+	var name: String
+	var short: String = ""           ## ada eklenen etiket: "metan"
+	var description: String = ""
+	var swap: Dictionary = {}        ## parca id -> yerine gelen parca id
+	var requires_research: String = ""
+	var requires_anywhere: String = ""
 
 
 ## Asteroit aday araliklari (scenario.json "nea").
@@ -592,7 +608,98 @@ func get_variant(ship_id: String, variant_id: String) -> ShipVariant:
 	return null
 
 
-## Tasarim bir surume mi uyuyor: [tur, surum]; uymuyorsa bos dizi.
+func get_option(ship_id: String, opt_id: String) -> ShipOption:
+	var sd := get_ship(ship_id)
+	if sd == null:
+		return null
+	for o in sd.options:
+		if (o as ShipOption).id == opt_id:
+			return o
+	return null
+
+
+## Secenek listesinin kanonik bicimi: turun secenek sirasinda, tekrarsiz.
+## Bilinmeyen secenek varsa null.
+func canon_opts(ship_id: String, raw: Variant) -> Variant:
+	var want := {}
+	if raw is Array:
+		for o in raw:
+			if get_option(ship_id, String(o)) == null:
+				return null
+			want[String(o)] = true
+	var out: Array = []
+	var sd := get_ship(ship_id)
+	if sd != null:
+		for o in sd.options:
+			if want.has((o as ShipOption).id):
+				out.append((o as ShipOption).id)
+	return out
+
+
+## Surumun tasarimina secenekleri uygular (kanonik tasarim).
+func option_design(ship_id: String, variant_id: String, opts: Array) -> Array:
+	var sv := get_variant(ship_id, variant_id)
+	if sv == null:
+		return []
+	var out: Array = sv.design.duplicate(true)
+	for oid in opts:
+		var o := get_option(ship_id, String(oid))
+		if o == null:
+			continue
+		for e in out:
+			if o.swap.has(String(e["p"])):
+				e["p"] = String(o.swap[String(e["p"])])
+	return canon_design(out)
+
+
+## Turun butun surum x secenek birlesimleri: [[surum, [secenekler]], ...].
+## Bir surumu degistirmeyen secenek o surumde atlanir.
+func variant_combos(ship_id: String) -> Array:
+	var sd := get_ship(ship_id)
+	var out: Array = []
+	if sd == null:
+		return out
+	for vv in sd.variants:
+		var sv: ShipVariant = vv
+		var subsets: Array = [[]]
+		for o in sd.options:
+			var opt: ShipOption = o
+			if not option_fits(sv, opt):
+				continue
+			var more: Array = []
+			for s in subsets:
+				more.append((s as Array) + [opt.id])
+			subsets.append_array(more)
+		for s in subsets:
+			out.append([sv.id, s])
+	return out
+
+
+## Secenek bu surumde bir parcayi degistiriyor mu?
+static func option_fits(sv: ShipVariant, opt: ShipOption) -> bool:
+	for e in sv.design:
+		if opt.swap.has(String(e["p"])):
+			return true
+	return false
+
+
+## Surumun ve seceneklerin oyuncuya gorunen adi: "Küçük Tanker · metan".
+func variant_title(ship_id: String, variant_id: String, opts: Array = []) -> String:
+	var cls := get_ship(ship_id)
+	var sv := get_variant(ship_id, variant_id)
+	if cls == null or sv == null:
+		return ship_id
+	var t := sv.title
+	if t == "":
+		t = cls.short_name if cls.variants.size() < 2 else "%s %s" % [cls.short_name, sv.name]
+	for oid in opts:
+		var o := get_option(ship_id, String(oid))
+		if o != null:
+			t += " · " + (o.short if o.short != "" else o.name)
+	return t
+
+
+## Tasarim bir surume mi uyuyor: [tur, surum, secenekler]; uymuyorsa bos dizi.
 func variant_of(design: Array) -> Array:
 	return _variant_keys.get(design_key(canon_design(design)), [])
 
@@ -750,11 +857,13 @@ func design_def(raw: Array) -> ShipDef:
 			v.set(prop, cls.get(prop))
 	# Surumune uyan tasarim surumun adini alir: "Tanker Mk2" (docs/11 G14).
 	var vk: Array = _variant_keys.get(key, [])
-	if cls != null and vk.size() == 2 and String(vk[0]) == cls.id:
+	if cls != null and vk.size() == 3 and String(vk[0]) == cls.id:
 		var sv := get_variant(cls.id, String(vk[1]))
 		v.variant = sv.id
-		v.display_name = "%s %s" % [cls.display_name, sv.name]
-		v.short_name = "%s %s" % [cls.short_name, sv.name]
+		v.opts = (vk[2] as Array).duplicate()
+		v.short_name = variant_title(cls.id, sv.id, v.opts)
+		v.display_name = v.short_name if sv.title != "" or cls.variants.size() > 1 or not v.opts.is_empty() \
+			else cls.display_name
 		if sv.requires_research != "":
 			v.requires_research = sv.requires_research
 		if sv.requires_anywhere != "":
@@ -1256,8 +1365,37 @@ func _validate_science() -> Array[String]:
 			elif design_class(sv.design) != sid:
 				errors.append("%s: tasarim %s turu veriyor" % [tag, design_class(sv.design)])
 			var vk: Array = variant_of(sv.design)
-			if vk.size() != 2 or String(vk[0]) != sid or String(vk[1]) != sv.id:
+			if vk.size() != 3 or String(vk[0]) != sid or String(vk[1]) != sv.id or not (vk[2] as Array).is_empty():
 				errors.append("%s: tasarimi baska bir surumle ayni" % tag)
+		for oo in sh.options:
+			var opt: ShipOption = oo
+			var tag := "gemi %s secenek %s" % [sid, opt.id]
+			if opt.requires_research != "" and not science_nodes.has(opt.requires_research):
+				errors.append("%s: tanimsiz bilim dugumu '%s'" % [tag, opt.requires_research])
+			if opt.requires_anywhere != "" and not modules.has(opt.requires_anywhere):
+				errors.append("%s: tanimsiz modul '%s'" % [tag, opt.requires_anywhere])
+			for from in opt.swap.keys():
+				var a := get_ship_part(String(from))
+				var b := get_ship_part(String(opt.swap[from]))
+				if a == null or b == null:
+					errors.append("%s: tanimsiz parca" % tag)
+				elif a.w != b.w or a.h != b.h:
+					errors.append("%s: %s ile %s ayni boyda degil" % [tag, a.id, b.id])
+		# Her birlesim gecerli bir gemi olmali (enerji, isi, itki): dengesiz
+		# birlesim oyuna girmeden burada yakalanir.
+		for c in variant_combos(sid):
+			if (c[1] as Array).is_empty():
+				continue
+			var d := option_design(sid, String(c[0]), c[1])
+			var why := design_error(d)
+			if why != "":
+				errors.append("gemi %s %s + %s: %s" % [sid, c[0], ", ".join(c[1]), why])
+			elif design_class(d) != sid:
+				errors.append("gemi %s %s + %s: tasarim %s turu veriyor" % [sid, c[0], ", ".join(c[1]), design_class(d)])
+			else:
+				var ck: Array = variant_of(d)
+				if ck.size() != 3 or String(ck[1]) != String(c[0]) or ck[2] != c[1]:
+					errors.append("gemi %s %s + %s: tasarimi baska bir birlesimle ayni" % [sid, c[0], ", ".join(c[1])])
 	for pid in ship_part_order:
 		var ins: ShipPart = ship_parts[pid]
 		var iid := pid

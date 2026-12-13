@@ -568,6 +568,11 @@ static func ship_hull(design: Array, accent: String) -> Dictionary:
 		for end in [-1.0, 1.0]:
 			k.add(_sector(r, PI, TAU, seg, end), "hull", o + Vector3(0, 0, end * length * 0.5))
 			k.add(_sector(r - t, PI, TAU, seg, -end), "inner", o + Vector3(0, 0, end * (length * 0.5 - t)))
+			# Ust yarinin sabit gobegi ve kenarinda koyu bir cember.
+			var hub := r * HULL_HUB
+			k.add(_sector(hub, 0.0, PI, seg, end), "hull", o + Vector3(0, 0, end * length * 0.5))
+			k.add(_sector(hub, 0.0, PI, seg, -end), "inner", o + Vector3(0, 0, end * (length * 0.5 - t)))
+			k.add(_ring_sector(hub - 0.12, hub, 0.0, PI, seg, end), "dark", o + Vector3(0, 0, end * (length * 0.5 + 0.01)))
 			# Uc cemberi: koyu bir kusak.
 			for i in seg:
 				var a := PI + (i + 0.5) * PI / seg
@@ -590,6 +595,26 @@ static func ship_hull(design: Array, accent: String) -> Dictionary:
 			y += 1
 	_meshes[key] = k.commit()
 	return { "mesh": _meshes[key], "hatches": cyls, "lift": lift }
+
+
+## Silindir uclarinin ortasindaki sabit gobek (yaricap orani): kapaklar
+## acilinca uc yuzunun yalniz dis halkasi kanatla doner, gobek yerinde kalir.
+const HULL_HUB := 0.45
+
+
+## Halka dilimi (z=0 duzleminde): r0..r1 arasi, a0..a1; normal Z yonunde nz.
+static func _ring_sector(r0: float, r1: float, a0: float, a1: float, seg: int, nz: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := Vector3(0, 0, nz)
+	for i in seg:
+		var b0 := a0 + (a1 - a0) * i / seg
+		var b1 := a0 + (a1 - a0) * (i + 1) / seg
+		var c0 := Vector3(cos(b0), sin(b0), 0)
+		var c1 := Vector3(cos(b1), sin(b1), 0)
+		_quad(st, [c0 * r0, c1 * r0, c1 * r1, c0 * r1], [n, n, n, n], n)
+	st.generate_tangents()
+	return st.commit()
 
 
 static func _hull_segments(r: float) -> int:
@@ -664,8 +689,8 @@ static func ship_shell_leaf_mesh(r: float, length: float) -> ArrayMesh:
 	k.add(_shell(r, PI * 0.5, PI, length, seg, true), "hull", o)
 	k.add(_shell(r - t, PI * 0.5, PI, length, seg, false), "inner", o)
 	for end in [-1.0, 1.0]:
-		k.add(_sector(r, PI * 0.5, PI, seg, end), "hull", o + Vector3(0, 0, end * length * 0.5))
-		k.add(_sector(r - t, PI * 0.5, PI, seg, -end), "inner", o + Vector3(0, 0, end * (length * 0.5 - t)))
+		k.add(_ring_sector(r * HULL_HUB, r, PI * 0.5, PI, seg, end), "hull", o + Vector3(0, 0, end * length * 0.5))
+		k.add(_ring_sector(r * HULL_HUB, r - t, PI * 0.5, PI, seg, -end), "inner", o + Vector3(0, 0, end * (length * 0.5 - t)))
 		for i in seg:
 			var a := PI * 0.5 + (i + 0.5) * PI * 0.5 / seg
 			k.add(_box(Vector3(0.16, r * PI * 0.5 / seg + 0.02, 0.3)), "dark",

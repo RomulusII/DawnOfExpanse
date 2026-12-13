@@ -486,10 +486,10 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_recall_ship(int(action.get("ship", 0)))
 		"build_ship":
 			ok = _do_build_ship(int(action.get("at", 0)), int(action.get("slipway", 0)),
-				String(action.get("ship", "")), String(action.get("variant", "")))
+				String(action.get("ship", "")), String(action.get("variant", "")), action.get("options", []))
 		"refit_ship":
 			ok = _do_refit_ship(int(action.get("ship", 0)), int(action.get("slipway", 0)),
-				String(action.get("variant", "")))
+				String(action.get("variant", "")), action.get("options", []))
 		"cancel_ship":
 			ok = _do_cancel_ship(int(action.get("ship", 0)))
 		"launch":
@@ -1746,7 +1746,7 @@ func stuck_order() -> Order:
 ## Kizakta gemi insasi baslatir (docs/11 §2, G14). Gemi turun hazir bir
 ## surumudur (variant "" = ilk surum). Fatura kizagin istasyonunun deposundan,
 ## malzeme tamamlaninca odenir; kizak basina bir gemi.
-func _do_build_ship(at: int, slipway_id: int, def_id: String, variant_id: String) -> bool:
+func _do_build_ship(at: int, slipway_id: int, def_id: String, variant_id: String, raw_opts: Variant = []) -> bool:
 	var st := get_station(at)
 	if _world != null or st == null or not st.slipway_free(slipway_id):
 		return false
@@ -1755,11 +1755,11 @@ func _do_build_ship(at: int, slipway_id: int, def_id: String, variant_id: String
 		return false
 	if variant_id == "":
 		variant_id = (cls.variants[0] as ContentDb.ShipVariant).id
-	if variant_blocker(def_id, variant_id) != "":
+	var opts: Variant = content.canon_opts(def_id, raw_opts)
+	if opts == null or variant_blocker(def_id, variant_id, opts) != "":
 		return false
-	var sv := content.get_variant(def_id, variant_id)
 	var sh := Ship.new()
-	sh.design = sv.design.duplicate(true)
+	sh.design = content.option_design(def_id, variant_id, opts)
 	sh.id = _next_ship_id
 	_next_ship_id += 1
 	sh.def_id = def_id
@@ -1785,9 +1785,9 @@ func free_slipway() -> int:
 	return 0
 
 
-## Surum neden kurulamaz? "" = kurulabilir. Turun, surumun ve parcalarinin
-## kilidi (arastirma, kurulu modul, lisans).
-func variant_blocker(def_id: String, variant_id: String) -> String:
+## Surum (ve donanim secenekleri) neden kurulamaz? "" = kurulabilir. Turun,
+## surumun, seceneklerin ve parcalarinin kilidi (arastirma, kurulu modul).
+func variant_blocker(def_id: String, variant_id: String, opts: Array = []) -> String:
 	var cls := content.get_ship(def_id)
 	var sv := content.get_variant(def_id, variant_id)
 	if cls == null or sv == null:
@@ -1798,12 +1798,22 @@ func variant_blocker(def_id: String, variant_id: String) -> String:
 		if cls.requires_anywhere != "" and not has_built_anywhere(cls.requires_anywhere):
 			return "%s için önce bir %s kurulmalı." % [cls.short_name, content.get_module(cls.requires_anywhere).display_name]
 		return "%s henüz açılmadı." % cls.short_name
-	var name := "%s %s" % [cls.short_name, sv.name]
+	var name := content.variant_title(def_id, variant_id)
 	if sv.requires_research != "" and research_level(sv.requires_research) < 1:
 		return "%s için %s araştırması gerekir." % [name, content.get_science(sv.requires_research).name]
 	if sv.requires_anywhere != "" and not has_built_anywhere(sv.requires_anywhere):
 		return "%s için önce bir %s kurulmalı." % [name, content.get_module(sv.requires_anywhere).display_name]
-	for e in sv.design:
+	for oid in opts:
+		var o := content.get_option(def_id, String(oid))
+		if o == null:
+			return "Bilinmeyen seçenek."
+		if not ContentDb.option_fits(sv, o):
+			return "%s bu gövdeye uymaz." % o.name
+		if o.requires_research != "" and research_level(o.requires_research) < 1:
+			return "%s için %s araştırması gerekir." % [o.name, content.get_science(o.requires_research).name]
+		if o.requires_anywhere != "" and not has_built_anywhere(o.requires_anywhere):
+			return "%s için önce bir %s kurulmalı." % [o.name, content.get_module(o.requires_anywhere).display_name]
+	for e in content.option_design(def_id, variant_id, opts):
 		var p := content.get_ship_part(String(e["p"]))
 		var lock := _part_lock(p)
 		if lock != "":
@@ -1811,8 +1821,8 @@ func variant_blocker(def_id: String, variant_id: String) -> String:
 	return ""
 
 
-func variant_unlocked(def_id: String, variant_id: String) -> bool:
-	return variant_blocker(def_id, variant_id) == ""
+func variant_unlocked(def_id: String, variant_id: String, opts: Array = []) -> bool:
+	return variant_blocker(def_id, variant_id, opts) == ""
 
 
 ## Parcanin kilidi: "" = acik; degilse eksik olan.
@@ -1830,17 +1840,19 @@ func _part_lock(p: ContentDb.ShipPart) -> String:
 ## isinin refit_work_permille'si; ikisi de yeni gemi gibi kizakta odenir ve
 ## islenir. Bitince gemi limana doner, rotasina devam eder. Yakit cinsi
 ## degisirse (metan) tanktaki yakit istasyonun deposuna iner.
-func _do_refit_ship(ship_id: int, slipway_id: int, variant_id: String) -> bool:
+func _do_refit_ship(ship_id: int, slipway_id: int, variant_id: String, raw_opts: Variant = []) -> bool:
 	var sh := get_ship(ship_id)
-	if _world != null or sh == null or refit_blocker(sh, variant_id) != "":
+	if _world != null or sh == null:
+		return false
+	var opts: Variant = content.canon_opts(sh.def_id, raw_opts)
+	if opts == null or refit_blocker(sh, variant_id, opts) != "":
 		return false
 	var st := get_station(sh.at)
 	if not st.slipway_free(slipway_id):
 		return false
 	var old := ship_def(sh)
-	var sv := content.get_variant(sh.def_id, variant_id)
 	sh.refit = { "design": sh.design.duplicate(true) }
-	sh.design = sv.design.duplicate(true)
+	sh.design = content.option_design(sh.def_id, variant_id, opts)
 	if ship_def(sh).fuel != old.fuel and sh.fuel > 0:
 		var room := maxi(int(st.store_capacity.get(old.fuel, 0)) - st.amount_of(old.fuel), 0)
 		st.store[old.fuel] = st.amount_of(old.fuel) + mini(sh.fuel, room)
@@ -1855,16 +1867,16 @@ func _do_refit_ship(ship_id: int, slipway_id: int, variant_id: String) -> bool:
 
 
 ## Gemi bu surume neden yukseltilemez? "" = yukseltilebilir.
-func refit_blocker(sh: Ship, variant_id: String) -> String:
+func refit_blocker(sh: Ship, variant_id: String, opts: Array = []) -> String:
 	if sh.slipway != 0:
 		return "Gemi kızakta."
 	if sh.state == ShipState.TRANSIT or sh.at < 0:
 		return "Gemi yolda ya da adayda; bir istasyonda olmalı."
 	if sh.target != "" or sh.recall:
 		return "Gemi görevde; önce görevi iptal et."
-	if variant_id == ship_variant(sh):
+	if variant_id == ship_variant(sh) and opts == ship_options(sh):
 		return "Gemi zaten bu sürümde."
-	var why := variant_blocker(sh.def_id, variant_id)
+	var why := variant_blocker(sh.def_id, variant_id, opts)
 	if why != "":
 		return why
 	var st := get_station(sh.at)
@@ -2007,10 +2019,10 @@ func _recall_founder(sh: Ship) -> bool:
 static func _old_design_variant(db: ContentDb, def_id: String, raw: Variant) -> Array:
 	var cls := db.get_ship(def_id)
 	var had := _design_marks(raw)
-	for vv in cls.variants:
-		var sv: ContentDb.ShipVariant = vv
-		if _design_marks(sv.design) == had:
-			return sv.design.duplicate(true)
+	for c in db.variant_combos(def_id):
+		var d := db.option_design(def_id, String(c[0]), c[1])
+		if _design_marks(d) == had:
+			return d
 	return (cls.variants[0] as ContentDb.ShipVariant).design.duplicate(true)
 
 
@@ -2028,6 +2040,13 @@ static func _design_marks(raw: Variant) -> Array:
 			if k >= 0:
 				out[k] = true
 	return out
+
+
+## Geminin donanim secenekleri (docs/11 G15); turun sirasiyla.
+func ship_options(sh: Ship) -> Array:
+	if sh.design.is_empty():
+		return []
+	return ship_def(sh).opts
 
 
 ## Geminin surumu: tasarimin uydugu surum; tasarimsiz gemide turun ilk
@@ -4792,8 +4811,10 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		if not e.has("design"):
 			continue
 		var raw_design := ContentDb.canon_design(e["design"])
-		if not raw_design.is_empty() and content_db.design_error(raw_design) != "":
-			# Kalkan parcali (alet yuvasi) eski tasarim: en yakin surum (G14).
+		if not raw_design.is_empty() and (content_db.design_error(raw_design) != ""
+				or content_db.variant_of(raw_design).is_empty()):
+			# Kalkan parcali (alet yuvasi) eski tasarim ya da artik olmayan surum
+			# (kollu is gemisi, G15): en yakin surum.
 			raw_design = _old_design_variant(content_db, def_id, e["design"])
 		var sh := Ship.new()
 		sh.id = int(e.get("id", 0))

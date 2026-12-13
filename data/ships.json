@@ -61,8 +61,8 @@
       "description": "İki istasyon arasında gidip gelir: asteroitten su ve karbon getirir, Şafak'tan yapı taşı götürür.",
       "variants": [
         {
-          "id": "mk1", "name": "Mk1",
-          "description": "Bir sıvı tankı, bir katı yük ambarı; itki yakıtı (H₂/O₂) yakar.",
+          "id": "mk1", "name": "Küçük", "title": "Küçük Tanker",
+          "description": "Bir sıvı tankı, bir katı yük ambarı, iki motor.",
           "design": [
             { "p": "cockpit", "x": 8, "y": 6 }, { "p": "dock_ring", "x": 8, "y": 7 }, { "p": "solar", "x": 6, "y": 7 }, { "p": "solar", "x": 9, "y": 7 },
             { "p": "tank_liquid", "x": 6, "y": 8 }, { "p": "spine", "x": 8, "y": 8 }, { "p": "hold_solid", "x": 9, "y": 8 }, { "p": "battery", "x": 8, "y": 9 },
@@ -71,9 +71,9 @@
           ]
         },
         {
-          "id": "mk2", "name": "Mk2",
+          "id": "mk2", "name": "Büyük", "title": "Büyük Tanker",
           "requires_research": "mal_composite",
-          "description": "Kompozit gövde: iki katı kargo, dört motor. Sefer başına yakıtı Mk1'in 1,75 katı, kargosu 2 katı.",
+          "description": "Kompozit gövde: iki kat kargo, dört motor. Sefer başına yakıtı küçüğün 1,75 katı.",
           "design": [
             { "p": "cockpit", "x": 8, "y": 6 }, { "p": "dock_ring", "x": 8, "y": 7 }, { "p": "solar", "x": 6, "y": 7 }, { "p": "solar", "x": 9, "y": 7 },
             { "p": "tank_liquid", "x": 6, "y": 8 }, { "p": "spine", "x": 8, "y": 8 }, { "p": "hold_solid", "x": 9, "y": 8 }, { "p": "battery", "x": 8, "y": 9 },
@@ -81,18 +81,15 @@
             { "p": "fuel_tank", "x": 6, "y": 12 }, { "p": "fuel_tank", "x": 7, "y": 12 }, { "p": "fuel_tank", "x": 8, "y": 12 }, { "p": "fuel_tank", "x": 9, "y": 12 }, { "p": "fuel_tank", "x": 10, "y": 12 },
             { "p": "engine", "x": 6, "y": 13 }, { "p": "engine", "x": 7, "y": 13 }, { "p": "fuel_tank", "x": 8, "y": 13 }, { "p": "engine", "x": 9, "y": 13 }, { "p": "engine", "x": 10, "y": 13 }
           ]
-        },
+        }
+      ],
+      "options": [
         {
-          "id": "metan", "name": "Metan",
+          "id": "metan", "name": "Metan motorları", "short": "metan",
           "requires_research": "itk_methane",
           "requires_anywhere": "methane_plant",
-          "description": "Mk1 gövdesi, metan motorları: asteroitte karbon ve sudan yakıt üretilip dönüş yerinde doldurulabilir.",
-          "design": [
-            { "p": "cockpit", "x": 8, "y": 6 }, { "p": "dock_ring", "x": 8, "y": 7 }, { "p": "solar", "x": 6, "y": 7 }, { "p": "solar", "x": 9, "y": 7 },
-            { "p": "tank_liquid", "x": 6, "y": 8 }, { "p": "spine", "x": 8, "y": 8 }, { "p": "hold_solid", "x": 9, "y": 8 }, { "p": "battery", "x": 8, "y": 9 },
-            { "p": "fuel_tank", "x": 7, "y": 10 }, { "p": "fuel_tank", "x": 8, "y": 10 }, { "p": "fuel_tank", "x": 9, "y": 10 },
-            { "p": "engine_methane", "x": 7, "y": 11 }, { "p": "engine_methane", "x": 9, "y": 11 }
-          ]
+          "description": "H₂/O₂ motorlarının yerine metan motorları: asteroitte karbon ve sudan üretilen yakıtla dönüş yerinde dolar.",
+          "swap": { "engine": "engine_methane" }
         }
       ]
     },
@@ -113,19 +110,6 @@
             { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "fuel_tank", "x": 8, "y": 11 }, { "p": "fuel_tank", "x": 9, "y": 11 },
             { "p": "engine", "x": 7, "y": 12 }, { "p": "engine", "x": 8, "y": 12 }, { "p": "engine", "x": 9, "y": 12 }
           ]
-        },
-        {
-          "id": "mk2", "name": "Mk2 Kollu",
-          "description": "Robotik kol eklenir: bir adaya gidip istasyonu da kurabilir (G13).",
-          "design": [
-            { "p": "cockpit", "x": 8, "y": 6 },
-            { "p": "solar", "x": 5, "y": 7 }, { "p": "cabin", "x": 7, "y": 7 }, { "p": "dock_ring", "x": 8, "y": 7 }, { "p": "cabin", "x": 9, "y": 7 }, { "p": "solar", "x": 10, "y": 7 },
-            { "p": "robotic_arm", "x": 7, "y": 8 }, { "p": "radiator", "x": 5, "y": 9 }, { "p": "radiator", "x": 10, "y": 9 },
-            { "p": "hold", "x": 7, "y": 11 }, { "p": "battery", "x": 8, "y": 11 }, { "p": "hold", "x": 9, "y": 11 },
-            { "p": "fuel_tank", "x": 7, "y": 12 }, { "p": "fuel_tank", "x": 8, "y": 12 }, { "p": "fuel_tank", "x": 9, "y": 12 },
-            { "p": "fuel_tank", "x": 7, "y": 13 }, { "p": "fuel_tank", "x": 8, "y": 13 }, { "p": "fuel_tank", "x": 9, "y": 13 },
-            { "p": "engine", "x": 7, "y": 14 }, { "p": "engine", "x": 8, "y": 14 }, { "p": "engine", "x": 9, "y": 14 }
-          ]
         }
       ]
     },
@@ -137,7 +121,7 @@
       "description": "Küçük bilim gemisi. Bir adaya gider, geri çağrılana kadar orada kalır ve aletleriyle yerinde araştırma yapar.",
       "variants": [
         {
-          "id": "mk1", "name": "Mk1",
+          "id": "mk1", "name": "Temel", "title": "Araştırma Gemisi",
           "description": "Bilim Güvertesi: spektrometre, radar ve dozimetre.",
           "design": [
             { "p": "cockpit", "x": 8, "y": 6 },
@@ -148,15 +132,15 @@
           ]
         },
         {
-          "id": "mk2", "name": "Mk2",
+          "id": "mk2", "name": "İniş araçlı", "title": "İniş Araçlı Araştırma Gemisi",
           "requires_research": "mal_simulant",
-          "description": "Bilim Güvertesi ve iniş aracı: yüzeye inip deneme de yapar.",
+          "description": "Bilim Güvertesi ve iniş aracı: yüzeye inip deneme de yapar. Ağır olduğu için iki yakıt tankı fazla.",
           "design": [
             { "p": "cockpit", "x": 8, "y": 6 },
             { "p": "solar", "x": 6, "y": 7 }, { "p": "dock_ring", "x": 8, "y": 7 }, { "p": "solar", "x": 9, "y": 7 },
             { "p": "science_deck", "x": 7, "y": 8 }, { "p": "radiator", "x": 5, "y": 9 }, { "p": "radiator", "x": 10, "y": 9 },
             { "p": "lander", "x": 7, "y": 11 },
-            { "p": "fuel_tank", "x": 7, "y": 13 }, { "p": "battery", "x": 8, "y": 13 }, { "p": "fuel_tank", "x": 9, "y": 13 },
+            { "p": "fuel_tank", "x": 6, "y": 13 }, { "p": "fuel_tank", "x": 7, "y": 13 }, { "p": "battery", "x": 8, "y": 13 }, { "p": "fuel_tank", "x": 9, "y": 13 }, { "p": "fuel_tank", "x": 10, "y": 13 },
             { "p": "engine", "x": 7, "y": 14 }, { "p": "fuel_tank", "x": 8, "y": 14 }, { "p": "engine", "x": 9, "y": 14 }
           ]
         }
@@ -186,7 +170,7 @@
       "description": "Her yükü taşır ama az: 200 birim.",
       "mass": 500000, "cost": { "struct": 2 }, "build_work": 2000, "heat_reject": 1, "cargo": { "general": 200 } },
     { "id": "tank_liquid", "category": "storage", "name": "Sıvı tankı", "short": "Sıvı t.", "w": 2, "h": 2,
-      "description": "Yalnız su: 4000 birim (20 genel ambar kadar).",
+      "description": "Yalnız su: 4000 birim.",
       "mass": 2000000, "cost": { "struct": 6, "mech": 1 }, "build_work": 8000, "heat_reject": 4, "cargo": { "liquid": 4000 } },
     { "id": "tank_gas", "category": "storage", "name": "Gaz tankı", "short": "Gaz t.", "w": 2, "h": 2,
       "description": "Yalnız H₂ ve O₂: 4000 birim.",

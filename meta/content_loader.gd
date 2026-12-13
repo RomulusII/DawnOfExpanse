@@ -301,16 +301,33 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 			var sv := ContentDb.ShipVariant.new()
 			sv.id = String(ve.get("id", ""))
 			sv.name = String(ve.get("name", sv.id))
+			sv.title = String(ve.get("title", ""))
 			sv.description = String(ve.get("description", ""))
 			sv.requires_research = String(ve.get("requires_research", ""))
 			sv.requires_anywhere = String(ve.get("requires_anywhere", ""))
 			sv.design = ContentDb.canon_design(ve.get("design", []))
 			sh.variants.append(sv)
-			var vkey := ContentDb.design_key(sv.design)
-			if not db._variant_keys.has(vkey):
-				db._variant_keys[vkey] = [sh.id, sv.id]
+		for oe in entry.get("options", []):
+			if not oe is Dictionary:
+				continue
+			var so := ContentDb.ShipOption.new()
+			so.id = String(oe.get("id", ""))
+			so.name = String(oe.get("name", so.id))
+			so.short = String(oe.get("short", ""))
+			so.description = String(oe.get("description", ""))
+			so.requires_research = String(oe.get("requires_research", ""))
+			so.requires_anywhere = String(oe.get("requires_anywhere", ""))
+			var sw: Variant = oe.get("swap", {})
+			if sw is Dictionary:
+				for k in (sw as Dictionary).keys():
+					so.swap[String(k)] = String(sw[k])
+			sh.options.append(so)
 		db.ships[sh.id] = sh
 		db.ship_order.append(sh.id)
+		for c in db.variant_combos(sh.id):
+			var vkey := ContentDb.design_key(db.option_design(sh.id, String(c[0]), c[1]))
+			if not db._variant_keys.has(vkey):
+				db._variant_keys[vkey] = [sh.id, String(c[0]), c[1]]
 	# Turun degerleri = ilk surumunun degerleri (adi ve kilidi turun kendisi).
 	for sid in db.ship_order:
 		var sh: ContentDb.ShipDef = db.ships[sid]

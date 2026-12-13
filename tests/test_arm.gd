@@ -1,8 +1,8 @@
 extends TestCase
 ## Robotik kol (docs/11 G12, G13, G14): kollu gemi adayda Capa'yi cakar ve
 ## ilk modulleri ambarindaki kitle kendisi kurar, sonra limanda kalip calisir;
-## geri cagrilip baska adaya gider; kolsuz is gemisi kizakta kollu surume
-## yukseltilir ve istasyon kurar; eski kayittaki Madencilik Cekirdegi Capa +
+## geri cagrilip baska adaya gider; tankere kizakta donanim secenegi takilir;
+## eski kayittaki Madencilik Cekirdegi Capa +
 ## Genel Ambar olur.
 
 const LIMIT := 40000
@@ -10,8 +10,7 @@ const KIT := { "struct": 30, "mech": 20, "elec": 12 }
 
 
 func expected_stages() -> Array[String]:
-	return ["kurulum", "geri_cagirma", "yeniden_kurma", "yukseltme_kurallari", "kollu_yukseltme",
-		"is_gemisi_kolu", "eski_kayit"]
+	return ["kurulum", "geri_cagirma", "yeniden_kurma", "yukseltme_kurallari", "secenek_yukseltme", "eski_kayit"]
 
 
 func run() -> void:
@@ -24,7 +23,7 @@ func run() -> void:
 		return
 	_test_recall(db, sim, sh, o)
 	_test_refit_rules(db, sim, sh)
-	_test_work_ship(db)
+	_test_option_refit(db)
 	_test_old_save(db)
 
 
@@ -123,8 +122,9 @@ func _test_recall(db: ContentDb, sim: Sim, sh: Sim.Ship, o: Sim) -> void:
 ## gemi yukseltilmez, tek surumlu cekirdek gemisinin gidecegi surum yok.
 func _test_refit_rules(db: ContentDb, sim: Sim, sh: Sim.Ship) -> void:
 	check(sim.refit_blocker(sh, "mk1").contains("zaten"), "ayni surume yukseltme serbest")
-	var ws := _ship(sim, "work_ship")
+	var ws := _ship(sim, "tanker")
 	ws.at = sh.at
+	sim.research["mal_composite"] = 1
 	check(sim.refit_blocker(ws, "mk2").contains("kızak"), "kizaksiz asteroitte yukseltildi: " + sim.refit_blocker(ws, "mk2"))
 	ws.state = Sim.ShipState.TRANSIT
 	check(sim.refit_blocker(ws, "mk2").contains("yolda"), "yoldaki gemi yukseltildi")
@@ -135,10 +135,9 @@ func _test_refit_rules(db: ContentDb, sim: Sim, sh: Sim.Ship) -> void:
 	stage_done("yukseltme_kurallari")
 
 
-## Kollu is gemisi (G13): kabin once gelir, kol istasyon kurmayi ekler. Mk1
-## kolsuzdur; kizakta Mk2'ye yukseltilince kol gelir (G14). Kurdugu istasyon
-## rotasi olur; murettebati ve kolu orada calisir.
-func _test_work_ship(db: ContentDb) -> void:
+## Donanim secenegi (G15): limandaki tankere kizakta metan motorlari takilir.
+## Fatura parca farki; yakit cinsi degisince tanktaki yakit depoya iner.
+func _test_option_refit(db: ContentDb) -> void:
 	var sim := _world(db)
 	sim.apply_action({ "type": "buy_license", "license": "shipbuilding" })
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
@@ -147,34 +146,29 @@ func _test_work_ship(db: ContentDb) -> void:
 	sim.module_at(1, 0).state = Sim.ModuleState.IDLE
 	var slip := sim.module_at(2, 0)
 	slip.state = Sim.ModuleState.IDLE
-	var sh := _ship(sim, "work_ship")
-	eq(sim.ship_def(sh).founds, "", "Mk1 is gemisi kollu")
-	check(sim.apply_action({ "type": "refit_ship", "ship": sh.id, "slipway": slip.id, "variant": "mk2" }),
-		"is gemisi kollu surume yukseltilemedi: " + sim.refit_blocker(sh, "mk2"))
-	for rid in ["struct", "mech", "elec"]:
-		sim.store[rid] = sim.capacity_of(rid)
-	var arm := db.get_ship_part("robotic_arm")
-	var struct_before := sim.amount_of("struct")
-	sim.step()
-	eq(struct_before - sim.amount_of("struct"), int(arm.cost["struct"]) - int(db.get_ship_part("spine").cost["struct"]),
-		"yukseltme faturasi kol ile omurganin farki degil")
+	sim.ever_built["anchor"] = true
+	var sh := _ship(sim, "tanker")
+	check(sim.refit_blocker(sh, "mk1", ["metan"]).contains("araştırması"), "arastirmasiz metan takildi")
+	sim.research["mal_simulant"] = 1
+	sim.research["itk_methane"] = 1
+	check(sim.refit_blocker(sh, "mk1", ["metan"]) != "", "metan unitesi olmadan metan takildi")
+	sim.ever_built["methane_plant"] = true
+	eq(sim.refit_blocker(sh, "mk1", ["metan"]), "", "metan takilamiyor")
+	check(not sim.apply_action({ "type": "refit_ship", "ship": sh.id, "slipway": slip.id, "variant": "mk1",
+		"options": ["yok"] }), "tanimsiz secenek kabul edildi")
+	var fuel := sh.fuel
+	var before := sim.amount_of("propellant")
+	check(sim.apply_action({ "type": "refit_ship", "ship": sh.id, "slipway": slip.id, "variant": "mk1",
+		"options": ["metan"] }), "metan yukseltmesi baslamadi")
+	eq(sh.fuel, 0, "eski yakit tankta kaldi")
+	gte(sim.amount_of("propellant"), mini(before + fuel, sim.capacity_of("propellant")), "eski yakit depoya inmedi")
 	_run_until(sim, func() -> bool: return sh.slipway == 0)
-	eq(sim.ship_variant(sh), "mk2", "yukseltme bitmedi")
-	eq(sim.ship_def(sh).founds, "anchor", "yukseltilen gemi kol almadi")
-	stage_done("kollu_yukseltme")
-	sh.fuel = sim.ship_def(sh).fuel_capacity
-	eq(sh.def_id, "work_ship", "kollu is gemisi baska tur")
-	var o := _found(sim, sh, db.nea_targets()[0])
-	if o == null:
-		return
-	eq(sh.route, o.station_id, "kollu is gemisinin rotasi kurdugu istasyon degil")
-	eq(o.crew_working(), sim.ship_def(sh).crew, "murettebat kurdugu istasyonda calismiyor")
-	gte(o.robot_count(), sim.ship_def(sh).robots, "is gemisinin kolu calismiyor")
-	# Rota verilince Safak'a doner (geri cagirma degil).
-	check(not sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "murettebatli gemi geri cagrildi")
-	check(sim.apply_action({ "type": "set_route", "ship": sh.id, "route": 0 }), "is gemisine rota verilemedi")
-	eq(sim.ship_dest(sh), 0, "rotasi kaldirilan is gemisi Safak'a yonelmedi")
-	stage_done("is_gemisi_kolu")
+	eq([sim.ship_variant(sh), sim.ship_options(sh)], ["mk1", ["metan"]], "secenek takilmadi")
+	eq(sim.ship_def(sh).fuel, "methalox", "metan motoru metan yakmiyor")
+	eq(sim.ship_def(sh).short_name, "Küçük Tanker · metan", "secenekli gemi adi")
+	# Sokme de bir yukseltme: ayni govde, seceneksiz.
+	eq(sim.refit_blocker(sh, "mk1", []), "", "metan sokulemiyor")
+	stage_done("secenek_yukseltme")
 
 
 ## Eski kayit: Madencilik Cekirdegi Capa olur, yanina kurulu Genel Ambar gelir.
