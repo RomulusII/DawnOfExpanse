@@ -175,7 +175,7 @@ var _selected_module := 0            ## izleme modunda incelenen modul
 
 # --- arayuz dugumleri
 var _ui: Control
-var _title: Label
+var _title: Button                   ## istasyon / gemi adi; dokununca liste acilir
 var _mode_tag: Label
 var _clock: Label
 var _pause_button: Button               ## duraklat / surdur (ayri dugme)
@@ -376,6 +376,31 @@ var _port_watch: Dictionary = {}
 var _port_leaving: Dictionary = {}
 var _port_watch_ready := false
 
+## Kaydirmali pencerelerin surukleyerek kaydirilmasi (game/drag_scroll.gd).
+const DragScrollScript := preload("res://game/drag_scroll.gd")
+var _drag_scroll: Node
+
+# Baslik listesi: istasyonlar ve gemiler (dokununca oraya gecilir).
+var _pick_menu: PanelContainer
+var _pick_scroll: ScrollContainer
+var _pick_box: VBoxContainer
+var _station_body: VBoxContainer      ## ust kutunun istasyona ait kismi (gemi ekraninda gizli)
+var _ship_line: Label                 ## gemi ekraninda ust kutudaki durum
+
+# Gemi ekrani: kamera gemiye kilitli, parcalara dokunulur (docs/11 §2.7).
+var _ship_open := 0                   ## ekrandaki gemi (0 = kapali)
+var _ship_part := -1                  ## secili parca (tasarim sirasi), -1 = genel bakis
+var _ship_fit := 0                    ## >0: bu kadar esitleme sonra kamera gemiye sigdirilir (panel yerlessin)
+var _ship_was_space := false          ## onceki karede gemi bos uzaydaydi (yoldaydi)
+var _ship_syncing := false
+var _ship_panel: PanelContainer
+var _ship_panel_title: Label
+var _ship_panel_text: Label
+var _ship_panel_acts: HFlowContainer
+var _ship_panel_sig := ""
+var _ship_back: Button
+var _ship_whole: Button               ## parca seciliyken genel bakisa doner
+
 
 func _ready() -> void:
 	var loader := ContentLoader.new()
@@ -394,6 +419,7 @@ func _ready() -> void:
 	view.cell_tapped.connect(_on_cell_tapped)
 	view.ground_tapped.connect(_on_ground_tapped)
 	view.camera_turned.connect(_on_camera_turned)
+	view.ship_part_tapped.connect(_on_ship_part_tapped)
 
 	_new_run()
 	if persist:
@@ -441,8 +467,11 @@ func _new_run(start_id := "") -> void:
 	_sci_selected = ""
 	_focus = 0
 	view.set_site("leo")
-	if _title != null:
-		_title.text = content.scenario.station_name
+	if _ship_panel != null:
+		_close_ship()
+	_ship_open = 0
+	_ship_part = -1
+	_refresh_title()
 
 
 # --------------------------------------------------------------------- UI ---
@@ -522,6 +551,7 @@ func _build_ui() -> void:
 	_inspect_actions = _flow()
 	ib.add_child(_inspect_actions)
 
+	bottom.add_child(_build_ship_screen_bar())
 	bottom.add_child(_build_view_bar())
 	bottom.add_child(_build_design_bar())
 	bottom.add_child(_build_ship_bar())
@@ -535,6 +565,9 @@ func _build_ui() -> void:
 	_build_stalled()
 	_build_ship_info()
 	_build_confirm()    # en ustte: ana menudeki "Yeni oyun" onayi da bunu kullanir
+	_drag_scroll = DragScrollScript.new()
+	_drag_scroll.root = _ui
+	add_child(_drag_scroll)
 
 
 ## Arayuz olcegini uygular: kok pencerenin icerik olcegi (yalnizca 2B).
@@ -627,11 +660,27 @@ func _build_stats() -> Control:
 
 	var head := _hbox(12)
 	box.add_child(head)
-	_title = Label.new()
-	_title.text = content.scenario.station_name
+	_ship_line = _label(FONT_SMALL, C_DIM)
+	_ship_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ship_line.visible = false
+	box.add_child(_ship_line)
+	_station_body = _vbox(4)
+	box.add_child(_station_body)
+	_title = Button.new()
+	_title.text = content.scenario.station_name + " ▾"
 	_title.add_theme_font_size_override("font_size", FONT_TITLE)
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_title.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title.focus_mode = Control.FOCUS_NONE
+	for s in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		_title.add_theme_stylebox_override(s, StyleBoxEmpty.new())
+	_title.add_theme_color_override("font_color", Color(0.91, 0.93, 0.96))
+	_title.add_theme_color_override("font_hover_color", Color(1.0, 0.72, 0.45))
+	_title.add_theme_color_override("font_pressed_color", C_ACCENT)
+	_title.add_theme_color_override("font_disabled_color", Color(0.91, 0.93, 0.96))
+	_title.tooltip_text = "İstasyonlar ve gemiler: dokun, birine geç"
+	_title.pressed.connect(_toggle_pick_menu)
 	head.add_child(_title)
 	_mode_tag = Label.new()
 	_mode_tag.text = "TASARIM"
@@ -646,20 +695,20 @@ func _build_stats() -> Control:
 	_mode_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_mode_tag.visible = false
 	head.add_child(_mode_tag)
-	_details_button = _button("▾", _toggle_details, Vector2(TOUCH_HEIGHT - 12, TOUCH_HEIGHT - 12))
+	_details_button = _button("⋯", _toggle_details, Vector2(TOUCH_HEIGHT - 12, TOUCH_HEIGHT - 12))
 	_details_button.tooltip_text = "Depolar ve ayrıntılar"
 	head.add_child(_details_button)
 
 	_clock = _label(FONT_SMALL, C_DIM)
 	_clock.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tap_info(_clock, "yorunge")
-	box.add_child(_clock)
+	_station_body.add_child(_clock)
 
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 20)
 	grid.add_theme_constant_override("v_separation", 2)
-	box.add_child(grid)
+	_station_body.add_child(grid)
 	_credits = _stat_row(grid, "Kredi")
 	# Kredi satiri dokunulur: kasa penceresi.
 	for c in [grid.get_child(grid.get_child_count() - 2), _credits]:
@@ -681,7 +730,7 @@ func _build_stats() -> Control:
 	_build_box.add_theme_font_size_override("font_size", FONT_SMALL)
 	_build_box.tooltip_text = "İnşaat sırası: dokun, sırayı ve eksik yapı taşlarını gör."
 	_build_box.visible = false
-	box.add_child(_build_box)
+	_station_body.add_child(_build_box)
 
 	_status = _label(FONT_SMALL, C_WARN)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -691,11 +740,11 @@ func _build_stats() -> Control:
 	warn_box.set_content_margin_all(8)
 	warn_box.content_margin_left = 12
 	_status.add_theme_stylebox_override("normal", warn_box)
-	box.add_child(_status)
+	_station_body.add_child(_status)
 
 	_details = _vbox(6)
 	_details.visible = false
-	box.add_child(_details)
+	_station_body.add_child(_details)
 	# Depolama: iki sutunlu kucuk kartlar — ad + stok/kapasite, altinda ince cubuk.
 	_bars = GridContainer.new()
 	_bars.columns = 2
@@ -721,7 +770,7 @@ func _build_stats() -> Control:
 	# Siparis: ayrintilar kapaliyken de gorunur. Dugmeler, altinda ne
 	# ismarlanacagi (yapi taslari), onun altinda yoldaki/dokdaki siparisler.
 	var r1 := _grid_row(2, 2)
-	box.add_child(r1)
+	_station_body.add_child(r1)
 	_order_row = r1
 	_order_button = _button("Sipariş Ver", _on_order_pressed)
 	r1.add_child(_order_button)
@@ -729,13 +778,13 @@ func _build_stats() -> Control:
 	r1.add_child(_water_button)
 	_bill = _label(FONT_SMALL, C_DIM)
 	_bill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_bill)
+	_station_body.add_child(_bill)
 	_orders_label = _label(FONT_SMALL, C_DIM)
 	_orders_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_orders_label)
+	_station_body.add_child(_orders_label)
 	_return_button = _button("Kargoyu iade et", _on_return_pressed)
 	_return_button.visible = false
-	box.add_child(_return_button)
+	_station_body.add_child(_return_button)
 	# Buyuk yazida bedel kirpilmasin: metin dugme icinde iki satira iner.
 	for b in [_order_button, _water_button, _return_button]:
 		(b as Button).clip_text = false
@@ -750,7 +799,7 @@ func _build_stats() -> Control:
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT \
 				and _stalled_line.text.strip_edges() != "":
 			_open_stalled())
-	box.add_child(_stalled_line)
+	_station_body.add_child(_stalled_line)
 	return panel
 
 
@@ -778,7 +827,7 @@ func _stat_row(grid: GridContainer, name: String) -> Label:
 
 func _toggle_details() -> void:
 	_details.visible = not _details.visible
-	_details_button.text = "▴" if _details.visible else "▾"
+	_details_button.text = "▴" if _details.visible else "⋯"
 
 
 ## Izleme modu cubugu: tedarik ve tasarima gecis.
@@ -956,6 +1005,7 @@ func _build_design_bar() -> Control:
 	_palette_buttons["remove"] = remove
 	_build_group_menus()
 	_build_speed_menu()
+	_build_pick_menu()
 	for g in PALETTE_GROUPS:
 		var gid: String = g["id"]
 		if (_group_members[gid] as Array).is_empty():
@@ -1268,6 +1318,7 @@ func _on_shade_input(event: InputEvent) -> void:
 	if press:
 		_close_group_menu()
 		_close_speed_menu()
+		_close_pick_menu()
 		_menu_shade.accept_event()
 
 
@@ -1576,6 +1627,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_design_redo()
 	elif map_open and k.keycode == KEY_ESCAPE:
 		_close_map()
+	elif _ship_open != 0 and k.keycode == KEY_ESCAPE:
+		if _ship_part >= 0:
+			_ship_select_part(-1)
+		else:
+			_close_ship()
 	elif _builds.visible and k.keycode == KEY_ESCAPE:
 		_close_builds()
 	elif _sci_open and k.keycode == KEY_ESCAPE:
@@ -1626,7 +1682,7 @@ func _set_focus(id: int) -> void:
 	_reset_ship_watch()
 	view.set_site(st().site_kind())
 	view.focus_on(Vector2i.ZERO)
-	_title.text = _station_name(id)
+	_refresh_title()
 	_layout_key = ""
 	_sync_view(true)
 
@@ -1667,6 +1723,7 @@ func _sync_view(force := false) -> void:
 	view.set_shake(_shake_strength())
 	_sync_ships()
 	_sync_slip_ships()
+	_ship_sync()
 
 
 ## Siparis gemileri (yalnizca gorsel). Sim kargoyu cogu zaman ayni tick'te
@@ -1939,6 +1996,7 @@ func _toast_msg(text: String) -> void:
 ## Tasarim modunda oyun durur: taslak kurarken us degismesin, kaynaklar
 ## erimesin. Cikista onceki hiz geri gelir.
 func _enter_design() -> void:
+	_close_ship()
 	_close_science()
 	_close_builds()
 	_speed_before_design = _speed
@@ -2248,6 +2306,8 @@ func _refresh() -> void:
 		_refresh_map()
 	if _sci_open:
 		_refresh_science()
+	if _ship_open != 0:
+		_refresh_ship_panel()
 	_refresh_speed_buttons()
 	# Kredi hatti: eksi bakiye borctur; faizi gunluk odenir.
 	if sim.credits < 0:
@@ -2562,6 +2622,7 @@ func _build_map_bar() -> Control:
 func _open_map() -> void:
 	if design or map_open:
 		return
+	_close_ship()
 	_close_science()
 	_close_inspector()
 	map_open = true
@@ -2980,26 +3041,47 @@ func _map_ship(ship_id: int, acts: Array) -> void:
 		return
 	var sd := sim.ship_def(sh)
 	_map_title.text = "%s #%d" % [sd.display_name, sh.id]
-	var lines: Array[String] = [_ship_status(sh)]
+	var lines: Array[String] = []
+	_ship_lines(sh, lines, acts)
+	acts.append({ "text": "Gemiye git ▸", "call": _map_open_ship.bind(sh.id) })
+	_map_text.text = "\n".join(lines)
+
+
+## Haritadan gemi ekranina.
+func _map_open_ship(ship_id: int) -> void:
+	_close_map()
+	_open_ship(ship_id)
+
+
+## Geminin durumu ve dugmeleri (harita paneli ve gemi ekrani ortak). Her
+## dugmenin "tag"i gemi ekraninda hangi parcada gorunecegini soyler
+## (SHIP_PART_TAGS).
+func _ship_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> void:
+	var sd := sim.ship_def(sh)
+	lines.append(_ship_status(sh))
 	lines.append("yakıt %s / %s (%s) · kargo %s" % [_fmt(sh.fuel, sd.fuel), _fmt(sd.fuel_capacity, sd.fuel),
 		_res_name(sd.fuel), _cargo_text(sh)])
 	if sd.founds != "":
+		var n := acts.size()
 		_founder_lines(sh, lines, acts)
+		_tag_acts(acts, n, "arm")
+	var n_refit := acts.size()
 	_refit_lines(sh, lines, acts)
+	_tag_acts(acts, n_refit, "refit")
 	if not sd.instruments.is_empty() and sd.crew == 0 and sd.founds == "":
 		lines.append("Aletler: %s" % _instrument_names(sd.instruments))
 		if sh.at > 0 and sh.target == "" and not sh.recall and sh.state != Sim.ShipState.TRANSIT:
-			acts.append({ "text": "Şafak'a geri çağır", "call": _recall_ship.bind(sh.id) })
+			acts.append({ "text": "Şafak'a geri çağır", "call": _recall_ship.bind(sh.id), "tag": "science" })
 		if sh.target != "":
 			lines.append("Hedef: %s%s" % [content.get_target(sh.target).name,
 				" · geri çağrıldı" if sh.recall else " · geri çağrılana kadar orada kalır"])
 			if sh.at < 0 and sh.state != Sim.ShipState.TRANSIT:
 				lines.append(_ship_anomaly_text(sh))
 			if not sh.recall:
-				acts.append({ "text": "Geri çağır", "call": _recall_ship.bind(sh.id) })
+				acts.append({ "text": "Geri çağır", "call": _recall_ship.bind(sh.id), "tag": "science" })
 		elif sh.at == 0 and sh.state >= Sim.ShipState.READY and sh.state != Sim.ShipState.TRANSIT:
 			lines.append("Haritada bir adaya dokun ve gemiyi oraya gönder.")
-		acts.append({ "text": "Bilim ▸", "call": _open_science_tab.bind("G") })
+		acts.append({ "text": "Bilim ▸", "call": _open_science_tab.bind("G"), "tag": "science" })
 	elif sd.crew > 0:
 		var here := sim.get_station(sh.at)
 		if here != null and here.ship_works_at(sh, sh.at):
@@ -3009,29 +3091,35 @@ func _map_ship(ship_id: int, acts: Array) -> void:
 		lines.append("Görev yeri: %s (asteroitler arasında Şafak üzerinden gider)." % _station_name(sh.route))
 		if sh.state >= Sim.ShipState.READY:
 			acts.append({ "text": "Görev: %s" % _station_name(0), "call": _send_worker.bind(sh.id, 0),
-				"toggled": sh.route == 0 })
+				"toggled": sh.route == 0, "tag": "crew" })
 			for o in sim.outposts:
 				acts.append({ "text": "Görev: %s" % _station_name(o.station_id),
-					"call": _send_worker.bind(sh.id, o.station_id), "toggled": sh.route == o.station_id })
+					"call": _send_worker.bind(sh.id, o.station_id), "toggled": sh.route == o.station_id,
+					"tag": "crew" })
 			acts.append({ "text": "Götür: yapı taşı", "call": _toggle_deliver.bind(sh.id),
-				"toggled": not sh.deliver.is_empty() })
+				"toggled": not sh.deliver.is_empty(), "tag": "cargo" })
 			if sh.at == 0 and sh.slipway == 0 and sh.state != Sim.ShipState.TRANSIT:
-				acts.append({ "text": "Görevden al", "call": _dismiss_ship.bind(sh.id) })
+				acts.append({ "text": "Görevden al", "call": _dismiss_ship.bind(sh.id), "tag": "crew" })
 	elif sh.state >= Sim.ShipState.READY:
 		lines.append(_route_text(sh))
 		if sim.outposts.is_empty():
 			lines.append("Tahsis için önce bir asteroit istasyonu kur (kollu gemi).")
 		_hauler_acts(sh, acts)
-		acts.append({ "text": "Lojistik ▸", "call": _open_logistics_from_map })
+		acts.append({ "text": "Lojistik ▸", "call": _open_logistics_from_map, "tag": "route" })
 	var dest := sim.ship_dest(sh)
 	if sh.state >= Sim.ShipState.DOCKING and sh.state != Sim.ShipState.TRANSIT and dest != -2:
 		lines.append("Hemen kalkış: %s yakıt, yol %s" % [_fmt(sim.ship_leg_fuel(sh, true), sd.fuel),
 			_span_text(sim.ship_leg_target(sh).transit_fast())])
 		if not sh.hurry:
-			acts.append({ "text": "Hemen kalk", "call": _hurry.bind(sh.id) })
+			acts.append({ "text": "Hemen kalk", "call": _hurry.bind(sh.id), "tag": "fuel" })
 	if sh.slipway != 0:
-		acts.append({ "text": "Sök", "call": _cancel_ship.bind(sh.id) })
-	_map_text.text = "\n".join(lines)
+		acts.append({ "text": "Sök", "call": _cancel_ship.bind(sh.id), "tag": "ship" })
+
+
+func _tag_acts(acts: Array, from: int, tag: String) -> void:
+	for i in range(from, acts.size()):
+		if not (acts[i] as Dictionary).has("tag"):
+			acts[i]["tag"] = tag
 
 func _on_map_action() -> void:
 	var sid := _map_selected
@@ -3382,10 +3470,10 @@ func _logi_dirty() -> void:
 func _hauler_acts(sh: Sim.Ship, acts: Array) -> void:
 	for o in sim.outposts:
 		acts.append({ "text": "↔ %s" % _station_name(o.station_id),
-			"call": _toggle_alloc.bind(sh.id, o.station_id), "toggled": sh.routes.has(o.station_id) })
+			"call": _toggle_alloc.bind(sh.id, o.station_id), "toggled": sh.routes.has(o.station_id), "tag": "route" })
 	if sh.routes.is_empty():
 		return
-	acts.append({ "text": "Sabit manifesto", "call": _toggle_manifest.bind(sh.id), "toggled": sh.manifest })
+	acts.append({ "text": "Sabit manifesto", "call": _toggle_manifest.bind(sh.id), "toggled": sh.manifest, "tag": "cargo" })
 	if sh.manifest:
 		for rid in BRING_CHOICES:
 			if (rid == "feni" or rid == "metal") and sim.research_level("mad_magsep") < 1:
@@ -3393,10 +3481,10 @@ func _hauler_acts(sh: Sim.Ship, acts: Array) -> void:
 			if (rid == "pgm" or rid == "ree") and sim.research_level("kes_spec_pgm") < 1:
 				continue
 			acts.append({ "text": "Getir: %s" % _res_name(rid), "call": _toggle_bring.bind(sh.id, rid),
-				"toggled": sh.bring.has(rid) })
+				"toggled": sh.bring.has(rid), "tag": "cargo" })
 		acts.append({ "text": "Götür: yapı taşı", "call": _toggle_deliver.bind(sh.id),
-			"toggled": not sh.deliver.is_empty() })
-	acts.append({ "text": "Hep hızlı", "call": _toggle_fast.bind(sh.id), "toggled": sh.fast })
+			"toggled": not sh.deliver.is_empty(), "tag": "cargo" })
+	acts.append({ "text": "Hep hızlı", "call": _toggle_fast.bind(sh.id), "toggled": sh.fast, "tag": "fuel" })
 
 
 func _set_route(sh: Sim.Ship, route: int, deliver: Dictionary, bring: Array, fast: bool) -> void:
@@ -3680,6 +3768,7 @@ func _open_main_menu() -> void:
 	if design:
 		return
 	_close_map()
+	_close_ship()
 	_on_speed_selected(0)
 	_close_inspector()
 	_show_start_choice(false)
@@ -4251,6 +4340,7 @@ func _open_science() -> void:
 	if design or _sci_open:
 		return
 	_close_map()
+	_close_ship()
 	_close_inspector()
 	_sci_open = true
 	_sci.visible = true
@@ -5200,6 +5290,7 @@ func _ship_summary(v: ContentDb.ShipDef) -> String:
 func _open_ship_designer(slipway_id: int, def_id := "") -> void:
 	if design or _sd_slip != 0:
 		return
+	_close_ship()
 	_close_inspector()
 	_close_science()
 	_close_builds()
@@ -5590,6 +5681,7 @@ func _open_logistics() -> void:
 	if design:
 		return
 	_close_map()
+	_close_ship()
 	_close_inspector()
 	_logi_add = -1
 	_logi_key = ""
@@ -6703,3 +6795,409 @@ func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> 
 			"\nYolda: %s" % _items_text(coming) if not coming.is_empty() else "")
 		row.add_child(detail)
 	return row
+
+
+# ------------------------------------------------------------ baslik listesi ---
+# Ust kutunun basligi (istasyon ya da gemi adi) dokununca acilir: butun
+# istasyonlar ve gemiler. Birine dokunmak onun ekranina gecer.
+
+func _refresh_title() -> void:
+	if _title == null:
+		return
+	var name := _station_name(_focus)
+	if _ship_open != 0:
+		var sh := sim.get_ship(_ship_open)
+		if sh != null:
+			name = "%s #%d" % [sim.ship_def(sh).display_name, sh.id]
+	_title.text = name + " ▾"
+
+
+func _build_pick_menu() -> void:
+	_pick_menu = _menu_panel()
+	_menu_shade.add_child(_pick_menu)
+	_pick_scroll = ScrollContainer.new()
+	_pick_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_pick_menu.add_child(_pick_scroll)
+	_pick_box = _vbox(6)
+	_pick_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var m := _margin(_pick_box, 12, 12)
+	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pick_scroll.add_child(m)
+
+
+func _toggle_pick_menu() -> void:
+	if _pick_menu.visible:
+		_close_pick_menu()
+		return
+	if design or _sd_slip != 0:
+		return
+	_close_group_menu()
+	_close_speed_menu()
+	_clear(_pick_box)
+	var head := _label(FONT_SMALL, C_DIM)
+	head.text = "İstasyonlar"
+	_pick_box.add_child(head)
+	var ids: Array[int] = [0]
+	for o in sim.outposts:
+		ids.append(o.station_id)
+	for id in ids:
+		var b := _pick_item("%s  %s" % ["⌂" if id == 0 else "☄", _station_name(id)], _pick_station.bind(id))
+		b.set_pressed_no_signal(_ship_open == 0 and _focus == id)
+		_pick_box.add_child(b)
+	var head2 := _label(FONT_SMALL, C_DIM)
+	head2.text = "Gemiler"
+	_pick_box.add_child(head2)
+	for sh in sim.ships:
+		var sd := sim.ship_def(sh)
+		var b := _pick_item("%s  %s #%d · %s" % [SHIP_TYPE_SYMBOLS.get(sh.def_id, "◆"), sd.short_name, sh.id,
+			_ship_where(sh)], _pick_ship.bind(sh.id))
+		b.set_pressed_no_signal(_ship_open == sh.id)
+		_pick_box.add_child(b)
+	if sim.ships.is_empty():
+		var none := _label(FONT_SMALL, C_DIM)
+		none.text = "Henüz gemi yok — gemi kızakta inşa edilir."
+		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_pick_box.add_child(none)
+	_pick_menu.visible = true
+	_menu_shade.visible = true
+	_ui.move_child(_menu_shade, -1)
+	_place_pick_menu()
+
+
+## Listeyi basligin altina koyar; ekrana sigmazsa icinde kaydirilir.
+func _place_pick_menu() -> void:
+	var screen := _ui.get_rect().size
+	var tr := _title.get_global_rect()
+	var y := tr.end.y + 8.0
+	var need := (_pick_box.get_parent() as Control).get_combined_minimum_size().y
+	_pick_scroll.custom_minimum_size = Vector2(0, minf(need, maxf(160.0, screen.y - y - 24.0)))
+	_pick_menu.reset_size()
+	var w := _pick_menu.get_combined_minimum_size().x
+	_pick_menu.position = Vector2(clampf(tr.position.x - 12.0, 16.0, maxf(16.0, screen.x - w - 16.0)), y)
+
+
+func _pick_item(text: String, cb: Callable) -> Button:
+	var b := _button(text, cb)
+	b.toggle_mode = true
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_font_size_override("font_size", FONT_SMALL)
+	return b
+
+
+func _close_pick_menu() -> void:
+	if _pick_menu == null or not _pick_menu.visible:
+		return
+	_pick_menu.visible = false
+	_menu_shade.visible = false
+
+
+func _pick_station(id: int) -> void:
+	_close_pick_menu()
+	if _ship_open != 0:
+		_close_ship()
+	_set_focus(id)
+
+
+func _pick_ship(ship_id: int) -> void:
+	_close_pick_menu()
+	_open_ship(ship_id)
+
+
+## Listede geminin kisa yeri: "→ Çapa-1", "kızakta", "Şafak limanında".
+func _ship_where(sh: Sim.Ship) -> String:
+	if sh.slipway != 0:
+		match sh.state:
+			Sim.ShipState.AWAITING:
+				return "kızakta, malzeme bekliyor"
+			Sim.ShipState.BUILDING:
+				return "kızakta, %%%d" % _pct(sh.progress, sim.ship_work(sh))
+		return "kızakta, hazır"
+	if sh.state == Sim.ShipState.TRANSIT:
+		return "yolda → " + _dest_name(sh)
+	if sh.at < 0:
+		return _dest_name(sh)
+	if sh.state == Sim.ShipState.BERTHED:
+		return "%s limanında" % _station_name(sh.at)
+	return "%s yörüngesinde" % _station_name(sh.at)
+
+
+# ------------------------------------------------------------- gemi ekrani ---
+# Kamera gemiye kilitli: gemi hareket ettikce kamera onunla gider, oyuncu
+# surukleyerek gemiye bakis acisini degistirir. Limanda ya da kizaktaysa
+# istasyon da gorunur (yanasma ve ayrilma manevrasi dahil); yoldaysa gemi bos
+# uzayda, yaninda kayan tozla. Parcaya dokununca bilgisi ve o parcaya ait
+# secenekler (istasyondaki modul denetcisi gibi) alttaki panelde.
+
+## Parca grubu -> gemi ekraninda o parcada gorunen dugmeler (_ship_lines "tag").
+const SHIP_PART_TAGS := {
+	"structure": [], "propulsion": ["fuel"], "storage": ["cargo", "route"],
+	"crew": ["crew"], "tool": ["science", "arm"], "power": [],
+}
+## Genel bakista gosterilmeyen (kalabalik) dugmeler: parcasina dokununca gorunur.
+const SHIP_DETAIL_TAGS := ["cargo"]
+
+
+func _build_ship_screen_bar() -> Control:
+	_ship_panel = _panel()
+	_ship_panel.visible = false
+	var vb := _vbox(8)
+	_ship_panel.add_child(_margin(vb, 20, 14))
+	_ship_panel_title = _label(FONT_BASE)
+	_ship_panel_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(_ship_panel_title)
+	_ship_panel_text = _label(FONT_SMALL, C_DIM)
+	_ship_panel_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(_ship_panel_text)
+	_ship_panel_acts = _flow()
+	vb.add_child(_ship_panel_acts)
+	var row := _hbox(10)
+	vb.add_child(row)
+	_ship_back = _button("◂ İstasyon", _close_ship)
+	row.add_child(_ship_back)
+	_ship_whole = _button("◂ Gemi", _ship_select_part.bind(-1))
+	_ship_whole.tooltip_text = "Parça seçimini kaldır: geminin genel durumu"
+	row.add_child(_ship_whole)
+	var map_b := _button("Harita ▸", _ship_to_map)
+	map_b.tooltip_text = "Gemiyi delta-v haritasında göster"
+	row.add_child(map_b)
+	return _ship_panel
+
+
+func _open_ship(ship_id: int) -> void:
+	var sh := sim.get_ship(ship_id)
+	if sh == null or design:
+		return
+	if _sd_slip != 0:
+		_close_ship_designer()
+	_close_map()
+	_close_science()
+	_close_logistics()
+	_close_builds()
+	_close_info()
+	_close_stalled()
+	_close_inspector()
+	_close_pick_menu()
+	var same := _ship_open == ship_id
+	_ship_open = ship_id
+	if not same:
+		_ship_part = -1
+		_ship_fit = 3
+		_ship_was_space = false
+	_ship_panel_sig = ""
+	_view_bar.visible = false
+	_ship_panel.visible = true
+	_station_body.visible = false
+	_details_button.visible = false
+	_ship_line.visible = true
+	view.enter_ship_mode()
+	_refresh_title()
+	_ship_sync()
+	_refresh_ship_panel()
+
+
+func _close_ship() -> void:
+	if _ship_open == 0:
+		return
+	_ship_open = 0
+	_ship_part = -1
+	_ship_panel.visible = false
+	_view_bar.visible = true
+	_station_body.visible = true
+	_details_button.visible = true
+	_ship_line.visible = false
+	view.exit_ship_mode()
+	_refresh_title()
+	_ship_back.text = "◂ İstasyon"
+
+
+func _ship_to_map() -> void:
+	var id := _ship_open
+	_close_ship()
+	_show_ship(id)
+
+
+func _on_ship_part_tapped(index: int) -> void:
+	if _ship_open == 0:
+		return
+	_ship_select_part(-1 if index == _ship_part else index)
+
+
+func _ship_select_part(index: int) -> void:
+	_ship_part = index
+	_ship_panel_sig = ""
+	view.set_part_highlight(index)
+	_refresh_ship_panel()
+
+
+## Limanda bu gemiyi gosteren agiz (odaktaki istasyon; yanasan, kenetli ya
+## da ayrilan), yoksa 0.
+func _ship_port_here(ship_id: int) -> int:
+	for port in _port_watch.keys():
+		if int(_port_watch[port]["ship"]) == ship_id:
+			return int(port)
+	for port in _port_leaving.keys():
+		if int(_port_leaving[port]["ship"]) == ship_id:
+			return int(port)
+	return 0
+
+
+## Kameranin kilitlenecegi yeri her kare belirler. Gemi baska bir istasyona
+## yanasinca ekran o istasyona gecer; yoldan gelip yanasan gemi yanasmayi
+## bastan oynatir (istasyon gorunur).
+func _ship_sync() -> void:
+	if _ship_open == 0 or _ship_syncing:
+		return
+	var sh := sim.get_ship(_ship_open)
+	if sh == null:
+		_close_ship()
+		_toast_msg("Gemi artık yok")
+		return
+	_ship_syncing = true
+	var spec := {}
+	if sh.slipway != 0 and sim.get_station(sh.at) != null:
+		if sh.at != _focus:
+			_set_focus(sh.at)
+		spec = { "kind": "slip", "module": sh.slipway }
+	else:
+		var port := _ship_port_here(sh.id)
+		if port == 0 and sh.state == Sim.ShipState.BERTHED and sh.berth != 0 and sim.get_station(sh.at) != null:
+			if sh.at != _focus:
+				_set_focus(sh.at)
+			if _ship_was_space and _port_watch.has(sh.berth):
+				# Az once yanasti: yanasma simdi baslasin.
+				_port_watch[sh.berth]["start"] = st().tick + _tick_fraction()
+				_sync_slip_ships()
+			port = _ship_port_here(sh.id)
+		if port != 0:
+			var m := st().get_module(port)
+			if m != null:
+				spec = { "kind": "port", "cell": Vector2i(m.x, m.y) }
+	var moving := sh.state == Sim.ShipState.TRANSIT
+	if spec.is_empty() or not view.ship_focus(spec):
+		view.ship_focus({ "kind": "space", "design": _sd_view_parts(sim.ship_def(sh).design),
+			"moving": moving, "hatch": 1.0 if (sh.at < 0 and not moving) else 0.0 })
+	if view.in_space():
+		view.set_sunlit(true)
+	_ship_was_space = view.in_space()
+	if _ship_panel.is_visible_in_tree():
+		view.set_ship_frame(_stats_box.get_global_rect().end.y, _ship_panel.get_global_rect().position.y,
+			_ui.get_rect().size.y)
+	if _ship_fit > 0:
+		_ship_fit -= 1
+		if _ship_fit == 0:
+			view.fit_ship()
+	var parts := _sd_view_parts(sim.ship_def(sh).design)
+	if _ship_part >= parts.size():
+		_ship_part = -1
+	view.set_part_highlight(_ship_part)
+	_ship_syncing = false
+
+
+## Alt panel: genel bakis ya da secili parca. Dugmeler imza degisince kurulur.
+func _refresh_ship_panel() -> void:
+	var sh := sim.get_ship(_ship_open)
+	if sh == null:
+		return
+	var sd := sim.ship_def(sh)
+	_refresh_title()
+	_ship_line.text = _ship_status(sh)
+	_ship_back.text = "◂ " + _station_name(_focus)
+	var lines: Array[String] = []
+	var all_acts: Array = []
+	_ship_lines(sh, lines, all_acts)
+	var acts: Array = []
+	var parts := _sd_view_parts(sd.design)
+	var pid := String(parts[_ship_part]["p"]) if _ship_part >= 0 and _ship_part < parts.size() else ""
+	var p := content.get_ship_part(pid) if pid != "" else null
+	if p == null:
+		_ship_panel_title.text = "%s #%d · %s" % [sd.display_name, sh.id, _variant_name(sh)]
+		lines.append("Parçalara dokun: bilgisi ve seçenekleri. Sürükle: bakış açısı.")
+		for a in all_acts:
+			if not SHIP_DETAIL_TAGS.has(String(a.get("tag", ""))):
+				acts.append(a)
+		_ship_panel_text.text = "\n".join(lines)
+	else:
+		_ship_panel_title.text = p.name
+		var info: Array[String] = []
+		_ship_part_lines(sh, p, info)
+		info.append(lines[0])    # geminin durumu
+		var tags: Array = SHIP_PART_TAGS.get(p.category, [])
+		for a in all_acts:
+			if p.root or tags.has(String(a.get("tag", ""))):
+				acts.append(a)
+		_ship_panel_text.text = "\n".join(info)
+	_ship_whole.visible = p != null
+	_set_ship_actions(acts)
+
+
+func _variant_name(sh: Sim.Ship) -> String:
+	var cls := content.get_ship(sh.def_id)
+	if cls == null:
+		return ""
+	var vid := sim.ship_variant(sh)
+	for v in cls.variants:
+		if (v as ContentDb.ShipVariant).id == vid:
+			return (v as ContentDb.ShipVariant).name
+	return vid
+
+
+## Parcanin kendi degerleri ve gemideki karsiligi (yakit, yuk, murettebat...).
+func _ship_part_lines(sh: Sim.Ship, p: ContentDb.ShipPart, lines: Array[String]) -> void:
+	var sd := sim.ship_def(sh)
+	if p.description != "":
+		lines.append(p.description)
+	var spec: Array[String] = []
+	if p.mass > 0:
+		spec.append("kütle %s" % _tons(p.mass))
+	if p.power > 0:
+		spec.append("üretim %d kW" % p.power)
+	if p.power_use > 0:
+		spec.append("tüketim %d kW" % p.power_use)
+	if p.battery > 0:
+		spec.append("%d kWh" % p.battery)
+	if p.heat_reject > 0:
+		spec.append("ısı atımı %d kW" % p.heat_reject)
+	if not spec.is_empty():
+		lines.append(" · ".join(spec))
+	if p.thrust_mass > 0:
+		lines.append("İtki: %s dolu kütleyi kaldırır · %s yakar" % [_tons(p.thrust_mass), _res_name(p.fuel)])
+	if p.fuel_capacity > 0 or p.thrust_mass > 0:
+		lines.append("Gemide yakıt: %s / %s %s" % [_fmt(sh.fuel, sd.fuel), _fmt(sd.fuel_capacity, sd.fuel),
+			_res_name(sd.fuel)])
+	if not p.cargo.is_empty():
+		for cls in p.cargo.keys():
+			lines.append("Taşır: %s yük, %d birim" % [CARGO_NAMES.get(cls, cls), int(p.cargo[cls])])
+		lines.append("Gemideki yük: " + _cargo_text(sh))
+	if p.crew > 0:
+		lines.append("%d kişilik kabin · gemide toplam %d kişi" % [p.crew, sd.crew])
+	if p.dock:
+		lines.append("Kenetli: %s" % (_station_name(sh.at) + " limanı" if sh.state == Sim.ShipState.BERTHED
+			else "değil"))
+	if p.instrument and sh.at < 0 and sh.state != Sim.ShipState.TRANSIT:
+		lines.append(_ship_anomaly_text(sh))
+
+
+func _tons(grams: int) -> String:
+	var t := grams / 1000000.0
+	if t >= 10.0 or is_equal_approx(t, roundf(t)):
+		return "%d t" % roundi(t)
+	return ("%.1f t" % t).replace(".", ",")
+
+
+func _set_ship_actions(acts: Array) -> void:
+	var parts: Array[String] = []
+	for a in acts:
+		parts.append("%s/%s/%s" % [a["text"], str(a.get("toggled", "")), str(a.get("disabled", ""))])
+	var sig := "%d#%d#%s" % [_ship_open, _ship_part, "|".join(parts)]
+	if sig == _ship_panel_sig:
+		return
+	_ship_panel_sig = sig
+	_clear(_ship_panel_acts)
+	for a in acts:
+		var b := _flow_button(String(a["text"]), a["call"])
+		b.disabled = bool(a.get("disabled", false))
+		if a.has("toggled"):
+			b.toggle_mode = true
+			b.set_pressed_no_signal(bool(a["toggled"]))
+		_ship_panel_acts.add_child(b)
+	_ship_panel_acts.visible = not acts.is_empty()

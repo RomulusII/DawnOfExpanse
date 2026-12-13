@@ -17,6 +17,8 @@ signal cell_tapped(cell: Vector2i)
 ## Dokunulan zemin noktasi (gemi tasariminda yarim hucre icin).
 signal ground_tapped(point: Vector3)
 signal camera_turned(yaw: float)
+## Gemi ekraninda dokunulan parca: tasarim listesindeki sirasi (-1 = bos yer).
+signal ship_part_tapped(index: int)
 
 const CELL := ModuleArt.CELL
 ## Titreme genligi (dunya birimi; hucre 10): esikte hafif, dususte sert.
@@ -85,6 +87,39 @@ var _moved := false
 var _grab: Variant = null            ## surukleme baslangicindaki zemin noktasi
 var _rotating := false
 var _pinch: Dictionary = {}
+var _last_drag := Vector2.ZERO
+
+# Gemi ekrani: kamera bir gemiye kilitlenir (hedef her kare geminin ortasi);
+# surukleme gemiye bakis acisini degistirir, kaydirma yoktur. Gemi limanda ya
+# da kizaktaysa istasyon gorunur; yoldaysa / yorungede tek basina, bos uzayda.
+const SHIP_DIST_MIN := 7.0
+const SHIP_DIST_MAX := 240.0
+const SHIP_PITCH_MAX := 1.45
+const DUST_COUNT := 320
+const DUST_SPEED := 46.0             ## en yakin tozun kayma hizi (m/sn, oyun hizi 1x)
+const DUST_LENGTH := 140.0           ## toz bulutunun gemi ekseni boyunca yari boyu (m)
+const DUST_RADIUS := 75.0            ## toz bulutunun yaricapi (m)
+var ship_mode := false
+var _follow: Dictionary = {}         ## { root, o, design } — kamerasi kilitli gemi
+var _station_cam: Dictionary = {}    ## gemi ekranina girmeden onceki kamera
+var _space_root: Node3D              ## bos uzaydaki gemi + toz
+var _space_ship: Node3D
+var _space_key := ""
+var _space_hinges: Array = []
+var _space_hatch := 0.0
+var _space_hatch_goal := 0.0
+var _dust: MultiMeshInstance3D
+var _dust_pts: PackedVector3Array = PackedVector3Array()
+var _dust_near: PackedFloat32Array = PackedFloat32Array()
+var _dust_on := false
+var _highlight: MeshInstance3D
+var _highlight_part := -1
+var _slip_ships: Dictionary = {}     ## kizak modul id -> { root, o, design }
+## Gemi ekraninda arayuzun bos biraktigi dikey bant: gemi onun ortasinda
+## gorunur (kamera v_offset ile kayar). dy: bant ortasinin ekran ortasindan
+## farki (yari yukseklik orani, - yukari); frac: bandin ekrana orani.
+var _frame_dy := 0.0
+var _frame_frac := 1.0
 
 
 func setup(pressurized_by_def: Dictionary, linkable: Callable = Callable()) -> void:
@@ -195,6 +230,7 @@ func _build_world() -> void:
 	_traffic = ShipTraffic.new()
 	_traffic.name = "GemiTrafigi"
 	add_child(_traffic)
+	_build_space()
 
 	_grid = MeshInstance3D.new()
 	_grid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -525,6 +561,7 @@ func show_ships(list: Array) -> void:
 	for c in _ships_root.get_children():
 		c.queue_free()
 	_port_ships.clear()
+	_slip_ships.clear()
 	for e in list:
 		var look: int = e["look"]
 		var root := Node3D.new()
@@ -549,7 +586,7 @@ func show_ships(list: Array) -> void:
 			var hatches := _fill_ship(root, -ring, e["design"], look, float(e.get("hatch", 0.0)))
 			var ps := { "root": root, "base": root.position, "basis": root.basis, "out": Vector3(0, 1 if up else -1, 0),
 				"flames": [], "puffs": [], "hatches": hatches, "hatch": float(e.get("hatch", 0.0)),
-				"hatch_clock": Time.get_ticks_msec() * 0.001 }
+				"hatch_clock": Time.get_ticks_msec() * 0.001, "o": -ring, "design": e["design"] }
 			if e.get("motion", false):
 				_add_thrusters(root, -ring, e["design"], ps)
 				ps["center"] = _design_center(e["design"]) - ring
@@ -560,6 +597,8 @@ func show_ships(list: Array) -> void:
 			var lift: float = hull["lift"]
 			root.position = zone_origin(e["zone"]) + Vector3(0, lift, 0)
 			_fill_ship(root, Vector3.ZERO, e["design"], look, float(e.get("hatch", 0.0)))
+			if (e["zone"] as Dictionary).has("module"):
+				_slip_ships[int(e["zone"]["module"])] = { "root": root, "o": Vector3.ZERO, "design": e["design"] }
 			if lift > 0.0:
 				var cradle := MeshInstance3D.new()
 				cradle.mesh = ModuleArt.ship_cradle_mesh(hull["hatches"], lift)
@@ -958,7 +997,9 @@ func reset_north() -> void:
 func _process(delta: float) -> void:
 	# Kamera egimi moda gore yumusakca gecer.
 	var goal := PITCH_TOP if (design or top_down) else PITCH_VIEW
-	if absf(pitch - goal) > 0.0005:
+	if ship_mode:
+		_ship_process(delta)
+	elif absf(pitch - goal) > 0.0005:
 		pitch = lerpf(pitch, goal, clampf(delta * 6.0, 0.0, 1.0))
 		_update_camera()
 	_keyboard(delta)
@@ -989,6 +1030,10 @@ func _keyboard(delta: float) -> void:
 	if Input.is_physical_key_pressed(KEY_E): turn += 1
 	if v == Vector2.ZERO and turn == 0.0:
 		return
+	if ship_mode:
+		# Gemi ekraninda kaydirma yok: oklar gemiye bakis acisini cevirir.
+		_orbit(Vector2(-(v.x + turn) * 1.6 * delta, -v.y * 1.2 * delta))
+		return
 	if v != Vector2.ZERO:
 		var speed := dist * 0.9 * delta
 		var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
@@ -1009,6 +1054,7 @@ func _update_camera() -> void:
 	# Tepeden bakista "yukari" ekseni bakisla cakisir; kuzeyi ekranin ustunde tut.
 	var up := Vector3.UP if pitch < 1.5 else Vector3(-sin(yaw), 0, -cos(yaw))
 	_camera.look_at_from_position(pos, target, up)
+	_camera.v_offset = _frame_dy * dist * tan(deg_to_rad(_camera.fov) * 0.5) if ship_mode else 0.0
 	_fit_backdrop()
 
 
@@ -1023,6 +1069,8 @@ func _fit_backdrop() -> void:
 
 
 func _clamp_target() -> void:
+	if ship_mode:
+		return
 	var lo := cell_to_world(_bounds.position) - Vector3(CELL * 4, 0, CELL * 4)
 	var hi := cell_to_world(_bounds.end) + Vector3(CELL * 4, 0, CELL * 4)
 	target.x = clampf(target.x, lo.x, hi.x)
@@ -1121,6 +1169,7 @@ func _pinch_info() -> Dictionary:
 
 func _begin_press(p: Vector2) -> void:
 	_press_pos = p
+	_last_drag = p
 	_moved = false
 	_grab = _ground_at(p)
 
@@ -1128,6 +1177,11 @@ func _begin_press(p: Vector2) -> void:
 func _drag_to(p: Vector2) -> void:
 	if not _moved and p.distance_to(_press_pos) > TAP_SLOP:
 		_moved = true
+	if ship_mode:
+		if _moved:
+			_orbit(Vector2(-(p.x - _last_drag.x) * 0.008, (p.y - _last_drag.y) * 0.006))
+		_last_drag = p
+		return
 	if not _moved or _grab == null:
 		return
 	var h: Variant = _ground_at(p)
@@ -1145,6 +1199,9 @@ func _end_press(p: Vector2) -> void:
 	_grab = null
 	_moved = false
 	if not tapped:
+		return
+	if ship_mode:
+		ship_part_tapped.emit(_pick_part(p))
 		return
 	var h: Variant = _ground_at(p)
 	if h == null:
@@ -1167,7 +1224,10 @@ func _show_hover(p: Vector2) -> void:
 
 
 func _zoom(f: float) -> void:
-	dist = clampf(dist * f, DIST_MIN, DIST_MAX)
+	if ship_mode:
+		dist = clampf(dist * f, SHIP_DIST_MIN, SHIP_DIST_MAX)
+	else:
+		dist = clampf(dist * f, DIST_MIN, DIST_MAX)
 	_update_camera()
 
 
@@ -1175,3 +1235,297 @@ func _turn(a: float) -> void:
 	yaw = wrapf(yaw + a, -PI, PI)
 	_update_camera()
 	camera_turned.emit(yaw)
+
+
+# ------------------------------------------------------------ gemi ekrani ---
+
+func _build_space() -> void:
+	_space_root = Node3D.new()
+	_space_root.name = "BosUzay"
+	_space_root.visible = false
+	add_child(_space_root)
+	# Kayan toz: gemi ekseni boyunca uzanan ince cizgiler. Gemi burnu -Z'ye
+	# gider; toz +Z'ye akar. Kameraya yakin olan parlak, uzun ve hizli;
+	# uzaktaki silik, kisa ve yavas.
+	_dust = MultiMeshInstance3D.new()
+	_dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var streak := BoxMesh.new()
+	streak.size = Vector3(0.1, 0.1, 1.0)
+	mm.mesh = streak
+	mm.instance_count = DUST_COUNT
+	_dust.multimesh = mm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.vertex_color_use_as_albedo = true
+	m.disable_receive_shadows = true
+	_dust.material_override = m
+	mm.custom_aabb = AABB(Vector3(-DUST_RADIUS, -DUST_RADIUS, -DUST_LENGTH) * 1.1,
+		Vector3(DUST_RADIUS * 2.0, DUST_RADIUS * 2.0, DUST_LENGTH * 2.0) * 1.1)
+	_dust.visible = false
+	_space_root.add_child(_dust)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	_dust_pts.resize(DUST_COUNT)
+	for i in DUST_COUNT:
+		# Gemiye carpmasin: eksenden en az 14 m uzakta.
+		var r := lerpf(14.0, DUST_RADIUS, sqrt(rng.randf()))
+		var a := rng.randf() * TAU
+		_dust_pts[i] = Vector3(cos(a) * r, sin(a) * r, rng.randf_range(-DUST_LENGTH, DUST_LENGTH))
+
+	_highlight = MeshInstance3D.new()
+	_highlight.mesh = BoxMesh.new()
+	var hm := StandardMaterial3D.new()
+	hm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hm.albedo_color = Color(1.0, 0.55, 0.15, 0.26)
+	hm.no_depth_test = true
+	hm.render_priority = 10
+	hm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_highlight.material_override = hm
+	_highlight.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_highlight.visible = false
+	add_child(_highlight)
+
+
+## Gemi ekranina girer: istasyon kamerasi saklanir (cikinca geri gelir).
+func enter_ship_mode() -> void:
+	if ship_mode:
+		return
+	_station_cam = { "yaw": yaw, "pitch": pitch, "dist": dist, "target": target }
+	ship_mode = true
+	_follow = {}
+	_highlight_part = -1
+	# Gunes tarafindan, hafif yukaridan ve arkadan: gemi aydinlik gorunsun.
+	yaw = -1.0
+	pitch = 0.42
+	_hover.visible = false
+
+
+func exit_ship_mode() -> void:
+	if not ship_mode:
+		return
+	ship_mode = false
+	_follow = {}
+	_set_space(false)
+	_highlight.visible = false
+	_highlight_part = -1
+	_frame_dy = 0.0
+	_frame_frac = 1.0
+	yaw = float(_station_cam.get("yaw", 0.0))
+	pitch = float(_station_cam.get("pitch", PITCH_VIEW))
+	dist = float(_station_cam.get("dist", 95.0))
+	target = _station_cam.get("target", Vector3.ZERO)
+	_update_camera()
+	camera_turned.emit(yaw)
+
+
+## Kameranin kilitlenecegi gemi. spec:
+##   { kind: "port", cell }   limandaki gemi (istasyon gorunur)
+##   { kind: "slip", module } kizaktaki gemi
+##   { kind: "space", design, moving, hatch } bos uzayda; moving: toz akar
+## Gemi bulunamazsa false (kamera yerinde kalir).
+func ship_focus(spec: Dictionary) -> bool:
+	match String(spec.get("kind", "")):
+		"port":
+			var ps: Dictionary = _port_ships.get(spec["cell"], {})
+			if ps.is_empty() or not is_instance_valid(ps["root"]) or not ps.has("design"):
+				return false
+			_set_space(false)
+			_follow = { "root": ps["root"], "o": ps["o"], "design": ps["design"] }
+		"slip":
+			var ss: Dictionary = _slip_ships.get(int(spec["module"]), {})
+			if ss.is_empty() or not is_instance_valid(ss["root"]):
+				return false
+			_set_space(false)
+			_follow = ss
+		"space":
+			_set_space(true)
+			_show_space_ship(spec["design"], bool(spec.get("moving", false)), float(spec.get("hatch", 0.0)))
+			_follow = { "root": _space_ship, "o": _space_ship.get_meta("o"), "design": spec["design"] }
+		_:
+			return false
+	return true
+
+
+## Kilitli gemi ekrana sigsin.
+func fit_ship() -> void:
+	if _follow.is_empty():
+		return
+	var lo := Vector2(1e9, 1e9)
+	var hi := Vector2(-1e9, -1e9)
+	for part in _follow["design"]:
+		lo = lo.min(Vector2(int(part["x"]), int(part["y"])))
+		hi = hi.max(Vector2(int(part["x"]) + int(part["w"]), int(part["y"]) + int(part["h"])))
+	var extent := maxf(hi.x - lo.x, hi.y - lo.y) * ModuleArt.SHIP_CELL
+	var view_h := 2.0 * tan(deg_to_rad(_camera.fov) * 0.5)
+	dist = clampf(extent / (_frame_frac * view_h * 1.15) + 6.0, SHIP_DIST_MIN, SHIP_DIST_MAX)
+	_update_camera()
+
+
+## Arayuzun ekranda bos biraktigi dikey bant (mantiksal piksel): gemi onun
+## ortasina gelir.
+func set_ship_frame(top: float, bottom: float, screen_h: float) -> void:
+	if screen_h <= 1.0 or bottom <= top:
+		return
+	_frame_dy = ((top + bottom) * 0.5 - screen_h * 0.5) / (screen_h * 0.5)
+	_frame_frac = clampf((bottom - top) / screen_h, 0.25, 1.0)
+
+
+## Secili parca (tasarim listesindeki sirasi), -1 = yok.
+func set_part_highlight(index: int) -> void:
+	_highlight_part = index
+
+
+## Kilitli gemi bos uzayda mi (istasyon gizli).
+func in_space() -> bool:
+	return _space_root.visible
+
+
+func _set_space(on: bool) -> void:
+	var station := not on
+	for n in [_modules_root, _links_root, _marks_root, _zones_root, _ships_root, _traffic]:
+		(n as Node3D).visible = station
+	_rock.visible = station and _site == "nea"
+	# Bos uzayda yildizlar kalir; Dunya cok uzakta, kucuk bir nokta.
+	_backdrop.visible = on or _site != "nea"
+	_earth_mat.set_shader_parameter("altitude", 1.5e6 if on else 400.0)
+	_earthshine.visible = station and _site != "nea"
+	_space_root.visible = on
+	if not on:
+		_dust_on = false
+		_dust.visible = false
+
+
+func _show_space_ship(design: Array, moving: bool, hatch: float) -> void:
+	var key := str(design.hash())
+	if key != _space_key or _space_ship == null:
+		_space_key = key
+		if _space_ship != null:
+			_space_ship.queue_free()
+		_space_ship = Node3D.new()
+		_space_root.add_child(_space_ship)
+		# Geminin ortasi orijine gelsin: kamera ve toz bulutu ona gore.
+		var o := -_design_center(design)
+		_space_ship.set_meta("o", o)
+		_space_hatch = hatch
+		_space_hinges = _fill_ship(_space_ship, o, design, Look.OK, hatch)
+	_space_hatch_goal = hatch
+	_dust_on = moving
+
+
+func _ship_process(delta: float) -> void:
+	var root: Node3D = null
+	if not _follow.is_empty() and is_instance_valid(_follow["root"]):
+		root = _follow["root"]
+		var o: Vector3 = _follow["o"]
+		target = root.global_transform * (_design_center(_follow["design"]) + o)
+		var design: Array = _follow["design"]
+		if _highlight_part >= 0 and _highlight_part < design.size():
+			var box := _part_box(design[_highlight_part], o).grow(0.2)
+			_highlight.global_transform = root.global_transform * Transform3D(Basis.from_scale(box.size), box.get_center())
+			_highlight.visible = true
+		else:
+			_highlight.visible = false
+	else:
+		_highlight.visible = false
+	_update_camera()
+	if _space_root.visible and _space_hatch != _space_hatch_goal:
+		_space_hatch = move_toward(_space_hatch, _space_hatch_goal, delta / HATCH_SECONDS)
+		set_hatches(_space_hinges, _space_hatch)
+	_update_dust(delta)
+
+
+## Tozun bu karesi: konumlar ilerler, renk ve boy kameraya uzakliga gore.
+func _update_dust(delta: float) -> void:
+	var on := _dust_on and _space_root.visible
+	_dust.visible = on
+	if not on:
+		return
+	var ts := maxf(_traffic.time_scale, 0.0)
+	var cam := _space_root.global_transform.affine_inverse() * _camera.global_position
+	var far := dist * 1.6 + 40.0
+	var buf := PackedFloat32Array()
+	buf.resize(DUST_COUNT * 16)
+	var span := DUST_LENGTH * 2.0
+	for i in DUST_COUNT:
+		var p := _dust_pts[i]
+		var d := p.distance_to(cam)
+		var near := 1.0 - clampf((d - 5.0) / far, 0.0, 1.0)
+		near = near * near
+		p.z += DUST_SPEED * lerpf(0.35, 1.0, near) * ts * delta
+		if p.z > DUST_LENGTH:
+			p.z -= span
+		_dust_pts[i] = p
+		var length := lerpf(0.8, 9.0, near) * clampf(ts, 0.12, 2.0)
+		var thick := lerpf(1.0, 3.2, near)
+		# Bulutun uclarinda ve kameranin dibinde yumusakca belirip kaybolsun.
+		var edge := clampf((DUST_LENGTH - absf(p.z)) / 25.0, 0.0, 1.0) * clampf((d - 4.0) / 6.0, 0.0, 1.0)
+		var alpha := lerpf(0.12, 1.0, near) * edge
+		var k := i * 16
+		buf[k] = thick
+		buf[k + 3] = p.x
+		buf[k + 5] = thick
+		buf[k + 7] = p.y
+		buf[k + 10] = length
+		buf[k + 11] = p.z
+		buf[k + 12] = lerpf(0.55, 0.95, near)
+		buf[k + 13] = lerpf(0.62, 0.97, near)
+		buf[k + 14] = 1.0
+		buf[k + 15] = alpha
+	_dust.multimesh.buffer = buf
+
+
+func _orbit(d: Vector2) -> void:
+	yaw = wrapf(yaw + d.x, -PI, PI)
+	pitch = clampf(pitch + d.y, -SHIP_PITCH_MAX, SHIP_PITCH_MAX)
+	_update_camera()
+	camera_turned.emit(yaw)
+
+
+## Parcanin secim kutusu (gemi koku cercevesinde).
+func _part_box(part: Dictionary, o: Vector3) -> AABB:
+	var sc := ModuleArt.SHIP_CELL
+	var w := int(part["w"])
+	var h := int(part["h"])
+	var hh := clampf(maxf(w, h) * sc * 0.5, 1.4, 3.0)
+	return AABB(o + Vector3(int(part["x"]) * sc, ModuleArt.AXIS - hh, int(part["y"]) * sc),
+		Vector3(w * sc, hh * 2.0, h * sc))
+
+
+## Ekrandaki noktanin altindaki parca (kameraya en yakin), yoksa -1.
+func _pick_part(p: Vector2) -> int:
+	if _follow.is_empty() or not is_instance_valid(_follow["root"]):
+		return -1
+	var inv := (_follow["root"] as Node3D).global_transform.affine_inverse()
+	var ro := inv * _camera.project_ray_origin(p)
+	var rd := (inv.basis * _camera.project_ray_normal(p)).normalized()
+	var design: Array = _follow["design"]
+	var best := -1
+	var best_d := INF
+	for i in design.size():
+		var hit: Variant = _part_box(design[i], _follow["o"]).intersects_ray(ro, rd)
+		if hit == null:
+			continue
+		var d := ro.distance_to(hit as Vector3)
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+
+## Kilitli geminin parcasinin ekrandaki yeri (testler icin; yoksa null).
+func part_screen_pos(index: int) -> Variant:
+	if _follow.is_empty() or not is_instance_valid(_follow["root"]):
+		return null
+	var design: Array = _follow["design"]
+	if index < 0 or index >= design.size():
+		return null
+	var c := (_follow["root"] as Node3D).global_transform * _part_box(design[index], _follow["o"]).get_center()
+	if _camera.is_position_behind(c):
+		return null
+	return _camera.unproject_position(c)

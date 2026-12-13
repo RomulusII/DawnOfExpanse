@@ -282,6 +282,29 @@ func _process(_delta: float) -> bool:
 				main.view.yaw = deg_to_rad(float(String(a).substr(4)))
 		main.view.dist = 62.0
 		main.view._update_camera()
+	# "gemiekran": son gemi (liman ile: yanasik tanker) gemi ekraninda;
+	# "gemiekran=yol": gemi yolda (bos uzay, kayan toz); "parca=<id>": o
+	# parca secili. "baslik": ust kutunun istasyon/gemi listesi acik.
+	if frame == 12 and _arg_prefix("gemiekran"):
+		var sh: Sim.Ship = main.sim.ships[main.sim.ships.size() - 1]
+		if OS.get_cmdline_user_args().has("gemiekran=yol"):
+			sh.state = Sim.ShipState.TRANSIT
+			sh.berth = 0
+			sh.depart_tick = main.sim.tick - 100
+			sh.arrive_tick = main.sim.tick + 900
+			main._reset_ship_watch()
+		main._open_ship(sh.id)
+		main._on_speed_selected(1)
+		for a in OS.get_cmdline_user_args():
+			if String(a).begins_with("parca="):
+				var parts: Array = main._sd_view_parts(main.sim.ship_def(sh).design)
+				for i in parts.size():
+					if String(parts[i]["p"]) == String(a).substr(6):
+						main._ship_select_part(i)
+						break
+	if frame == 45 and OS.get_cmdline_user_args().has("baslik"):
+		main._close_map()
+		main._toggle_pick_menu()
 	# "hizmenu": sagdaki acilir hiz menusu acik.
 	if frame == 45 and OS.get_cmdline_user_args().has("hizmenu"):
 		main._pick_speed(2)

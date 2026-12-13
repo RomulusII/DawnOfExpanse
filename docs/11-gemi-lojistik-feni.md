@@ -226,6 +226,28 @@ geçerli; sürüm buna kendi araştırmasını ekler. Değerler sürümün parç
   ana motorları yanarak uzaklaştırır. Alıcı gemi (§4.1) de aynı hareketi yapar. Kayıt
   yüklenince ya da istasyon değişince limandaki gemi animasyonsuz kenetli görünür.
 
+### 2.7 Gemi ekranı (2026-12-13)
+
+- **Giriş:** üst kutunun başlığı (istasyon ya da gemi adı ▾) dokununca açılır:
+  bütün istasyonlar ve gemiler (yeri yanında). İstasyona dokunmak onun ekranına,
+  gemiye dokunmak gemi ekranına geçer. Harita gemi panelinde de **Gemiye git ▸**.
+- **Kamera gemiye kilitli:** hedef her kare geminin ortası; gemi hareket ettikçe
+  kamera onunla gider, çevredeki nesneler kayar. Sürüklemek (ok tuşları) gemiye
+  bakış açısını döndürür, kıstırma / teker yakınlaştırır; kaydırma yoktur. Gemi
+  arayüzün boş bıraktığı bandın ortasında görünür.
+- **Nerede:** kızakta ve limandaysa istasyonuyla birlikte (yanaşma ve ayrılma
+  manevrası dahil, üs görünür). Yoldaysa ya da yörüngede bekliyorsa boş uzayda:
+  yıldızlar, çok uzakta Dünya. Yoldayken yanından **toz kayar**: kameraya yakın
+  olan parlak, uzun ve hızlı; uzaktaki silik, kısa ve yavaş (oyun hızına bağlı,
+  duraklatınca durur). Yoldan gelip başka bir istasyona yanaşan gemide ekran o
+  istasyona geçer ve yanaşma baştan oynar. Hedefte araştıran gemi kapaklarını açar.
+- **Parçalar:** parçaya dokununca vurgulanır; alttaki panelde adı, açıklaması,
+  değerleri (kütle, enerji, ısı, itki, kargo sınıfı) ve gemideki karşılığı (yakıt,
+  yük, mürettebat, anomali) ile o parçaya ait seçenekler: motor ve yakıt tankı
+  kalkış/hız, ambar ve tanklar tahsis ve manifesto, kabin görev yeri, bilim
+  güvertesi ve iniş aracı araştırma, robotik kol kurulum; kokpit hepsini gösterir.
+  Boş yere ya da aynı parçaya dokunmak genel bakışa döner (durum, rota, sürüm).
+
 ## 3. Adım 2 — Lojistik ekranı ve danışman (uygulandı 2026-12-12)
 
 ### 3.0 Kararlar (2026-12-12)

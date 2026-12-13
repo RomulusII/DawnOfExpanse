@@ -23,6 +23,9 @@ func _process(_delta: float) -> bool:
 	frame += 1
 	if frame == 2:
 		_drive()
+		_drag_setup()
+	if frame == 4:
+		_drag_check()
 	if frame < 6:
 		return false
 	_report()
@@ -318,7 +321,7 @@ func _check_nea() -> void:
 	main._on_map_node(t.id)
 	main._on_map_node(t.id)
 	_check(not main.map_open and main._focus == 1, "asteroit istasyonuna gecilmedi")
-	_check(main._title.text == t.name, "ust panel asteroit adini gostermiyor")
+	_check(main._title.text.begins_with(t.name), "ust panel asteroit adini gostermiyor")
 	_check(main.view._rock.visible and not main.view._backdrop.visible, "asteroitte Dunya zemini gorunuyor")
 	main._refresh()
 	_check(not main._order_row.visible, "asteroitte Dunya siparis dugmeleri gorunuyor")
@@ -1037,6 +1040,7 @@ func _check_buyer_ship(main: Node, sim: Sim) -> void:
 	_check(not main.view._port_ships.has(cell), "ayrilan alici gemi limanda kaldi")
 	sim.buyer_last = {}
 	_check_player_port_ship(main, sim, port_id, cell)
+	_check_ship_screen(main, sim, port_id, cell)
 
 
 ## Oyuncu gemisi limana yanasir (sim aninda, gorunum dock_ticks boyunca),
@@ -1075,6 +1079,152 @@ func _check_player_port_ship(main: Node, sim: Sim, port_id: int, cell: Vector2i)
 	_check(not main.view._port_ships.has(cell), "ayrilan oyuncu gemisi limanda kaldi")
 	sim.tick -= dt * 2 + dt * 8 / 10
 	sim.ships.erase(sh)
+
+
+## Gemi ekrani: baslik listesinden acilir, kamera gemiye kilitli; limanda
+## istasyon gorunur, yolda bos uzay ve toz; parcaya dokunus bilgisini acar.
+func _check_ship_screen(main: Node, sim: Sim, port_id: int, cell: Vector2i) -> void:
+	var dt: int = sim.content.scenario.dock_ticks
+	main._reset_ship_watch()
+	var sh := sim.spawn_ship_from_earth("tanker")
+	sh.at = 0
+	sh.state = Sim.ShipState.BERTHED
+	sh.phase = Sim.ShipPhase.READY
+	sh.berth = port_id
+	main._sync_view(true)
+	main._title.pressed.emit()
+	_check(main._pick_menu.visible, "baslik listesi acilmadi")
+	var item := _button_with(main._pick_box, "%s  %s #%d" % [main.SHIP_TYPE_SYMBOLS["tanker"],
+		sim.ship_def(sh).short_name, sh.id])
+	_check(item != null and _button_with(main._pick_box, "⌂  " + main._station_name(0)) != null,
+		"listede istasyon ya da gemi yok: %s" % str(_texts(main._pick_box)))
+	if item == null:
+		sim.ships.erase(sh)
+		return
+	item.pressed.emit()
+	_check(main._ship_open == sh.id and main._ship_panel.visible and not main._view_bar.visible
+		and not main._pick_menu.visible, "gemi ekrani acilmadi")
+	_check(main.view.ship_mode and not main._station_body.visible and main._ship_line.visible,
+		"gemi ekraninda istasyon kutusu gorunuyor")
+	_check(main._title.text.begins_with(sim.ship_def(sh).display_name), "baslik gemi adini yazmiyor: " + main._title.text)
+	main._sync_view()
+	var ps: Dictionary = main.view._port_ships.get(cell, {})
+	_check(not main.view.in_space() and not ps.is_empty() and main.view._follow.get("root") == ps.get("root"),
+		"limandaki gemiye kilitlenmedi")
+	main.view._ship_process(0.016)
+	if not ps.is_empty():
+		var c: Vector3 = (ps["root"] as Node3D).global_transform * (main.view._design_center(ps["design"]) + ps["o"])
+		_check(main.view.target.is_equal_approx(c), "kamera hedefi gemi ortasi degil")
+	# Parca: dokunulan yer o parcayi bulur, panel parcayi anlatir.
+	var parts: Array = main._sd_view_parts(sim.ship_def(sh).design)
+	var tank := -1
+	for i in parts.size():
+		if String(parts[i]["p"]) == "tank_liquid":
+			tank = i
+	var at: Variant = main.view.part_screen_pos(tank)
+	_check(at != null and main.view._pick_part(at) == tank, "ekrandaki tanka dokunus tanki bulmadi")
+	main._on_ship_part_tapped(tank)
+	main._refresh_ship_panel()
+	_check(main._ship_panel_title.text == main.content.get_ship_part("tank_liquid").name
+		and main._ship_panel_text.text.contains("Taşır") and main._ship_whole.visible,
+		"tank paneli: %s / %s" % [main._ship_panel_title.text, main._ship_panel_text.text])
+	main._sync_view()
+	main.view._ship_process(0.016)
+	_check(main.view._highlight.visible, "secili parca vurgulanmadi")
+	main._on_ship_part_tapped(tank)
+	_check(main._ship_part == -1, "ayni parcaya ikinci dokunus secimi kaldirmadi")
+	main._refresh_ship_panel()
+	_check(main._ship_panel_text.text.contains("Parçalara dokun"), "genel bakis yok")
+	# Kalkis: ayrilma limanda oynar, sonra bos uzay ve kayan toz.
+	sh.state = Sim.ShipState.TRANSIT
+	sh.berth = 0
+	sh.arrive_tick = sim.tick + 500
+	main._sync_view()
+	_check(not main.view.in_space(), "ayrilan gemi hemen bos uzaya gecti (manevra gorunmedi)")
+	sim.tick += dt + 1
+	main._sync_view()
+	main.view._ship_process(0.016)
+	_check(main.view.in_space() and main.view._dust.visible and not main.view._modules_root.visible,
+		"yoldaki gemi bos uzayda tozla gorunmuyor")
+	main._refresh_ship_panel()
+	_check(main._ship_line.text.contains("yolda"), "ust kutu gemi durumunu yazmiyor: " + main._ship_line.text)
+	# Varis: yanasma bastan oynar, istasyon gorunur.
+	sh.state = Sim.ShipState.BERTHED
+	sh.berth = port_id
+	main._sync_view()
+	ps = main.view._port_ships.get(cell, {})
+	_check(not main.view.in_space() and main.view._modules_root.visible, "yanasan gemide istasyon gorunmuyor")
+	_check(not ps.is_empty() and (ps["root"] as Node3D).position.distance_to(ps["base"]) > 40.0,
+		"yoldan gelen gemi yanasmayi oynamadi")
+	main._close_ship()
+	_check(not main.view.ship_mode and main._view_bar.visible and main._station_body.visible
+		and main._title.text.begins_with(main._station_name(0)), "gemi ekrani kapanmadi")
+	sim.tick -= dt + 1
+	sim.ships.erase(sh)
+	main._reset_ship_watch()
+	main._sync_view(true)
+
+
+var _drag_box: ScrollContainer
+var _drag_button: Button
+var _drag_presses := 0
+
+
+## Surukleyerek kaydirma (game/drag_scroll.gd): dugmenin ustunden baslayan
+## surukleme listeyi kaydirir, dugmeye basilmis sayilmaz; dokunus dugmeye basar.
+func _drag_setup() -> void:
+	_drag_box = ScrollContainer.new()
+	_drag_box.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_drag_box.position = Vector2(20, 20)
+	_drag_box.size = Vector2(300, 300)
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_drag_box.add_child(vb)
+	for i in 30:
+		var b := Button.new()
+		b.text = "satir %d" % i
+		b.custom_minimum_size = Vector2(0, 60)
+		vb.add_child(b)
+		if i == 1:
+			_drag_button = b
+			b.pressed.connect(func() -> void: _drag_presses += 1)
+	main._ui.add_child(_drag_box)
+
+
+func _drag_check() -> void:
+	main._close_ship()
+	main._close_map()
+	var p := _drag_button.get_global_rect().get_center()
+	_send_press(p, true)
+	for k in 10:
+		_send_motion(p - Vector2(0, 20 * (k + 1)))
+	_send_press(p - Vector2(0, 200), false)
+	_check(_drag_box.scroll_vertical >= 150, "surukleme listeyi kaydirmadi: %d" % _drag_box.scroll_vertical)
+	_check(_drag_presses == 0, "surukleme dugmeye basmis sayildi")
+	_drag_box.scroll_vertical = 0
+	p = _drag_button.get_global_rect().get_center()
+	_send_press(p, true)
+	_send_press(p, false)
+	_check(_drag_presses == 1, "dokunus dugmeye basmadi")
+	_drag_box.queue_free()
+
+
+func _send_press(p: Vector2, down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = down
+	e.position = p
+	e.global_position = p
+	e.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+	root.push_input(e, true)
+
+
+func _send_motion(p: Vector2) -> void:
+	var e := InputEventMouseMotion.new()
+	e.position = p
+	e.global_position = p
+	e.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(e, true)
 
 
 ## Etiket ve dugme yazilari (Lojistik denetimi).
