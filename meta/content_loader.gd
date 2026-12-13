@@ -244,8 +244,8 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	nc.home_name = String(nea_doc.get("home_name", s.station_name))
 	db.nea = nc
 
-	# Parcalar once: turlerin degerleri hazir tasarimlarindan turetilir.
-	db.tool_swap_ticks = maxi(int(ship_doc.get("tool_swap_ticks", db.tool_swap_ticks)), 1)
+	# Parcalar once: turlerin degerleri ilk surumlerinden turetilir.
+	db.refit_work_permille = maxi(int(ship_doc.get("refit_work_permille", db.refit_work_permille)), 0)
 	for entry in ship_doc.get("parts", []):
 		var p := ContentDb.ShipPart.new()
 		p.id = String(entry.get("id", ""))
@@ -264,10 +264,14 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		p.fuel = String(entry.get("fuel", ""))
 		p.fuel_rate = int(entry.get("fuel_rate", 0))
 		p.crew = int(entry.get("crew", 0))
-		p.slot = bool(entry.get("slot", false))
+		p.instrument = bool(entry.get("instrument", false))
 		p.dock = bool(entry.get("dock", false))
 		p.root = bool(entry.get("root", false))
 		p.founds = String(entry.get("founds", ""))
+		p.robots = int(entry.get("robots", 0))
+		for le in entry.get("layout", []):
+			if le is Dictionary:
+				p.layout.append({ "module": String(le.get("module", "")), "x": int(le.get("x", 0)), "y": int(le.get("y", 0)) })
 		p.power = int(entry.get("power", 0))
 		p.power_use = int(entry.get("power_use", 0))
 		p.battery = int(entry.get("battery", 0))
@@ -291,17 +295,31 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		if sh.id == "":
 			errors.append("ships.json: id'siz kayit")
 			continue
+		for ve in entry.get("variants", []):
+			if not ve is Dictionary:
+				continue
+			var sv := ContentDb.ShipVariant.new()
+			sv.id = String(ve.get("id", ""))
+			sv.name = String(ve.get("name", sv.id))
+			sv.description = String(ve.get("description", ""))
+			sv.requires_research = String(ve.get("requires_research", ""))
+			sv.requires_anywhere = String(ve.get("requires_anywhere", ""))
+			sv.design = ContentDb.canon_design(ve.get("design", []))
+			sh.variants.append(sv)
+			var vkey := ContentDb.design_key(sv.design)
+			if not db._variant_keys.has(vkey):
+				db._variant_keys[vkey] = [sh.id, sv.id]
 		db.ships[sh.id] = sh
 		db.ship_order.append(sh.id)
-	# Turun degerleri = hazir tasariminin degerleri (adi ve kilidi turun kendisi).
-	for entry in ship_doc.get("ships", []):
-		var sh: ContentDb.ShipDef = db.ships.get(String(entry.get("id", "")), null)
-		if sh == null:
+	# Turun degerleri = ilk surumunun degerleri (adi ve kilidi turun kendisi).
+	for sid in db.ship_order:
+		var sh: ContentDb.ShipDef = db.ships[sid]
+		if sh.variants.is_empty():
 			continue
-		var v := db.design_def(ContentDb.canon_design(entry.get("design", [])))
+		var v := db.design_def((sh.variants[0] as ContentDb.ShipVariant).design)
 		for prop in ["build_work", "mass", "drag_area", "cost", "crew", "fuel", "fuel_capacity",
-				"fuel_per_kms", "cargo_capacity", "cargo_caps", "founds", "robots", "instruments", "slots",
-				"thrust_mass", "design", "cells", "power", "power_use", "battery"]:
+				"fuel_per_kms", "cargo_capacity", "cargo_caps", "founds", "layout", "robots", "instruments",
+				"thrust_mass", "design", "cells", "power", "power_use", "battery", "heat_reject", "axis_offset"]:
 			sh.set(prop, v.get(prop))
 	# Tanimlar turlerin adiyla yeniden turetilsin (onbellek tur adindan once doldu).
 	db._designs.clear()
@@ -366,26 +384,6 @@ func _load_science(db: ContentDb, doc: Dictionary) -> void:
 	sc.places = doc.get("places", {})
 	sc.fields = doc.get("fields", {})
 	db.science = sc
-	for entry in doc.get("instruments", []):
-		var i := ContentDb.InstrumentDef.new()
-		i.id = String(entry.get("id", ""))
-		i.name = String(entry.get("name", i.id))
-		i.mass = int(entry.get("mass", 0))
-		i.cost = _int_map(entry.get("cost", {}))
-		i.description = String(entry.get("description", ""))
-		i.power_use = int(entry.get("power_use", 0))
-		i.build_work = int(entry.get("build_work", 0))
-		i.founds = String(entry.get("founds", ""))
-		i.robots = int(entry.get("robots", 0))
-		for e in entry.get("layout", []):
-			if e is Dictionary:
-				i.layout.append({ "module": String(e.get("module", "")), "x": int(e.get("x", 0)), "y": int(e.get("y", 0)) })
-		i.requires_research = String(entry.get("requires_research", ""))
-		if i.id == "":
-			errors.append("science.json: id'siz alet")
-			continue
-		db.instruments[i.id] = i
-		db.instrument_order.append(i.id)
 	for entry in doc.get("anomalies", []):
 		var a := ContentDb.AnomalyDef.new()
 		a.id = String(entry.get("id", ""))

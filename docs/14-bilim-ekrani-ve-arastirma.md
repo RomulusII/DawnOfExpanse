@@ -89,10 +89,14 @@ Kalan düğümler, ilgili teknolojiler oyuna girdikçe aynı veri biçimiyle ekl
 
   | Anomali | Alet | Süre | Açtığı düğüm |
   |---|---|---|---|
-  | Beklenmedik su izi | Spektrometre | 24 sa | kes_volatiles (D) |
-  | Düşük yoğunluk | Radar | 36 sa | kes_radar (Y, gözlemevi) |
+  | Beklenmedik su izi | Bilim Güvertesi | 24 sa | kes_volatiles (D) |
+  | Düşük yoğunluk | Bilim Güvertesi | 36 sa | kes_radar (Y, gözlemevi) |
   | Akışkan yüzey | İniş aracı | 48 sa | mad_surface (D), mad_dig (Y) |
-  | Radyasyon zirvesi | Dozimetre | 30 sa | yas_deep_rad (Y, biyoloji lab.) |
+  | Radyasyon zirvesi | Bilim Güvertesi | 30 sa | yas_deep_rad (Y, biyoloji lab.) |
+
+  (2026-12-13, docs/11 G14: spektrometre, radar ve dozimetre tek parça oldu:
+  **Bilim Güvertesi**, her araştırma gemisinde var. İniş aracı ayrı parça, yalnız
+  Araştırma Gemisi Mk2'de.)
 
   Dördüncü anomali ilk üç adayın dışında: NEA taraması ya da spektroskopi menzili
   onu haritada gösterir.

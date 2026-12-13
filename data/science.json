@@ -14,7 +14,8 @@
     "  requires: [{ node, level }] on kosullar. requires_anomaly: cozulmesi",
     "  gereken anomali.",
     "Anomali: target_index'teki adayda (seed'den turetilen aday listesi) durur;",
-    "instrument tasiyan arastirma gemisi orada hours saat kalinca cozulur.",
+    "instrument parcasini (ships.json: Bilim Guvertesi ya da inis araci) tasiyan",
+    "arastirma gemisi orada hours saat kalinca cozulur.",
     "  effects: [{ kind, target, per_level }] binde (ya da mutlak) seviye basina.",
     "    solar, battery, radiator, energy(target modul | *), output(target modul),",
     "    refine_water, robot_rate, robot_complex_rate (mutlak), build_work,",
@@ -46,27 +47,13 @@
     "yas": "Yaşam bilimleri",
     "rob": "Robotik ve otonomi"
   },
-  "instruments": [
-    { "id": "spectrometer", "power_use": 1, "name": "Spektrometre", "mass": 500000, "cost": { "mech": 1, "elec": 4 } },
-    { "id": "radar", "power_use": 2, "name": "Radar", "mass": 1000000, "cost": { "mech": 2, "elec": 5 } },
-    { "id": "lander", "power_use": 1, "name": "İniş aracı", "mass": 3000000, "cost": { "struct": 4, "mech": 4, "elec": 3 } },
-    { "id": "dosimeter", "name": "Dozimetre", "mass": 200000, "cost": { "elec": 2 } },
-    { "id": "robotic_arm", "name": "Robotik kol", "mass": 9200000, "power_use": 6, "build_work": 25000,
-      "cost": { "struct": 13, "mech": 7, "elec": 4 }, "requires_research": "kes_spec_water", "founds": "anchor", "robots": 4,
-      "layout": [
-        { "module": "outpost_control", "x": 1, "y": 0 },
-        { "module": "ship_port", "x": 0, "y": -1 },
-        { "module": "general_store", "x": -1, "y": 0 }
-      ],
-      "description": "Gemi bir adaya varınca kol Çapa'yı çakar; Kontrol, Gemi Limanı ve Genel Ambar'ı yerleştirip ambardaki yapı taşlarıyla kendisi kurar. Gemi sonra limanda kalır, kol o istasyonda 4 robot gibi çalışır." }
-  ],
   "anomalies": [
     {
-      "id": "an_water", "name": "Beklenmedik su izi", "target_index": 0, "instrument": "spectrometer", "hours": 24,
+      "id": "an_water", "name": "Beklenmedik su izi", "target_index": 0, "instrument": "science_deck", "hours": 24,
       "description": "Yerden alınan tayfta yüzeyde beklenenden çok hidratlı mineral izi var. Yakından ölçülmeli."
     },
     {
-      "id": "an_density", "name": "Düşük yoğunluk", "target_index": 1, "instrument": "radar", "hours": 36,
+      "id": "an_density", "name": "Düşük yoğunluk", "target_index": 1, "instrument": "science_deck", "hours": 36,
       "description": "Kütle ve hacim tutmuyor: içi boşluklu bir yığın olabilir. İç yapı radarla görülür."
     },
     {
@@ -74,7 +61,7 @@
       "description": "Kraterlerin kenarı yumuşak: toz akıyor gibi. Yüzeye inip denemek gerek."
     },
     {
-      "id": "an_radiation", "name": "Radyasyon zirvesi", "target_index": 3, "instrument": "dosimeter", "hours": 30,
+      "id": "an_radiation", "name": "Radyasyon zirvesi", "target_index": 3, "instrument": "science_deck", "hours": 30,
       "description": "Bu adayın yörüngesinde parçacık akısı beklenenden yüksek. Derin uzay dozu ölçülmeli."
     }
   ],

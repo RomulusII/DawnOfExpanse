@@ -1,18 +1,17 @@
 extends TestCase
-## Robotik kol ve gemi tasarimcisinin 1c adimi (docs/11 G10, G12, G13):
-## kollu gemi adayda Capa'yi cakar ve ilk modulleri ambarindaki kitle kendisi
-## kurar, sonra limanda kalip calisir; geri cagrilip baska adaya gider; alet
-## yuvasinda alet degisir (limanda istasyon deposundan, degilse ambardan);
-## kollu is gemisi de istasyon kurar; eski kayittaki Madencilik Cekirdegi
-## Capa + Genel Ambar olur.
+## Robotik kol (docs/11 G12, G13, G14): kollu gemi adayda Capa'yi cakar ve
+## ilk modulleri ambarindaki kitle kendisi kurar, sonra limanda kalip calisir;
+## geri cagrilip baska adaya gider; kolsuz is gemisi kizakta kollu surume
+## yukseltilir ve istasyon kurar; eski kayittaki Madencilik Cekirdegi Capa +
+## Genel Ambar olur.
 
 const LIMIT := 40000
 const KIT := { "struct": 30, "mech": 20, "elec": 12 }
 
 
 func expected_stages() -> Array[String]:
-	return ["kurulum", "geri_cagirma", "yeniden_kurma", "alet_limanda", "alet_ambarda", "alet_kurallari",
-		"alet_kayit", "is_gemisi_kolu", "eski_kayit"]
+	return ["kurulum", "geri_cagirma", "yeniden_kurma", "yukseltme_kurallari", "kollu_yukseltme",
+		"is_gemisi_kolu", "eski_kayit"]
 
 
 func run() -> void:
@@ -24,10 +23,7 @@ func run() -> void:
 	if o == null:
 		return
 	_test_recall(db, sim, sh, o)
-	_test_swap_port(db, sim, sh, o)
-	_test_swap_hold(db)
-	_test_swap_rules(db)
-	_test_swap_save(db)
+	_test_refit_rules(db, sim, sh)
 	_test_work_ship(db)
 	_test_old_save(db)
 
@@ -41,14 +37,13 @@ func _world(db: ContentDb) -> Sim:
 	return sim
 
 
-## Safak'ta bosta, tanki dolu, hazir tasarimli gemi (kizak testi test_nea'da).
-func _ship(sim: Sim, def_id: String) -> Sim.Ship:
+## Safak'ta bosta, tanki dolu, hazir surumlu gemi (kizak testi test_nea'da).
+func _ship(sim: Sim, def_id: String, variant := "mk1") -> Sim.Ship:
 	var sh := Sim.Ship.new()
 	sh.id = sim._next_ship_id
 	sim._next_ship_id += 1
-	sh.design = sim.content.get_ship(def_id).design.duplicate(true)
+	sh.design = sim.content.get_variant(def_id, variant).design.duplicate(true)
 	sh.def_id = sim.ship_def(sh).id
-	sh.instruments = sim.ship_def(sh).instruments.duplicate()
 	sh.state = Sim.ShipState.WAITING
 	sh.phase = Sim.ShipPhase.READY
 	sh.fuel = sim.ship_def(sh).fuel_capacity
@@ -122,148 +117,52 @@ func _test_recall(db: ContentDb, sim: Sim, sh: Sim.Ship, o: Sim) -> void:
 	stage_done("yeniden_kurma")
 
 
-## Limanda alet degisimi istasyonun deposundan: eksik malzeme faturaya girer.
-func _test_swap_port(db: ContentDb, sim: Sim, sh: Sim.Ship, o: Sim) -> void:
-	o = sim.get_station(sh.at)
-	check(sim.ship_in_port(sh), "deneme gemisi limanda degil")
-	var arm := db.get_instrument("robotic_arm")
-	var spec := db.get_instrument("radar")
-	var slot := _slot_of(db, sh)
-	for rid in ["struct", "mech", "elec"]:
-		o.store[rid] = 0
-	# Kol -> radar: kolun bedeli doner, spektrometreninki odenir. Kolun
-	# elektronigi spektrometreye yetmiyorsa eksik faturaya girer.
-	var need: int = int(spec.cost.get("elec", 0)) - int(arm.cost.get("elec", 0))
-	check(need > 0, "deneme: radarin elektronigi koldan fazla olmali")
-	check(sim.apply_action({ "type": "swap_tool", "ship": sh.id, "x": slot.x, "y": slot.y, "tool": "radar" }),
-		"limanda alet degisimi baslamadi")
-	sim.step()
-	eq(int(o.pending_bill().get("elec", 0)), need, "eksik elektronik faturaya girmedi")
-	eq(int(o.shortfall().get("elec", 0)), need, "eksik elektronik siparis listesinde yok")
-	eq(int(sh.swap["end"]), 0, "malzemesiz degisim basladi")
-	o.store["elec"] = need
-	sim.step()
-	var end := int(sh.swap.get("end", 0))
-	check(end > 0, "malzeme gelince degisim baslamadi")
-	eq(end - sim.tick, db.tool_swap_ticks, "degisim suresi sabit degil")
-	eq(o.amount_of("struct"), int(arm.cost.get("struct", 0)) - int(spec.cost.get("struct", 0)),
-		"sokulen kolun yapi elemani depoya donmedi")
-	eq(o.robot_count(), db.get_module("outpost_control").robots, "sokulen kol calismaya devam etti")
-	_run_until(sim, func() -> bool: return sh.swap.is_empty())
-	eq(sh.def_id, "research_ship", "kolu sokulen gemi arastirma gemisi olmadi")
-	eq(sh.instruments, ["radar"], "yeni alet takilmadi")
-	eq(sim.ship_def(sh).founds, "", "kolu sokulen gemi hala kurucu")
-	# Arastirma gemisi asteroitte kalmaz: geri cagrilir.
-	check(sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "asteroitteki arastirma gemisi geri cagrilamadi")
-	stage_done("alet_limanda")
 
 
-func _slot_of(db: ContentDb, sh: Sim.Ship) -> Vector2i:
-	for e in sh.design:
-		if db.get_ship_part(String(e["p"])).slot:
-			return Vector2i(int(e["x"]), int(e["y"]))
-	return Vector2i(-1, -1)
+## Yukseltme kurallari (G14): asteroitte kizak yok, yoldaki ve gorevdeki
+## gemi yukseltilmez, tek surumlu cekirdek gemisinin gidecegi surum yok.
+func _test_refit_rules(db: ContentDb, sim: Sim, sh: Sim.Ship) -> void:
+	check(sim.refit_blocker(sh, "mk1").contains("zaten"), "ayni surume yukseltme serbest")
+	var ws := _ship(sim, "work_ship")
+	ws.at = sh.at
+	check(sim.refit_blocker(ws, "mk2").contains("kızak"), "kizaksiz asteroitte yukseltildi: " + sim.refit_blocker(ws, "mk2"))
+	ws.state = Sim.ShipState.TRANSIT
+	check(sim.refit_blocker(ws, "mk2").contains("yolda"), "yoldaki gemi yukseltildi")
+	ws.state = Sim.ShipState.WAITING
+	ws.target = db.nea_targets()[2].id
+	check(sim.refit_blocker(ws, "mk2").contains("görevde"), "gorevdeki gemi yukseltildi")
+	sim.ships.erase(ws)
+	stage_done("yukseltme_kurallari")
 
 
-## Limanda degilken degisim geminin ambarindan odenir.
-func _test_swap_hold(db: ContentDb) -> void:
-	var sim := _world(db)
-	var sh := _ship(sim, "research_ship")
-	var slot := _slot_of(db, sh)
-	var radar := db.get_instrument("radar")
-	var old := db.get_instrument(String(sh.design[sim._slot_index(sh, slot.x, slot.y)].get("i", "")))
-	check(not sim.ship_in_port(sh), "deneme gemisi limanda")
-	check(sim.apply_action({ "type": "swap_tool", "ship": sh.id, "x": slot.x, "y": slot.y, "tool": "radar" }),
-		"ambardan alet degisimi baslamadi")
-	eq(sim.pending_bill(), {}, "limanda olmayan geminin degisimi istasyon faturasina girdi")
-	var store_before := sim.store.duplicate()
-	sim.step()
-	eq(int(sh.swap["end"]), 0, "ambari bos gemide degisim basladi")
-	for rid in radar.cost.keys():
-		sh.cargo[rid] = int(radar.cost[rid])
-	sim.step()
-	check(int(sh.swap["end"]) > 0, "ambar dolunca degisim baslamadi")
-	eq(sim.store, store_before, "ambardan odenen degisim istasyon deposuna dokundu")
-	for rid in old.cost.keys():
-		gte(int(sh.cargo.get(rid, 0)), int(old.cost[rid]), "sokulen aletin %s bedeli ambara donmedi" % rid)
-	_run_until(sim, func() -> bool: return sh.swap.is_empty())
-	check(sim.ship_def(sh).instruments.has("radar"), "radar takilmadi")
-	stage_done("alet_ambarda")
-
-
-func _test_swap_rules(db: ContentDb) -> void:
-	var sim := _world(db)
-	var sh := _ship(sim, "research_ship")
-	var slot := _slot_of(db, sh)
-	var cur := String(sh.design[sim._slot_index(sh, slot.x, slot.y)].get("i", ""))
-	check(not sim.apply_action({ "type": "swap_tool", "ship": sh.id, "x": 0, "y": 0, "tool": "radar" }),
-		"yuva olmayan hucrede alet degisti")
-	check(not sim.apply_action({ "type": "swap_tool", "ship": sh.id, "x": slot.x, "y": slot.y, "tool": cur }),
-		"ayni alete degisim basladi")
-	check(not sim.apply_action({ "type": "swap_tool", "ship": sh.id, "x": slot.x, "y": slot.y, "tool": "yok" }),
-		"tanimsiz alet takildi")
-	# Kilitli alet: spektroskopisiz robotik kol.
-	sim.research.erase("kes_spec_water")
-	check(not sim.apply_action({ "type": "swap_tool", "ship": sh.id, "x": slot.x, "y": slot.y, "tool": "robotic_arm" }),
-		"kilitli kol takildi")
-	sim.research["kes_spec_water"] = 1
-	# Gorevdeki gemi degismez.
-	sh.target = db.nea_targets()[0].id
-	check(sim.swap_blocker(sh) != "", "gorevdeki gemide degisim serbest")
-	sh.target = ""
-	# Bekleyen degisim iptal edilir; suren degisim kalkisi tutar.
-	check(sim.apply_action({ "type": "swap_tool", "ship": sh.id, "x": slot.x, "y": slot.y, "tool": "radar" }),
-		"degisim baslamadi")
-	check(not sim.apply_action({ "type": "swap_tool", "ship": sh.id, "x": slot.x, "y": slot.y, "tool": "dosimeter" }),
-		"ikinci degisim ustuste basladi")
-	check(sim.apply_action({ "type": "swap_tool", "ship": sh.id, "x": slot.x, "y": slot.y, "tool": cur }),
-		"bekleyen degisim iptal edilemedi")
-	check(sh.swap.is_empty(), "iptal edilen degisim kaldi")
-	check(sim.apply_action({ "type": "swap_tool", "ship": sh.id, "x": slot.x, "y": slot.y, "tool": "" }),
-		"alet sokulemedi")
-	sim.step()
-	check(int(sh.swap.get("end", 0)) > 0, "sokme hemen baslamadi (bedel yalniz iade)")
-	check(not sim.apply_action({ "type": "swap_tool", "ship": sh.id, "x": slot.x, "y": slot.y, "tool": cur }),
-		"suren degisim iptal edildi")
-	sim._ship_try_depart(sh, -1)
-	eq(sh.stall, Sim.ShipStall.SWAP, "degisimdeki gemi kalkisa hazir")
-	# Yoldaki gemi degismez.
-	var sh2 := _ship(sim, "research_ship")
-	sh2.state = Sim.ShipState.TRANSIT
-	check(not sim.apply_action({ "type": "swap_tool", "ship": sh2.id, "x": slot.x, "y": slot.y, "tool": "radar" }),
-		"yoldaki gemide alet degisti")
-	# Enerjisi yetmeyen tasarim reddedilir: tek panelli arastirma gemisine kol.
-	var sh3 := _ship(sim, "research_ship")
-	var why := sim.content.design_error(sim.swapped_design(sh3, slot.x, slot.y, "robotic_arm"))
-	if why != "":
-		check(not sim.apply_action({ "type": "swap_tool", "ship": sh3.id, "x": slot.x, "y": slot.y,
-			"tool": "robotic_arm" }), "kurala uymayan tasarima degisildi")
-	stage_done("alet_kurallari")
-
-
-func _test_swap_save(db: ContentDb) -> void:
-	var sim := _world(db)
-	var sh := _ship(sim, "research_ship")
-	var slot := _slot_of(db, sh)
-	sim.apply_action({ "type": "swap_tool", "ship": sh.id, "x": slot.x, "y": slot.y, "tool": "" })
-	sim.step()
-	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
-	check(loaded != null, "degisimli kayit yuklenemedi")
-	if loaded == null:
-		return
-	eq(loaded.ships[0].swap, sh.swap, "degisim kayittan donmedi")
-	for _i in db.tool_swap_ticks + 5:
-		sim.step()
-		loaded.step()
-	eq(loaded.fingerprint(), sim.fingerprint(), "degisimli kayit ayristi")
-	stage_done("alet_kayit")
-
-
-## Kollu is gemisi (G13): kabin once gelir, kol istasyon kurmayi ekler.
-## Kurdugu istasyon rotasi olur; murettebati ve kolu orada calisir.
+## Kollu is gemisi (G13): kabin once gelir, kol istasyon kurmayi ekler. Mk1
+## kolsuzdur; kizakta Mk2'ye yukseltilince kol gelir (G14). Kurdugu istasyon
+## rotasi olur; murettebati ve kolu orada calisir.
 func _test_work_ship(db: ContentDb) -> void:
 	var sim := _world(db)
+	sim.apply_action({ "type": "buy_license", "license": "shipbuilding" })
+	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
+	sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" })
+	sim.apply_action({ "type": "commit" })
+	sim.module_at(1, 0).state = Sim.ModuleState.IDLE
+	var slip := sim.module_at(2, 0)
+	slip.state = Sim.ModuleState.IDLE
 	var sh := _ship(sim, "work_ship")
+	eq(sim.ship_def(sh).founds, "", "Mk1 is gemisi kollu")
+	check(sim.apply_action({ "type": "refit_ship", "ship": sh.id, "slipway": slip.id, "variant": "mk2" }),
+		"is gemisi kollu surume yukseltilemedi: " + sim.refit_blocker(sh, "mk2"))
+	for rid in ["struct", "mech", "elec"]:
+		sim.store[rid] = sim.capacity_of(rid)
+	var arm := db.get_ship_part("robotic_arm")
+	var struct_before := sim.amount_of("struct")
+	sim.step()
+	eq(struct_before - sim.amount_of("struct"), int(arm.cost["struct"]) - int(db.get_ship_part("spine").cost["struct"]),
+		"yukseltme faturasi kol ile omurganin farki degil")
+	_run_until(sim, func() -> bool: return sh.slipway == 0)
+	eq(sim.ship_variant(sh), "mk2", "yukseltme bitmedi")
+	eq(sim.ship_def(sh).founds, "anchor", "yukseltilen gemi kol almadi")
+	stage_done("kollu_yukseltme")
+	sh.fuel = sim.ship_def(sh).fuel_capacity
 	eq(sh.def_id, "work_ship", "kollu is gemisi baska tur")
 	var o := _found(sim, sh, db.nea_targets()[0])
 	if o == null:

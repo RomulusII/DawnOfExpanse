@@ -208,11 +208,15 @@ class SupplierDef extends RefCounted:
 			return invest_credits
 		return invest_credits + (at_tick - opens_tick) / late_step_ticks * late_step_credits
 
-## Gemi (data/ships.json, docs/11 §2). Turun tanimi (adi, kilidi, hazir
-## tasarimi) ya da bir tasarimdan turetilmis tanim (design_def): degerler
-## hep parcalardan gelir.
+## Gemi (data/ships.json, docs/11 §2). Turun tanimi (adi, kilidi, surumleri)
+## ya da bir tasarimdan turetilmis tanim (design_def): degerler hep
+## parcalardan gelir. Turun degerleri ilk surumunkilerdir.
 class ShipDef extends RefCounted:
 	var id: String                   ## tur: core_ship, tanker, research_ship...
+	## Turun surumleri (ShipVariant, sirali; docs/11 G14). Yalniz tur taniminda.
+	var variants: Array = []
+	## Turetilmis tanimda tasarimin surumu ("" = hicbir surume uymuyor).
+	var variant: String = ""
 	var display_name: String
 	var short_name: String
 	var description: String = ""
@@ -229,14 +233,15 @@ class ShipDef extends RefCounted:
 	var cargo_capacity: int = 0      ## payload birimi, siniflarin toplami
 	var cargo_caps: Dictionary = {}  ## sinif (general dahil) -> payload birimi
 	var founds: String = ""          ## varinca kurdugu istasyonun kok modulu
+	## Robotik kol: varinca koyup kurdugu ilk moduller [{ module, x, y }] (docs/11 G12).
+	var layout: Array = []
 	## Robotik kolun is gucu (robot sayisi): gemi bir istasyondayken oraya katilir.
 	var robots: int = 0
 	var requires_anywhere: String = ""
 	var requires_license: String = ""
 	var requires_research: String = ""
-	## Alet yuvalarindaki aletler (sirali, tekrarsiz) ve yuva sayisi.
+	## Arastirma aletleri: alet parcalarinin id'leri (sirali, tekrarsiz).
 	var instruments: Array[String] = []
-	var slots: int = 0
 	var thrust_mass: int = 0         ## motorlarin kaldirdigi dolu kutle
 	var power: int = 0               ## kW, panellerin uretimi
 	var power_use: int = 0           ## kW, kokpit + kabin + yuva + aletler
@@ -279,16 +284,29 @@ class ShipPart extends RefCounted:
 	var fuel: String = ""            ## motorun yaktigi
 	var fuel_rate: int = 0           ## 1 km/s icin tonaj basina mili-kg
 	var crew: int = 0
-	var slot: bool = false
+	var instrument: bool = false     ## arastirma aleti: anomaliler bu parcayi ister
 	var dock: bool = false
 	var root: bool = false
-	var founds: String = ""
+	var founds: String = ""          ## robotik kol: varinca kurdugu istasyonun koku
+	var robots: int = 0              ## robotik kol: is havuzuna kattigi robot
+	var layout: Array = []           ## robotik kol: ilk moduller [{ module, x, y }]
 	var power: int = 0               ## kW uretim (gunes paneli)
 	var power_use: int = 0           ## kW tuketim
 	var battery: int = 0             ## kWh
 	var heat_reject: int = 0         ## kW isi atimi (govde az, radyator cok)
 	var requires_research: String = ""
 	var requires_anywhere: String = ""
+
+## Gemi turunun hazir surumu (docs/11 G14): Mk1, Mk2... Kilidi kendi
+## kilidi ve parcalarininki; teknoloji acildikca gemi kizakta yukseltilir.
+class ShipVariant extends RefCounted:
+	var id: String
+	var name: String
+	var description: String = ""
+	var requires_research: String = ""
+	var requires_anywhere: String = ""
+	var design: Array = []
+
 
 ## Asteroit aday araliklari (scenario.json "nea").
 class NeaConfig extends RefCounted:
@@ -419,21 +437,6 @@ class AnomalyDef extends RefCounted:
 	var instrument: String = ""
 	var hours: int = 1
 
-class InstrumentDef extends RefCounted:
-	var id: String
-	var name: String
-	var description: String = ""
-	var mass: int = 0
-	var cost: Dictionary = {}
-	var power_use: int = 0           ## kW
-	var build_work: int = 0          ## yuvanin isine eklenir
-	var founds: String = ""          ## robotik kol: varinca kurdugu istasyonun koku
-	## Robotik kol: varinca koyup kurdugu ilk moduller [{ module, x, y }] (docs/11 G12).
-	var layout: Array = []
-	## Robotik kol: gemi bir istasyondayken is havuzuna kattigi robot sayisi.
-	var robots: int = 0
-	var requires_research: String = ""
-
 class ScienceConfig extends RefCounted:
 	var tier_cost: Array[int] = [200, 600, 1500, 4000]
 	var repeat_growth: int = 1500
@@ -555,8 +558,10 @@ var ship_parts: Dictionary = {}      ## id -> ShipPart
 var ship_part_order: Array[String] = []
 var _designs: Dictionary = {}        ## turetilmis veri: tasarim anahtari -> ShipDef
 const SHIP_GRID := 18                ## gemi izgarasi (gemi hucresi), docs/11 G1
-## Alet yuvasinda alet degistirmenin sabit suresi (tick, docs/11 G10).
-var tool_swap_ticks: int = 120
+## Yukseltmenin isi: yeni surumun insa isinin binde bu kadari (docs/11 G14).
+var refit_work_permille: int = 400
+## Surumlerin tasarim anahtari -> [tur, surum] (yukleyici doldurur).
+var _variant_keys: Dictionary = {}
 var nea: NeaConfig = NeaConfig.new()
 var _nea_targets: Array = []
 var licenses: Dictionary = {}        ## id -> LicenseDef
@@ -564,8 +569,6 @@ var license_order: Array[String] = []
 var science: ScienceConfig = ScienceConfig.new()
 var science_nodes: Dictionary = {}   ## id -> ScienceNode
 var science_order: Array[String] = []
-var instruments: Dictionary = {}     ## id -> InstrumentDef
-var instrument_order: Array[String] = []
 var anomalies: Dictionary = {}       ## id -> AnomalyDef
 var anomaly_order: Array[String] = []
 
@@ -578,7 +581,23 @@ func get_ship_part(id: String) -> ShipPart:
 	return ship_parts.get(id, null)
 
 
-## Ham tasarimi (eylem ya da kayittan) kanonik bicime cevirir: [{p,x,y,i?}],
+## Turun surumu (yoksa null).
+func get_variant(ship_id: String, variant_id: String) -> ShipVariant:
+	var sd := get_ship(ship_id)
+	if sd == null:
+		return null
+	for v in sd.variants:
+		if (v as ShipVariant).id == variant_id:
+			return v
+	return null
+
+
+## Tasarim bir surume mi uyuyor: [tur, surum]; uymuyorsa bos dizi.
+func variant_of(design: Array) -> Array:
+	return _variant_keys.get(design_key(canon_design(design)), [])
+
+
+## Ham tasarimi (eylem ya da kayittan) kanonik bicime cevirir: [{p,x,y}],
 ## y sonra x sirasinda. Bicim bozuksa bos dizi.
 static func canon_design(raw: Variant) -> Array:
 	var out: Array = []
@@ -588,10 +607,7 @@ static func canon_design(raw: Variant) -> Array:
 		if not e is Dictionary:
 			return []
 		var d := e as Dictionary
-		var c := { "p": String(d.get("p", "")), "x": int(d.get("x", -1)), "y": int(d.get("y", -1)) }
-		if String(d.get("i", "")) != "":
-			c["i"] = String(d["i"])
-		out.append(c)
+		out.append({ "p": String(d.get("p", "")), "x": int(d.get("x", -1)), "y": int(d.get("y", -1)) })
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return int(a["y"]) < int(b["y"]) or (int(a["y"]) == int(b["y"]) and int(a["x"]) < int(b["x"])))
 	return out
@@ -600,7 +616,7 @@ static func canon_design(raw: Variant) -> Array:
 static func design_key(design: Array) -> String:
 	var bits: Array[String] = []
 	for e in design:
-		bits.append("%s@%d,%d%s" % [e["p"], int(e["x"]), int(e["y"]), (":" + String(e["i"])) if e.has("i") else ""])
+		bits.append("%s@%d,%d" % [e["p"], int(e["x"]), int(e["y"])])
 	return ";".join(bits)
 
 
@@ -627,7 +643,7 @@ func design_cells(design: Array) -> Dictionary:
 
 
 ## Tasarim kurallari (docs/11 §2.2). "" = gecerli; degilse oyuncuya yazilan neden.
-## Kilitler (arastirma, kurulu modul) dunyaya baglidir: Sim.design_blocker.
+## Kilitler (arastirma, kurulu modul) dunyaya baglidir: Sim.variant_blocker.
 func design_error(design: Array) -> String:
 	if design.is_empty():
 		return "Izgara boş: bir kokpitle başla."
@@ -657,10 +673,6 @@ func design_error(design: Array) -> String:
 			for dx in p.w:
 				if cells.has("%d:%d" % [int(e["x"]) + dx, int(e["y"]) + p.h]):
 					return "%s ağzının önü dolu: motorun altındaki hücre boş kalmalı." % p.name
-		if p.slot and e.has("i") and get_instrument(String(e["i"])) == null:
-			return "Bilinmeyen alet."
-		if not p.slot and e.has("i"):
-			return "Alet yalnız alet yuvasına takılır."
 	if roots != 1:
 		return "Kokpit yok." if roots == 0 else "Bir gemide tek kokpit olur."
 	if engines == 0:
@@ -701,31 +713,26 @@ func design_error(design: Array) -> String:
 
 
 ## Tasarimin turu (docs/11 G6). Kabin once gelir (G13): kollu is gemisi
-## yine is gemisidir, kol ona istasyon kurmayi ekler.
+## yine is gemisidir, kol ona istasyon kurmayi ekler. Metan motorlu tanker
+## de tankerdir (surumu, G14).
 func design_class(design: Array) -> String:
 	var founds := false
-	var slot := false
+	var instrument := false
 	var crew := false
-	var fuel := ""
 	for e in design:
 		var p := get_ship_part(String(e["p"]))
 		if p == null:
 			continue
 		founds = founds or p.founds != ""
-		if p.slot:
-			var inst := get_instrument(String(e.get("i", "")))
-			founds = founds or (inst != null and inst.founds != "")
-		slot = slot or p.slot
+		instrument = instrument or p.instrument
 		crew = crew or p.crew > 0
-		if p.fuel != "":
-			fuel = p.fuel
 	if crew:
 		return "work_ship"
 	if founds:
 		return "core_ship"
-	if slot:
+	if instrument:
 		return "research_ship"
-	return "methane_tanker" if fuel == "methalox" else "tanker"
+	return "tanker"
 
 
 ## Tasarimin turetilmis tanimi (onbellekte): butun degerler parcalardan.
@@ -741,6 +748,17 @@ func design_def(raw: Array) -> ShipDef:
 		for prop in ["id", "display_name", "short_name", "description", "requires_anywhere",
 				"requires_license", "requires_research"]:
 			v.set(prop, cls.get(prop))
+	# Surumune uyan tasarim surumun adini alir: "Tanker Mk2" (docs/11 G14).
+	var vk: Array = _variant_keys.get(key, [])
+	if cls != null and vk.size() == 2 and String(vk[0]) == cls.id:
+		var sv := get_variant(cls.id, String(vk[1]))
+		v.variant = sv.id
+		v.display_name = "%s %s" % [cls.display_name, sv.name]
+		v.short_name = "%s %s" % [cls.short_name, sv.name]
+		if sv.requires_research != "":
+			v.requires_research = sv.requires_research
+		if sv.requires_anywhere != "":
+			v.requires_anywhere = sv.requires_anywhere
 	var rate := 0
 	var moment := 0                  ## kutle * 2x (hucre merkezinin iki kati)
 	var thrust_x := 0
@@ -772,23 +790,10 @@ func design_def(raw: Array) -> ShipDef:
 			rate = maxi(rate, p.fuel_rate)
 		if p.founds != "":
 			v.founds = p.founds
-		if p.slot:
-			v.slots += 1
-			var inst := get_instrument(String(e.get("i", "")))
-			if inst != null:
-				v.mass += inst.mass
-				pm += inst.mass
-				v.build_work += inst.build_work
-				v.power_use += inst.power_use
-				if inst.founds != "":
-					v.founds = inst.founds
-				v.robots += inst.robots
-				if inst.requires_research != "" and v.requires_research == "":
-					v.requires_research = inst.requires_research
-				for rid in inst.cost.keys():
-					v.cost[rid] = int(v.cost.get(rid, 0)) + int(inst.cost[rid])
-				if not v.instruments.has(inst.id):
-					v.instruments.append(inst.id)
+			v.layout = p.layout
+		v.robots += p.robots
+		if p.instrument and not v.instruments.has(p.id):
+			v.instruments.append(p.id)
 		if p.requires_research != "" and v.requires_research == "":
 			v.requires_research = p.requires_research
 		moment += cx * pm
@@ -808,10 +813,6 @@ func get_license(id: String) -> LicenseDef:
 
 func get_science(id: String) -> ScienceNode:
 	return science_nodes.get(id, null)
-
-
-func get_instrument(id: String) -> InstrumentDef:
-	return instruments.get(id, null)
 
 
 func get_anomaly(id: String) -> AnomalyDef:
@@ -1236,32 +1237,47 @@ func _validate_science() -> Array[String]:
 		var sh: ShipDef = ships[sid]
 		if sh.requires_research != "" and not science_nodes.has(sh.requires_research):
 			errors.append("gemi %s: tanimsiz bilim dugumu '%s'" % [sid, sh.requires_research])
-		var why := design_error(sh.design)
-		if why != "":
-			errors.append("gemi %s: hazir tasarim gecersiz: %s" % [sid, why])
-		elif design_class(sh.design) != sid:
-			errors.append("gemi %s: hazir tasarim %s turu veriyor" % [sid, design_class(sh.design)])
-	for iid in instrument_order:
-		var ins: InstrumentDef = instruments[iid]
-		if ins.requires_research != "" and not science_nodes.has(ins.requires_research):
-			errors.append("alet %s: tanimsiz bilim dugumu '%s'" % [iid, ins.requires_research])
+		if sh.variants.is_empty():
+			errors.append("gemi %s: surumu yok" % sid)
+		var vids := {}
+		for vv in sh.variants:
+			var sv: ShipVariant = vv
+			var tag := "gemi %s %s" % [sid, sv.id]
+			if sv.id == "" or vids.has(sv.id):
+				errors.append("%s: surum id'si bos ya da tekrar" % tag)
+			vids[sv.id] = true
+			if sv.requires_research != "" and not science_nodes.has(sv.requires_research):
+				errors.append("%s: tanimsiz bilim dugumu '%s'" % [tag, sv.requires_research])
+			if sv.requires_anywhere != "" and not modules.has(sv.requires_anywhere):
+				errors.append("%s: tanimsiz modul '%s'" % [tag, sv.requires_anywhere])
+			var why := design_error(sv.design)
+			if why != "":
+				errors.append("%s: tasarim gecersiz: %s" % [tag, why])
+			elif design_class(sv.design) != sid:
+				errors.append("%s: tasarim %s turu veriyor" % [tag, design_class(sv.design)])
+			var vk: Array = variant_of(sv.design)
+			if vk.size() != 2 or String(vk[0]) != sid or String(vk[1]) != sv.id:
+				errors.append("%s: tasarimi baska bir surumle ayni" % tag)
+	for pid in ship_part_order:
+		var ins: ShipPart = ship_parts[pid]
+		var iid := pid
 		if ins.founds != "" and (not modules.has(ins.founds) or not modules[ins.founds].outpost_root):
-			errors.append("alet %s: '%s' bir asteroit koku degil" % [iid, ins.founds])
+			errors.append("parca %s: '%s' bir asteroit koku degil" % [iid, ins.founds])
 		if not ins.layout.is_empty() and ins.founds == "":
-			errors.append("alet %s: kurulum duzeni yalniz istasyon kuran alette olur" % iid)
+			errors.append("parca %s: kurulum duzeni yalniz istasyon kuran alette olur" % iid)
 		var cells := { "0:0": true }
 		for e in ins.layout:
 			var lm := String(e.get("module", ""))
 			var key := "%d:%d" % [int(e.get("x", 0)), int(e.get("y", 0))]
 			if not modules.has(lm) or modules[lm].outpost_root or modules[lm].is_root:
-				errors.append("alet %s: kurulum duzeninde gecersiz modul '%s'" % [iid, lm])
+				errors.append("parca %s: kurulum duzeninde gecersiz modul '%s'" % [iid, lm])
 			elif not modules[lm].allowed_at("nea"):
-				errors.append("alet %s: '%s' asteroitte kurulamaz" % [iid, lm])
+				errors.append("parca %s: '%s' asteroitte kurulamaz" % [iid, lm])
 			if cells.has(key):
-				errors.append("alet %s: kurulum duzeninde %s hucresi dolu" % [iid, key])
+				errors.append("parca %s: kurulum duzeninde %s hucresi dolu" % [iid, key])
 			cells[key] = true
 		if ins.robots < 0:
-			errors.append("alet %s: robot sayisi negatif olamaz" % iid)
+			errors.append("parca %s: robot sayisi negatif olamaz" % iid)
 	for pid in ship_part_order:
 		var sp: ShipPart = ship_parts[pid]
 		if sp.requires_research != "" and not science_nodes.has(sp.requires_research):
@@ -1280,7 +1296,8 @@ func _validate_science() -> Array[String]:
 	var used := {}
 	for aid in anomaly_order:
 		var a: AnomalyDef = anomalies[aid]
-		if get_instrument(a.instrument) == null:
+		var ap := get_ship_part(a.instrument)
+		if ap == null or not ap.instrument:
 			errors.append("anomali %s: tanimsiz alet '%s'" % [aid, a.instrument])
 		if a.target_index < 0 or a.target_index >= nea.count + nea.extra:
 			errors.append("anomali %s: aday sirasi aralik disinda" % aid)

@@ -230,105 +230,50 @@ func _check_nea() -> void:
 	_check(slip != null and slip.is_built(), "kizak kurulmadi")
 	if slip == null:
 		return
-	# Bos kizakta tek dugme: gemi tasarimcisi (docs/11 §2.4).
+	# Bos kizakta tek dugme: tersane (docs/11 §2.4, G14).
 	main._open_inspector(slip.id)
-	var open_b := _button_with(main._inspect_actions, "Gemi tasarla")
-	_check(open_b != null, "bos kizakta gemi tasarla dugmesi yok")
+	var open_b := _button_with(main._inspect_actions, "Gemi inşa et")
+	_check(open_b != null, "bos kizakta gemi insa et dugmesi yok")
 	if open_b != null:
 		open_b.pressed.emit()
 	_check(main._sd_slip == slip.id and main._sd_bar.visible and not main._view_bar.visible,
-		"gemi tasarimcisi acilmadi")
-	_check(main._sd_status.text.begins_with("Boş kızak"), "bos tasarim mesaji yok")
-	# Palet us tasarimi gibi gruplu: grup dugmesi menusunu acar, satir araci secer.
-	_check(main._sd_group_buttons.size() == main.SHIP_PALETTE_GROUPS.size(),
-		"gemi paletinde %d grup var" % main._sd_group_buttons.size())
-	var grouped := 0
-	for gid in main._sd_group_members.keys():
-		grouped += (main._sd_group_members[gid] as Array).size()
-	_check(grouped == main.content.ship_part_order.size() - 1 + main.content.instrument_order.size(),
-		"her parca (yuva her aletle) bir gruba dusmeli: %d" % grouped)
-	main._sd_toggle_group_menu("storage")
-	_check(main._sd_group_menus["storage"].visible and main._menu_shade.visible, "Depo menusu acilmadi")
-	main._sd_pick("tank_gas")
-	_check(main._sd_tool == "tank_gas" and not main._sd_group_menus["storage"].visible and not main._menu_shade.visible,
-		"menuden secim araci kurmadi ya da menuyu kapatmadi")
-	_check((main._sd_group_buttons["storage"].get_meta("sub") as Label).text.contains(main.content.get_ship_part("tank_gas").short),
-		"grup dugmesi secili parcayi yazmiyor")
-	_check(main._sd_group_buttons["storage"].button_pressed and not main._sd_group_buttons["build"].button_pressed,
-		"secili aracin grubu basili gorunmuyor")
-	main._sd_pick("slot:lander")
-	_check(main._sd_tool == "slot" and main._sd_inst == "lander", "Alet menusu yuvayi aletiyle secmedi")
-	main._sd_set_tool("cockpit")
-	# Spektroskopi I yokken cekirdek bolmesi kilitli: konamaz.
-	# Spektroskopi I yokken robotik kollu tasarim kurulamaz.
-	main._sd_load(main.content.get_ship("core_ship").design, "")
-	_check(main._sd_build.disabled and main._sd_status.text.contains("Robotik kol kilitli"),
-		"kilitli robotik kol kurulabiliyor: " + main._sd_status.text)
-	main._sd_clear()
+		"tersane acilmadi")
+	_check(main._sd_type_buttons.size() == main.content.ship_order.size(),
+		"tersanede %d tur var" % main._sd_type_buttons.size())
+	# Spektroskopi I yokken robotik kollu cekirdek gemisi kilitli.
+	main._sd_pick_type("core_ship")
+	_check(main._sd_build.disabled and main._sd_status.text.contains("araştırması"),
+		"kilitli cekirdek gemisi kurulabiliyor: " + main._sd_status.text)
+	# Surum dugmeleri: tankerde Mk1, Mk2, Metan; kilitli olan secilince insa kapali.
+	main._sd_pick_type("tanker")
+	_check(main._sd_variant_buttons.size() == main.content.get_ship("tanker").variants.size(),
+		"tanker surumleri dugme olmadi")
+	_check(main._sd_variant == "mk1", "acik son surum secili gelmedi: " + main._sd_variant)
+	main._sd_pick_variant("mk2")
+	_check(main._sd_build.disabled and main._sd_variant_buttons["mk2"].button_pressed, "kilitli Mk2 tanker kurulabiliyor")
+	_check(main._sd_design == main.content.get_variant("tanker", "mk2").design, "kizakta secili surum gorunmuyor")
 	sim.research["kes_spec_water"] = 1
-	# Hazir cekirdek gemisi; eksende bir yakit tanki daha (motor yine yeter).
-	# Eksendeki parcanin aynadaki esi kendisi: tek parca konur.
-	main._sd_load(main.content.get_ship("core_ship").design, "")
-	_check(main._sd_status.text.contains("kurulabilir"), "hazir cekirdek gemisi kurulamaz gorunuyor: " + main._sd_status.text)
-	_check(main._sd_mirror and main._sd_mirror_button.button_pressed, "ayna acik baslamadi")
-	_check(main._sd_info_table.get_children().any(func(c: Node) -> bool: return c is Label and (c as Label).text.contains("itki eksende")),
-		"denge satiri itkiyi eksende gostermiyor")
-	main._sd_set_tool("fuel_tank")
-	main._sd_tap(8, 12)
-	_check(main._sd_design.size() == main.content.get_ship("core_ship").design.size() + 1, "parca konmadi")
-	# Dolu hucreye dokunmak parcayi kaldirir; geri koy.
-	main._sd_tap(8, 12)
-	_check(main._sd_design.size() == main.content.get_ship("core_ship").design.size(), "parca kaldirilmadi")
-	main._sd_tap(8, 12)
-	# Motor agzini kapatmak kurali bozar ve insa dugmesini kapatir. Ayna esini
-	# obur motorun agzina da koyar; dokunus ikisini birden kaldirir.
-	main._sd_set_tool("spine")
-	main._sd_tap(7, 13)
-	_check(main._sd_design.size() == main.content.get_ship("core_ship").design.size() + 3, "ayna esini koymadi")
-	_check(main._sd_build.disabled and main._sd_status.text.contains("ağzının önü dolu"),
-		"agzi kapali motor kabul edildi: " + main._sd_status.text)
-	main._sd_tap(7, 13)
-	_check(main._sd_design.size() == main.content.get_ship("core_ship").design.size() + 1, "ayna esini kaldirmadi")
-	_check(not main._sd_build.disabled, "kural duzelince insa acilmadi")
-	# Ayna kapaliyken yalniz dokunulan hucre; denge uyarisi cikar.
-	main._sd_mirror_button.button_pressed = true
-	main._sd_mirror_button.button_pressed = false
-	_check(not main._sd_mirror, "ayna kapanmadi")
-	main._sd_set_tool("cabin")
-	main._sd_tap(10, 9)
-	_check(main._sd_design.size() == main.content.get_ship("core_ship").design.size() + 2, "aynasiz tek parca konmadi")
-	_check(main._sd_info_table.get_children().any(func(c: Node) -> bool: return c is Label and (c as Label).text.contains("kütle merkezi")),
-		"yana kayik kutle denge uyarisi yok")
-	main._sd_tap(10, 9)
-	main._sd_mirror_button.button_pressed = true
-	_check(main._sd_mirror, "ayna acilmadi")
-	# Kaydet: adlandirilir ve kutuphanede gorunur.
-	main._sd_save()
-	_check(sim.ship_designs.size() == 1 and String(sim.ship_designs[0]["name"]) == "Çekirdek Gemisi 1",
-		"tasarim kaydedilmedi: %s" % str(sim.ship_designs))
-	main._open_ship_library()
-	_check(main._sd_lib.visible and _button_with(main._sd_lib_rows, "Çekirdek Gemisi 1") != null,
-		"kaydedilen tasarim listede yok")
-	main._sd_lib.visible = false
-	var fuel_cap: int = main.content.design_def(main._sd_design).fuel_capacity
-	_check(fuel_cap == main.content.get_ship("core_ship").fuel_capacity + main.content.get_ship_part("fuel_tank").fuel_capacity,
-		"ek tank yakit kapasitesine eklenmedi")
+	main._sd_pick_type("core_ship")
+	_check(main._sd_status.text.contains(main.content.get_ship("core_ship").short_name) and not main._sd_build.disabled,
+		"acik cekirdek gemisi kurulamaz gorunuyor: " + main._sd_status.text)
+	_check(main._sd_info_table.get_children().any(func(c: Node) -> bool: return c is Label and (c as Label).text.contains("istasyon kurar")),
+		"bilgi kutusu kolu soylemiyor")
 	main._sync_view(true)
-	_check(main.view._ships_root.find_children("*", "MeshInstance3D", true, false).size() > main._sd_design.size(), "taslak 3D'de parca ve baglantilarla cizilmedi")
+	_check(main.view._ships_root.find_children("*", "MeshInstance3D", true, false).size() > main._sd_design.size(), "surum 3D'de parca ve baglantilarla cizilmedi")
 	_check(main._sd_info.visible and main._sd_info_title.text.contains("Çekirdek Gemisi"), "sol ust bilgi kutusu yok")
 	main._sd_build.pressed.emit()
-	_check(main._sd_slip == 0 and main._view_bar.visible, "insa et tasarimciyi kapatmadi")
+	_check(main._sd_slip == 0 and main._view_bar.visible, "insa et tersaneyi kapatmadi")
 	var sh: Sim.Ship = null
 	for s in sim.ships:
 		if s.def_id == "core_ship":
 			sh = s
 	_check(sh != null, "cekirdek gemisi listede yok")
-	_check(sh != null and sh.design.size() == main.content.get_ship("core_ship").design.size() + 1,
-		"gemi tasarimin parcalariyla kurulmadi")
+	_check(sh != null and sh.design == main.content.get_ship("core_ship").design,
+		"gemi surumun parcalariyla kurulmadi")
 	if sh == null:
 		return
 	_fill_until(func() -> bool: return sh.state == Sim.ShipState.READY)
-	main._open_inspector(slip.id)    # tasarimci denetciyi kapatmisti
+	main._open_inspector(slip.id)    # tersane denetciyi kapatmisti
 	main._refresh()
 	_check(sh.state == Sim.ShipState.READY, "cekirdek gemisi bitmedi")
 	_check(main._inspect_label.text.contains("hazır"), "denetci hazir gemiyi soylemiyor")
@@ -355,7 +300,7 @@ func _check_nea() -> void:
 	_check(sim.outposts.size() == 1, "cekirdek gemisi istasyon kurmadi")
 	if sim.outposts.is_empty():
 		return
-	# Gemi istasyonda kalir (docs/11 G12): panelde geri cagirma ve alet degisimi.
+	# Gemi istasyonda kalir (docs/11 G12): panelde geri cagirma.
 	sim.step()
 	main._show_ship(sh.id)
 	main._refresh_map()
@@ -363,9 +308,11 @@ func _check_nea() -> void:
 	for b in main._map_extra.get_children():
 		ship_acts.append((b as Button).text)
 	_check(ship_acts.has("Şafak'a geri çağır"), "istasyondaki kollu gemide geri cagirma yok: %s" % str(ship_acts))
-	_check(ship_acts.has("Alet: Radar"), "istasyondaki gemide alet degisimi yok: %s" % str(ship_acts))
+	_check(not ship_acts.any(func(t: String) -> bool: return t.begins_with("Yükselt")),
+		"tek surumlu gemide yukseltme var: %s" % str(ship_acts))
 	_check(main._map_text.text.contains("robot gibi"), "panel kolun calistigini soylemiyor")
 	main._close_map()
+	_check_refit(main, sim, slip)
 	main._refresh()
 	_check_logistics(main, sim)
 	main._on_map_node(t.id)
@@ -905,6 +852,44 @@ func _report() -> void:
 
 
 ## Lojistik ekrani (docs/11 §3): kural ekle/degistir, danisman, tasiyici tahsisi.
+## Kizakta yukseltme (docs/11 G14): Safak'taki is gemisi panelden bos kizaga
+## cekilip kollu surume gecer; kizak paneli yukseltmeyi gosterir.
+func _check_refit(main: Node, sim: Sim, slip: Sim.StationModule) -> void:
+	var ws: Sim.Ship = null
+	for s in sim.ships:
+		if s.def_id == "work_ship":
+			ws = s
+	_check(ws != null, "is gemisi yok")
+	if ws == null:
+		return
+	var guard := 0
+	while (ws.state == Sim.ShipState.TRANSIT or ws.at != 0) and guard < 20000:
+		sim.step()
+		guard += 1
+	_check(sim.ship_variant(ws) == "mk1", "is gemisi Mk1 degil")
+	main._show_ship(ws.id)
+	main._refresh_map()
+	var b: Button = null
+	for c in main._map_extra.get_children():
+		if (c as Button).text.begins_with("Yükselt: Mk2"):
+			b = c
+	_check(b != null, "is gemisinde Mk2 yukseltmesi yok: %s" % str(main._map_extra.get_children().map(func(c: Node) -> String: return (c as Button).text)))
+	if b == null:
+		main._close_map()
+		return
+	b.pressed.emit()
+	_check(ws.slipway == slip.id and not ws.refit.is_empty() and sim.ship_variant(ws) == "mk2",
+		"yukseltme gemiyi kizaga cekmedi")
+	main._close_map()
+	main._open_inspector(slip.id)
+	main._refresh()
+	_check(_button_with(main._inspect_actions, "Yükseltmeyi iptal et") != null, "kizakta yukseltmeyi iptal dugmesi yok")
+	_check(main._inspect_label.text.contains("yükseltme"), "kizak yukseltmeyi soylemiyor: " + main._inspect_label.text)
+	sim.apply_action({ "type": "cancel_ship", "ship": ws.id })
+	_check(ws.slipway == 0 and sim.ship_variant(ws) == "mk1", "yukseltme iptali eski surume donmedi")
+	main._close_inspector()
+
+
 func _check_logistics(main: Node, sim: Sim) -> void:
 	_check(main._logi_button.visible, "asteroit varken Lojistik dugmesi yok")
 	var tk := sim.spawn_ship_from_earth("tanker")

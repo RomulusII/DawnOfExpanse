@@ -754,7 +754,7 @@ func _fill_ship(root: Node3D, o: Vector3, design: Array, look: int, hatch := 0.0
 		var w := int(part["w"])
 		var h := int(part["h"])
 		var mi := MeshInstance3D.new()
-		mi.mesh = ModuleArt.ship_part_mesh(String(part["p"]), w, h, String(part.get("i", "")))
+		mi.mesh = ModuleArt.ship_part_mesh(String(part["p"]), w, h)
 		mi.position = o + Vector3((int(part["x"]) + w * 0.5) * ModuleArt.SHIP_CELL, 0,
 			(int(part["y"]) + h * 0.5) * ModuleArt.SHIP_CELL)
 		if look != Look.OK:
@@ -781,15 +781,13 @@ static func ship_accent(design: Array) -> String:
 	var has := {}
 	for part in design:
 		has[String(part["p"])] = true
-		if String(part.get("i", "")) == "robotic_arm":
-			has["arm"] = true
 	if has.has("cabin"):
 		return "acc_orange"
-	if has.has("arm"):
+	if has.has("robotic_arm"):
 		return "acc_gold"
 	if has.has("tank_liquid") or has.has("tank_gas") or has.has("tank_cryo"):
 		return "acc_blue"
-	if has.has("slot"):
+	if has.has("science_deck") or has.has("lander"):
 		return "acc_green"
 	return "acc_red"
 

@@ -31,7 +31,7 @@ belge modüllerin hangi sırayla açıldığını tanımlar.
 | 3 | İlk asteroit istasyonu kurulunca | Kazıcı, regolit silosu, sığınak, büyük su tankı, tanker |
 | 4 | Bir kazıcı kurulunca | Rafineri |
 | 5 | Bir rafineri kurulunca | Karbon silosu, metan ünitesi, kompozit atölyesi, karbon satışı |
-| 6 | Bir metan ünitesi kurulunca | Metaloks tankı, metan tankeri |
+| 6 | Bir metan ünitesi kurulunca | Metaloks tankı, tankerin Metan sürümü (docs/11 G14) |
 
 Fe-Ni (docs/11 adım 3) bu zincire "ilk asteroit istasyonundan sonra" halkasıyla
 eklenir.

@@ -17,8 +17,8 @@ extends SceneTree
 ## "nea": cekirdek gemisiyle bir asteroit istasyonu kurar, tankeri yola cikarir,
 ## haritada baska bir adayi (takvim seridi) secili gosterir; "gemi" ile tankeri,
 ## "feni" ile Spektroskopi II acilip ilk M-tipi aday; "tersane" ile kizakta
-## gemi tasarimcisi (tanker + aynali iki gaz tanki); "tersane=<tur>" o turun
-## hazir tasarimi, "kapali" ile govde kapaklari kapali.
+## tersane (tanker); "tersane=<tur>" ya da "tersane=<tur>:<surum>" o tur ve
+## surum, "kapali" ile govde kapaklari kapali.
 ## "lojistik" ile (nea) Lojistik ekrani: kurallar, danisman, tahsisli tanker.
 ## "asteroit": ayni dunyada asteroit istasyonuna gecer (kazici, rafineri, silo).
 ## "bilim" / "bilim=Y" / "bilim=G": bilim ekranini o sekmede acar ("kaydir=<px>"
@@ -164,18 +164,17 @@ func _process(_delta: float) -> bool:
 		if OS.get_cmdline_user_args().has("gemi"):
 			main._on_map_node("ship:%d" % main.sim.ships[main.sim.ships.size() - 1].id)
 		elif OS.get_cmdline_user_args().has("tersane") or _arg_prefix("tersane="):
-			# Gemi tasarimi: hazir tanker, bir gaz tanki eklenmis (motor yetmez).
+			# Tersane: "tersane=<tur>[:<surum>]"; yoksa tanker.
 			main._close_map()
-			# "tersane=<tur>": o turun hazir tasarimi; yoksa tanker + gaz tanki.
 			var kind := ""
 			for a in OS.get_cmdline_user_args():
 				if String(a).begins_with("tersane="):
 					kind = String(a).substr(8)
 			main.sim.research["kes_spec_water"] = 1
-			main._open_ship_designer(main.sim.module_at(2, 0).id, kind if kind != "" else "tanker")
-			if kind == "":
-				main._sd_set_tool("tank_gas")
-				main._sd_tap(11, 8)
+			var parts := kind.split(":")
+			main._open_ship_designer(main.sim.module_at(2, 0).id, parts[0] if kind != "" else "tanker")
+			if parts.size() > 1:
+				main._sd_pick_variant(parts[1])
 			if OS.get_cmdline_user_args().has("kapali"):
 				main._sd_hatch = 0.0
 			main._sd_refresh()
@@ -188,12 +187,6 @@ func _process(_delta: float) -> bool:
 			main._on_map_node(main.content.nea_targets()[main.content.c_target_total()].id)
 		else:
 			main._on_map_node(main.content.nea_targets()[1].id)
-	# "paletmenu=<grup>" (tersane ile): o grubun parca menusu acik. Duzen
-	# yerlessin diye tasarimci acildiktan birkac kare sonra.
-	if frame == 12 and _arg_prefix("paletmenu="):
-		for a in OS.get_cmdline_user_args():
-			if String(a).begins_with("paletmenu="):
-				main._sd_toggle_group_menu(String(a).substr(10))
 	if frame == 6 and asteroid:
 		main._set_focus(1)
 		main.view.dist = 70.0
@@ -434,7 +427,7 @@ func _science_world() -> void:
 	var sh := Sim.Ship.new()
 	sh.id = 99
 	sh.def_id = "research_ship"
-	sh.instruments = ["lander", "spectrometer"]
+	sh.design = main.content.get_variant("research_ship", "mk2").design.duplicate(true)
 	sh.target = main.content.nea_targets()[0].id
 	sh.at = -1
 	sh.state = Sim.ShipState.WAITING

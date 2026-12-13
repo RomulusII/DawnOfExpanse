@@ -98,7 +98,11 @@ func _rich(db: ContentDb) -> Sim:
 
 func _test_content(db: ContentDb) -> void:
 	gte(db.science_order.size(), 26, "bilim dugumleri eksik")
-	eq(db.instrument_order.size(), 5, "alet sayisi (4 arastirma aleti + robotik kol)")
+	var tools: Array = []
+	for pid in db.ship_part_order:
+		if db.get_ship_part(pid).instrument:
+			tools.append(pid)
+	eq(tools, ["science_deck", "lander"], "arastirma aletleri (Bilim Guvertesi + inis araci)")
 	eq(db.anomaly_order.size(), 4, "anomali sayisi")
 	for nid in db.science_order:
 		for st in db.get_science(nid).stages:
@@ -346,10 +350,12 @@ func _test_locks(db: ContentDb) -> void:
 	sim.research["itk_methane"] = 1
 	check(sim.module_unlocked("methane_plant"), "arastirma metan unitesini acmadi")
 	sim.ever_built["methane_plant"] = true
-	check(sim.ship_unlocked("methane_tanker"), "arastirma metan tankerini acmadi")
+	sim.ever_built["anchor"] = true
+	check(sim.variant_unlocked("tanker", "metan"), "arastirma metan tankerini acmadi")
 	var s2 := _rich(db)
 	s2.ever_built["methane_plant"] = true
-	check(not s2.ship_unlocked("methane_tanker"), "arastirmasiz metan tankeri acik")
+	s2.ever_built["anchor"] = true
+	check(not s2.variant_unlocked("tanker", "metan"), "arastirmasiz metan tankeri acik")
 	stage_done("kilitler")
 
 
@@ -363,41 +369,34 @@ func _test_ship(db: ContentDb) -> Sim:
 	var slip := sim.module_at(2, 0)
 	slip.state = Sim.ModuleState.IDLE
 	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "research_ship",
-		"instruments": ["laser"] }), "tanimsiz aletle gemi baslatildi")
-	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "research_ship",
-		"instruments": ["lander", "spectrometer", "radar"] }), "yuvadan fazla alet takildi")
+		"variant": "mk2" }), "inis aracli surum arastirmasiz baslatildi")
 	check(sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "research_ship",
-		"instruments": ["lander", "spectrometer"] }), "arastirma gemisi baslatilamadi")
+		"variant": "mk1" }), "arastirma gemisi baslatilamadi")
 	var sh: Sim.Ship = sim.ships[0]
-	eq(sh.instruments, ["lander", "spectrometer"], "aletler")
-	# Fatura ve eksik aletlerin bedelini de sayar; gövde bedeli kadar stok
-	# gemiyi baslatmaz ve siparis eksigi gosterir.
+	eq(sim.ship_def(sh).instruments, ["science_deck"], "aletler")
+	# Fatura Bilim Guvertesi'nin bedelini de sayar; bir elektronik eksikse
+	# gemi baslamaz ve siparis eksigi gosterir.
 	var full := sim.ship_def(sh).cost
-	eq(sim.pending_bill(), full, "kizak faturasi alet bedelini saymiyor")
-	# Aletsiz govde: ayni tasarim, yuvalar bos.
-	var bare_design: Array = sh.design.duplicate(true)
-	for e in bare_design:
-		e.erase("i")
-	var body := db.design_def(bare_design).cost
+	eq(sim.pending_bill(), full, "kizak faturasi gemi bedeli degil")
+	gte(int(full["elec"]), int(db.get_ship_part("science_deck").cost["elec"]), "guverte bedeli faturada yok")
 	for rid in ["struct", "mech", "elec"]:
-		sim.store[rid] = int(body.get(rid, 0))
+		sim.store[rid] = int(full.get(rid, 0))
+	sim.store["elec"] = int(full["elec"]) - 1
 	sim.step()
-	eq(sh.state, Sim.ShipState.AWAITING, "alet bedeli eksikken insaat basladi")
-	eq(int(sim.shortfall().get("elec", 0)), int(full["elec"]) - int(body["elec"]),
-		"eksik alet bedelini gostermiyor")
+	eq(sh.state, Sim.ShipState.AWAITING, "bedel eksikken insaat basladi")
+	eq(int(sim.shortfall().get("elec", 0)), 1, "eksik bedeli gostermiyor")
 	for rid in ["struct", "mech", "elec"]:
 		sim.store[rid] = sim.capacity_of(rid)
 	var elec := sim.amount_of("elec")
 	sim.step()
 	sim.step()
 	eq(sh.state, Sim.ShipState.BUILDING, "insaat baslamadi")
-	eq(elec - sim.amount_of("elec"), int(full["elec"]), "alet bedeli faturaya eklenmedi")
-	gte(int(full["elec"]), int(body["elec"]) + 7, "alet bedeli")
-	# Aletler kutle ekler: yakit artar.
-	var bare := Sim.Ship.new()
-	bare.def_id = "research_ship"
-	bare.design = bare_design
-	gte(sim.ship_fuel_for(sh, 5000), sim.ship_fuel_for(bare, 5000) + 1, "alet kutlesi yakiti artirmadi")
+	eq(elec - sim.amount_of("elec"), int(full["elec"]), "bedel odenmedi")
+	# Inis araci kutle ekler: Mk2 daha cok yakar.
+	var mk2 := Sim.Ship.new()
+	mk2.def_id = "research_ship"
+	mk2.design = db.get_variant("research_ship", "mk2").design
+	gte(sim.ship_fuel_for(mk2, 5000), sim.ship_fuel_for(sh, 5000) + 1, "inis araci kutlesi yakiti artirmadi")
 	sh.progress = sim.ship_def(sh).build_work
 	sim.step()
 	eq(sh.state, Sim.ShipState.READY, "gemi bitmedi")
@@ -413,16 +412,16 @@ func _test_ship(db: ContentDb) -> Sim:
 	eq(sh.state, Sim.ShipState.WAITING, "gemi hedefte beklemiyor")
 	eq(sim.research_ships().size(), 1, "hedefteki gemi sayilmadi")
 	var an := db.anomaly_at(t.id)
-	check(an != null and an.instrument == "spectrometer", "ilk adayda spektrometre anomalisi yok")
+	check(an != null and an.instrument == "science_deck", "ilk adayda Bilim Guvertesi anomalisi yok")
 	if an == null:
 		return sim
 	eq(sim.research_blocker("kes_volatiles"), "anomaly", "anomalisiz dugum engellenmedi")
 	check(not sim.apply_action({ "type": "queue_research", "node": "yok" }), "tanimsiz dugum")
-	# Yanlis alet: ilerleme yok.
-	sh.instruments = ["lander"]
+	# Yanlis alet: ilerleme yok (anomali gecici olarak inis araci ister).
+	an.instrument = "lander"
 	_to_hour(sim)
 	eq(sim.anomaly_hours(an.id), 0, "aleti olmayan gemi anomaliyi ilerletti")
-	sh.instruments = ["lander", "spectrometer"]
+	an.instrument = "science_deck"
 	_to_hour(sim)
 	eq(sim.anomaly_hours(an.id), 1, "anomali saatte bir ilerlemedi")
 	_hours(sim, an.hours - 1)
@@ -461,7 +460,7 @@ func _test_save(db: ContentDb, sim: Sim) -> void:
 	eq(loaded.fingerprint(), sim.fingerprint(), "yuklenen bilim durumu farkli")
 	eq(loaded.research_level("kes_volatiles"), 1, "arastirma kayittan donmedi")
 	check(loaded.anomaly_solved("an_water"), "anomali kayittan donmedi")
-	eq(loaded.ships[0].instruments, sim.ships[0].instruments, "aletler kayittan donmedi")
+	eq(loaded.ship_variant(loaded.ships[0]), sim.ship_variant(sim.ships[0]), "surum kayittan donmedi")
 	for _i in 300:
 		sim.step()
 		loaded.step()

@@ -26,6 +26,12 @@
 
 ## 2. Adım 1 — Gemi tasarımcısı
 
+> **2026-12-13 (G14):** Serbest tasarımcı kalktı. Oyuncu gemi tasarlamaz: kızakta
+> **hazır türlerin sürümlerinden** birini seçer, var olan gemiyi kızağa çekip
+> yükseltir. Parça sistemi içeride kalır (değerler ve görünüm parçalardan çıkar).
+> Aşağıdaki tasarımcı anlatımı (G5, G7, G10, §2.4) tarihçe içindir; geçerli kurallar
+> §2.6'da.
+
 ### 2.0 Kararlar (2026-12-11)
 
 İlk sürüm (2026-12-10) gemiyi bir **parça listesiyle** tasarlıyordu ve gemi dünyada
@@ -43,9 +49,10 @@ kurulmalı** ve görünmeli. Kararlar:
 | G7 | Hazır tasarım | Bugünkü gemiler (çekirdek gemisi, tanker, metan tankeri, iş gemisi, araştırma gemisi) **hazır tasarım** olur; oyuncu kendi tasarımını adlandırıp kaydeder. |
 | G8 | Eski kayıt | Eski kayıtlardaki gemiler **silinir**; dönüştürülmez. |
 | G9 | Liman (adım 1b) | **Gemi Limanı** modülü: basınçsız, herhangi bir modüle bitişik kurulur; sabit **3 hücre** derin koridor; merkezinde **9×9** kilitli alan (yalnız tasarımda görünür, limanlar çakışmaz). Şafak'ta aşağı, asteroitte yukarı (uzaya) bakar. Limana bir gemi yanaşır; gemi geminin **kenetlenme halkasından** limanın ucuna bağlanır. Dünya'dan gelen kargo kapsülleri dok modülünü kullanmaya devam eder. |
-| G10 | Alet yuvası (adım 1c, uygulandı 2026-12-11) | Yuvadaki alet değiştirilebilir: sökülen alet yapı taşlarına ayrılır, bedeli **tam** geri gelir. Limandaysa yapı taşları istasyon deposundan gelir (eksik siparişe eklenir), değilse geminin ambarından. Değiştirme **sabit süre** (`ships.json` → `tool_swap_ticks`, 2 saat), işgücü istemez. Gemi bir istasyonda ve görevsiz olmalı (yolda, adayda, kızakta değişmez); yeni tasarım kurallara uymalı (örn. enerji). Malzeme bekleyen değişim iptal edilebilir; süren değişim kalkışı tutar. Gemi türü değişebilir (kolu sökülen çekirdek gemisi araştırma gemisi olur). |
+| G10 | Alet yuvası (adım 1c, uygulandı 2026-12-11; **2026-12-13 kalktı, G14**) | Yuvadaki alet değiştirilebilir: sökülen alet yapı taşlarına ayrılır, bedeli **tam** geri gelir. Limandaysa yapı taşları istasyon deposundan gelir (eksik siparişe eklenir), değilse geminin ambarından. Değiştirme **sabit süre** (`ships.json` → `tool_swap_ticks`, 2 saat), işgücü istemez. Gemi bir istasyonda ve görevsiz olmalı (yolda, adayda, kızakta değişmez); yeni tasarım kurallara uymalı (örn. enerji). Malzeme bekleyen değişim iptal edilebilir; süren değişim kalkışı tutar. Gemi türü değişebilir (kolu sökülen çekirdek gemisi araştırma gemisi olur). |
 | G11 | Robotik kol | (2026-12-11: çekirdek bölmesi kaldırıldı, kol 1a'ya alındı.) Alet yuvasına takılan **robotik kol** çekirdek bölmesinin yerini alır: kargosunda yeterli malzeme varsa her şeyi kurar, maden istasyonu dahil. Gemi bir istasyondayken kol o istasyonun işgücüne **4 robot** gibi katılır (değişimdeyken çalışmaz). |
 | G12 | Asteroit kurulumu (adım 1c, uygulandı 2026-12-11) | Kol adaya varınca **Çapa**'yı çakar (kök: asteroide tutunur, güç ve ısı atımı, küçük depo; hazır gelir). Sonra **Kontrol** (2 robot, küçük depo; yalnız kol koyar), **Gemi Limanı** ve **Genel Ambar**'ı (büyük depo) onaylı tasarı olarak yerleştirir (`science.json` → `robotic_arm.layout`): yapı taşları ambardaki kitten ödenir, modüller **işgücüyle zamanla** kurulur (önce yalnız kol çalışır). Kalan malzeme ambara iner; gerisi oyuncunun. Gemi **kaybolmaz**: yeni istasyonun limanına yanaşıp orada kalır, kolu çalışır. Geri çağrılırsa Şafak'a döner ve başka bir adaya yeniden gönderilebilir (tek yönlü değil; gidiş tek bacak yakıt ister, dönüş yakıtı sonra tankerle gelir). Eski kayıtlarda Madencilik Çekirdeği Çapa olur, yanına kurulu bir Genel Ambar konur (depo kırpılmasın). |
+| G14 | Hazır türler ve yükseltme (2026-12-13) | Serbest tasarımcı, alet yuvası ve alet değiştirme kalktı: oyuna az şey katıyor, gereksiz ayrıntı yönetimi. Dört tür (çekirdek gemisi, tanker, iş gemisi, araştırma gemisi), her türün **sürümleri** (Mk1, Mk2…) araştırmayla açılır. Var olan gemi boş bir kızağa çekilip turunun başka sürümüne **yükseltilir**: fatura bedel farkı, iş yeni sürümün işinin %40'ı. Dozimetre, radar ve spektrometre tek parça oldu: **Bilim Güvertesi** (3×3). İniş aracı ve robotik kol ayrı parça (3×2, 3×3). Metan tankeri tankerin bir sürümü. Ayrıntı §2.6. |
 | G13 | İş gemisi (uygulandı 2026-12-11) | Dünya'dan kontrat yok (docs/12 W10). İş gemisi kızakta yapılan hazır bir tasarım: kokpit, kabinler, **robotik kol**. Kabin önce gelir: kollu gemi kabinliyse tür yine iş gemisidir, kol ona istasyon kurmayı ekler. Kurduğu istasyon görev yeri olur; mürettebat ve kol orada çalışır. Kol kilitliyken (Spektroskopi I yok) hazır tasarım kolsuz, boş yuvayla gelir. |
 
 Teslim sırası: **1a** ızgara tasarımcısı + türetilmiş değerler + hazır tasarımlar,
@@ -78,24 +85,26 @@ Katalog `data/ships.json` → `parts`; sayılar ölçümle ayarlanır.
 | Genel ambar | 1×1 | Her yükü taşır, az |
 | Sıvı / gaz / kriyo tankı, katı yük ambarı | 2×2 | Kendi sınıfı, 20 genel ambar kadar |
 | Mürettebat kabini | 1×1 | 3 kişi; yanaştığı istasyonun işgücüne katılır |
-| Alet yuvası | 1×1 | Bir alet (spektrometre, radar, iniş aracı, dozimetre) ya da **robotik kol** |
+| Bilim Güvertesi | 3×3 | Dozimetre, radar ve spektrometre bir arada; araştırma gemisini yapar (2026-12-13, eski alet yuvası) |
+| İniş aracı | 3×2 | Yüzey anomalileri için; Araştırma Gemisi Mk2'de (2026-12-13) |
+| Robotik kol | 3×3 | İstasyon kurar, 4 robot (Spektroskopi I ister; 2026-12-13'ten beri ayrı parça) |
 | Kenetlenme halkası | 1×1 | Limana bağlanma noktası |
 | Güneş paneli | 2×1 | 8 kW enerji |
 | Batarya | 1×1 | 40 kWh |
 | Radyatör | 2×1 | 8 kW ısı atar (2026-12-12) |
 
-**Robotik kol** (alet, Spektroskopi I ister): varınca kol asteroit istasyonunu kurar
+**Robotik kol** (parça, Spektroskopi I ister): varınca kol asteroit istasyonunu kurar
 (Çapa, sonra Kontrol, Gemi Limanı, Genel Ambar zamanla; G12); gemi istasyonun
 limanında kalır ve kolu orada 4 robot gibi çalışır (G11).
 
-**Enerji:** kokpit 3 kW, kabin 2 kW, alet yuvası 2 kW ve aletler (spektrometre 1,
-radar 2, iniş aracı 1, robotik kol 6 kW) enerji harcar. Panellerin üretimi tüketimi
+**Enerji:** kokpit 3 kW, kabin 2 kW, Bilim Güvertesi 4 kW, iniş aracı 1 kW,
+robotik kol 8 kW enerji harcar (2026-12-13; önce alet yuvası 2 kW + alet). Panellerin üretimi tüketimi
 karşılamalı ("Enerji az"); batarya süreyi gösterir.
 
 **Isı (2026-12-12):** harcanan enerjinin hepsi ısıya döner (üs ısı kuralıyla aynı,
 docs/03 §4). Gövde kendiliğinden az ısı atar: kokpit, omurga, yakıt tankı, ambar,
-kabin, alet yuvası, halka ve batarya 1 kW; 2×2 tank ve katı ambar 4 kW; motor ve
-panel atmaz. Fazlası için **radyatör** (8 kW). Atılan ısı tüketimi karşılamalı
+kabin, halka ve batarya 1 kW; 2×2 tank ve katı ambar 4 kW; Bilim Güvertesi 3,
+iniş aracı 2, robotik kol 1 kW; motor ve panel atmaz. Fazlası için **radyatör** (8 kW). Atılan ısı tüketimi karşılamalı
 ("Isı fazla"). Robotik kol (6 kW) ve kabinler bu yüzden radyatör ister: çekirdek,
 iş ve araştırma gemisinin hazır tasarımlarında iki radyatör var.
 
@@ -155,6 +164,42 @@ kaldırmalı.
 - **Hazır tasarım** listesi ızgarayı doldurur; **Kaydet** tasarımı adlandırıp saklar.
 - **İnşa et** gemiyi kızağa koyar; gemi inşa sürerken soluk, bitince tam görünür.
 - Bilgi kutusunda ayrıca **Isı** (harcanan / atılan) ve **Denge** satırları (§2.2).
+
+### 2.6 Hazır türler, sürümler ve yükseltme (G14, 2026-12-13)
+
+`data/ships.json` → `ships[].variants[]`: `{id, name, description, requires_research?,
+requires_anywhere?, design}`. Türün kendi kilidi (kızak, Spektroskopi I…) her sürümde
+geçerli; sürüm buna kendi araştırmasını ekler. Değerler sürümün parçalarından türer.
+
+| Tür | Sürüm | Kilit | Ne değişir |
+|---|---|---|---|
+| Çekirdek Gemisi | Mk1 | kızak + Spektroskopi I | Robotik kol, iki ambar, iki radyatör |
+| Tanker | Mk1 | — | Sıvı tankı + katı ambar |
+| Tanker | Mk2 | Karbon kompozit | İki sıvı tankı, iki katı ambar, dört motor (çift kargo) |
+| Tanker | Metan | metan araştırması + metan tesisi | Metan motorları |
+| İş Gemisi | Mk1 | — | Kabinler, kolsuz |
+| İş Gemisi | Mk2 Kollu | robotik kol (Spektroskopi I) | Robotik kol: istasyon kurar, 4 robot |
+| Araştırma Gemisi | Mk1 | kızak | Bilim Güvertesi |
+| Araştırma Gemisi | Mk2 | Yapay asteroit toprağı | + İniş aracı (yüzey anomalileri) |
+
+- **Gemi türü** parçalardan çıkar: kabin → iş gemisi; robotik kol → çekirdek gemisi;
+  Bilim Güvertesi ya da iniş aracı → araştırma gemisi; diğerleri → tanker.
+- **Tersane (arayüz):** boş kızakta **Gemi inşa et ▸** → kamera kızağa döner; altta tür
+  düğmeleri ve seçili türün sürüm düğmeleri, kızakta seçili sürüm görünür; sol üstte
+  bilgi kutusu (kütle, itki, yakıt ve menzil, enerji, batarya, kargo, mürettebat, kol,
+  aletler, fatura, iş). Kilitli sürüm soluk, nedeni üstte; **İnşa et** kapalı. Eylem
+  `build_ship {at, slipway, ship, variant}`.
+- **Yükseltme:** gemi bir istasyonda, görevsiz ve o istasyonda boş kızak varken gemi
+  panelinde **Yükselt: <sürüm> (fatura)**. Eylem `refit_ship {ship, slipway, variant}`:
+  gemi kızağa çekilir, yeni sürümün tasarımını alır; fatura **bedel farkı** (yalnız
+  artılar), iş yeni sürümün inşa işinin `refit_work_permille` binde biri (400). Kızak
+  önce malzeme bekler, sonra işgücüyle kurulur; bitince gemi kızaktan çıkar, kargosu
+  varsa boşaltır. Yakıt türü değişirse eski yakıt istasyon deposuna döner.
+  **Yükseltmeyi iptal et**: gemi eski tasarımına döner, ödenen fark depoya geri gelir.
+  Kayıtta `Ship.refit = {design: eski}`; sürüm tasarımdan türer (`Sim.ship_variant`).
+- **Eski kayıt:** metan tankeri tanker olur. Alet yuvalı eski tasarım en yakın sürüme
+  çevrilir (kollu iş gemisi Mk2 Kollu, metan motorlu tanker Metan, iniş araçlı
+  araştırma gemisi Mk2); kayıtlı oyuncu tasarımları ve süren alet değişimi düşer.
 
 ### 2.5 Gemi Limanı (1b)
 

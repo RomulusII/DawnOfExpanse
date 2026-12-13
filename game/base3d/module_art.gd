@@ -582,6 +582,16 @@ static func _rect_minus(r: Rect2, hole: Rect2) -> Array:
 	return out
 
 
+## Alet ve kol tasiyan parcalarin cevre kafesi: kenarlarda dort kafes kiris.
+static func _ship_frame(k: Kit, sx: float, sz: float, y: float) -> void:
+	var hx := sx * 0.5 - 0.6
+	var hz := sz * 0.5 - 0.6
+	k.truss(Vector3(-hx, y, -hz), Vector3(hx, y, -hz), 0.6, 0.05)
+	k.truss(Vector3(-hx, y, hz), Vector3(hx, y, hz), 0.6, 0.05)
+	k.truss(Vector3(-hx, y, -hz), Vector3(-hx, y, hz), 0.6, 0.05)
+	k.truss(Vector3(hx, y, -hz), Vector3(hx, y, hz), 0.6, 0.05)
+
+
 ## Kapak kanadi: w x l sac (X'te w, Z'de l), orijin mentese kenarinin ortasi,
 ## kanat +X yonunde uzanir. Ustunde iki koyu ek yeri cizgisi.
 static func ship_hatch_mesh(w: float, l: float) -> ArrayMesh:
@@ -600,9 +610,8 @@ static func ship_hatch_mesh(w: float, l: float) -> ArrayMesh:
 
 ## Gemi parcasinin agi (docs/11 §2.2). Orijin parcanin kapladigi alanin
 ## ortasi, eksen AXIS yuksekliginde; burun -Z (kuzey), motor agzi +Z (guney).
-## inst: alet yuvasindaki alet (gorunumu degistirir).
-static func ship_part_mesh(pid: String, w: int, h: int, inst := "") -> ArrayMesh:
-	var key := "part:%s:%d:%d:%s" % [pid, w, h, inst]
+static func ship_part_mesh(pid: String, w: int, h: int) -> ArrayMesh:
+	var key := "part:%s:%d:%d" % [pid, w, h]
 	if _meshes.has(key):
 		return _meshes[key]
 	var k := Kit.new()
@@ -673,38 +682,57 @@ static func ship_part_mesh(pid: String, w: int, h: int, inst := "") -> ArrayMesh
 				k.add(_cyl(0.22, 0.1, 12), "win", Vector3(1.66, AXIS + 0.4, z), Vector3(0, 0, PI / 2))
 				k.add(_cyl(0.22, 0.1, 12), "win", Vector3(-1.66, AXIS + 0.4, z), Vector3(0, 0, PI / 2))
 			k.add(_sphere(0.07, 8), "lamp", Vector3(0, AXIS + 1.72, 0))
-		"slot":
-			k.add(_box(Vector3(3.2, 0.25, 3.2)), "truss", Vector3(0, AXIS - 0.9, 0))
+		"science_deck":
+			# Bilim Guvertesi (docs/11 G14): kafes guverte, ortada basincli
+			# laboratuvar; arkada radar canagi, onde spektrometre teleskobu,
+			# yanda dozimetre kutusu.
+			_ship_frame(k, sx, sz, AXIS - 1.2)
 			for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
-				k.beam(Vector3(c.x * 1.5, AXIS - 0.9, c.y * 1.5), Vector3(c.x * 1.5, AXIS + 0.6, c.y * 1.5), 0.12, "steel")
-			match inst:
-				"spectrometer":
-					k.add(_cyl(0.6, 1.8, 16), "dark", Vector3(0, AXIS + 0.2, 0), Vector3(-0.5, 0, 0))
-					k.add(_cyl(0.45, 0.1, 16), "win", Vector3(0, AXIS + 1.0, -0.4), Vector3(-0.5, 0, 0))
-				"radar":
-					k.add(_cyl(1.3, 0.12, 20, 0.35), "dish", Vector3(0, AXIS + 0.6, 0), Vector3(0.4, 0, 0))
-				"lander":
-					k.add(_box(Vector3(1.8, 1.2, 1.8)), "gold", Vector3(0, AXIS, 0))
-					for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
-						k.beam(Vector3(c.x * 0.8, AXIS - 0.4, c.y * 0.8), Vector3(c.x * 1.3, AXIS - 0.9, c.y * 1.3), 0.08, "steel")
-				"dosimeter":
-					k.add(_box(Vector3(0.9, 0.9, 0.9)), "hull", Vector3(0, AXIS, 0))
-					k.add(_sphere(0.08, 8), "green", Vector3(0, AXIS + 0.5, 0))
-				"robotic_arm":
-					# Katlanmis robotik kol: doner taban, iki kol parcasi, uc tutucu.
-					var j0 := Vector3(0, AXIS - 0.3, 0.6)
-					var j1 := Vector3(-0.9, AXIS + 1.6, -0.6)
-					var j2 := Vector3(0.9, AXIS + 2.2, -1.6)
-					k.add(_cyl(1.0, 0.7, 20), "steel", Vector3(0, AXIS - 0.5, 0.6))
-					k.add(_sphere(0.45, 12), "orange", j0)
-					k.beam(j0, j1, 0.45, "hull")
-					k.add(_sphere(0.38, 12), "orange", j1)
-					k.beam(j1, j2, 0.38, "hull")
-					k.add(_sphere(0.3, 12), "orange", j2)
-					for f in [-0.3, 0.3]:
-						k.beam(j2, j2 + Vector3(f, 0.6, -0.5), 0.12, "steel")
-				_:
-					k.add(_box(Vector3(0.6, 0.6, 0.6)), "dark", Vector3(0, AXIS - 0.5, 0))
+				k.beam(Vector3(c.x * (sx * 0.5 - 0.7), AXIS - 1.2, c.y * (sz * 0.5 - 0.7)),
+					Vector3(c.x * 1.6, AXIS + 0.2, c.y * 1.6), 0.14, "steel")
+			k.add(_cyl(1.9, 2.6, 24), "hull", Vector3(0, AXIS, 0.4))
+			k.add(_cyl(1.6, 0.6, 24, 1.1), "hull", Vector3(0, AXIS + 1.6, 0.4))
+			k.add(_torus(1.92, 0.08, 24), "dark", Vector3(0, AXIS + 0.6, 0.4))
+			for a in [0.0, 2.1, 4.2]:
+				k.add(_box(Vector3(0.5, 0.36, 0.1)), "win", Vector3(sin(a) * 1.9, AXIS + 0.4, 0.4 + cos(a) * 1.9),
+					Vector3(0, a, 0))
+			k.beam(Vector3(0, AXIS + 1.8, 0.4), Vector3(0, AXIS + 3.4, -2.6), 0.16, "steel")
+			k.add(_cyl(2.6, 0.18, 32, 0.5), "dish", Vector3(0, AXIS + 3.6, -2.9), Vector3(0.6, 0, 0))
+			k.add(_sphere(0.22, 10), "dark", Vector3(0, AXIS + 4.4, -2.2))
+			k.add(_cyl(0.75, 3.4, 18), "dark", Vector3(-sx * 0.5 + 1.6, AXIS + 0.6, sz * 0.5 - 2.2), Vector3(-0.45, 0, 0))
+			k.add(_cyl(0.6, 0.1, 18), "win", Vector3(-sx * 0.5 + 1.6, AXIS + 1.35, sz * 0.5 - 3.7), Vector3(-0.45, 0, 0))
+			k.add(_box(Vector3(1.3, 1.1, 1.3)), "hull", Vector3(sx * 0.5 - 1.6, AXIS - 0.4, sz * 0.5 - 1.8))
+			k.add(_box(Vector3(1.32, 0.12, 1.32)), "gold", Vector3(sx * 0.5 - 1.6, AXIS + 0.1, sz * 0.5 - 1.8))
+			k.add(_sphere(0.1, 8), "green", Vector3(sx * 0.5 - 1.6, AXIS + 0.25, sz * 0.5 - 1.8))
+			k.beam(Vector3(sx * 0.5 - 1.6, AXIS + 0.2, sz * 0.5 - 1.8), Vector3(sx * 0.5 - 1.6, AXIS + 2.2, sz * 0.5 - 1.8), 0.05, "steel")
+		"lander":
+			# Inis araci kenetlenme beşiginde: altin govde, dort ayak, ust canak.
+			_ship_frame(k, sx, sz, AXIS - 1.4)
+			k.add(_cyl(2.0, 2.0, 8), "gold", Vector3(0, AXIS - 0.1, 0))
+			k.add(_cyl(1.4, 0.8, 8, 0.9), "gold", Vector3(0, AXIS + 1.3, 0))
+			k.add(_cyl(0.5, 0.9, 16, 1.0), "bell", Vector3(0, AXIS - 1.4, 0))
+			for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+				var hip := Vector3(c.x * 1.4, AXIS - 0.2, c.y * 1.4)
+				var foot := Vector3(c.x * (sx * 0.5 - 1.0), AXIS - 1.2, c.y * (sz * 0.5 - 1.0))
+				k.beam(hip, foot, 0.12, "steel")
+				k.add(_cyl(0.45, 0.12, 12), "steel", foot)
+			k.add(_cyl(0.9, 0.12, 20, 0.25), "dish", Vector3(0.8, AXIS + 2.0, 0), Vector3(0, 0, -0.5))
+			k.add(_sphere(0.08, 8), "red", Vector3(-1.9, AXIS + 0.6, 0))
+		"robotic_arm":
+			# Katlanmis robotik kol: doner taban, iki kol parcasi, uc tutucu.
+			_ship_frame(k, sx, sz, AXIS - 1.4)
+			var j0 := Vector3(0, AXIS - 0.4, 2.4)
+			var j1 := Vector3(-1.8, AXIS + 2.6, -1.0)
+			var j2 := Vector3(1.6, AXIS + 3.6, -3.4)
+			k.add(_cyl(1.8, 1.2, 24), "steel", Vector3(0, AXIS - 0.8, 2.4))
+			k.add(_sphere(0.8, 14), "orange", j0)
+			k.beam(j0, j1, 0.8, "hull")
+			k.add(_sphere(0.68, 14), "orange", j1)
+			k.beam(j1, j2, 0.62, "hull")
+			k.add(_sphere(0.5, 12), "orange", j2)
+			for f in [-0.5, 0.5]:
+				k.beam(j2, j2 + Vector3(f, 1.0, -0.9), 0.2, "steel")
+			k.add(_box(Vector3(2.0, 1.4, 2.0)), "dark", Vector3(-sx * 0.5 + 1.8, AXIS - 0.6, sz * 0.5 - 1.8))
 		"dock_ring":
 			k.add(_cyl(1.1, 2.6, 20), "hull", Vector3(0, AXIS, 0), _HZ)
 			k.add(_cyl(0.9, 1.4, 20), "hull", Vector3(0, AXIS + 1.1, 0))

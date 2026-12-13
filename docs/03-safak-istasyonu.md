@@ -148,7 +148,7 @@ Fatura: yapı elemanı / mekanizma / elektronik.
 | Oksijen Transfer Modülü | küçük | 2 kg O₂ / 10 tick tankere satar, 70 ₢; enerji ister. Sembolik gelir. | 3/2/1 |
 | İtici Bloğu | küçük | Reboost: yakıt yakarak irtifayı korur. Bir yanı boş kalmalı. | 4/6/2 |
 | Yakıt İkmal Kolu | ağır | 3 kg yakıt / 10 tick satar, 1140 ₢. İskele ister. Asıl gelir kaynağı. Yakıtın %10'unu depoda bırakır (`reserve_permille`; römorkör de), itici aç kalmasın. | 4/3/2 |
-| Montaj Tezgâhı | ağır | +1 eşzamanlı inşaat; 150 Wh/tick. Römorkörün ön koşulu. | 10/5/5 |
+| Montaj Tezgâhı | ağır | 3 yerleşik robot: istasyonun işgücüne katılır, kurulum ve bakımı hızlandırır (docs/12); tezgâh arızalı ya da kapalıysa robotları çalışmaz. 150 Wh/tick, 150 ısı/tick. Römorkörün ön koşulu. Gemi inşa lisansıyla açılır (docs/13). (2026-12-13'e dek "+1 eşzamanlı inşaat" yazıyordu; o mekanik işgücü sistemiyle kalktı.) | 10/5/5 |
 | Yörünge Römorkörü | ağır | Görev başına 15 kg yakıt, 40 tick, 10.000 ₢. Tezgâh gerekir, iskele ister. | 12/10/6 |
 | İnşaat Kızağı | ağır | Ucunda 9×9 hücrelik inşaat bölgesi ayırır (docs/08 §7, docs/11 G2). | 14/6/2 |
 

@@ -114,7 +114,7 @@ func _test_permanent(db: ContentDb) -> void:
 func _test_ships(db: ContentDb) -> void:
 	var sim := Sim.new(db)
 	check(not sim.ship_unlocked("tanker"), "asteroit istasyonu olmadan tanker acik")
-	check(not sim.ship_unlocked("methane_tanker"), "metan unitesi olmadan metan tankeri acik")
+	check(not sim.variant_unlocked("tanker", "metan"), "metan unitesi olmadan metan tankeri acik")
 	check(sim.ship_unlocked("work_ship"), "is gemisi kilitli")
 	var t: ContentDb.NeaTarget = db.nea_targets()[0]
 	var o := Sim.new(db, t.id, sim)
