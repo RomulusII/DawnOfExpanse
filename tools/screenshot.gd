@@ -270,7 +270,9 @@ func _process(_delta: float) -> bool:
 	# egik ("aci=<derece>" yatay donus, varsayilan 35).
 	if frame == 50 and OS.get_cmdline_user_args().has("yakin") and main._sd_slip != 0:
 		main._ui.visible = false
-		var c: Vector3 = BaseView.zone_origin(main._sd_zone()) + main.view._design_center(main._sd_view_parts(main._sd_design))
+		var parts: Array = main._sd_view_parts(main._sd_design)
+		var lift: float = ModuleArt.ship_hull(parts, BaseView.ship_accent(parts))["lift"]
+		var c: Vector3 = BaseView.zone_origin(main._sd_zone()) + main.view._design_center(parts) + Vector3(0, lift, 0)
 		main.view.target = c
 		main.view.pitch = 0.62
 		main.view.yaw = deg_to_rad(35.0)

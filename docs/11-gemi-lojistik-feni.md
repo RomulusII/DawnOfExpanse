@@ -149,11 +149,16 @@ kaldırmalı.
   simetrik: 2×2 parçalar çift (tankerde sıvı tankı ile katı ambar karşılıklı, kütleleri
   eşit), eksende 1×1 parçalar. Tanker bu yüzden iki panelle gelir.
 - **Görünüm (2026-12-12):**
-  - **Gövde kaplaması:** ambar, tanklar, yakıt tankı, batarya ve omurga tek parça,
-    kenarları pahlı bir gövdeyle kaplanır (`ModuleArt.ship_hull`); kokpit, kabin,
-    halka, motor, panel, radyatör ve alet yuvası gövdeden taşar.
-  - **Kapaklar:** kaplanan her parçanın üstünde iki kanatlı kapak. Tasarımcıdaki
-    taslakta açık (iç görünür), kızakta kapalı. Limana kenetlenen gemide (oyuncu ve
+  - **Gövde kaplaması (2026-12-13, silindir):** ambar, tanklar, yakıt tankı, batarya
+    ve omurga gidiş yönünde yatan **silindirlerle** kaplanır (`ModuleArt.ship_hull`).
+    Her satırda yan yana kaplanan hücreler bir aralık; ardışık satırlarda aynı aralık
+    tek silindir (`hull_blocks`). Yarıçap aralığın yarı genişliği; önü ve arkası kapalı,
+    uçlarında koyu kuşak. Kokpit, kabin, halka, motor, panel, radyatör ve aletler
+    dışarıda kalır. Kızakta silindir zemine değmesin diye gemi bir **beşiğin** üstünde
+    yükseltilir. (Önce pahlı kutu gövde ve parça başına iki kanatlı kapak vardı.)
+  - **Kapaklar:** silindirin alt yarısı sabit; üst yarısı tepeden ortadan bölünür, iki
+    çeyrek (uç kapakları dahil) yanlardaki menteselerinden iki yana ~105° açılır.
+    Tersanede açık (iç görünür), kızakta kapalı. Limana kenetlenen gemide (oyuncu ve
     alıcı) kapaklar ~1,6 sn'de açılır; ayrılırken önce kapanır (ayrılma süresinin ilk
     %12'si, gemi bekler), sonra gemi geri çekilir.
   - **Omurga:** kokpitin sütununda, kokpitten geriye dolu hücreler boyunca kalın kiriş.

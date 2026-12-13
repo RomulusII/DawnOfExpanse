@@ -555,8 +555,18 @@ func show_ships(list: Array) -> void:
 				ps["center"] = _design_center(e["design"]) - ring
 			_port_ships[e["port"]] = ps
 		else:
-			root.position = zone_origin(e["zone"])
+			# Silindir zemine degmesin: gemi besigin ustunde, lift kadar yukarida.
+			var hull := ModuleArt.ship_hull(e["design"], ship_accent(e["design"]))
+			var lift: float = hull["lift"]
+			root.position = zone_origin(e["zone"]) + Vector3(0, lift, 0)
 			_fill_ship(root, Vector3.ZERO, e["design"], look, float(e.get("hatch", 0.0)))
+			if lift > 0.0:
+				var cradle := MeshInstance3D.new()
+				cradle.mesh = ModuleArt.ship_cradle_mesh(hull["hatches"], lift)
+				if look != Look.OK:
+					cradle.material_override = _ghost_mats[look]
+					cradle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				root.add_child(cradle)
 
 
 ## Limana gelip giden gemi (alici gemi) icin motor alevleri ve RCS
@@ -618,7 +628,7 @@ func _design_center(design: Array) -> Vector3:
 ## Motor agzinin parca merkezine uzakligi (m, +Z; ModuleArt motor cani).
 const ENGINE_MOUTH := 0.4 + ModuleArt.ENGINE_BELL
 const HATCH_SECONDS := 1.6            ## kenetlenince kapaklarin acilma suresi (gercek saniye)
-const HATCH_ANGLE := deg_to_rad(118.0)
+const HATCH_ANGLE := deg_to_rad(105.0)
 const DEPART_CLOSE := 0.12            ## ayrilmanin ilk bu kadari: kapaklar kapanir, gemi bekler
 
 enum PortMotion { APPROACH, DOCKED, DEPART }
@@ -732,14 +742,14 @@ func _fill_ship(root: Node3D, o: Vector3, design: Array, look: int, hatch := 0.0
 		shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(shell)
 	var hinges: Array = []
-	var top := ModuleArt.AXIS + ModuleArt.HULL_HALF
 	for h in hull["hatches"]:
-		var r := h as Rect2
-		var lw := r.size.x * 0.5 - 0.03
-		var leaf_mesh := ModuleArt.ship_hatch_mesh(lw, r.size.y)
+		var c := h as Dictionary
+		var r: float = c["r"]
+		var length: float = float(c["z1"]) - float(c["z0"])
+		var leaf_mesh := ModuleArt.ship_shell_leaf_mesh(r, length)
 		for dir in [1.0, -1.0]:
 			var pivot := Node3D.new()
-			pivot.position = o + Vector3(r.position.x if dir > 0 else r.end.x, top, r.get_center().y)
+			pivot.position = o + Vector3(float(c["cx"]) - dir * r, ModuleArt.AXIS, (float(c["z0"]) + float(c["z1"])) * 0.5)
 			var leaf := MeshInstance3D.new()
 			leaf.mesh = leaf_mesh
 			leaf.scale = Vector3(dir, 1, 1)
@@ -765,8 +775,8 @@ func _fill_ship(root: Node3D, o: Vector3, design: Array, look: int, hatch := 0.0
 	return hinges
 
 
-## Kapak kanatlarini acar (0 kapali, 1 acik): kanatlar dis kenarlarindaki
-## mentese etrafinda yukari ve disa doner.
+## Govde kapaklarini acar (0 kapali, 1 acik): silindirin ust yarisinin iki
+## ceyregi yanlardaki menteseleri etrafinda iki yana doner.
 static func set_hatches(hinges: Array, t: float) -> void:
 	var a := HATCH_ANGLE * smoothstep(0.0, 1.0, t)
 	for h in hinges:

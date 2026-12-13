@@ -451,13 +451,12 @@ const SHIP_CELL := CELL * 0.5
 const ENGINE_BELL := 2.6              ## motor caninin boyu (m); agiz 0.4 + bu kadar geride
 
 ## Govdenin kapladigi parcalar (docs/11 §2.4): kargo, tanklar, yakit, batarya,
-## omurga. Kokpit, kabin, halka, motor, panel, radyator ve alet yuvasi disarida.
+## omurga. Kokpit, kabin, halka, motor, panel, radyator ve aletler disarida.
 const SHIP_COVERED := ["spine", "fuel_tank", "battery", "hold", "hold_solid",
 	"tank_liquid", "tank_gas", "tank_cryo"]
-const HULL_HALF := 2.1                ## govdenin eksenden yukari/asagi yarim yuksekligi
-const HULL_BEVEL := 0.7               ## dis kenarlardaki pah (yatay ve dikey)
+const HULL_HALF := 2.1                ## omurganin oturdugu yukseklik: eksenden bu kadar asagisi
 const HULL_PLATE := 0.12              ## sac kalinligi
-const HATCH_INSET := 0.85             ## kapagin parca kenarindan iceride kalan cerceve
+const HULL_MARGIN := 0.2              ## silindirin blok kenarindan iceride kaldigi pay
 
 ## Sinif seridi renkleri (gemi basina tek serit; BaseView.ship_accent secer).
 const SHIP_ACCENTS := {
@@ -469,117 +468,212 @@ const SHIP_ACCENTS := {
 }
 
 
-## Tasarimin govde kaplamasi (docs/11 §2.4): kaplanan parcalarin hucrelerinin
-## birlesimi tek parca, dis kenarlari pahli bir kabuk olur; disaridaki parcalar
-## (motor, panel, kokpit...) kabuktan tasar. Her kaplanan parcanin ustunde iki
-## kanatli bir kapak vardir: kapaklar burada cizilmez, yalniz yerleri doner.
-## Omurga: kokpitin sutununda, dolu hucreler boyunca kalin kiris.
-## design: [{p,x,y,w,h}] (BaseView bicimi). Doner { mesh, hatches: [Rect2] }
-## (x/z metre, tasarimin (0,0) hucresinin kuzeybati kosesine gore).
-static func ship_hull(design: Array, accent: String) -> Dictionary:
+## Kaplanan hucrelerin silindir bloklari (2026-12-13): her satirda bitisik
+## kaplanan hucreler bir x araligi; ardisik satirlarda ayni aralik tek blok.
+## Doner [{ x0, x1, y0, y1 }] (hucre; x1, y1 haric).
+static func hull_blocks(design: Array) -> Array:
 	var cover := {}
+	var y_lo := 1 << 30
+	var y_hi := -(1 << 30)
+	var x_lo := 1 << 30
+	var x_hi := -(1 << 30)
+	for e in design:
+		if not SHIP_COVERED.has(String(e["p"])):
+			continue
+		for dx in int(e["w"]):
+			for dy in int(e["h"]):
+				var c := Vector2i(int(e["x"]) + dx, int(e["y"]) + dy)
+				cover[c] = true
+				y_lo = mini(y_lo, c.y)
+				y_hi = maxi(y_hi, c.y)
+				x_lo = mini(x_lo, c.x)
+				x_hi = maxi(x_hi, c.x)
+	var blocks: Array = []
+	var open := {}    ## "x0:x1" -> blok (son satiri y1 - 1)
+	for y in range(y_lo, y_hi + 1):
+		var x := x_lo
+		var row := {}
+		while x <= x_hi:
+			if not cover.has(Vector2i(x, y)):
+				x += 1
+				continue
+			var x0 := x
+			while cover.has(Vector2i(x, y)):
+				x += 1
+			var k := "%d:%d" % [x0, x]
+			var b: Dictionary = open.get(k, {})
+			if not b.is_empty() and int(b["y1"]) == y:
+				b["y1"] = y + 1
+			else:
+				b = { "x0": x0, "x1": x, "y0": y, "y1": y + 1 }
+				blocks.append(b)
+			row[k] = b
+		open = row
+	return blocks
+
+
+## Blogun silindiri: eksen gidis yonunde (Z), merkez x ve yaricap (m).
+static func hull_cylinder(b: Dictionary) -> Dictionary:
+	var w := (int(b["x1"]) - int(b["x0"])) * SHIP_CELL
+	return {
+		"cx": (int(b["x0"]) + int(b["x1"])) * 0.5 * SHIP_CELL,
+		"r": maxf(w * 0.5 - HULL_MARGIN, 2.2),
+		"z0": int(b["y0"]) * SHIP_CELL,
+		"z1": int(b["y1"]) * SHIP_CELL,
+	}
+
+
+## Tasarimin govde kaplamasi (docs/11 §2.4, 2026-12-13): yan yana kaplanan
+## parcalar gidis yonunde yatan tek bir silindirin icindedir; onu ve arkasi
+## kapali. Disaridaki parcalar (motor, panel, kokpit, aletler...) kaplanmaz.
+## Silindirin alt yarisi sabittir (bu ag); ust yarisi tepeden ortadan bolunen iki
+## ceyrek kapaktir, yanlardaki menteselerinden iki yana acilir: kapaklar burada
+## cizilmez, yalniz yerleri doner (ship_shell_leaf_mesh).
+## Omurga: kokpitin sutununda, dolu hucreler boyunca kalin kiris.
+## design: [{p,x,y,w,h}] (BaseView bicimi). Doner { mesh, hatches: [{cx, r, z0, z1}],
+## lift } (x/z metre, tasarimin (0,0) hucresinin kuzeybati kosesine gore; lift:
+## kizakta silindir zemine degmesin diye geminin kaldirilacagi yukseklik).
+static func ship_hull(design: Array, accent: String) -> Dictionary:
 	var occupied := {}
 	var keel_x := -1
 	var nose_y := 0
 	for e in design:
-		var pid := String(e["p"])
-		if pid == "cockpit":
+		if String(e["p"]) == "cockpit":
 			keel_x = int(e["x"])
 			nose_y = int(e["y"])
 		for dx in int(e["w"]):
 			for dy in int(e["h"]):
-				var c := Vector2i(int(e["x"]) + dx, int(e["y"]) + dy)
-				occupied[c] = true
-				if SHIP_COVERED.has(pid):
-					cover[c] = true
-	var keys: Array = cover.keys()
-	keys.sort()
-	var key := "hull:%s:%d:%s" % [accent, keel_x, str(keys)]
-	var hatches: Array = []
-	for e in design:
-		if not SHIP_COVERED.has(String(e["p"])):
-			continue
-		var r := Rect2(int(e["x"]) * SHIP_CELL, int(e["y"]) * SHIP_CELL, int(e["w"]) * SHIP_CELL, int(e["h"]) * SHIP_CELL)
-		hatches.append(r.grow(-HATCH_INSET))
+				occupied[Vector2i(int(e["x"]) + dx, int(e["y"]) + dy)] = true
+	var cyls: Array = []
+	var lift := 0.0
+	for b in hull_blocks(design):
+		var c := hull_cylinder(b)
+		cyls.append(c)
+		lift = maxf(lift, float(c["r"]) - AXIS + 0.5)
+	var key := "hull:%s:%d:%d:%s" % [accent, keel_x, nose_y, str(cyls)]
 	if _meshes.has(key):
-		return { "mesh": _meshes[key], "hatches": hatches }
+		return { "mesh": _meshes[key], "hatches": cyls, "lift": lift }
 	var k := Kit.new()
-	var top := AXIS + HULL_HALF
-	var bot := AXIS - HULL_HALF
 	var t := HULL_PLATE
-	var b := HULL_BEVEL
-	for c in keys:
-		var cell := c as Vector2i
-		var x0 := cell.x * SHIP_CELL
-		var z0 := cell.y * SHIP_CELL
-		var x1 := x0 + SHIP_CELL
-		var z1 := z0 + SHIP_CELL
-		var open_n := not cover.has(cell + Vector2i(0, -1))
-		var open_s := not cover.has(cell + Vector2i(0, 1))
-		var open_w := not cover.has(cell + Vector2i(-1, 0))
-		var open_e := not cover.has(cell + Vector2i(1, 0))
-		# Ust ve alt yuz: dis kenarlarda pah kadar iceride.
-		var r := Rect2(x0 + (b if open_w else 0.0), z0 + (b if open_n else 0.0), 0, 0)
-		r.end = Vector2(x1 - (b if open_e else 0.0), z1 - (b if open_s else 0.0))
-		# Ust: kapaklarin acikligi disinda kalan cerceve.
-		var hole := Rect2()
-		for h in hatches:
-			var hr := (h as Rect2).intersection(r)
-			if hr.has_area():
-				hole = hr
-		for piece in _rect_minus(r, hole):
-			var pr := piece as Rect2
-			k.add(_box(Vector3(pr.size.x, t, pr.size.y)), "hull", Vector3(pr.get_center().x, top - t * 0.5, pr.get_center().y))
-		k.add(_box(Vector3(r.size.x, t, r.size.y)), "hull", Vector3(r.get_center().x, bot + t * 0.5, r.get_center().y))
-		k.add(_box(Vector3(r.size.x, 0.04, r.size.y)), "inner", Vector3(r.get_center().x, bot + t + 0.02, r.get_center().y))
-		# Dis kenarlar: duvar, ustte ve altta pah, icte koyu yuz; yanlarda serit.
-		var wall_h := 2.0 * HULL_HALF - 2.0 * b
-		var slant := Vector2(b, b).length()
-		for side in [[open_n, Vector3(0, 0, -1)], [open_s, Vector3(0, 0, 1)], [open_w, Vector3(-1, 0, 0)], [open_e, Vector3(1, 0, 0)]]:
-			if not side[0]:
-				continue
-			var n: Vector3 = side[1]
-			var along_x := absf(n.z) > 0.5
-			var length := SHIP_CELL
-			var mid := Vector3((x0 + x1) * 0.5, AXIS, (z0 + z1) * 0.5) + n * (SHIP_CELL * 0.5)
-			var size := Vector3(length, wall_h, t) if along_x else Vector3(t, wall_h, length)
-			k.add(_box(size), "hull", mid - n * (t * 0.5))
-			k.add(_box(size * Vector3(1, 1, 1) - (Vector3(0.0, 0.0, t - 0.04) if along_x else Vector3(t - 0.04, 0.0, 0.0))), "inner", mid - n * (t + 0.02))
-			# Pahlar: kenar boyunca, 45 derece egik sac.
-			var tilt_axis := Vector3(1, 0, 0) if along_x else Vector3(0, 0, 1)
-			var sgn := 1.0 if (n.z > 0.0 or n.x < 0.0) else -1.0
-			for up in [1.0, -1.0]:
-				var center := mid - n * (b * 0.5) + Vector3(0, up * (HULL_HALF - b * 0.5), 0)
-				var bs := Vector3(length, t, slant) if along_x else Vector3(slant, t, length)
-				k.add(_box(bs), "hull", center, Vector3.ZERO, Basis(tilt_axis, sgn * up * PI / 4))
-			if not along_x:
-				k.add(_box(Vector3(0.04, 0.55, length)), accent, mid + n * 0.02 + Vector3(0, 0.35, 0))
+	for c in cyls:
+		var cx: float = c["cx"]
+		var r: float = c["r"]
+		var z0: float = c["z0"]
+		var z1: float = c["z1"]
+		var o := Vector3(cx, AXIS, (z0 + z1) * 0.5)
+		var length := z1 - z0
+		var seg := _hull_segments(r)
+		k.add(_shell(r, PI, TAU, length, seg, true), "hull", o)
+		k.add(_shell(r - t, PI, TAU, length, seg, false), "inner", o)
+		for end in [-1.0, 1.0]:
+			k.add(_sector(r, PI, TAU, seg, end), "hull", o + Vector3(0, 0, end * length * 0.5))
+			k.add(_sector(r - t, PI, TAU, seg, -end), "inner", o + Vector3(0, 0, end * (length * 0.5 - t)))
+			# Uc cemberi: koyu bir kusak.
+			for i in seg:
+				var a := PI + (i + 0.5) * PI / seg
+				k.add(_box(Vector3(0.16, r * PI / seg + 0.02, 0.3)), "dark",
+					o + Vector3(cos(a) * (r + 0.05), sin(a) * (r + 0.05), end * (length * 0.5 - 0.15)), Vector3(0, 0, a))
+		# Menteseler ve sinif seridi (iki yanda, alt yarinin ustunde).
+		for side in [-1.0, 1.0]:
+			k.add(_cyl(0.16, length - 0.4, 10), "steel", o + Vector3(side * (r + 0.1), 0, 0), _HZ)
+			var a := -0.3 if side > 0 else PI + 0.3
+			k.add(_box(Vector3(0.05, 0.7, length - 0.8)), accent,
+				o + Vector3(cos(a) * (r + 0.03), sin(a) * (r + 0.03), 0), Vector3(0, 0, a))
 	# Omurga: kokpitin ortasindan geriye, kokpit sutunundaki dolu hucreler boyunca.
 	if keel_x >= 0:
 		var y := nose_y
+		var bot := AXIS - HULL_HALF
 		while occupied.has(Vector2i(keel_x, y)):
-			var z0 := (y + (0.5 if y == nose_y else 0.0)) * SHIP_CELL
-			var z1 := (y + 1) * SHIP_CELL
-			k.add(_box(Vector3(1.0, 0.7, z1 - z0)), "dark", Vector3((keel_x + 0.5) * SHIP_CELL, bot + 0.6, (z0 + z1) * 0.5))
+			var kz0 := (y + (0.5 if y == nose_y else 0.0)) * SHIP_CELL
+			var kz1 := (y + 1) * SHIP_CELL
+			k.add(_box(Vector3(1.0, 0.7, kz1 - kz0)), "dark", Vector3((keel_x + 0.5) * SHIP_CELL, bot + 0.6, (kz0 + kz1) * 0.5))
 			y += 1
 	_meshes[key] = k.commit()
-	return { "mesh": _meshes[key], "hatches": hatches }
+	return { "mesh": _meshes[key], "hatches": cyls, "lift": lift }
 
 
-## r'den hole'u cikarir: en cok dort dikdortgen (hole bos ise yalniz r).
-static func _rect_minus(r: Rect2, hole: Rect2) -> Array:
-	if not hole.has_area():
-		return [r]
-	var out: Array = []
-	if hole.position.y > r.position.y:
-		out.append(Rect2(r.position.x, r.position.y, r.size.x, hole.position.y - r.position.y))
-	if hole.end.y < r.end.y:
-		out.append(Rect2(r.position.x, hole.end.y, r.size.x, r.end.y - hole.end.y))
-	if hole.position.x > r.position.x:
-		out.append(Rect2(r.position.x, hole.position.y, hole.position.x - r.position.x, hole.size.y))
-	if hole.end.x < r.end.x:
-		out.append(Rect2(hole.end.x, hole.position.y, r.end.x - hole.end.x, hole.size.y))
-	return out
+static func _hull_segments(r: float) -> int:
+	return clampi(int(r * 2.4), 12, 36)
+
+
+## Silindir kesiti (Z boyunca length, merkez orijin): r yaricapli, a0..a1
+## acilik yuzey (aci +X'ten yukari dogru); outward: normal disa mi.
+static func _shell(r: float, a0: float, a1: float, length: float, seg: int, outward: bool) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var h := length * 0.5
+	for i in seg:
+		var b0 := a0 + (a1 - a0) * i / seg
+		var b1 := a0 + (a1 - a0) * (i + 1) / seg
+		var p00 := Vector3(cos(b0) * r, sin(b0) * r, -h)
+		var p10 := Vector3(cos(b1) * r, sin(b1) * r, -h)
+		var p01 := Vector3(cos(b0) * r, sin(b0) * r, h)
+		var p11 := Vector3(cos(b1) * r, sin(b1) * r, h)
+		var s := 1.0 if outward else -1.0
+		var n0 := Vector3(cos(b0), sin(b0), 0) * s
+		var n1 := Vector3(cos(b1), sin(b1), 0) * s
+		_quad(st, [p00, p10, p11, p01], [n0, n1, n1, n0], (n0 + n1).normalized())
+	st.generate_tangents()
+	return st.commit()
+
+
+## Duz daire dilimi (z=0 duzleminde): merkez orijin, r yaricap, a0..a1; normal
+## Z yonunde nz (+1/-1).
+static func _sector(r: float, a0: float, a1: float, seg: int, nz: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := Vector3(0, 0, nz)
+	for i in seg:
+		var b0 := a0 + (a1 - a0) * i / seg
+		var b1 := a0 + (a1 - a0) * (i + 1) / seg
+		_tri(st, Vector3.ZERO, Vector3(cos(b0) * r, sin(b0) * r, 0), Vector3(cos(b1) * r, sin(b1) * r, 0), [n, n, n], n)
+	st.generate_tangents()
+	return st.commit()
+
+
+## Ucgen: on yuzu (Godot: saat yonu) face yonune bakacak sirayla eklenir.
+static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, ns: Array, face: Vector3) -> void:
+	var pts := [a, b, c]
+	var nn := ns.duplicate()
+	if (b - a).cross(c - a).dot(face) > 0.0:
+		pts = [a, c, b]
+		nn = [ns[0], ns[2], ns[1]]
+	for i in 3:
+		var p: Vector3 = pts[i]
+		st.set_normal(nn[i])
+		st.set_uv(Vector2(p.x * 0.1, p.z * 0.1 + p.y * 0.1))
+		st.add_vertex(p)
+
+
+static func _quad(st: SurfaceTool, p: Array, n: Array, face: Vector3) -> void:
+	_tri(st, p[0], p[1], p[2], [n[0], n[1], n[2]], face)
+	_tri(st, p[0], p[2], p[3], [n[0], n[2], n[3]], face)
+
+
+## Govde kapagi: silindirin ust yarisinin sol ceyregi (uclari dahil). Orijin
+## mentese (silindirin sol kenari, eksen yuksekliginde, boyun ortasi); kapak +X
+## yonunde tepeye uzanir. Sag kapak bunun X'te aynasidir.
+static func ship_shell_leaf_mesh(r: float, length: float) -> ArrayMesh:
+	var key := "leaf:%.2f:%.2f" % [r, length]
+	if _meshes.has(key):
+		return _meshes[key]
+	var k := Kit.new()
+	var t := HULL_PLATE
+	var seg := maxi(_hull_segments(r) / 2, 6)
+	var o := Vector3(r, 0, 0)
+	k.add(_shell(r, PI * 0.5, PI, length, seg, true), "hull", o)
+	k.add(_shell(r - t, PI * 0.5, PI, length, seg, false), "inner", o)
+	for end in [-1.0, 1.0]:
+		k.add(_sector(r, PI * 0.5, PI, seg, end), "hull", o + Vector3(0, 0, end * length * 0.5))
+		k.add(_sector(r - t, PI * 0.5, PI, seg, -end), "inner", o + Vector3(0, 0, end * (length * 0.5 - t)))
+		for i in seg:
+			var a := PI * 0.5 + (i + 0.5) * PI * 0.5 / seg
+			k.add(_box(Vector3(0.16, r * PI * 0.5 / seg + 0.02, 0.3)), "dark",
+				o + Vector3(cos(a) * (r + 0.05), sin(a) * (r + 0.05), end * (length * 0.5 - 0.15)), Vector3(0, 0, a))
+	# Tepedeki ek yeri: kapagin ic kenarinda ince koyu dudak.
+	k.add(_box(Vector3(0.1, 0.2, length - 0.1)), "dark", o + Vector3(-0.05, r - 0.1, 0))
+	_meshes[key] = k.commit()
+	return _meshes[key]
 
 
 ## Alet ve kol tasiyan parcalarin cevre kafesi: kenarlarda dort kafes kiris.
@@ -592,18 +686,28 @@ static func _ship_frame(k: Kit, sx: float, sz: float, y: float) -> void:
 	k.truss(Vector3(hx, y, -hz), Vector3(hx, y, hz), 0.6, 0.05)
 
 
-## Kapak kanadi: w x l sac (X'te w, Z'de l), orijin mentese kenarinin ortasi,
-## kanat +X yonunde uzanir. Ustunde iki koyu ek yeri cizgisi.
-static func ship_hatch_mesh(w: float, l: float) -> ArrayMesh:
-	var key := "hatch:%.2f:%.2f" % [w, l]
+## Kizak besigi: silindirli gemi kizakta lift kadar yukarida durur; her blogun
+## iki ucunda zeminden silindirin altina V ayakli bir besik.
+static func ship_cradle_mesh(cyls: Array, lift: float) -> ArrayMesh:
+	var key := "cradle:%.2f:%s" % [lift, str(cyls)]
 	if _meshes.has(key):
 		return _meshes[key]
 	var k := Kit.new()
-	k.add(_box(Vector3(w, HULL_PLATE, l)), "hull", Vector3(w * 0.5, -HULL_PLATE * 0.5, 0))
-	k.add(_box(Vector3(w, 0.04, l)), "inner", Vector3(w * 0.5, -HULL_PLATE - 0.02, 0))
-	for z in [-l * 0.25, l * 0.25]:
-		k.add(_box(Vector3(w - 0.3, 0.02, 0.08)), "dark", Vector3(w * 0.5, 0.01, z))
-	k.add(_cyl(0.07, l - 0.2, 8), "steel", Vector3(0, -0.02, 0), _HZ)
+	for c in cyls:
+		var cx: float = c["cx"]
+		var r: float = c["r"]
+		var z0: float = c["z0"]
+		var z1: float = c["z1"]
+		var bottom := AXIS - r
+		for z in [z0 + 1.2, z1 - 1.2]:
+			var top := Vector3(cx, bottom - 0.1, z)
+			for side in [-1.0, 1.0]:
+				var arm := Vector3(cx + side * r * 0.55, AXIS - r * 0.84, z)
+				var foot := Vector3(cx + side * (r * 0.7 + 1.0), -lift, z)
+				k.beam(foot, arm, 0.35, "steel")
+				k.beam(arm, top, 0.3, "steel")
+				k.add(_box(Vector3(1.4, 0.3, 1.4)), "dark", foot + Vector3(0, 0.15, 0))
+			k.beam(Vector3(cx - r * 0.7 - 1.0, -lift + 0.4, z), Vector3(cx + r * 0.7 + 1.0, -lift + 0.4, z), 0.3, "steel")
 	_meshes[key] = k.commit()
 	return _meshes[key]
 
