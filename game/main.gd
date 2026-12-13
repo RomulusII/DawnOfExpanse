@@ -147,6 +147,15 @@ var _autosave_left := AUTOSAVE_SECONDS
 var persist := true
 var ui_scale := UI_SCALE_DEFAULT
 var _scale_saved := false
+## Kenar yumusatma (MSAA 2x): ana menuden acilip kapanir, varsayilan acik.
+## Acikken kare hizi AA_SLOW_SECONDS boyunca AA_MIN_FPS'in altinda kalirsa
+## oturumda bir kez kapatmayi sorar (acilistan sonraki ilk 8 sn sayilmaz).
+const AA_MIN_FPS := 30
+const AA_SLOW_SECONDS := 3.0
+var antialias := true
+var _aa_check: CheckBox
+var _aa_slow := 0.0
+var _aa_asked := false
 ## Dar ekranda kisilan paneller: [panel, tasarim genisligi, kenar payi].
 var _fit_panels: Array = []
 ## Dar ekranda sutunu azalan dugme satirlari: [grid, genis, dar].
@@ -350,6 +359,7 @@ var _sd_variant_row: HBoxContainer
 var _sd_variant_buttons: Dictionary = {}  ## surum id -> dugme
 var _sd_option_buttons: Dictionary = {}   ## secenek id -> dugme (ayni satirda)
 var _sd_opts: Array = []             ## secili donanim secenekleri (G15)
+var _sd_part := -1                   ## onizlemede dokunulan parca (tasarim sirasi), -1 = gemi
 var _sd_build: Button
 var _sd_slip := 0                    ## tersanesi acik kizak (0 = kapali)
 var _sd_ship := ""                   ## secili tur
@@ -431,6 +441,7 @@ func _ready() -> void:
 	if not _scale_saved:
 		ui_scale = _default_ui_scale()
 	_apply_ui_scale()
+	_apply_antialias()
 	get_viewport().size_changed.connect(_fit_widths)
 	get_viewport().size_changed.connect(_refresh_fullscreen)
 	# Acilista son kayit hemen yuklenir; ana menu onun ustunde acilir ve
@@ -642,13 +653,48 @@ func _load_settings() -> void:
 	_scale_saved = cfg.has_section_key("arayuz", "olcek")
 	var v := float(cfg.get_value("arayuz", "olcek", UI_SCALE_DEFAULT))
 	ui_scale = v if UI_SCALES.has(v) else UI_SCALE_DEFAULT
+	antialias = bool(cfg.get_value("grafik", "kenar_yumusatma", true))
 
 
 func _save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
 	cfg.set_value("arayuz", "olcek", ui_scale)
+	cfg.set_value("grafik", "kenar_yumusatma", antialias)
 	cfg.save(SETTINGS_PATH)
+
+
+func _apply_antialias() -> void:
+	get_viewport().msaa_3d = Viewport.MSAA_2X if antialias else Viewport.MSAA_DISABLED
+	if _aa_check != null:
+		_aa_check.set_pressed_no_signal(antialias)
+
+
+func _set_antialias(on: bool) -> void:
+	antialias = on
+	_aa_slow = 0.0
+	_apply_antialias()
+	if persist:
+		_save_settings()
+
+
+## Kenar yumusatma acikken kare hizi uzun sure dusukse bir kez sorar. Oyun
+## durmusken, bir pencere acikken ya da sekme arka plandayken sayilmaz.
+func _watch_frame_rate(delta: float) -> void:
+	# Acilistaki ilk saniyeler (yukleme, golgelendirici derleme) sayilmaz.
+	if not antialias or _aa_asked or _confirm == null or _confirm.visible or not get_window().has_focus() \
+			or Time.get_ticks_msec() < 8000:
+		_aa_slow = 0.0
+		return
+	if Engine.get_frames_per_second() < AA_MIN_FPS:
+		_aa_slow += delta
+	else:
+		_aa_slow = 0.0
+	if _aa_slow >= AA_SLOW_SECONDS:
+		_aa_asked = true
+		_aa_slow = 0.0
+		_ask("Görüntü yavaş", "Kare hızı %d fps. Kenar yumuşatma kapatılsın mı? Ana menüden yeniden açılabilir."
+			% roundi(Engine.get_frames_per_second()), "Kapat", _set_antialias.bind(false))
 
 
 ## Sol ustteki istasyon kutusu: yalnizca karar verdiren degerler. Depolar ve
@@ -924,6 +970,16 @@ func _build_main_menu() -> void:
 	_ui_scale_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	scale_row.add_child(_ui_scale_label)
 	scale_row.add_child(_button("A+", _on_ui_scale.bind(1), Vector2(TOUCH_HEIGHT + 16, TOUCH_HEIGHT)))
+	var aa_row := _hbox(0)
+	aa_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(aa_row)
+	_aa_check = CheckBox.new()
+	_aa_check.text = "Kenar yumuşatma"
+	_aa_check.add_theme_font_size_override("font_size", FONT_BASE)
+	_aa_check.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+	_aa_check.button_pressed = antialias
+	_aa_check.toggled.connect(_set_antialias)
+	aa_row.add_child(_aa_check)
 	var gap2 := Control.new()
 	gap2.custom_minimum_size = Vector2(0, 12)
 	box.add_child(gap2)
@@ -1591,6 +1647,7 @@ func _button(text: String, cb: Callable, min_size := Vector2(0, TOUCH_HEIGHT)) -
 # ------------------------------------------------------------------ dongu ---
 
 func _process(delta: float) -> void:
+	_watch_frame_rate(delta)
 	# Simulasyon delta ALMAZ. Gercek zaman yalnizca burada, kac tick'in
 	# isletilecegine karar vermek icin kullanilir (docs/02, §3.3).
 	var rate: int = TICK_RATES[_speed]
@@ -5269,7 +5326,51 @@ func _build_ship_info() -> void:
 	box.add_child(_sd_info_table)
 
 
+## Onizlemede parcaya dokunulur: bilgi kutusu parcanin degerlerini gosterir;
+## ayni parcaya ya da bosluga dokunmak gemiye doner.
+func _sd_select_part(index: int) -> void:
+	_sd_part = index if index >= 0 and index < _sd_view_parts(_sd_design).size() else -1
+	view.set_part_highlight(_sd_part)
+	_sd_refresh()
+
+
+func _sd_part_info(p: ContentDb.ShipPart) -> void:
+	_sd_info_title.text = p.name
+	_sd_info_title.add_theme_color_override("font_color", C_TEXT)
+	var rows: Array = []
+	if p.description != "":
+		rows.append([["", p.description], C_TEXT])
+	rows.append([["Boyut", "%d×%d hücre · %s" % [p.w, p.h, _tons(p.mass)]], C_TEXT])
+	if p.thrust_mass > 0:
+		rows.append([["İtki", "%s kaldırır · %s" % [_tons(p.thrust_mass), _res_name(p.fuel)]], C_TEXT])
+	if p.fuel_capacity > 0:
+		rows.append([["Yakıt", "%d kg" % (p.fuel_capacity / 1000)], C_TEXT])
+	for c in HOLD_ORDER:
+		if int(p.cargo.get(c, 0)) > 0:
+			rows.append([["Kargo", "%s %d" % [CARGO_NAMES[c], int(p.cargo[c])]], C_TEXT])
+	if p.power > 0 or p.power_use > 0:
+		rows.append([["Enerji", ("%d kW üretim" % p.power) if p.power > 0 else ("%d kW tüketim" % p.power_use)], C_TEXT])
+	if p.battery > 0:
+		rows.append([["Batarya", "%d kWh" % p.battery], C_TEXT])
+	if p.heat_reject > 0:
+		rows.append([["Isı atımı", "%d kW" % p.heat_reject], C_TEXT])
+	if p.crew > 0:
+		rows.append([["Kabin", "%d kişi" % p.crew], C_TEXT])
+	if p.robots > 0:
+		rows.append([["Robotik kol", "istasyon kurar · %d robot" % p.robots], C_TEXT])
+	if not p.cost.is_empty():
+		rows.append([["Fatura", _items_text(p.cost)], C_DIM])
+	if p.build_work > 0:
+		rows.append([["İnşa", _work_text(p.build_work, true)], C_DIM])
+	_set_table(_sd_info_table, rows, 1)
+
+
 func _sd_refresh_info(v: ContentDb.ShipDef, why: String) -> void:
+	if _sd_part >= 0 and _sd_part < _sd_view_parts(_sd_design).size():
+		var part := content.get_ship_part(String(_sd_view_parts(_sd_design)[_sd_part]["p"]))
+		if part != null:
+			_sd_part_info(part)
+			return
 	_sd_info_title.text = "%s · %s" % [v.short_name, "✓ kurulabilir" if why == "" else "✗ kilitli"]
 	_sd_info_title.add_theme_color_override("font_color", C_OK if why == "" else C_WARN)
 	var per := sim.def_fuel_for(v, 1000)
@@ -5339,6 +5440,7 @@ func _open_ship_designer(slipway_id: int, def_id := "") -> void:
 	view.reset_north()
 	var mid := BaseView.zone_origin(zone) + Vector3(ContentDb.SHIP_GRID, 0, ContentDb.SHIP_GRID) * ModuleArt.SHIP_CELL * 0.5
 	view.look_at_point(mid + Vector3(0, 0, 22), 105.0)
+	view.pick_slip = slipway_id
 	_sd_refresh()
 	_sd_frame_later()
 
@@ -5347,6 +5449,9 @@ func _close_ship_designer() -> void:
 	if _sd_slip == 0:
 		return
 	_sd_slip = 0
+	_sd_part = -1
+	view.pick_slip = 0
+	view.set_part_highlight(-1)
 	_sd_bar.visible = false
 	_sd_info.visible = false
 	_view_bar.visible = true
@@ -5496,7 +5601,11 @@ func _sd_refresh() -> void:
 		b.set_pressed_no_signal(_sd_opts.has(oid))
 		b.visible = ContentDb.option_fits(sv, content.get_option(_sd_ship, oid))
 		b.modulate = Color(1, 1, 1, 1.0 if sim.variant_unlocked(_sd_ship, _sd_variant, [oid]) else 0.45)
-	_sd_design = content.option_design(_sd_ship, _sd_variant, _sd_opts)
+	var design := content.option_design(_sd_ship, _sd_variant, _sd_opts)
+	if design != _sd_design:
+		_sd_part = -1
+		view.set_part_highlight(-1)
+	_sd_design = design
 	var why := sim.variant_blocker(_sd_ship, _sd_variant, _sd_opts)
 	var v := content.design_def(_sd_design)
 	if why != "":
@@ -7075,6 +7184,9 @@ func _ship_to_map() -> void:
 
 
 func _on_ship_part_tapped(index: int) -> void:
+	if _sd_slip != 0:
+		_sd_select_part(-1 if index == _sd_part else index)
+		return
 	if _ship_open == 0:
 		return
 	_ship_select_part(-1 if index == _ship_part else index)

@@ -257,6 +257,27 @@ func _check_nea() -> void:
 	main._sd_pick_variant("mk2")
 	_check(main._sd_build.disabled and main._sd_variant_buttons["mk2"].button_pressed, "kilitli Mk2 tanker kurulabiliyor")
 	_check(main._sd_design == main.content.get_variant("tanker", "mk2").design, "kizakta secili surum gorunmuyor")
+	# Onizlemede parcaya dokunulur: kutu parcanin bilgisini gosterir, ikinci dokunus gemiye doner.
+	_check(main.view.pick_slip == main._sd_slip, "tersanede parca secimi acik degil")
+	var pi := -1
+	for i in main._sd_design.size():
+		if String(main._sd_design[i]["p"]) == "engine":
+			pi = i
+	main._on_ship_part_tapped(pi)
+	_check(main._sd_part == pi and main._sd_info_title.text == main.content.get_ship_part("engine").name
+		and main.view._highlight_part == pi, "parca bilgisi gorunmuyor: " + main._sd_info_title.text)
+	main._on_ship_part_tapped(pi)
+	_check(main._sd_part == -1 and main._sd_info_title.text.contains("Tanker"), "ikinci dokunus gemiye donmedi")
+	main._on_ship_part_tapped(pi)
+	main._sd_pick_variant("mk1")
+	_check(main._sd_part == -1, "govde degisince parca secimi kalmadi")
+	# Kenar yumusatma: varsayilan acik, ana menudeki kutu kapatir.
+	_check(main.antialias and main.get_viewport().msaa_3d == Viewport.MSAA_2X and main._aa_check.button_pressed,
+		"kenar yumusatma varsayilan acik degil")
+	main._aa_check.button_pressed = false
+	_check(not main.antialias and main.get_viewport().msaa_3d == Viewport.MSAA_DISABLED, "kutu kenar yumusatmayi kapatmadi")
+	main._aa_check.button_pressed = true
+	_check(main.get_viewport().msaa_3d == Viewport.MSAA_2X, "kutu kenar yumusatmayi acmadi")
 	sim.research["kes_spec_water"] = 1
 	main._sd_pick_type("core_ship")
 	_check(main._sd_status.text.contains(main.content.get_ship("core_ship").short_name) and not main._sd_build.disabled,

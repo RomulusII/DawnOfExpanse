@@ -183,12 +183,11 @@ geçerli; sürüm buna kendi araştırmasını ekler. Değerler sürümün parç
 | Tanker | Küçük (mk1) | — | Sıvı tankı + katı ambar |
 | Tanker | Büyük (mk2) | Karbon kompozit | İki sıvı tankı, iki katı ambar, dört motor (çift kargo) |
 | İş Gemisi | (tek) | — | Kabinler, kolsuz |
-| Araştırma Gemisi | Temel (mk1) | kızak | Bilim Güvertesi |
-| Araştırma Gemisi | İniş araçlı (mk2) | Yapay asteroit toprağı | + İniş aracı (yüzey anomalileri), + iki yakıt tankı |
+| Araştırma Gemisi | (tek) | kızak | Bilim Güvertesi + iniş aracı, beş yakıt tankı |
 
 **2026-12-13 (G15) — gövde + donanım seçeneği.** Sürüm artık yalnız **gövde**dir
-(büyüklük ya da işlev) ve adı ona göredir: "Küçük Tanker", "İniş Araçlı Araştırma
-Gemisi" (`variants[].title`; tek sürümlü tür türün adını taşır). Metan motoru ayrı
+(büyüklük ya da işlev) ve adı ona göredir: "Küçük Tanker", "Büyük Tanker"
+(`variants[].title`; tek sürümlü tür türün adını taşır). Metan motoru ayrı
 sürüm olmaktan çıktı: türün **donanım seçeneği** (`ships[].options[]`: `{id, name,
 short, swap: {parça: yerine gelen parça}, requires_*}`). Seçenek gövdenin parçalarını
 **aynı boyda** başka parçalarla değiştirir; her gövdeye takılabilir ("Büyük Tanker ·
@@ -196,7 +195,8 @@ metan"). Yeni bir yükseltme = yeni bir seçenek; tür ya da sürüm çoğalmaz.
 Dengesiz birleşim (enerji, ısı, itki) oyuna giremez: yüklemede her gövde × seçenek
 birleşimi `design_error` ile denetlenir, geçmeyen içerik hatasıdır. Eylemler
 `build_ship`/`refit_ship` bir `options` listesi alır; gemi panelinde **Tak: / Sök:
-<seçenek>** düğmeleri. Kollu iş gemisi kalktı (istasyonu çekirdek gemisi kurar);
+<seçenek>** düğmeleri. Kollu iş gemisi kalktı (istasyonu çekirdek gemisi kurar); araştırma gemisi tek
+sürüm, iniş aracıyla (iniş aracısız ucuz sürüm kurulmaya değmezdi);
 eski kayıttaki kollu iş gemisi kolsuz iş gemisine, metan tankeri metanlı küçük
 tankere döner.
 

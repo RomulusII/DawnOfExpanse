@@ -368,12 +368,10 @@ func _test_ship(db: ContentDb) -> Sim:
 	sim.module_at(1, 0).state = Sim.ModuleState.IDLE
 	var slip := sim.module_at(2, 0)
 	slip.state = Sim.ModuleState.IDLE
-	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "research_ship",
-		"variant": "mk2" }), "inis aracli surum arastirmasiz baslatildi")
 	check(sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "research_ship",
 		"variant": "mk1" }), "arastirma gemisi baslatilamadi")
 	var sh: Sim.Ship = sim.ships[0]
-	eq(sim.ship_def(sh).instruments, ["science_deck"], "aletler")
+	eq(sim.ship_def(sh).instruments, ["lander", "science_deck"], "aletler")
 	# Fatura Bilim Guvertesi'nin bedelini de sayar; bir elektronik eksikse
 	# gemi baslamaz ve siparis eksigi gosterir.
 	var full := sim.ship_def(sh).cost
@@ -392,11 +390,6 @@ func _test_ship(db: ContentDb) -> Sim:
 	sim.step()
 	eq(sh.state, Sim.ShipState.BUILDING, "insaat baslamadi")
 	eq(elec - sim.amount_of("elec"), int(full["elec"]), "bedel odenmedi")
-	# Inis araci kutle ekler: Mk2 daha cok yakar.
-	var mk2 := Sim.Ship.new()
-	mk2.def_id = "research_ship"
-	mk2.design = db.get_variant("research_ship", "mk2").design
-	gte(sim.ship_fuel_for(mk2, 5000), sim.ship_fuel_for(sh, 5000) + 1, "inis araci kutlesi yakiti artirmadi")
 	sh.progress = sim.ship_def(sh).build_work
 	sim.step()
 	eq(sh.state, Sim.ShipState.READY, "gemi bitmedi")
@@ -417,8 +410,8 @@ func _test_ship(db: ContentDb) -> Sim:
 		return sim
 	eq(sim.research_blocker("kes_volatiles"), "anomaly", "anomalisiz dugum engellenmedi")
 	check(not sim.apply_action({ "type": "queue_research", "node": "yok" }), "tanimsiz dugum")
-	# Yanlis alet: ilerleme yok (anomali gecici olarak inis araci ister).
-	an.instrument = "lander"
+	# Yanlis alet: ilerleme yok (anomali gecici olarak gemide olmayan bir alet ister).
+	an.instrument = "robotic_arm"
 	_to_hour(sim)
 	eq(sim.anomaly_hours(an.id), 0, "aleti olmayan gemi anomaliyi ilerletti")
 	an.instrument = "science_deck"

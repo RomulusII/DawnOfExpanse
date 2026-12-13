@@ -252,12 +252,11 @@ func _test_ship_parts(db: ContentDb) -> void:
 	check(early.variant_blocker("core_ship", "mk1") != "", "spektroskopisiz cekirdek gemisi acik")
 	check(early.variant_blocker("tanker", "yok") != "", "olmayan surum acik")
 	# Arastirma gemisi: Bilim Guvertesi her surumde, inis araci Mk2'de.
-	eq(db.design_def(db.get_variant("research_ship", "mk1").design).instruments, ["science_deck"], "Mk1 aletleri")
-	eq(db.design_def(db.get_variant("research_ship", "mk2").design).instruments, ["lander", "science_deck"],
-		"Mk2 aletleri")
+	eq(db.get_ship("research_ship").variants.size(), 1, "arastirma gemisinin tek surumu yok")
+	eq(db.design_def(db.get_variant("research_ship", "mk1").design).instruments, ["lander", "science_deck"],
+		"arastirma gemisinin aletleri")
 	early.ever_built["slipway"] = true
 	eq(early.variant_blocker("research_ship", "mk1"), "", "kizakli dunyada arastirma gemisi kilitli")
-	check(early.variant_blocker("research_ship", "mk2").contains("araştırması"), "Mk2 arastirmasiz acik")
 	var base: Array = db.get_ship("tanker").design
 	var tk := db.design_def(base)
 	# Degerler parcalarin toplami.

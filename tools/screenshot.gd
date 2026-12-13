@@ -270,6 +270,19 @@ func _process(_delta: float) -> bool:
 			if a.begins_with("menu="):
 				gid = a.substr(5)
 		main._open_group_menu(gid)
+	# "parca=<id>" (tersane ile): o parcanin ekrandaki yerine gercek dokunus.
+	if frame == 45 and main._sd_slip != 0 and not OS.get_cmdline_user_args().has("yakin"):
+		for a in OS.get_cmdline_user_args():
+			if String(a).begins_with("parca="):
+				var pid := String(a).substr(6)
+				for i in main._sd_design.size():
+					if String(main._sd_design[i]["p"]) == pid:
+						var pos: Variant = main.view.part_screen_pos(i)
+						if pos != null:
+							var picked: int = main.view._pick_in(main.view._slip_ships.get(main._sd_slip, {}), pos)
+							print("parca dokunusu: %s -> %d (beklenen %d)" % [pid, picked, i])
+							main._on_ship_part_tapped(picked)
+						break
 	# "yakin" (tersane ile): arayuz gizli, kamera taslak gemiye yakin ve
 	# egik ("aci=<derece>" yatay donus, varsayilan 35).
 	if frame == 50 and OS.get_cmdline_user_args().has("yakin") and main._sd_slip != 0:
@@ -460,7 +473,7 @@ func _science_world() -> void:
 	var sh := Sim.Ship.new()
 	sh.id = 99
 	sh.def_id = "research_ship"
-	sh.design = main.content.get_variant("research_ship", "mk2").design.duplicate(true)
+	sh.design = main.content.get_variant("research_ship", "mk1").design.duplicate(true)
 	sh.target = main.content.nea_targets()[0].id
 	sh.at = -1
 	sh.state = Sim.ShipState.WAITING

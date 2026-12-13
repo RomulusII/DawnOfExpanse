@@ -114,6 +114,8 @@ var _dust_near: PackedFloat32Array = PackedFloat32Array()
 var _dust_on := false
 var _highlight: MeshInstance3D
 var _highlight_part := -1
+## Tersane (docs/11 §2.4): bu kizaktaki gemi parcalari dokunulabilir (0 = yok).
+var pick_slip := 0
 var _slip_ships: Dictionary = {}     ## kizak modul id -> { root, o, design }
 ## Gemi ekraninda arayuzun bos biraktigi dikey bant: gemi onun ortasinda
 ## gorunur (kamera v_offset ile kayar). dy: bant ortasinin ekran ortasindan
@@ -999,9 +1001,11 @@ func _process(delta: float) -> void:
 	var goal := PITCH_TOP if (design or top_down) else PITCH_VIEW
 	if ship_mode:
 		_ship_process(delta)
-	elif absf(pitch - goal) > 0.0005:
-		pitch = lerpf(pitch, goal, clampf(delta * 6.0, 0.0, 1.0))
-		_update_camera()
+	else:
+		if absf(pitch - goal) > 0.0005:
+			pitch = lerpf(pitch, goal, clampf(delta * 6.0, 0.0, 1.0))
+			_update_camera()
+		_show_highlight(_slip_ships.get(pick_slip, {}) if pick_slip != 0 else {})
 	_keyboard(delta)
 	_apply_shake(delta)
 
@@ -1202,6 +1206,9 @@ func _end_press(p: Vector2) -> void:
 		return
 	if ship_mode:
 		ship_part_tapped.emit(_pick_part(p))
+		return
+	if pick_slip != 0:
+		ship_part_tapped.emit(_pick_in(_slip_ships.get(pick_slip, {}), p))
 		return
 	var h: Variant = _ground_at(p)
 	if h == null:
@@ -1424,15 +1431,7 @@ func _ship_process(delta: float) -> void:
 		root = _follow["root"]
 		var o: Vector3 = _follow["o"]
 		target = root.global_transform * (_design_center(_follow["design"]) + o)
-		var design: Array = _follow["design"]
-		if _highlight_part >= 0 and _highlight_part < design.size():
-			var box := _part_box(design[_highlight_part], o).grow(0.2)
-			_highlight.global_transform = root.global_transform * Transform3D(Basis.from_scale(box.size), box.get_center())
-			_highlight.visible = true
-		else:
-			_highlight.visible = false
-	else:
-		_highlight.visible = false
+	_show_highlight(_follow)
 	_update_camera()
 	if _space_root.visible and _space_hatch != _space_hatch_goal:
 		_space_hatch = move_toward(_space_hatch, _space_hatch_goal, delta / HATCH_SECONDS)
@@ -1499,16 +1498,35 @@ func _part_box(part: Dictionary, o: Vector3) -> AABB:
 
 ## Ekrandaki noktanin altindaki parca (kameraya en yakin), yoksa -1.
 func _pick_part(p: Vector2) -> int:
-	if _follow.is_empty() or not is_instance_valid(_follow["root"]):
+	return _pick_in(_follow, p)
+
+
+## Secili parcanin cercevesi: gemi girdisi {root, o, design}; bossa gizli.
+func _show_highlight(entry: Dictionary) -> void:
+	if entry.is_empty() or not is_instance_valid(entry["root"]):
+		_highlight.visible = false
+		return
+	var design: Array = entry["design"]
+	if _highlight_part < 0 or _highlight_part >= design.size():
+		_highlight.visible = false
+		return
+	var box := _part_box(design[_highlight_part], entry["o"]).grow(0.2)
+	_highlight.global_transform = (entry["root"] as Node3D).global_transform * Transform3D(Basis.from_scale(box.size), box.get_center())
+	_highlight.visible = true
+
+
+## Gemi girdisinde ekrandaki noktanin altindaki parca (kameraya en yakin), yoksa -1.
+func _pick_in(entry: Dictionary, p: Vector2) -> int:
+	if entry.is_empty() or not is_instance_valid(entry["root"]):
 		return -1
-	var inv := (_follow["root"] as Node3D).global_transform.affine_inverse()
+	var inv := (entry["root"] as Node3D).global_transform.affine_inverse()
 	var ro := inv * _camera.project_ray_origin(p)
 	var rd := (inv.basis * _camera.project_ray_normal(p)).normalized()
-	var design: Array = _follow["design"]
+	var design: Array = entry["design"]
 	var best := -1
 	var best_d := INF
 	for i in design.size():
-		var hit: Variant = _part_box(design[i], _follow["o"]).intersects_ray(ro, rd)
+		var hit: Variant = _part_box(design[i], entry["o"]).intersects_ray(ro, rd)
 		if hit == null:
 			continue
 		var d := ro.distance_to(hit as Vector3)
@@ -1520,12 +1538,13 @@ func _pick_part(p: Vector2) -> int:
 
 ## Kilitli geminin parcasinin ekrandaki yeri (testler icin; yoksa null).
 func part_screen_pos(index: int) -> Variant:
-	if _follow.is_empty() or not is_instance_valid(_follow["root"]):
+	var entry: Dictionary = _follow if ship_mode else _slip_ships.get(pick_slip, {})
+	if entry.is_empty() or not is_instance_valid(entry["root"]):
 		return null
-	var design: Array = _follow["design"]
+	var design: Array = entry["design"]
 	if index < 0 or index >= design.size():
 		return null
-	var c := (_follow["root"] as Node3D).global_transform * _part_box(design[index], _follow["o"]).get_center()
+	var c := (entry["root"] as Node3D).global_transform * _part_box(design[index], entry["o"]).get_center()
 	if _camera.is_position_behind(c):
 		return null
 	return _camera.unproject_position(c)

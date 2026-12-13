@@ -121,20 +121,8 @@
       "description": "Küçük bilim gemisi. Bir adaya gider, geri çağrılana kadar orada kalır ve aletleriyle yerinde araştırma yapar.",
       "variants": [
         {
-          "id": "mk1", "name": "Temel", "title": "Araştırma Gemisi",
-          "description": "Bilim Güvertesi: spektrometre, radar ve dozimetre.",
-          "design": [
-            { "p": "cockpit", "x": 8, "y": 6 },
-            { "p": "solar", "x": 6, "y": 7 }, { "p": "dock_ring", "x": 8, "y": 7 }, { "p": "solar", "x": 9, "y": 7 },
-            { "p": "science_deck", "x": 7, "y": 8 }, { "p": "radiator", "x": 5, "y": 9 }, { "p": "radiator", "x": 10, "y": 9 },
-            { "p": "fuel_tank", "x": 7, "y": 11 }, { "p": "battery", "x": 8, "y": 11 }, { "p": "fuel_tank", "x": 9, "y": 11 },
-            { "p": "engine", "x": 7, "y": 12 }, { "p": "fuel_tank", "x": 8, "y": 12 }, { "p": "engine", "x": 9, "y": 12 }
-          ]
-        },
-        {
-          "id": "mk2", "name": "İniş araçlı", "title": "İniş Araçlı Araştırma Gemisi",
-          "requires_research": "mal_simulant",
-          "description": "Bilim Güvertesi ve iniş aracı: yüzeye inip deneme de yapar. Ağır olduğu için iki yakıt tankı fazla.",
+          "id": "mk1", "name": "Mk1",
+          "description": "Bilim Güvertesi ve iniş aracı: yüzeyi uzaktan ölçer, inip deneme de yapar.",
           "design": [
             { "p": "cockpit", "x": 8, "y": 6 },
             { "p": "solar", "x": 6, "y": 7 }, { "p": "dock_ring", "x": 8, "y": 7 }, { "p": "solar", "x": 9, "y": 7 },
