@@ -117,6 +117,14 @@ func _map_button_named(prefix: String) -> Button:
 	return null
 
 
+func _map_mouse(p: Vector2, down: bool) -> void:
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = down
+	mb.position = p
+	main._map._gui_input(mb)
+
+
 func _check_map() -> void:
 	main._open_map()
 	main._refresh()
@@ -124,7 +132,7 @@ func _check_map() -> void:
 	_check(main._map_level == MapView.Level.EARTH and main._map_levels().size() == 1, "baslangicta harita Dunya seviyesinde degil")
 	_check(not main._map.shown("moon") and main._map.shown("station"), "kontratsiz Ay haritada")
 	_check(main._map.node_at(main._map.node_rect("station")[0]) == "station", "istasyona dokunus istasyonu bulmadi")
-	_check(main._map_plus.disabled and main._map_minus.disabled, "tek seviyede yakinlik dugmeleri acik")
+	_check(main._map_zoom_bar.visible and main._map.levels.size() == 1, "yakinlik cubugu yok ya da seviye fazla")
 	_check(_map_button_named("Ay kontratı") == null, "pencere kapaliyken Ay kontrati dugmesi var")
 	var moon: ContentDb.SupplierDef = main.content.get_supplier("moon")
 	main.sim.tick = moon.opens_tick
@@ -140,10 +148,26 @@ func _check_map() -> void:
 	_check(main.sim.is_supplier_open("moon"), "kontrat hatti acmadi")
 	_check(main._map_level == MapView.Level.MOON and main._map.shown("moon"), "kontrattan sonra harita Ay'a uzaklasmadi")
 	_check(main._map.node_at(main._map.node_rect("moon")[0]) == "moon", "Ay'a dokunus Ay'i bulmadi")
-	_check(not main._map_plus.disabled and main._map_minus.disabled, "Ay seviyesinde yakinlik dugmeleri yanlis")
-	main._map_plus.pressed.emit()
+	_check(is_equal_approx(main._map_slider.max_value, 1.0) and is_equal_approx(main._map_slider.value, 0.0),
+		"Ay seviyesinde yakinlik cubugu yanlis")
+	main._map_zoom(-1)
 	_check(main._map_level == MapView.Level.EARTH, "yakinlas Dunya'ya donmedi")
-	main._map_minus.pressed.emit()
+	# Teker: dort tikta bir seviye; ara kademede durur, istasyon yerinde kalir.
+	var mp: MapView = main._map
+	var st0: Vector2 = mp.node_rect("earth")[0]
+	mp.apply_zoom(mp.zoom + MapView.WHEEL_STEP, st0)
+	_check(mp.level == MapView.Level.EARTH and mp.mag < 1.0, "teker ara kademede durmadi")
+	for k in 3:
+		mp.apply_zoom(mp.zoom + MapView.WHEEL_STEP, st0)
+	_check(mp.level == MapView.Level.MOON and main._map_level == MapView.Level.MOON, "dort tik bir seviye degil")
+	_check(mp.node_rect("earth")[0].distance_to(st0) < 2.0, "seviye degisince Dunya yerinden kaydi")
+	# K: seviyenin merkezine doner.
+	mp.pan = Vector2(120, -40)
+	main._on_compass()
+	for k in 60:
+		mp._process(0.05)
+	_check(mp.pan == Vector2.ZERO, "K haritayi merkezlemedi")
+	main._map_zoom(1)
 	_check(main._supplier_for(["water"]) == "moon", "su en ucuz acik hattan (Ay) alinmiyor")
 	_check(main._block_supplier() == "earth", "yapi taslari Dunya'dan alinmiyor")
 
@@ -168,7 +192,23 @@ func _check_map() -> void:
 	var t0: ContentDb.NeaTarget = main.sim.visible_targets()[0]
 	_check(main._map.shown(t0.id) and main._map.node_at(main._map.node_rect(t0.id)[0]) == t0.id, "kusakta adaya dokunulamadi")
 	_check(main._map.node_at(main._map.node_rect("earth")[0]) == "earth", "kusakta Dunya simgesine dokunulamadi")
-	main._map_minus.pressed.emit()
+	# Gercek fare olaylari: surukleme kaydirir ve secmez; dokunus (bas-birak) secer.
+	var tp: Vector2 = main._map.node_rect(t0.id)[0]
+	var pan0: Vector2 = main._map.pan
+	_map_mouse(tp, true)
+	var mm := InputEventMouseMotion.new()
+	mm.position = tp + Vector2(60, 0)
+	mm.relative = Vector2(60, 0)
+	main._map._gui_input(mm)
+	_map_mouse(tp + Vector2(60, 0), false)
+	_check(main._map.pan == pan0 + Vector2(60, 0) and main._map_selected != t0.id, "surukleme haritayi kaydirmadi ya da secti")
+	tp = main._map.node_rect(t0.id)[0]
+	_map_mouse(tp, true)
+	_map_mouse(tp, false)
+	_check(main._map_selected == t0.id, "dokunus adayi secmedi")
+	main._map.center_home()
+	main._map.pan = Vector2.ZERO
+	main._map_zoom(1)
 	_check(main._map_level == MapView.Level.SYSTEM and not main._map.shown(t0.id), "Gunes sistemi seviyesi yanlis")
 	main._map_level = MapView.Level.EARTH
 	main._on_map_node("station")
@@ -312,11 +352,12 @@ func _check_nea() -> void:
 	_check(main._map.node_at(main._map.node_rect(t.id)[0]) == t.id, "adaya dokunus adayi bulmadi")
 	main._on_map_node(t.id)
 	main._refresh_map()
-	_check(main._strip.visible, "adayda takvim seridi yok")
+	_check(main._strip.visible and main._strip_title.visible, "adayda takvim seridi ya da basligi yok")
+	_check(main._map_text.text.contains("Çap ~") and not main._map_text.text.contains("Δv"), "aday paneli sade degil: " + main._map_text.text)
 	var acts: Array[String] = []
 	for b in main._map_extra.get_children():
 		acts.append((b as Button).text)
-	_check(acts.has("Hemen kalk (hızlı)"), "hazir cekirdek gemisi icin gonder dugmeleri yok: %s" % str(acts))
+	_check(acts.has("Çekirdek gemisi: hemen (çok yakıt)"), "hazir cekirdek gemisi icin gonder dugmeleri yok: %s" % str(acts))
 	main._launch(sh.id, t.id, true)
 	sh.fuel = main.content.get_ship("core_ship").fuel_capacity
 	var guard := 0

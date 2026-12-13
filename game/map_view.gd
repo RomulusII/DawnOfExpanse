@@ -17,6 +17,10 @@ extends Control
 ## ("kind": "nea"), gemiler ("kind": "ship").
 
 signal node_tapped(id: String)
+## Fare tekerlegi ya da parmak hareketi seviye degistirdi.
+signal level_changed(level: int)
+## Surekli yakinlik degisti (kaydirma cubugu icin).
+signal zoom_changed(zoom: float)
 
 enum Level { EARTH, MOON, BELT, SYSTEM }
 const LEVEL_NAMES := ["Dünya", "Dünya ve Ay", "Asteroit kuşağı", "Güneş sistemi"]
@@ -41,6 +45,13 @@ const EARTH_KM := 6371.0
 const MOON_KM := 1737.4
 const MOON_DIST_KM := 384400.0
 const J2000 := 2451545.0
+const AU_KM := 149597870.7
+## Tekerlegin bir tiki seviyenin 1/4'u: bir seviyeden digerine 4 tik.
+const WHEEL_STEP := 0.25
+## Iki parmak arasi bu kat acilinca bir seviye yakinlasir (tek hareket).
+const PINCH_PER_LEVEL := 2.5
+## Bu kadar kayan basis dokunus degil surukleme sayilir.
+const DRAG_SLOP := 12.0
 
 ## Gezegenler: Kepler ogeleri J2000 ve yuzyillik degisim (JPL, Standish,
 ## "Approximate Positions of the Planets", 1800–2050): a (AU), e, I, L, ϖ, Ω
@@ -79,6 +90,23 @@ var _nodes: Dictionary = {}
 var _edges: Array = []
 var selected := ""
 var level: int = Level.EARTH
+## Acik seviyeler (sirali) ve aralarinda surekli yakinlik: zoom bu listede
+## kesirli sira (0 = en yakin). Gorunen seviye en yakin tam sira; ara
+## degerlerde mag ile buyutulur/kucultulur, pan ile kaydirilir.
+var levels: Array = [Level.EARTH]
+var zoom := 0.0
+var mag := 1.0
+var pan := Vector2.ZERO
+var _zoom_goal := -1.0          ## kaydirma cubugu: bu siraya yumusak gecis
+var _pan_home := false          ## K: seviyenin merkezine yumusak donus
+var _pan_shift := Vector2.ZERO  ## secili dugum panelin altinda kalmasin
+var _pressing := false
+var _dragged := false
+var _press_pos := Vector2.ZERO
+var _touches: Dictionary = {}   ## parmak sirasi -> konum
+var _pinching := false
+var _pinch_d0 := 1.0
+var _pinch_z0 := 0.0
 ## Cizimin sigacagi alan (panellerin arasi); bos ise butun kontrol.
 var view_rect := Rect2()
 ## Oyunun ilk gununun Julyen gunu ve oyun saati (tick, kesirli).
@@ -111,9 +139,130 @@ func set_state(nodes: Dictionary, edges: Array, sel: String) -> void:
 	queue_redraw()
 
 
+## Seviyeye hemen gecer: tam sira, buyutme yok, merkezde.
 func set_level(l: int) -> void:
+	var i := levels.find(l)
+	if i < 0:
+		return
+	_zoom_goal = -1.0
+	_pan_home = false
+	_pan_shift = Vector2.ZERO
+	zoom = i
+	mag = 1.0
+	pan = Vector2.ZERO
 	if l != level:
 		level = l
+	queue_redraw()
+	zoom_changed.emit(zoom)
+
+
+## Acik seviyeler degisti (Ay kontrati, asteroitler): gorunen seviye listede
+## kaldiysa yakinlik korunur.
+func set_levels(ls: Array) -> void:
+	if ls == levels:
+		return
+	levels = ls.duplicate()
+	var i := levels.find(level)
+	if i < 0:
+		var best := 0
+		for k in levels.size():
+			if int(levels[k]) <= level:
+				best = k
+		level = int(levels[best])
+		set_level(level)
+		return
+	zoom = i
+	if mag < 1.0 and i + 1 < levels.size():
+		zoom = i + minf(-log(mag) / log(_ratio(i)), 0.5)
+	elif mag > 1.0 and i > 0:
+		zoom = i - minf(log(mag) / log(_ratio(i - 1)), 0.5)
+	else:
+		mag = 1.0
+	queue_redraw()
+	zoom_changed.emit(zoom)
+
+
+## Kaydirma cubugu: o seviyeye yumusakca gider ve merkezler.
+func go_level_index(i: int) -> void:
+	_zoom_goal = clampf(i, 0, levels.size() - 1)
+	_pan_home = true
+
+
+## K: seviyenin merkezine doner (istasyon ya da Gunes), yakinlik degismez.
+func center_home() -> void:
+	_pan_home = true
+	_pan_shift = Vector2.ZERO
+
+
+## Dugum alt sinirin (panelin ust kenari) altinda kaliyorsa haritayi yukari kaydirir.
+func ensure_visible(id: String, bottom: float) -> void:
+	var r: Array = node_rect(id)
+	if float(r[1]) <= 0.0:
+		return
+	var y := (r[0] as Vector2).y + float(r[1]) + 34.0
+	var lim := bottom - 12.0
+	if y > lim:
+		_pan_shift = Vector2(0.0, lim - y)
+		_pan_home = false
+
+
+## Seviyenin 1 km'sinin piksel karsiligi (buyutmesiz; SYSTEM'de 1 AU'da).
+func _km_scale(l: int) -> float:
+	var s := _base_scale(l)
+	return s if l == Level.EARTH or l == Level.MOON else s / AU_KM
+
+
+## Siradaki iki seviyenin olcek orani (yakin / uzak).
+func _ratio(i: int) -> float:
+	return maxf(_km_scale(int(levels[i])) / _km_scale(int(levels[i + 1])), 1.0001)
+
+
+## Surekli yakinligi uygular; anchor ekranda yerinde kalan nokta. Seviye
+## degisirse Dunya ekranda yerinde kalir (iki seviyenin koordinatlari farkli).
+func apply_zoom(z: float, anchor: Vector2) -> void:
+	z = clampf(z, 0.0, levels.size() - 1.0)
+	var old_scale := _scale()
+	var e_old := _earth_screen()
+	var old_level := level
+	zoom = z
+	var i := clampi(roundi(z), 0, levels.size() - 1)
+	var m := 1.0
+	if z > i:
+		m = pow(_ratio(i), -(z - i))
+	elif z < i:
+		m = pow(_ratio(i - 1), i - z)
+	if int(levels[i]) != old_level:
+		level = int(levels[i])
+		mag = m
+		pan += e_old - _earth_screen()
+		level_changed.emit(level)
+	else:
+		mag = m
+		var k := _scale() / old_scale
+		var c0 := _rect().get_center()
+		pan = anchor - c0 - (anchor - c0 - pan) * k
+	queue_redraw()
+	zoom_changed.emit(zoom)
+
+
+func _process(delta: float) -> void:
+	var f := clampf(delta * 9.0, 0.0, 1.0)
+	if _zoom_goal >= 0.0:
+		var z := lerpf(zoom, _zoom_goal, f)
+		if absf(z - _zoom_goal) < 0.005:
+			z = _zoom_goal
+			_zoom_goal = -1.0
+		apply_zoom(z, _rect().get_center())
+	if _pan_home:
+		pan = pan.lerp(Vector2.ZERO, f)
+		if pan.length() < 0.5:
+			pan = Vector2.ZERO
+			_pan_home = _zoom_goal >= 0.0
+		queue_redraw()
+	if _pan_shift.length() > 0.5:
+		var step := _pan_shift * f
+		pan += step
+		_pan_shift -= step
 		queue_redraw()
 
 
@@ -188,20 +337,24 @@ func _rect() -> Rect2:
 
 
 func _center() -> Vector2:
-	return _rect().get_center()
+	return _rect().get_center() + pan
+
+
+func _scale() -> float:
+	return _base_scale(level) * mag
 
 
 ## Seviyenin olcegi: EARTH/MOON'da km basina, digerlerinde AU basina piksel.
-func _scale() -> float:
+func _base_scale(l: int) -> float:
 	var half := minf(_rect().size.x, _rect().size.y) * 0.5
-	match level:
+	match l:
 		Level.EARTH:
 			return half * 0.5 / EARTH_KM
 		Level.MOON:
 			return half * 0.86 / MOON_DIST_KM
 		Level.SYSTEM:
-			return half * 0.95 / sqrt(LEVEL_AU[level])
-	return half * 0.95 / LEVEL_AU[level]
+			return half * 0.95 / sqrt(LEVEL_AU[l])
+	return half * 0.95 / LEVEL_AU[l]
 
 
 ## Gunes'ten uzaklik (AU) -> ekranda yaricap (piksel).
@@ -601,13 +754,73 @@ func node_at(p: Vector2) -> String:
 	return best
 
 
-## Yalnizca fare dugmesi dinlenir: dokunmatik ekranda Godot dokunusu fareye de
-## cevirir (emulate_mouse_from_touch); ikisini birden dinlemek cift tetikler.
+## Dokunus ve surukleme fare olaylarindan: dokunmatik ekranda Godot ilk parmagi
+## fareye de cevirir (emulate_mouse_from_touch). Iki parmak (kistirma) yalniz
+## dokunus olaylarindan; o surerken fare suruklemesi yok sayilir.
 func _gui_input(event: InputEvent) -> void:
-	var mb := event as InputEventMouseButton
-	if mb == null or not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			_touches[st.index] = st.position
+		else:
+			_touches.erase(st.index)
+		if _touches.size() >= 2 and not _pinching:
+			var ps: Array = _touches.values()
+			_pinching = true
+			_dragged = true
+			_pinch_d0 = maxf((ps[0] as Vector2).distance_to(ps[1]), 1.0)
+			_pinch_z0 = zoom
+			_zoom_goal = -1.0
+		elif _touches.is_empty():
+			_pinching = false
+		accept_event()
 		return
-	accept_event()
-	var id := node_at(mb.position)
-	if id != "":
-		node_tapped.emit(id)
+	if event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		_touches[sd.index] = sd.position
+		if _pinching and _touches.size() >= 2:
+			var ps: Array = _touches.values()
+			var d := maxf((ps[0] as Vector2).distance_to(ps[1]), 1.0)
+			apply_zoom(_pinch_z0 - log(d / _pinch_d0) / log(PINCH_PER_LEVEL),
+				((ps[0] as Vector2) + (ps[1] as Vector2)) * 0.5)
+		accept_event()
+		return
+	if event is InputEventMagnifyGesture:
+		var mg := event as InputEventMagnifyGesture
+		_zoom_goal = -1.0
+		apply_zoom(zoom - log(maxf(mg.factor, 0.01)) / log(PINCH_PER_LEVEL), mg.position)
+		accept_event()
+		return
+	var mb := event as InputEventMouseButton
+	if mb != null:
+		if mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			_zoom_goal = -1.0
+			_pan_home = false
+			apply_zoom(zoom + (-WHEEL_STEP if mb.button_index == MOUSE_BUTTON_WHEEL_UP else WHEEL_STEP), mb.position)
+			accept_event()
+			return
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		accept_event()
+		if mb.pressed:
+			_pressing = true
+			_dragged = _pinching
+			_press_pos = mb.position
+			return
+		var tap := _pressing and not _dragged and not _pinching
+		_pressing = false
+		if tap:
+			var id := node_at(mb.position)
+			if id != "":
+				node_tapped.emit(id)
+		return
+	var mm := event as InputEventMouseMotion
+	if mm != null and _pressing and not _pinching:
+		if not _dragged and mm.position.distance_to(_press_pos) > DRAG_SLOP:
+			_dragged = true
+		if _dragged:
+			pan += mm.relative
+			_pan_home = false
+			_pan_shift = Vector2.ZERO
+			queue_redraw()
+		accept_event()

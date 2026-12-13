@@ -362,6 +362,7 @@ class NeaTarget extends RefCounted:
 	var metal_permille: int = 0    ## Fe-Ni tanesi (M-tipi)
 	var pgm_permille: int = 0      ## platin grubu (M-tipi)
 	var ree_permille: int = 0      ## nadir toprak (M-tipi)
+	var diameter_m: int = 0        ## cap, metre (yalniz gosterim)
 	var dv_min: int = 0
 	var dv_span: int = 0
 	var period: int = 1
@@ -1023,6 +1024,12 @@ func nea_targets() -> Array:
 		if (t as NeaTarget).kind == "M":
 			t.pgm_permille = rrng.next_range(nea.pgm_permille[0], nea.pgm_permille[1])
 			t.ree_permille = rrng.next_range(nea.ree_permille[0], nea.ree_permille[1])
+	# Cap ayri akistan: oteki degerler degismez.
+	var drng := DetRng.new(scenario.seed_value * 31 + 19)
+	for t in _nea_targets:
+		var nt: NeaTarget = t
+		nt.diameter_m = drng.next_range(80, 500) if nt.kind == "M" else drng.next_range(150, 900)
+		nt.diameter_m = nt.diameter_m / 10 * 10
 	return _nea_targets
 
 

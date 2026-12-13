@@ -286,6 +286,16 @@ var _toast_left := 0.0
 
 ## Delta-v haritasi (docs/09 §4). Acikken istasyon cubugu ve 3D sahne gizlenir.
 var _map: MapView
+var _map_zoom_bar: Control           ## haritanin solunda dikey yakinlik cubugu
+var _map_slider: VSlider
+var _map_slider_drag := false
+var _map_slider_sync := false
+var _map_bar_top := -1.0             ## harita alani sabit: panelin ilk ust kenari
+var _map_frames := 0                 ## harita acildiktan sonraki kare (panel yerlessin)
+var _map_seen := ""                  ## secim/panel boyu degisince gorunurluk kontrolu
+var _spec: Control                   ## secili adayin tayf seridi
+var _spec_target := ""
+var _strip_title: Label
 var _map_bar: Control
 var _map_title: Label
 var _map_text: Label
@@ -503,7 +513,10 @@ func _build_ui() -> void:
 	_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_map.visible = false
 	_map.node_tapped.connect(_on_map_node)
+	_map.level_changed.connect(_on_map_level_changed)
+	_map.zoom_changed.connect(_on_map_zoom_changed)
 	_ui.add_child(_map)
+	_build_map_zoom_bar()
 
 	# --- ust: solda istasyon kutusu, sagda zaman ve pusula (prototipteki duzen)
 	var top := _hbox(16)
@@ -533,7 +546,7 @@ func _build_ui() -> void:
 	_speed_button.clip_text = false
 	_speed_button.tooltip_text = "Simülasyon hızı: dokun, menüden seç"
 	tools.add_child(_speed_button)
-	_compass = _button("K", view.reset_north, Vector2(TOUCH_HEIGHT + 12, TOUCH_HEIGHT))
+	_compass = _button("K", _on_compass, Vector2(TOUCH_HEIGHT + 12, TOUCH_HEIGHT))
 	_compass.tooltip_text = "Kamerayı yeniden güneyden kuzeye çevir"
 	tools.add_child(_compass)
 
@@ -1648,6 +1661,7 @@ func _button(text: String, cb: Callable, min_size := Vector2(0, TOUCH_HEIGHT)) -
 
 func _process(delta: float) -> void:
 	_watch_frame_rate(delta)
+	_map_keep_visible()
 	# Simulasyon delta ALMAZ. Gercek zaman yalnizca burada, kac tick'in
 	# isletilecegine karar vermek icin kullanilir (docs/02, §3.3).
 	var rate: int = TICK_RATES[_speed]
@@ -2661,9 +2675,19 @@ func _build_map_bar() -> Control:
 	_map_bar.add_child(_margin(vb, 20, 14))
 	_map_title = _label(FONT_BASE)
 	vb.add_child(_map_title)
+	_spec = Control.new()
+	_spec.custom_minimum_size = Vector2(0, 22)
+	_spec.visible = false
+	_spec.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_spec.draw.connect(_draw_spec)
+	vb.add_child(_spec)
 	_map_text = _label(FONT_SMALL, C_DIM)
 	_map_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_map_text)
+	_strip_title = _label(FONT_SMALL, C_TEXT)
+	_strip_title.text = "Kalkış penceresi · yeşil: az yakıt, kırmızı: çok yakıt"
+	_strip_title.visible = false
+	vb.add_child(_strip_title)
 	_strip = Control.new()
 	_strip.custom_minimum_size = Vector2(0, 74)
 	_strip.visible = false
@@ -2675,12 +2699,6 @@ func _build_map_bar() -> Control:
 	var row := _hbox(10)
 	vb.add_child(row)
 	row.add_child(_button("◂ İstasyon", _close_map))
-	_map_minus = _button("−", _map_zoom.bind(1), Vector2(TOUCH_HEIGHT, TOUCH_HEIGHT))
-	_map_minus.tooltip_text = "Uzaklaş"
-	row.add_child(_map_minus)
-	_map_plus = _button("+", _map_zoom.bind(-1), Vector2(TOUCH_HEIGHT, TOUCH_HEIGHT))
-	_map_plus.tooltip_text = "Yakınlaş"
-	row.add_child(_map_plus)
 	_map_action = _button("", _on_map_action)
 	_map_action.theme_type_variation = "PrimaryButton"
 	_map_action.size_flags_stretch_ratio = 1.6
@@ -2697,6 +2715,10 @@ func _open_map() -> void:
 	_map_key = ""
 	_map.epoch_jd = MapView.jd_of(content.scenario.start_date)
 	_map.visible = true
+	_map_zoom_bar.visible = true
+	_map_bar_top = -1.0
+	_map_frames = 0
+	_map_seen = ""
 	_stats_box.visible = false
 	view.visible = false
 	_view_bar.visible = false
@@ -2709,6 +2731,7 @@ func _close_map() -> void:
 		return
 	map_open = false
 	_map.visible = false
+	_map_zoom_bar.visible = false
 	_stats_box.visible = true
 	view.visible = true
 	_view_bar.visible = true
@@ -2786,13 +2809,122 @@ func _map_fit_level() -> int:
 	return best
 
 
-## dir +1 uzaklasir, -1 yakinlasir.
+## dir +1 uzaklasir, -1 yakinlasir (komsu seviyeye hemen gecer).
 func _map_zoom(dir: int) -> void:
 	var levels := _map_levels()
 	var i := clampi(levels.find(_map_fit_level()) + dir, 0, levels.size() - 1)
 	_map_level = int(levels[i])
 	_map_key = ""
 	_refresh_map()
+
+
+## Haritanin solunda dikey yakinlik cubugu: ustu yakin (+), alti uzak (−);
+## dort seviyede durur. Teker ve iki parmak ara kademelerde de durur.
+func _build_map_zoom_bar() -> void:
+	var panel := _panel()
+	panel.visible = false
+	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	panel.position = Vector2(16, 80)
+	_ui.add_child(panel)
+	_map_zoom_bar = panel
+	var box := _vbox(6)
+	panel.add_child(_margin(box, 6, 10))
+	var plus := _label(FONT_TITLE, C_TEXT)
+	plus.text = "+"
+	plus.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(plus)
+	_map_slider = VSlider.new()
+	_map_slider.custom_minimum_size = Vector2(TOUCH_HEIGHT, 320)
+	_map_slider.step = 0.01
+	_map_slider.tick_count = 2
+	_map_slider.ticks_on_borders = true
+	_map_slider.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	# Kalin ray, turuncu dolu kisim ve iri tutamak: fark edilsin.
+	var rail := StyleBoxFlat.new()
+	rail.bg_color = Color(1, 1, 1, 0.14)
+	rail.set_corner_radius_all(6)
+	rail.content_margin_left = 6
+	rail.content_margin_right = 6
+	_map_slider.add_theme_stylebox_override("slider", rail)
+	var fill := rail.duplicate() as StyleBoxFlat
+	fill.bg_color = Color(C_ACCENT, 0.55)
+	_map_slider.add_theme_stylebox_override("grabber_area", fill)
+	_map_slider.add_theme_stylebox_override("grabber_area_highlight", fill)
+	var img := Image.create(40, 40, false, Image.FORMAT_RGBA8)
+	for y in 40:
+		for x in 40:
+			var d := Vector2(x - 19.5, y - 19.5).length()
+			img.set_pixel(x, y, Color(C_ACCENT, clampf(19.5 - d, 0.0, 1.0)) if d > 15.0 else Color(1, 1, 1, clampf(19.5 - d, 0.0, 1.0)))
+	var knob := ImageTexture.create_from_image(img)
+	_map_slider.add_theme_icon_override("grabber", knob)
+	_map_slider.add_theme_icon_override("grabber_highlight", knob)
+	_map_slider.tooltip_text = "Yakınlık: Dünya · Dünya ve Ay · asteroit kuşağı · Güneş sistemi"
+	_map_slider.value_changed.connect(_on_map_slider)
+	_map_slider.drag_started.connect(func() -> void: _map_slider_drag = true)
+	_map_slider.drag_ended.connect(func(_changed: bool) -> void:
+		_map_slider_drag = false
+		_on_map_slider(_map_slider.value))
+	box.add_child(_map_slider)
+	var minus := _label(FONT_TITLE, C_TEXT)
+	minus.text = "−"
+	minus.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(minus)
+
+
+func _on_map_slider(v: float) -> void:
+	if _map_slider_sync or _map_slider_drag:
+		return
+	var n := _map.levels.size()
+	var i := (n - 1) - roundi(v)
+	_map_slider_sync = true
+	_map_slider.value = n - 1 - i
+	_map_slider_sync = false
+	_map.go_level_index(i)
+
+
+func _on_map_zoom_changed(z: float) -> void:
+	if _map_slider == null or _map_slider_drag:
+		return
+	_map_slider_sync = true
+	_map_slider.max_value = maxf(_map.levels.size() - 1, 0.01)
+	_map_slider.tick_count = _map.levels.size()
+	_map_slider.value = (_map.levels.size() - 1) - z
+	_map_slider_sync = false
+
+
+func _on_map_level_changed(l: int) -> void:
+	_map_level = l
+	_map_key = ""
+	_refresh_map()
+
+
+## K: haritada seviyenin merkezine (istasyon ya da Gunes), istasyonda kuzeye.
+func _on_compass() -> void:
+	if map_open:
+		_map.center_home()
+	else:
+		view.reset_north()
+
+
+## Secim degisince ya da panel uzayinca: secili dugum panelin altinda kaldiysa
+## harita yalniz o kadar kayar. Harita alani panelle degismez.
+func _map_keep_visible() -> void:
+	if not map_open:
+		return
+	if _map_bar_top < 0.0:
+		_map_frames += 1
+		if _map_frames >= 3:
+			_map_key = ""
+			_refresh_map()
+	if _map_selected == "" or not _map_bar.is_visible_in_tree():
+		return
+	var top := _map_bar.get_global_rect().position.y
+	var sel := "earth" if _map_selected == content.supplier_order[0] else _map_selected
+	var key := "%s|%d" % [sel, roundi(top)]
+	if key == _map_seen:
+		return
+	_map_seen = key
+	_map.ensure_visible(sel, top)
 
 
 const MONTHS := ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
@@ -2839,18 +2971,32 @@ func _refresh_map() -> void:
 	var home := content.supplier_order[0]
 	var nodes := {}
 	var edges: Array = []
+	_map.set_levels(_map_levels())
 	_map_level = _map_fit_level()
-	_map.set_level(_map_level)
+	if _map_level != _map.level:
+		_map.set_level(_map_level)
 	_map.set_clock(float(sim.tick))
+	# Harita alani panelin ILK yuksekligiyle sabitlenir: panel buyuyup kuculunce
+	# harita kaymaz (gerekirse yalniz secili dugum icin kayar).
 	var vr := Rect2(Vector2(0, 16), _map.size - Vector2(0, 16))
-	if _map_bar.is_visible_in_tree() and _map_bar.size.y > 0.0:
+	if _map_bar_top < 0.0 and _map_frames >= 3 and _map_bar.is_visible_in_tree() and _map_bar.size.y > 0.0:
+		_map_bar_top = _map_bar.get_global_rect().position.y
+	elif _map_bar_top < 0.0 and _map_bar.size.y > 0.0:
 		vr.end.y = minf(vr.end.y, _map_bar.get_global_rect().position.y - 8.0)
+	if _map_bar_top > 0.0:
+		vr.end.y = minf(vr.end.y, _map_bar_top - 8.0)
 	if _speed_tools != null:
 		vr.end.x = minf(vr.end.x, _speed_tools.get_global_rect().position.x - 8.0)
+	if _map_zoom_bar != null:
+		var bw := maxf(_map_zoom_bar.size.x, TOUCH_HEIGHT + 20.0)
+		vr.size.x -= maxf(16.0 + bw + 8.0 - vr.position.x, 0.0)
+		vr.position.x = maxf(vr.position.x, 16.0 + bw + 8.0)
+		# Cubuk harita alaninin solunda, dikeyde ortada; alana sigacak boyda.
+		var sh := clampf(vr.size.y - 150.0, 100.0, 420.0)
+		_map_slider.custom_minimum_size.y = sh
+		_map_zoom_bar.size = Vector2.ZERO
+		_map_zoom_bar.position = Vector2(16.0, vr.position.y + maxf((vr.size.y - sh - 130.0) * 0.5, 0.0))
 	_map.set_view_rect(vr)
-	var levels := _map_levels()
-	_map_minus.disabled = _map_level == int(levels[-1])
-	_map_plus.disabled = _map_level == int(levels[0])
 	nodes["station"] = { "label": content.scenario.station_name, "sub": "alçak yörünge", "state": "home" }
 	for sid in content.supplier_order:
 		if sid != home and not sim.is_supplier_open(sid):
@@ -2898,6 +3044,8 @@ func _refresh_map() -> void:
 
 	_map_action.visible = false
 	_strip.visible = false
+	_strip_title.visible = false
+	_spec.visible = false
 	var acts: Array = []
 	if _map_selected.begins_with("ship:"):
 		_map_ship(int(_map_selected.substr(5)), acts)
@@ -3024,6 +3172,8 @@ func _check_unlocks() -> void:
 		if _unlocks_seeded:
 			_toast_msg("Asteroit taraması bitti: %d aday bulundu — haritada asteroit kuşağı" % sim.visible_targets().size())
 			_map_level = MapView.Level.BELT
+			_map.set_levels(_map_levels())
+			_map.set_level(_map_level)
 			_map_key = ""
 	_unlocks_seeded = true
 
@@ -3036,74 +3186,93 @@ func _dismiss_ship(ship_id: int) -> void:
 			_map_key = "")
 
 
-## Secili aday: bilesim, Δv, yolculuk, takvim seridi; cekirdek gemisini gonder.
+## Secili aday: tayf seridi ve bilesim, boyut, kalkis penceresi seridi;
+## gemi gonderme dugmeleri. Yalniz karar verdiren bilgi.
 func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
-	var now := sim.tick
 	var o := sim.outpost_at(t.id)
 	_map_title.text = "%s · %s-tipi asteroit" % [t.name, t.kind]
-	var window := ""
-	if t.is_green(now):
-		window = "Yeşil pencere AÇIK — %s sonra kapanır." % _span_text(t.green_left(now))
+	var lines: Array[String] = []
+	var known := sim.research_level("kes_spec_water") > 0 and (t.kind != "M" or sim.research_level("kes_spec_feni") > 0)
+	if known:
+		_spec_target = t.id
+		_spec.visible = true
+		_spec.queue_redraw()
+		var comp := "Spektrometre analizi: su %s · karbon %s" % [_pct_permille(t.water_permille), _pct_permille(t.carbon_permille)]
+		if t.kind == "M":
+			comp += " · Fe-Ni %s" % _pct_permille(t.metal_permille)
+			if sim.research_level("kes_spec_pgm") > 0:
+				comp += " · PGM ‰%d · nadir toprak ‰%d" % [t.pgm_permille, t.ree_permille]
+		lines.append(comp)
 	else:
-		window = "Sonraki yeşil pencere %s sonra (%s)." % [
-			_span_text(t.ticks_to_green(now)), _clock_text(now + t.ticks_to_green(now))]
-	# Bilesim ancak yorungeden spektroskopiyle gorulur (docs/14, Spektroskopi I).
-	var comp := "Regolit bileşimi bilinmiyor — yörüngede Spektroskopi I (gözlemevi) gerekir."
-	if t.kind == "M":
-		comp = "Regolit: Fe-Ni %s · su %s · karbon %s (gerisi cüruf)" % [_permille(t.metal_permille),
-			_permille(t.water_permille), _permille(t.carbon_permille)]
-		if sim.research_level("kes_spec_pgm") > 0:
-			comp += "\nİz: PGM ‰%d · nadir toprak ‰%d" % [t.pgm_permille, t.ree_permille]
-		else:
-			comp += "\nPGM ve nadir toprak izi için Spektroskopi III gerekir."
-	elif sim.research_level("kes_spec_water") > 0:
-		comp = "Regolit: su %s · karbon %s (gerisi cüruf)" % [_permille(t.water_permille), _permille(t.carbon_permille)]
-	var lines: Array[String] = [
-		comp,
-		"Δv şimdi: ekonomik %s · hızlı %s (en düşük %s)" % [
-			_km_s(t.dv_at(now)), _km_s(t.fast_dv_at(now)), _km_s(t.dv_min)],
-		"Yol: ekonomik %s · hızlı %s · pencere her %s (dönüşte yarım periyot kayık)" % [
-			_span_text(t.transit_eco), _span_text(t.transit_fast()), _span_text(t.period)],
-		window,
-	]
-	var core := content.get_ship("core_ship")
-	if core != null and o == null:
-		lines.append("Çekirdek gemisi yakıtı şimdi: ekonomik %s · hızlı %s (tank %s)" % [
-			_fmt(core.fuel_for(t.dv_at(now)), core.fuel), _fmt(core.fuel_for(t.fast_dv_at(now)), core.fuel),
-			_fmt(core.fuel_capacity, core.fuel)])
+		lines.append("Bileşim bilinmiyor (Spektroskopi I gerekir).")
+	lines.append(_rock_size_text(t))
 	_strip_target = t.id
+	_strip_title.visible = true
 	_strip.visible = true
 	_strip.queue_redraw()
 	if o != null:
-		lines.append("Burada %d modüllü bir asteroit istasyonu var. Girmek için yeniden dokun." % o.modules.size())
+		lines.append("Asteroit istasyonu: %d modül" % o.modules.size())
 		acts.append({ "text": "İstasyona git ▸", "call": _goto_station.bind(o.station_id), "primary": true })
 	else:
 		var going := sim.ship_heading_to(t.id)
 		var ready := _ready_core_ship()
 		if going != null:
-			lines.append("Çekirdek gemisi bu adaya gidiyor: " + _ship_status(going))
-		elif ready == null:
-			lines.append("İstasyon kurmak için robotik kollu bir gemi gerek (Çekirdek ya da kollu İş Gemisi), Şafak'ta boşta.")
-		else:
-			acts.append({ "text": "Gönder (yeşil pencerede)", "call": _launch.bind(ready.id, t.id, false),
+			lines.append("Çekirdek gemisi: " + _ship_status(going))
+		elif ready != null:
+			acts.append({ "text": "Çekirdek gemisi: yeşil pencerede", "call": _launch.bind(ready.id, t.id, false),
 				"primary": true })
-			acts.append({ "text": "Hemen kalk (hızlı)", "call": _launch.bind(ready.id, t.id, true) })
+			acts.append({ "text": "Çekirdek gemisi: hemen (çok yakıt)", "call": _launch.bind(ready.id, t.id, true) })
 	var an := content.anomaly_at(t.id)
-	if an != null:
-		lines.append("Anomali: %s — %s" % [an.name, "çözüldü" if sim.anomaly_solved(an.id) else
-			"%s taşıyan araştırma gemisi %d saat kalmalı" % [content.get_ship_part(an.instrument).name, an.hours]])
 	var studying := false
 	for rs in sim.ships:
 		if sim.is_research_ship(rs) and rs.target == t.id:
 			studying = true
-			lines.append("Araştırma gemisi #%d: %s" % [rs.id, _ship_status(rs)])
+			lines.append("Araştırma gemisi: " + _ship_status(rs))
 			if rs.at < 0 and rs.state != Sim.ShipState.TRANSIT:
 				lines.append(_ship_anomaly_text(rs))
+	if an != null and not studying:
+		lines.append("Anomali çözüldü." if sim.anomaly_solved(an.id)
+			else "Bir anomali tespit edildi. Araştırma gemisi gönder.")
 	var idle := _idle_research_ship()
 	if idle != null and not studying:
-		acts.append({ "text": "Araştırma gemisi gönder", "call": _launch_research.bind(idle.id, t.id, false) })
-		acts.append({ "text": "Araştırma: hemen kalk", "call": _launch_research.bind(idle.id, t.id, true) })
+		acts.append({ "text": "Araştırma gemisi: yeşil pencerede", "call": _launch_research.bind(idle.id, t.id, false) })
+		acts.append({ "text": "Araştırma gemisi: hemen (çok yakıt)", "call": _launch_research.bind(idle.id, t.id, true) })
 	_map_text.text = "\n".join(lines)
+
+
+## Binde -> "%12".
+func _pct_permille(v: int) -> String:
+	return "%%%d" % roundi(v / 10.0)
+
+
+## "Çap ~450 m · kütle ~67 milyon ton" (kaba yogunluk: C 1,4 · M 5,3 t/m³).
+func _rock_size_text(t: ContentDb.NeaTarget) -> String:
+	var r := t.diameter_m * 0.5
+	var tons := 4.0 / 3.0 * PI * r * r * r * (5.3 if t.kind == "M" else 1.4)
+	var mass := ""
+	if tons >= 1e9:
+		mass = ("%.1f milyar ton" % (tons / 1e9)).replace(".", ",")
+	else:
+		mass = "%d milyon ton" % maxi(roundi(tons / 1e6), 1)
+	return "Çap ~%d m · kütle ~%s" % [t.diameter_m, mass]
+
+
+## Tayf seridi: su (mavi), karbon (koyu), Fe-Ni (gri), geri kalan cüruf.
+func _draw_spec() -> void:
+	var t := content.get_target(_spec_target)
+	if t == null:
+		return
+	var w := _spec.size.x
+	var h := _spec.size.y
+	var parts := [[t.water_permille, Color(0.35, 0.62, 0.95)], [t.carbon_permille, Color(0.28, 0.28, 0.3)]]
+	if t.kind == "M":
+		parts.append([t.metal_permille, Color(0.72, 0.74, 0.78)])
+	var x := 0.0
+	for p in parts:
+		var pw := w * int(p[0]) / 1000.0
+		_spec.draw_rect(Rect2(x, 0.0, pw, h), p[1])
+		x += pw
+	_spec.draw_rect(Rect2(x, 0.0, w - x, h), Color(0.55, 0.43, 0.3))
 
 
 ## Secili gemi: durum, yakit, kargo; tankerde rota ve yuk secimi.
@@ -3209,6 +3378,8 @@ func _invest(sid: String) -> void:
 		_toast_msg("%s hattı açıldı" % content.get_supplier(sid).display_name)
 		if sid == "moon":
 			_map_level = MapView.Level.MOON    # Ay goruntuye girer
+			_map.set_levels(_map_levels())
+			_map.set_level(_map_level)
 	else:
 		_toast_msg("Yatırım yapılamadı")
 	_map_key = ""
