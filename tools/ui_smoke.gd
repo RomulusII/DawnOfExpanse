@@ -797,7 +797,24 @@ func _drive() -> void:
 
 	# 11) Hiz: duraklat / 1x / 2x / 4x — duraklatmak tick'i (skor saatini) durdurur.
 	_check(main.TICK_RATES == [0, 2, 4, 8, 32, 128], "hiz secenekleri duraklat/1x/2x/4x/16x/64x degil")
-	_check(main._speed_buttons.size() == main.TICK_RATES.size(), "her hiz icin dugme yok")
+	_check(main._speed_items.size() == main.TICK_RATES.size() - 1, "her hiz icin menu satiri yok")
+	# Duraklat ayri dugme; hiz dugmesi menuyu acar, menuden secilen hiz kalir.
+	main._on_speed_selected(0)
+	main._refresh_speed_buttons()
+	_check(main._pause_button.button_pressed, "duraklat dugmesi basili degil")
+	main._speed_button.pressed.emit()
+	_check(main._speed_menu.visible and main._menu_shade.visible, "hiz menusu acilmadi")
+	main._speed_items[1].pressed.emit()
+	_check(main._speed == 2 and not main._speed_menu.visible, "menuden 2x secilmedi ya da menu kapanmadi")
+	_check(main._speed_button.text.begins_with("2×") and not main._pause_button.button_pressed, "hiz dugmesi secili hizi yazmiyor")
+	main._pause_button.pressed.emit()
+	_check(main._speed == 0, "duraklat calismadi")
+	main._pause_button.pressed.emit()
+	_check(main._speed == 2, "surdur son hiza donmedi")
+	main._speed_button.pressed.emit()
+	main._on_shade_input(_tap_event())
+	_check(not main._speed_menu.visible, "menu disina dokunus hiz menusunu kapatmadi")
+	main._on_speed_selected(0)
 
 	# 12) Izleme modunda module dokunmak bilgi panelini acar.
 	main._on_cell_tapped(Vector2i(0, 0))
@@ -830,6 +847,13 @@ func _station_surfaces() -> int:
 		if c.name == "Istasyon" and c is MeshInstance3D and c.mesh != null:
 			return c.mesh.get_surface_count()
 	return 0
+
+
+func _tap_event() -> InputEventMouseButton:
+	var tap := InputEventMouseButton.new()
+	tap.button_index = MOUSE_BUTTON_LEFT
+	tap.pressed = true
+	return tap
 
 
 func _check(condition: bool, message: String) -> void:

@@ -10,6 +10,7 @@ extends SceneTree
 ## kuzeyde bir insaat kizagi ekler ve bolgesi gorunsun diye kamerayi uzaklastirir.
 ## "menu": tasarim modunda paletin Enerji grubunun minik menusunu acik gosterir.
 ## "anamenu": ana menuyu acik birakir (yoksa kapatilir). Kayitlar okunmaz.
+## "hizmenu": hiz 2x secili, acilir hiz menusu acik.
 ## "harita": Ay penceresi acikken haritayi acar ve Ay'i secer.
 ## "kilit": sigmayan su siparisiyle limani kilitler (iade dugmesi gorunur).
 ## "dok": iki sigmayan siparis dokun ust ve alt agzina kenetli; "dok=yaklas"
@@ -281,6 +282,10 @@ func _process(_delta: float) -> bool:
 				main.view.yaw = deg_to_rad(float(String(a).substr(4)))
 		main.view.dist = 62.0
 		main.view._update_camera()
+	# "hizmenu": sagdaki acilir hiz menusu acik.
+	if frame == 45 and OS.get_cmdline_user_args().has("hizmenu"):
+		main._pick_speed(2)
+		main._toggle_speed_menu()
 	# Ilk kareler duzen hesaplanirken ve kamera tepeye donerken gecer.
 	if frame < 60:
 		return false

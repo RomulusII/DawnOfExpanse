@@ -178,7 +178,11 @@ var _ui: Control
 var _title: Label
 var _mode_tag: Label
 var _clock: Label
-var _speed_buttons: Array[Button] = []
+var _pause_button: Button               ## duraklat / surdur (ayri dugme)
+var _speed_button: Button               ## hiz menusunu acar; secili hizi yazar
+var _speed_menu: PanelContainer         ## acilir hiz menusu (1x..64x)
+var _speed_items: Array[Button] = []    ## menu satirlari; TICK_RATES[i + 1]
+var _speed_resume := 1                  ## duraklatmadan donulecek hiz (son secilen)
 var _compass: Button
 var _credits: Label
 var _power: Label
@@ -424,6 +428,7 @@ func _new_run(start_id := "") -> void:
 	_saved_mark = _save_mark()
 	_autosave_left = AUTOSAVE_SECONDS
 	_speed = 0
+	_speed_resume = 1
 	_last_tick_usec = 0
 	_held_fraction = 0.0
 	_layout_key = ""
@@ -476,12 +481,15 @@ func _build_ui() -> void:
 	tools.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	top.add_child(tools)
 	_speed_tools = tools
-	for i in TICK_RATES.size():
-		var b := _button(SPEED_LABELS[i], _on_speed_selected.bind(i), Vector2(TOUCH_HEIGHT + 12, TOUCH_HEIGHT))
-		b.tooltip_text = "Duraklat — skor saati de durur" if i == 0 else "Simülasyon hızı"
-		b.toggle_mode = true
-		tools.add_child(b)
-		_speed_buttons.append(b)
+	_pause_button = _button(SPEED_LABELS[0], _toggle_pause, Vector2(TOUCH_HEIGHT + 12, TOUCH_HEIGHT))
+	_pause_button.toggle_mode = true
+	_pause_button.tooltip_text = "Duraklat / sürdür — skor saati de durur (boşluk)"
+	tools.add_child(_pause_button)
+	_speed_button = _button(SPEED_LABELS[1] + " ▾", _toggle_speed_menu, Vector2(TOUCH_HEIGHT + 12, TOUCH_HEIGHT))
+	_speed_button.toggle_mode = true
+	_speed_button.clip_text = false
+	_speed_button.tooltip_text = "Simülasyon hızı: dokun, menüden seç"
+	tools.add_child(_speed_button)
 	_compass = _button("K", view.reset_north, Vector2(TOUCH_HEIGHT + 12, TOUCH_HEIGHT))
 	_compass.tooltip_text = "Kamerayı yeniden güneyden kuzeye çevir"
 	tools.add_child(_compass)
@@ -947,6 +955,7 @@ func _build_design_bar() -> Control:
 	_palette.add_child(remove)
 	_palette_buttons["remove"] = remove
 	_build_group_menus()
+	_build_speed_menu()
 	for g in PALETTE_GROUPS:
 		var gid: String = g["id"]
 		if (_group_members[gid] as Array).is_empty():
@@ -1028,6 +1037,78 @@ func _build_group_menus() -> void:
 		box.add_child(head)
 		for mid in _group_members[gid]:
 			box.add_child(_menu_item(mid))
+
+
+## Acilir hiz menusu (sagdaki hiz dugmesinin solunda): 1x..64x. Ortu palet
+## menuleriyle ortak; disina dokunmak kapatir.
+func _build_speed_menu() -> void:
+	_speed_menu = _menu_panel()
+	_speed_menu.custom_minimum_size = Vector2(220, 0)
+	_menu_shade.add_child(_speed_menu)
+	var box := _vbox(6)
+	_speed_menu.add_child(_margin(box, 12, 12))
+	var head := _label(FONT_SMALL, C_DIM)
+	head.text = "Hız"
+	box.add_child(head)
+	for i in range(1, TICK_RATES.size()):
+		var b := _button(SPEED_LABELS[i], _pick_speed.bind(i))
+		b.toggle_mode = true
+		b.tooltip_text = "Oyun saatinde 1 saat ≈ %s gerçek" % _real_span(TICK_RATES[i])
+		box.add_child(b)
+		_speed_items.append(b)
+
+
+## Bir oyun saatinin bu hizda kac gercek saniye/dakika surdugu.
+func _real_span(rate: int) -> String:
+	var secs := 60.0 / rate
+	return "%d sn" % roundi(secs) if secs < 90.0 else "%.1f dk" % (secs / 60.0)
+
+
+func _toggle_speed_menu() -> void:
+	if _speed_menu.visible:
+		_close_speed_menu()
+		return
+	_close_group_menu()
+	_speed_menu.visible = true
+	_menu_shade.visible = true
+	_ui.move_child(_menu_shade, -1)
+	_speed_menu.reset_size()
+	var msize := _speed_menu.get_combined_minimum_size()
+	var btn := _speed_button.get_global_rect()
+	var screen := _ui.get_rect().size
+	_speed_menu.position = Vector2(maxf(16.0, btn.position.x - msize.x - 12.0),
+		clampf(btn.position.y, 16.0, maxf(16.0, screen.y - msize.y - 16.0)))
+	_refresh_speed_buttons()
+
+
+func _close_speed_menu() -> void:
+	if _speed_menu == null or not _speed_menu.visible:
+		return
+	_speed_menu.visible = false
+	_menu_shade.visible = false
+	_refresh_speed_buttons()
+
+
+func _pick_speed(index: int) -> void:
+	_on_speed_selected(index)
+	_close_speed_menu()
+
+
+## Duraklat dugmesi: duruyorsa son secilen hiza doner.
+func _toggle_pause() -> void:
+	_on_speed_selected(_speed_resume if _speed == 0 else 0)
+	_refresh_speed_buttons()
+
+
+func _refresh_speed_buttons() -> void:
+	if _pause_button == null:
+		return
+	_pause_button.set_pressed_no_signal(_speed == 0)
+	_speed_button.text = SPEED_LABELS[_speed_resume] + " ▾"
+	_speed_button.set_pressed_no_signal(_speed_menu != null and _speed_menu.visible)
+	_speed_button.modulate = Color(1, 1, 1, 0.6 if _speed == 0 else 1.0)
+	for i in _speed_items.size():
+		_speed_items[i].set_pressed_no_signal(i + 1 == _speed)
 
 
 ## Palet menusunun paneli: opak (arkadaki bilgi kutusu ve sahne yazisi
@@ -1186,6 +1267,7 @@ func _on_shade_input(event: InputEvent) -> void:
 		or (event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed)
 	if press:
 		_close_group_menu()
+		_close_speed_menu()
 		_menu_shade.accept_event()
 
 
@@ -1484,7 +1566,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if _main_menu.visible:
 		return
 	if k.keycode == KEY_SPACE and not design:
-		_on_speed_selected(1 if _speed == 0 else 0)
+		_toggle_pause()
 	elif design and k.ctrl_pressed and k.keycode == KEY_Z:
 		if k.shift_pressed:
 			_design_redo()
@@ -1871,8 +1953,9 @@ func _enter_design() -> void:
 	_view_bar.visible = false
 	_design_bar.visible = true
 	_mode_tag.visible = true
-	for b in _speed_buttons:
-		b.disabled = true
+	_close_speed_menu()
+	_pause_button.disabled = true
+	_speed_button.disabled = true
 	_filter_palette()
 	_set_tool(_tool)
 
@@ -1891,8 +1974,8 @@ func _exit_design() -> void:
 		_design_bar.visible = false
 		_mode_tag.visible = false
 		_confirm.visible = false
-		for b in _speed_buttons:
-			b.disabled = false
+		_pause_button.disabled = false
+		_speed_button.disabled = false
 	_layout_key = ""
 	_on_speed_selected(_speed_before_design)
 	_speed_before_design = 0
@@ -2165,8 +2248,7 @@ func _refresh() -> void:
 		_refresh_map()
 	if _sci_open:
 		_refresh_science()
-	for i in _speed_buttons.size():
-		_speed_buttons[i].set_pressed_no_signal(i == _speed)
+	_refresh_speed_buttons()
 	# Kredi hatti: eksi bakiye borctur; faizi gunluk odenir.
 	if sim.credits < 0:
 		_credits.text = "%s ₢ · faiz %s/gün ›" % [_thousands(sim.credits), _thousands(sim.interest_per_day())]
@@ -2423,6 +2505,8 @@ func _on_speed_selected(index: int) -> void:
 	# korunur: yoksa ara degerlenen Dunya bir tick'lik geri sicrardi.
 	var frac := _tick_fraction()
 	_speed = index
+	if index > 0:
+		_speed_resume = index
 	var rate: int = TICK_RATES[_speed]
 	if rate > 0:
 		_last_tick_usec = maxi(1, Time.get_ticks_usec() - roundi(frac * 1000000.0 / rate))
