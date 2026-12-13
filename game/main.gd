@@ -695,8 +695,9 @@ func _set_antialias(on: bool) -> void:
 ## durmusken, bir pencere acikken ya da sekme arka plandayken sayilmaz.
 func _watch_frame_rate(delta: float) -> void:
 	# Acilistaki ilk saniyeler (yukleme, golgelendirici derleme) sayilmaz.
+	# Yalniz us (3B) ekranlari olculur; harita, menu ve tam ekran listeler sayilmaz.
 	if not antialias or _aa_asked or _confirm == null or _confirm.visible or not get_window().has_focus() \
-			or Time.get_ticks_msec() < 8000:
+			or Time.get_ticks_msec() < 8000 or not _on_base_screen():
 		_aa_slow = 0.0
 		return
 	if Engine.get_frames_per_second() < AA_MIN_FPS:
@@ -708,6 +709,12 @@ func _watch_frame_rate(delta: float) -> void:
 		_aa_slow = 0.0
 		_ask("Görüntü yavaş", "Kare hızı %d fps. Kenar yumuşatma kapatılsın mı? Ana menüden yeniden açılabilir."
 			% roundi(Engine.get_frames_per_second()), "Kapat", _set_antialias.bind(false))
+
+
+## Us sahnesi ekranda mi: harita, ana menu, arastirma/lojistik/insa listeleri degil.
+func _on_base_screen() -> bool:
+	return not map_open and not _main_menu.visible and not (_sci != null and _sci.visible) \
+		and not (_logi != null and _logi.visible) and not (_builds != null and _builds.visible)
 
 
 ## Sol ustteki istasyon kutusu: yalnizca karar verdiren degerler. Depolar ve

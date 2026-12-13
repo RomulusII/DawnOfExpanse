@@ -318,6 +318,10 @@ func _check_nea() -> void:
 	_check(not main.antialias and main.get_viewport().msaa_3d == Viewport.MSAA_DISABLED, "kutu kenar yumusatmayi kapatmadi")
 	main._aa_check.button_pressed = true
 	_check(main.get_viewport().msaa_3d == Viewport.MSAA_2X, "kutu kenar yumusatmayi acmadi")
+	_check(main._on_base_screen(), "tersane us ekrani sayilmadi")
+	main.map_open = true
+	_check(not main._on_base_screen(), "harita us ekrani sayildi (fps olculmemeli)")
+	main.map_open = false
 	sim.research["kes_spec_water"] = 1
 	main._sd_pick_type("core_ship")
 	_check(main._sd_status.text.contains(main.content.get_ship("core_ship").short_name) and not main._sd_build.disabled,
