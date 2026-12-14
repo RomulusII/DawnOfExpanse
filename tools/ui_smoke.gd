@@ -387,6 +387,15 @@ func _check_nea() -> void:
 	main._on_map_node(t.id)
 	main._refresh_map()
 	_check(main._strip.visible and main._strip_title.visible, "adayda takvim seridi ya da basligi yok")
+	_check(main._strip_title.text.begins_with("Ucuz seyahat"), "pencere satiri yanlis: " + main._strip_title.text)
+	main._unlocks_seeded = true
+	sim.research["kes_spec_feni"] = 1
+	sim._effects_valid = false
+	main._check_unlocks()
+	_check(main._news.visible and main._news_label.text.contains("Spektroskopi II")
+		and main._news_label.text.contains("asteroidin analizi yapıldı"),
+		"spektroskopi duyurusu ustte yok: " + main._news_label.text)
+	_check(main._news.mouse_filter == Control.MOUSE_FILTER_IGNORE and main._news.position.y < 40.0, "duyuru ustte degil ya da dokunusu engelliyor")
 	_check(main._map_text.text.contains("Çap ~") and not main._map_text.text.contains("Δv"), "aday paneli sade degil: " + main._map_text.text)
 	var acts: Array[String] = []
 	for b in main._map_extra.get_children():

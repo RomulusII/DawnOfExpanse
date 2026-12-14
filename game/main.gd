@@ -283,6 +283,11 @@ var _inspect_actions: HFlowContainer
 
 var _toast: Label
 var _toast_left := 0.0
+## Ust ortadaki duyuru: arastirma bitti, asteroit bulundu/analiz edildi.
+var _news: PanelContainer
+var _news_label: Label
+var _news_left := 0.0
+const NEWS_MAX_LINES := 4
 
 ## Delta-v haritasi (docs/09 §4). Acikken istasyon cubugu ve 3D sahne gizlenir.
 var _map: MapView
@@ -296,6 +301,7 @@ var _map_seen := ""                  ## secim/panel boyu degisince gorunurluk ko
 var _spec: Control                   ## secili adayin tayf seridi
 var _spec_target := ""
 var _strip_title: Label
+var _strip_tick := -1                ## seridin ve basliginin son yenilendigi tick
 var _map_bar: Control
 var _map_title: Label
 var _map_text: Label
@@ -566,6 +572,7 @@ func _build_ui() -> void:
 	_toast.add_theme_constant_override("outline_size", 10)
 	_toast.visible = false
 	bottom.add_child(_toast)
+	_build_news()
 
 	_inspector = _panel()
 	_inspector.visible = false
@@ -1687,6 +1694,11 @@ func _process(delta: float) -> void:
 	_autosave_left -= delta
 	if _autosave_left <= 0.0:
 		_autosave()
+	if _news_left > 0.0:
+		_news_left -= delta
+		_news.modulate.a = clampf(_news_left / 0.6, 0.0, 1.0)
+		if _news_left <= 0.0:
+			_news.visible = false
 	if _toast_left > 0.0:
 		_toast_left -= delta
 		if _toast_left <= 0.0:
@@ -2071,10 +2083,49 @@ func _clock_text(ticks: int) -> String:
 	return "T+ %d g %02d:%02d" % [ticks / 1440, (ticks % 1440) / 60, ticks % 60]
 
 
+## Ust ortada, normal yazidan iri, birkac saniye kalan duyuru kutusu.
+## Dokunusu engellemez; tam ekran listelerin de ustunde gorunur.
+func _build_news() -> void:
+	_news = _panel()
+	_news.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_news.add_theme_stylebox_override("panel", _box(Color(0.03, 0.05, 0.09, 0.93), Color(C_ACCENT, 0.85), 14))
+	_news.z_index = 50
+	_news.visible = false
+	_news_label = _label(FONT_TITLE - 6, C_TEXT)
+	_news_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_news_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_news_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var m := _margin(_news_label, 8, 6)
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_news.add_child(m)
+	_ui.add_child(_news)
+
+
+## Duyuru: gosterilirken yenisi gelirse alta eklenir (en cok NEWS_MAX_LINES).
+func _news_msg(text: String) -> void:
+	var lines: Array = []
+	if _news.visible and _news_left > 0.6:
+		lines = Array(_news_label.text.split("\n"))
+	for l in text.split("\n"):
+		if not lines.has(l):
+			lines.append(l)
+	lines = lines.slice(maxi(lines.size() - NEWS_MAX_LINES, 0))
+	_news_label.text = "\n".join(lines)
+	var vw := get_viewport().get_visible_rect().size.x
+	var w := minf(vw - 32.0, 900.0)
+	_news_label.add_theme_font_size_override("font_size", FONT_TITLE - 6 if vw >= 700.0 else FONT_BASE)
+	_news_label.custom_minimum_size.x = w - 52.0
+	_news.size = Vector2(w, 0.0)
+	_news.position = Vector2((vw - w) * 0.5, 18.0)
+	_news.modulate.a = 1.0
+	_news.visible = true
+	_news_left = 4.5 + 1.5 * (lines.size() - 1)
+
+
 func _toast_msg(text: String) -> void:
 	_toast.text = text
 	_toast.visible = true
-	_toast_left = 2.8
+	_toast_left = 2.8 + 1.8 * text.count("\n")    # uzun duyuru okunacak kadar kalsin
 	if _sci_msg != null:
 		_sci_msg.text = text
 		_sci_msg.visible = true
@@ -2692,7 +2743,7 @@ func _build_map_bar() -> Control:
 	_map_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_map_text)
 	_strip_title = _label(FONT_SMALL, C_TEXT)
-	_strip_title.text = "Kalkış penceresi · yeşil: az yakıt, kırmızı: çok yakıt"
+	_strip_title.text = ""
 	_strip_title.visible = false
 	vb.add_child(_strip_title)
 	_strip = Control.new()
@@ -2918,6 +2969,12 @@ func _on_compass() -> void:
 func _map_keep_visible() -> void:
 	if not map_open:
 		return
+	if _strip.visible and sim.tick != _strip_tick:
+		var st := content.get_target(_strip_target)
+		if st != null:
+			_strip_tick = sim.tick
+			_strip_title.text = _window_text(st)
+			_strip.queue_redraw()
 	if _map_bar_top < 0.0:
 		_map_frames += 1
 		if _map_frames >= 3:
@@ -3135,15 +3192,30 @@ func _map_licenses(acts: Array) -> void:
 			"call": _offer_license.bind(lid) })
 
 
+## Spektroskopi gelisince: kac adayin bileşimi artik biliniyor.
+func _spec_news(nid: String) -> String:
+	var n := 0
+	for t in sim.visible_targets():
+		if (t as ContentDb.NeaTarget).kind == ("C" if nid == "kes_spec_water" else "M"):
+			n += 1
+	if n == 0:
+		return "Spektroskopi sayesinde artık asteroit aranabilir (Harita → Asteroit ara)." \
+			if nid == "kes_spec_water" else "Spektroskopi geliştirildi; yeni asteroitler bulununca analiz edilecek."
+	return "Spektroskopideki ilerlememiz sayesinde %d asteroidin analizi yapıldı." % n
+
+
 ## Yeni acilan modul ve gemileri bir kez duyurur. Kosu basinda (yeni oyun,
 ## yukleme) acik olanlar sessizce isaretlenir.
 func _check_unlocks() -> void:
 	var done: Array[String] = []
+	var spec: Array[String] = []
 	for nid in content.science_order:
 		var lv := sim.research_level(nid)
 		var rk := "research:%s:%d" % [nid, lv]
 		if lv > 0 and not _announced.has(rk):
 			_announced[rk] = true
+			if nid.begins_with("kes_spec") and not spec.has(_spec_news(nid)):
+				spec.append(_spec_news(nid))
 			done.append(content.get_science(nid).name + ("" if content.get_science(nid).kind == "K" else " (seviye %d)" % lv))
 	for aid in content.anomaly_order:
 		if sim.anomaly_solved(aid) and not _announced.has("anomaly:" + aid):
@@ -3152,8 +3224,11 @@ func _check_unlocks() -> void:
 			for nid in content.anomaly_unlocks(aid):
 				opened.append(content.get_science(nid).name)
 			done.append("%s anomalisi çözüldü (açıldı: %s)" % [content.get_anomaly(aid).name, ", ".join(opened)])
-	if _unlocks_seeded and not done.is_empty():
-		_toast_msg("Araştırma tamamlandı: " + ", ".join(done))
+	# Ayni anda gelen duyurular tek mesajda: biri otekini silmesin.
+	var news: Array[String] = []
+	if not done.is_empty():
+		news.append("Araştırma tamamlandı: " + ", ".join(done))
+		news.append_array(spec)
 	var fresh: Array[String] = []
 	var fresh_ships: Array[String] = []
 	for mid in content.module_order:
@@ -3167,21 +3242,23 @@ func _check_unlocks() -> void:
 		if sim.ship_unlocked(sid) and not _announced.has("unlock-ship:" + sid):
 			_announced["unlock-ship:" + sid] = true
 			fresh_ships.append(content.get_ship(sid).short_name)
-	var says: Array[String] = []
+	var says: Array[String] = []    # acilan modul/gemi: alttaki kisa bildirim
 	if not fresh.is_empty():
 		says.append("Tasarım paletinde artık kurulabilir: " + ", ".join(fresh))
 	if not fresh_ships.is_empty():
 		says.append("Kızakta artık inşa edilebilir: " + ", ".join(fresh_ships))
-	if _unlocks_seeded and not says.is_empty():
-		_toast_msg("\n".join(says))
 	if sim.asteroids_found and not _announced.has("asteroids"):
 		_announced["asteroids"] = true
 		if _unlocks_seeded:
-			_toast_msg("Asteroit taraması bitti: %d aday bulundu — haritada asteroit kuşağı" % sim.visible_targets().size())
+			news.append("Asteroit taraması bitti: %d aday bulundu." % sim.visible_targets().size())
 			_map_level = MapView.Level.BELT
 			_map.set_levels(_map_levels())
 			_map.set_level(_map_level)
 			_map_key = ""
+	if _unlocks_seeded and not news.is_empty():
+		_news_msg("\n".join(news))
+	if _unlocks_seeded and not says.is_empty():
+		_toast_msg("\n".join(says))
 	_unlocks_seeded = true
 
 
@@ -3214,6 +3291,8 @@ func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 		lines.append("Bileşim bilinmiyor (Spektroskopi I gerekir).")
 	lines.append(_rock_size_text(t))
 	_strip_target = t.id
+	_strip_title.text = _window_text(t)
+	_strip_tick = sim.tick
 	_strip_title.visible = true
 	_strip.visible = true
 	_strip.queue_redraw()
@@ -3994,6 +4073,25 @@ func _outpost_line() -> String:
 
 ## Takvim seridi: onumuzdeki iki periyot. Yesil = ucuz pencere; kirmizi
 ## koyulastikca Δv artar. Sol uc "simdi".
+## Ucuz (yesil) pencerenin durumu: ne zaman acilir ya da kapanir.
+func _window_text(t: ContentDb.NeaTarget) -> String:
+	if t.is_green(sim.tick):
+		return "Ucuz seyahat penceresi şimdi açık, %s sonra kapanıyor." % _span_words(t.green_left(sim.tick))
+	return "Ucuz seyahat için kalkış penceresi %s sonra başlıyor." % _span_words(t.ticks_to_green(sim.tick))
+
+
+## "4 gün 7 saat", "5 saat 20 dakika", "12 dakika".
+func _span_words(ticks: int) -> String:
+	ticks = maxi(ticks, 0)
+	if ticks >= 1440:
+		var h := (ticks % 1440) / 60
+		return "%d gün" % (ticks / 1440) + ("" if h == 0 else " %d saat" % h)
+	if ticks >= 60:
+		var m := ticks % 60
+		return "%d saat" % (ticks / 60) + ("" if m == 0 else " %d dakika" % m)
+	return "%d dakika" % maxi(ticks, 1)
+
+
 func _draw_strip() -> void:
 	var t := content.get_target(_strip_target)
 	if t == null:
