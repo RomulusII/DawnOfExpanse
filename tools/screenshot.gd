@@ -153,6 +153,13 @@ func _process(_delta: float) -> bool:
 		main._open_map()
 	if frame == 5 and (nea or asteroid):
 		_nea_world()
+	if frame == 20 and _arg_prefix("zoom="):
+		# "zoom=<sira>": haritada surekli yakinlik (0 = Dunya, 1,5 = Ay/kusak arasi).
+		for a in OS.get_cmdline_user_args():
+			if String(a).begins_with("zoom="):
+				main._map.apply_zoom(float(String(a).substr(5)))
+				main._map._pan_home = false
+				main._map.pan = Vector2.ZERO
 	if frame == 6 and nea and _arg_prefix("lojistik"):
 		_logistics_shot()
 	if frame == 30 and nea and _arg_prefix("lojistik="):

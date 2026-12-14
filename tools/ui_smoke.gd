@@ -155,10 +155,19 @@ func _check_map() -> void:
 	# Teker: dort tikta bir seviye; ara kademede durur, istasyon yerinde kalir.
 	var mp: MapView = main._map
 	var st0: Vector2 = mp.node_rect("earth")[0]
-	mp.apply_zoom(mp.zoom + MapView.WHEEL_STEP, st0)
-	_check(mp.level == MapView.Level.EARTH and mp.mag < 1.0, "teker ara kademede durmadi")
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	wheel.position = st0 + Vector2(300, 120)    # farenin yeri onemsiz
+	mp._gui_input(wheel)
+	_check(is_equal_approx(mp.zoom, 0.0), "teker hedefe adim adim gitmedi (aninda atladi)")
+	for k in 12:
+		mp._process(0.02)
+	_check(mp.level == MapView.Level.EARTH and mp.mag < 1.0 and is_equal_approx(mp.zoom, 0.25), "teker ara kademede durmadi")
 	for k in 3:
-		mp.apply_zoom(mp.zoom + MapView.WHEEL_STEP, st0)
+		mp._gui_input(wheel)
+	for k in 30:
+		mp._process(0.02)
 	_check(mp.level == MapView.Level.MOON and main._map_level == MapView.Level.MOON, "dort tik bir seviye degil")
 	_check(mp.node_rect("earth")[0].distance_to(st0) < 2.0, "seviye degisince Dunya yerinden kaydi")
 	# K: seviyenin merkezine doner.
@@ -193,6 +202,27 @@ func _check_map() -> void:
 	_check(main._map.shown(t0.id) and main._map.node_at(main._map.node_rect(t0.id)[0]) == t0.id, "kusakta adaya dokunulamadi")
 	_check(main._map.node_at(main._map.node_rect("earth")[0]) == "earth", "kusakta Dunya simgesine dokunulamadi")
 	# Gercek fare olaylari: surukleme kaydirir ve secmez; dokunus (bas-birak) secer.
+	# Yakinlik bastan sona: Dunya ve adaylar ekranda sicramaz.
+	main._map.apply_zoom(0.0)
+	var prev_e: Vector2 = main._map.node_rect("earth")[0]
+	var worst := 0.0
+	var worst_b := 0.0
+	var prev_b := Vector2.ZERO
+	var zz := 0.0
+	while zz <= main._map.levels.size() - 1.0:
+		main._map.apply_zoom(zz)
+		var pe: Vector2 = main._map.node_rect("earth")[0]
+		worst = maxf(worst, pe.distance_to(prev_e))
+		prev_e = pe
+		if zz >= 2.0:    # kusak -> Gunes sistemi: kusaktaki nokta da sicramaz
+			var pb: Vector2 = main._map._au_to_screen(Vector2(2.7, 0.0))
+			if zz >= 2.01:
+				worst_b = maxf(worst_b, pb.distance_to(prev_b))
+			prev_b = pb
+		zz += 0.01
+	_check(worst < 30.0, "yakinlik degisirken Dunya sicradi: %.0f px" % worst)
+	_check(worst_b < 12.0, "kusak -> Gunes sistemi gecisinde kusak sicradi: %.0f px" % worst_b)
+	main._map.set_level(MapView.Level.BELT)
 	var tp: Vector2 = main._map.node_rect(t0.id)[0]
 	var pan0: Vector2 = main._map.pan
 	_map_mouse(tp, true)

@@ -48,6 +48,8 @@ const J2000 := 2451545.0
 const AU_KM := 149597870.7
 ## Tekerlegin bir tiki seviyenin 1/4'u: bir seviyeden digerine 4 tik.
 const WHEEL_STEP := 0.25
+## Teker ve cubuk hedefe bu hizla yaklasir (~0,1 sn'de buyuk kismi).
+const ZOOM_RATE := 22.0
 ## Iki parmak arasi bu kat acilinca bir seviye yakinlasir (tek hareket).
 const PINCH_PER_LEVEL := 2.5
 ## Bu kadar kayan basis dokunus degil surukleme sayilir.
@@ -96,6 +98,8 @@ var level: int = Level.EARTH
 var levels: Array = [Level.EARTH]
 var zoom := 0.0
 var mag := 1.0
+## Kullanicinin kaydirmasi (piksel). Seviyenin kendi merkezi (Dunya ya da
+## Gunes) _auto_pan ile yakinliktan hesaplanir; pan onun ustune eklenir.
 var pan := Vector2.ZERO
 var _zoom_goal := -1.0          ## kaydirma cubugu: bu siraya yumusak gecis
 var _pan_home := false          ## K: seviyenin merkezine yumusak donus
@@ -217,12 +221,12 @@ func _ratio(i: int) -> float:
 	return maxf(_km_scale(int(levels[i])) / _km_scale(int(levels[i + 1])), 1.0001)
 
 
-## Surekli yakinligi uygular; anchor ekranda yerinde kalan nokta. Seviye
-## degisirse Dunya ekranda yerinde kalir (iki seviyenin koordinatlari farkli).
-func apply_zoom(z: float, anchor: Vector2) -> void:
+## Surekli yakinligi uygular; ekranin ortasi yerinde kalir (farenin yeri
+## degil). Olcek ve seviyenin merkezi yakinlikla surekli degisir: seviye
+## gecisinde sicrama olmaz. Yeni seviyeye gecince kaydirma merkeze doner.
+func apply_zoom(z: float) -> void:
 	z = clampf(z, 0.0, levels.size() - 1.0)
 	var old_scale := _scale()
-	var e_old := _earth_screen()
 	var old_level := level
 	zoom = z
 	var i := clampi(roundi(z), 0, levels.size() - 1)
@@ -231,28 +235,52 @@ func apply_zoom(z: float, anchor: Vector2) -> void:
 		m = pow(_ratio(i), -(z - i))
 	elif z < i:
 		m = pow(_ratio(i - 1), i - z)
-	if int(levels[i]) != old_level:
-		level = int(levels[i])
-		mag = m
-		pan += e_old - _earth_screen()
+	level = int(levels[i])
+	mag = m
+	pan *= _scale() / old_scale
+	if level != old_level:
+		_pan_home = true
+		_pan_shift = Vector2.ZERO
 		level_changed.emit(level)
-	else:
-		mag = m
-		var k := _scale() / old_scale
-		var c0 := _rect().get_center()
-		pan = anchor - c0 - (anchor - c0 - pan) * k
 	queue_redraw()
 	zoom_changed.emit(zoom)
+
+
+## Seviyenin merkezi yakinlikla kayar: Dunya seviyelerinde Dunya, Gunes
+## seviyelerinde Gunes ortadadir; aradaki gecis boyunca Dunya ortadan kendi
+## yerine yumusakca gider. Doner: Gunes/Dunya merkezinin ekran ortasindan farki.
+func _auto_pan() -> Vector2:
+	var ie := -1
+	for k in levels.size():
+		if int(levels[k]) == Level.EARTH or int(levels[k]) == Level.MOON:
+			ie = k
+	if ie < 0 or ie + 1 >= levels.size() or zoom <= ie or zoom >= ie + 1:
+		return Vector2.ZERO
+	var ea := planet_pos(2, jd_now())
+	var dir := Vector2(ea.x, -ea.y).normalized()
+	var o := dir * ea.length() * _base_scale(int(levels[ie + 1])) * smoothstep(0.0, 1.0, zoom - ie)
+	if level == Level.EARTH or level == Level.MOON:
+		return o
+	return o - dir * _radial(ea.length())
+
+
+## Gunes seviyelerinde uzaklik ussu: kusakta 1 (gercek), Gunes sisteminde
+## 0,5 (karekok); aradaki yakinlikta yumusak gecis.
+func _radial_exp() -> float:
+	var ib := levels.find(Level.BELT)
+	if ib < 0:
+		return 0.5
+	return 1.0 - 0.5 * smoothstep(0.0, 1.0, clampf(zoom - ib, 0.0, 1.0))
 
 
 func _process(delta: float) -> void:
 	var f := clampf(delta * 9.0, 0.0, 1.0)
 	if _zoom_goal >= 0.0:
-		var z := lerpf(zoom, _zoom_goal, f)
-		if absf(z - _zoom_goal) < 0.005:
+		var z := lerpf(zoom, _zoom_goal, clampf(delta * ZOOM_RATE, 0.0, 1.0))
+		if absf(z - _zoom_goal) < 0.003:
 			z = _zoom_goal
 			_zoom_goal = -1.0
-		apply_zoom(z, _rect().get_center())
+		apply_zoom(z)
 	if _pan_home:
 		pan = pan.lerp(Vector2.ZERO, f)
 		if pan.length() < 0.5:
@@ -337,7 +365,7 @@ func _rect() -> Rect2:
 
 
 func _center() -> Vector2:
-	return _rect().get_center() + pan
+	return _rect().get_center() + _auto_pan() + pan
 
 
 func _scale() -> float:
@@ -359,7 +387,9 @@ func _base_scale(l: int) -> float:
 
 ## Gunes'ten uzaklik (AU) -> ekranda yaricap (piksel).
 func _radial(au: float) -> float:
-	return (sqrt(au) if level == Level.SYSTEM else au) * _scale()
+	if level == Level.BELT or level == Level.SYSTEM:
+		return pow(au, _radial_exp()) * _scale()
+	return au * _scale()
 
 
 ## AU (ekliptik, y yukari) -> ekran.
@@ -441,16 +471,15 @@ func node_rect(id: String) -> Array:
 	match id:
 		"earth":
 			match level:
-				Level.EARTH:
-					return [e, EARTH_KM * s]
-				Level.MOON:
-					return [e, maxf(EARTH_KM * s, 3.0)]
+				Level.EARTH, Level.MOON:
+					# Uzaklasirken simge boyunun altina inmez: kusaga geciste boy sicramaz.
+					return [e, maxf(EARTH_KM * s, ic)]
 			return [e, ic]
 		"station":
 			match level:
 				Level.EARTH:
 					var ang := _station_angle()
-					return [e + Vector2(cos(ang), -sin(ang)) * EARTH_KM * s * 1.2, maxf(ic * 1.1, 14.0)]
+					return [e + Vector2(cos(ang), -sin(ang)) * maxf(EARTH_KM * s * 1.2, ic * 2.0), maxf(ic * 1.1, 14.0)]
 				Level.MOON:
 					return [e + Vector2(-1.6, -1.3) * ic * 1.6, ic]
 			return [e + Vector2(-2.2, -1.5) * ic, ic * 0.9]
@@ -781,22 +810,22 @@ func _gui_input(event: InputEvent) -> void:
 		if _pinching and _touches.size() >= 2:
 			var ps: Array = _touches.values()
 			var d := maxf((ps[0] as Vector2).distance_to(ps[1]), 1.0)
-			apply_zoom(_pinch_z0 - log(d / _pinch_d0) / log(PINCH_PER_LEVEL),
-				((ps[0] as Vector2) + (ps[1] as Vector2)) * 0.5)
+			apply_zoom(_pinch_z0 - log(d / _pinch_d0) / log(PINCH_PER_LEVEL))
 		accept_event()
 		return
 	if event is InputEventMagnifyGesture:
 		var mg := event as InputEventMagnifyGesture
 		_zoom_goal = -1.0
-		apply_zoom(zoom - log(maxf(mg.factor, 0.01)) / log(PINCH_PER_LEVEL), mg.position)
+		apply_zoom(zoom - log(maxf(mg.factor, 0.01)) / log(PINCH_PER_LEVEL))
 		accept_event()
 		return
 	var mb := event as InputEventMouseButton
 	if mb != null:
 		if mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
-			_zoom_goal = -1.0
-			_pan_home = false
-			apply_zoom(zoom + (-WHEEL_STEP if mb.button_index == MOUSE_BUTTON_WHEEL_UP else WHEEL_STEP), mb.position)
+			# Hedef birikir, harita ona ~0,1 sn'de adim adim gider.
+			var from := _zoom_goal if _zoom_goal >= 0.0 else zoom
+			_zoom_goal = clampf(from + (-WHEEL_STEP if mb.button_index == MOUSE_BUTTON_WHEEL_UP else WHEEL_STEP),
+				0.0, levels.size() - 1.0)
 			accept_event()
 			return
 		if mb.button_index != MOUSE_BUTTON_LEFT:
