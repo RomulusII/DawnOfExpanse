@@ -3321,7 +3321,7 @@ func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 				lines.append(_ship_anomaly_text(rs))
 	if an != null and not studying:
 		lines.append("Anomali çözüldü." if sim.anomaly_solved(an.id)
-			else "Bir anomali tespit edildi. Araştırma gemisi gönder.")
+			else "Bir anomali tespit edildi.")
 	var idle := _idle_research_ship()
 	if idle != null and not studying:
 		_send_acts(acts, "Araştırma gemisi gönder", t, func(fast: bool) -> void: _launch_research(idle.id, t.id, fast))
