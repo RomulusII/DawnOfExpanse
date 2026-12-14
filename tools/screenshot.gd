@@ -197,6 +197,15 @@ func _process(_delta: float) -> bool:
 			main._open_map()
 			main._on_map_node(main.content.nea_targets()[main.content.c_target_total()].id)
 		else:
+			if OS.get_cmdline_user_args().has("bilimgemi"):
+				# Safak'ta hazir bekleyen arastirma gemisi: gonder dugmeleri.
+				var rs := Sim.Ship.new()
+				rs.id = 98
+				rs.def_id = "research_ship"
+				rs.design = main.content.get_variant("research_ship", "mk1").design.duplicate(true)
+				rs.at = 0
+				rs.state = Sim.ShipState.READY
+				main.sim.ships.append(rs)
 			main._on_map_node(main.content.nea_targets()[1].id)
 	if frame == 6 and asteroid:
 		main._set_focus(1)

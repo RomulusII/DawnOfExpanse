@@ -315,7 +315,7 @@ var _announced: Dictionary = {}
 var _unlocks_seeded := false
 ## Harita alt cubugunun secime gore kurulan dugmeleri; imza degismedikce
 ## yeniden kurulmaz (basili dugme kare ortasinda yok olmasin).
-var _map_extra: HFlowContainer
+var _map_extra: VBoxContainer          ## gruplar: [baslik], sarilan dugme satiri
 ## Haritanin yakinlik seviyesi (MapView.Level); acik seviyeler _map_levels().
 var _map_level: int = MapView.Level.EARTH
 var _map_minus: Button
@@ -1695,6 +1695,11 @@ func _process(delta: float) -> void:
 	if _autosave_left <= 0.0:
 		_autosave()
 	if _news_left > 0.0:
+		# Sarilan yazinin boyu ancak genislik oturunca belli olur: kutu
+		# kendi kendine kuculmez, her karede yaziya uydurulur.
+		var nm := _news.get_combined_minimum_size()
+		if not is_equal_approx(_news.size.y, nm.y):
+			_news.size = Vector2(_news.size.x, nm.y)
 		_news_left -= delta
 		_news.modulate.a = clampf(_news_left / 0.6, 0.0, 1.0)
 		if _news_left <= 0.0:
@@ -2752,7 +2757,7 @@ func _build_map_bar() -> Control:
 	_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_strip.draw.connect(_draw_strip)
 	vb.add_child(_strip)
-	_map_extra = _flow()
+	_map_extra = _vbox(6)
 	vb.add_child(_map_extra)
 	var row := _hbox(10)
 	vb.add_child(row)
@@ -3305,9 +3310,7 @@ func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 		if going != null:
 			lines.append("Çekirdek gemisi: " + _ship_status(going))
 		elif ready != null:
-			acts.append({ "text": "Çekirdek gemisi: yeşil pencerede", "call": _launch.bind(ready.id, t.id, false),
-				"primary": true })
-			acts.append({ "text": "Çekirdek gemisi: hemen (çok yakıt)", "call": _launch.bind(ready.id, t.id, true) })
+			_send_acts(acts, "Çekirdek gemisi gönder", t, func(fast: bool) -> void: _launch(ready.id, t.id, fast))
 	var an := content.anomaly_at(t.id)
 	var studying := false
 	for rs in sim.ships:
@@ -3321,9 +3324,23 @@ func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 			else "Bir anomali tespit edildi. Araştırma gemisi gönder.")
 	var idle := _idle_research_ship()
 	if idle != null and not studying:
-		acts.append({ "text": "Araştırma gemisi: yeşil pencerede", "call": _launch_research.bind(idle.id, t.id, false) })
-		acts.append({ "text": "Araştırma gemisi: hemen (çok yakıt)", "call": _launch_research.bind(idle.id, t.id, true) })
+		_send_acts(acts, "Araştırma gemisi gönder", t, func(fast: bool) -> void: _launch_research(idle.id, t.id, fast))
 	_map_text.text = "\n".join(lines)
+
+
+## Gemi gonderme grubu: baslik ve iki dugme. Yesil pencere acikken
+## "Hemen" ucuzdur, "Planla" kapali; degilse "Hemen" pahali, "Planla"
+## gemiyi pencere acilinca kaldirir.
+func _send_acts(acts: Array, title: String, t: ContentDb.NeaTarget, launch: Callable) -> void:
+	if t.is_green(sim.tick):
+		acts.append({ "heading": title + " · zaten yeşil pencerede" })
+		acts.append({ "text": "Hemen (yeşil pencerede)", "call": launch.bind(false), "primary": true })
+		acts.append({ "text": "Planla", "call": func() -> void: pass, "disabled": true })
+	else:
+		acts.append({ "heading": title })
+		acts.append({ "text": "Hemen (pahalı)", "call": launch.bind(true) })
+		acts.append({ "text": "Planla (yeşil pencere %s sonra)" % _span_words(t.ticks_to_green(sim.tick)),
+			"call": launch.bind(false), "primary": true })
 
 
 ## Binde -> "%12".
@@ -3840,14 +3857,26 @@ func _hurry(ship_id: int) -> void:
 func _set_map_actions(acts: Array) -> void:
 	var parts: Array[String] = []
 	for a in acts:
-		parts.append("%s/%s/%s" % [a["text"], str(a.get("toggled", "")), str(a.get("disabled", ""))])
+		parts.append("%s/%s/%s" % [a.get("heading", a.get("text", "")), str(a.get("toggled", "")), str(a.get("disabled", ""))])
 	var sig := _map_selected + "#" + "|".join(parts)
 	if sig == _map_extra_sig:
 		return
 	_map_extra_sig = sig
 	for c in _map_extra.get_children():
+		_map_extra.remove_child(c)
 		c.queue_free()
+	var row: HFlowContainer = null
 	for a in acts:
+		# Baslik yeni bir grup acar: ustte yazi, altinda o grubun dugmeleri.
+		if a.has("heading"):
+			var h := _label(FONT_SMALL, C_TEXT)
+			h.text = String(a["heading"])
+			_map_extra.add_child(h)
+			row = null
+			continue
+		if row == null:
+			row = _flow()
+			_map_extra.add_child(row)
 		var b := _flow_button(String(a["text"]), a["call"])
 		b.disabled = bool(a.get("disabled", false))
 		if a.has("toggled"):
@@ -3855,7 +3884,7 @@ func _set_map_actions(acts: Array) -> void:
 			b.set_pressed_no_signal(bool(a["toggled"]))
 		if bool(a.get("primary", false)):
 			b.theme_type_variation = "PrimaryButton"
-		_map_extra.add_child(b)
+		row.add_child(b)
 	_map_extra.visible = not acts.is_empty()
 
 

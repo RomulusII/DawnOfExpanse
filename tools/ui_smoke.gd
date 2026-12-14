@@ -111,7 +111,7 @@ func _check_main_menu() -> void:
 ## asteroit kusagi ve Gunes sistemi seviyeleri acilir.
 func _map_button_named(prefix: String) -> Button:
 	main._refresh_map()
-	for b in main._map_extra.get_children():
+	for b in main._map_extra.find_children("*", "Button", true, false):
 		if (b as Button).text.begins_with(prefix):
 			return b
 	return null
@@ -398,9 +398,18 @@ func _check_nea() -> void:
 	_check(main._news.mouse_filter == Control.MOUSE_FILTER_IGNORE and main._news.position.y < 40.0, "duyuru ustte degil ya da dokunusu engelliyor")
 	_check(main._map_text.text.contains("Çap ~") and not main._map_text.text.contains("Δv"), "aday paneli sade degil: " + main._map_text.text)
 	var acts: Array[String] = []
-	for b in main._map_extra.get_children():
+	for b in main._map_extra.find_children("*", "Button", true, false):
 		acts.append((b as Button).text)
-	_check(acts.has("Çekirdek gemisi: hemen (çok yakıt)"), "hazir cekirdek gemisi icin gonder dugmeleri yok: %s" % str(acts))
+	_check(acts.has("Hemen (pahalı)") or acts.has("Hemen (yeşil pencerede)"), "hazir cekirdek gemisi icin gonder dugmeleri yok: %s" % str(acts))
+	var green: bool = t.is_green(sim.tick)
+	var plan_b: Button = null
+	for b in main._map_extra.find_children("*", "Button", true, false):
+		if (b as Button).text.begins_with("Planla"):
+			plan_b = b
+	var heads: Array = main._map_extra.get_children().filter(func(c: Node) -> bool: return c is Label)
+	_check(not heads.is_empty() and (heads[0] as Label).text.begins_with("Çekirdek gemisi gönder"), "gonder basligi yok")
+	_check(plan_b != null and plan_b.disabled == green and (green or plan_b.text.contains("sonra")),
+		"Planla dugmesi duruma uymuyor (yesil=%s)" % green)
 	main._launch(sh.id, t.id, true)
 	sh.fuel = main.content.get_ship("core_ship").fuel_capacity
 	var guard := 0
@@ -415,7 +424,7 @@ func _check_nea() -> void:
 	main._show_ship(sh.id)
 	main._refresh_map()
 	var ship_acts: Array[String] = []
-	for b in main._map_extra.get_children():
+	for b in main._map_extra.find_children("*", "Button", true, false):
 		ship_acts.append((b as Button).text)
 	_check(ship_acts.has("Şafak'a geri çağır"), "istasyondaki kollu gemide geri cagirma yok: %s" % str(ship_acts))
 	_check(not ship_acts.any(func(t: String) -> bool: return t.begins_with("Yükselt")),
@@ -1002,10 +1011,10 @@ func _check_refit(main: Node, sim: Sim, slip: Sim.StationModule) -> void:
 	main._show_ship(ws.id)
 	main._refresh_map()
 	var b: Button = null
-	for c in main._map_extra.get_children():
+	for c in main._map_extra.find_children("*", "Button", true, false):
 		if (c as Button).text.begins_with("Yükselt: Büyük Tanker"):
 			b = c
-	_check(b != null, "tankerde buyuk govde yukseltmesi yok: %s" % str(main._map_extra.get_children().map(func(c: Node) -> String: return (c as Button).text)))
+	_check(b != null, "tankerde buyuk govde yukseltmesi yok: %s" % str(main._map_extra.find_children("*", "Button", true, false).map(func(c: Node) -> String: return (c as Button).text)))
 	if b == null:
 		main._close_map()
 		return
