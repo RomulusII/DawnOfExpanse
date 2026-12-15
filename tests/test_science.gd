@@ -439,6 +439,23 @@ func _test_ship(db: ContentDb) -> Sim:
 	eq(sh.target, "", "donen geminin hedefi kalkmadi")
 	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.WAITING)
 	check(sim.apply_action({ "type": "launch", "ship": sh.id, "target": t.id }), "donen gemi yeniden yollanamadi")
+	# Yolda geri cagirma: gemi yolun ortasinda doner, gecen sure kadar sonra
+	# Safak'a varir; hatta ayni noktadan geri gelir.
+	sh.fuel = db.get_ship("research_ship").fuel_capacity
+	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.TRANSIT)
+	for _i in 30:
+		sim.step()
+	var span := sh.arrive_tick - sh.depart_tick
+	var gone := sim.tick - sh.depart_tick
+	check(sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "yoldaki gemi geri cagrilamadi")
+	eq(sh.at, 0, "yoldaki gemi Safak'a donmedi")
+	eq(sh.arrive_tick, sim.tick + gone, "donus suresi gecen sureye esit degil")
+	eq(sh.arrive_tick - sh.depart_tick, span, "hat orani korunmadi")
+	eq(sh.turn_tick, sim.tick, "donus ani kaydedilmedi")
+	_run_until(sim, func() -> bool: return sh.state != Sim.ShipState.TRANSIT)
+	eq(sh.at, 0, "geri donen gemi Safak'a varmadi")
+	eq(sh.target, "", "geri donen geminin hedefi kalmadi")
+	check(not sh.recall, "geri donen gemide cagri bayragi kaldi")
 	stage_done("anomali")
 	return sim
 

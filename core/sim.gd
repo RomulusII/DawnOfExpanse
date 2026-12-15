@@ -156,6 +156,7 @@ class Ship extends RefCounted:
 	var design: Array = []
 	## Arastirma gemisi hedefte: geri cagrildi mi (donus penceresinde kalkar).
 	var recall: bool = false
+	var turn_tick: int = -1       ## yolda geri dondugu tick (gorsel: donus manevrasi)
 	## Kizakta yukseltme (docs/11 G14): { design } eski tasarim (iptalde geri
 	## gelir). Bos = yukseltme yok. Yukseltilen gemi kizakta
 	## AWAITING/BUILDING durumundadir; is bitince limana doner.
@@ -1573,7 +1574,23 @@ func _do_recall_ship(ship_id: int) -> bool:
 		sh.fast = false
 		return true
 	sh.recall = true
+	if sh.state == ShipState.TRANSIT and sh.at < 0:
+		_turn_back(sh)
 	return true
+
+
+## Yoldaki gemi geri doner: yavaslar, durur, geldigi yone hizlanir. Donus,
+## o ana kadar yolda gecen sure kadar surer; haritada gemi hattin ayni
+## noktasindan geri gelir (hat ters cevrilir, oran korunur).
+func _turn_back(sh: Ship) -> void:
+	var span := maxi(sh.arrive_tick - sh.depart_tick, 1)
+	var gone := clampi(tick - sh.depart_tick, 1, span)
+	sh.from_station = -1          # hat hedef adadan baslar (sh.target)
+	sh.at = 0
+	sh.leg = 0
+	sh.depart_tick = tick - (span - gone)
+	sh.arrive_tick = tick + gone
+	sh.turn_tick = tick
 
 
 ## Modul tipinin kilidi acik mi (lisans + kilometre tasi)? Yer (sites) ve
@@ -3578,7 +3595,16 @@ func sell_above(rid: String) -> int:
 func sellable(rid: String) -> int:
 	if not sell_rules.has(rid):
 		return 0
-	return maxi(amount_of(rid) - int(sell_rules[rid]), 0)
+	var keep := int(sell_rules[rid])
+	if SELL_FUEL_FLOOR.has(rid):
+		# Yakitin altini satilmaz: once gemi ikmali, sonra satis.
+		keep = maxi(keep, capacity_of(rid) * SELL_FUEL_KEEP_PERMILLE / 1000)
+	return maxi(amount_of(rid) - keep, 0)
+
+
+## Gemi yakitlari: satis esigi ne olursa olsun kapasitenin binde bu kadari kalir.
+const SELL_FUEL_FLOOR: Array[String] = ["propellant", "methalox"]
+const SELL_FUEL_KEEP_PERMILLE := 100
 
 
 ## Gemi Limani var mi (alici yalniz limana yanasir)?
@@ -4561,6 +4587,7 @@ func to_dict() -> Dictionary:
 			"berth": sh.berth,
 			"design": sh.design.duplicate(true),
 			"recall": sh.recall,
+			"turn_tick": sh.turn_tick,
 			"refit": sh.refit.duplicate(true),
 		})
 	return {
@@ -4885,6 +4912,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		sh.fuel = int(e.get("fuel", 0))
 		sh.berth = int(e.get("berth", 0))
 		sh.recall = bool(e.get("recall", false))
+		sh.turn_tick = int(e.get("turn_tick", -1))
 		sh.design = raw_design
 		if not sh.design.is_empty():
 			# Tur tasarimdan (icerik degistiyse de tutarli kalsin).

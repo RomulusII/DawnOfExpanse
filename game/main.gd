@@ -5586,8 +5586,11 @@ func _launch_research(ship_id: int, target_id: String, fast: bool) -> void:
 
 
 func _recall_ship(ship_id: int) -> void:
+	var sh := sim.get_ship(ship_id)
+	var flying := sh != null and sh.state == Sim.ShipState.TRANSIT
 	if _do({ "type": "recall_ship", "ship": ship_id }):
-		_toast_msg("Gemi geri çağrıldı — dönüş penceresinde kalkar")
+		_toast_msg("Gemi geri dönüyor — yavaşlayıp Şafak'a yöneliyor" if flying
+			else "Gemi geri çağrıldı — dönüş penceresinde kalkar")
 	_map_key = ""
 
 
@@ -6051,6 +6054,10 @@ func _sync_slip_ships() -> void:
 
 ## Uzaktan gelen gemi varistan bu kadar yanasma suresi once gorunur.
 const INBOUND_DOCKS := 3
+## Geri donen gemi -> donus manevrasi oynatildigi turn_tick (bir kez oynar).
+var _turn_seen: Dictionary = {}
+## Gemi ekrani geri cagirmadan bu kadar tick icinde aciksa manevra oynar.
+const TURN_FRESH_TICKS := 6
 ## Limani bekleyen/gelen gemi -> sahnedeki sira (gemi ekrani kamerasi icin).
 var _hold_slot_of: Dictionary = {}
 
@@ -7634,6 +7641,11 @@ func _ship_sync() -> void:
 	if spec.is_empty() or not view.ship_focus(spec):
 		view.ship_focus({ "kind": "space", "design": _sd_view_parts(sim.ship_def(sh).design),
 			"moving": moving, "hatch": 1.0 if (sh.at < 0 and not moving) else 0.0 })
+		# Yolda geri cagrildi: donus manevrasi bir kez, az once olduysa oynar.
+		if moving and sh.turn_tick >= 0 and int(_turn_seen.get(sh.id, -2)) != sh.turn_tick:
+			_turn_seen[sh.id] = sh.turn_tick
+			if sim.tick - sh.turn_tick <= TURN_FRESH_TICKS:
+				view.play_turn()
 	if view.in_space():
 		view.set_sunlit(true)
 	_ship_was_space = view.in_space()

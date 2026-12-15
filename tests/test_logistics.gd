@@ -42,6 +42,13 @@ func _test_refuel_keep(db: ContentDb) -> void:
 	sim._ship_refuel(sh, sim)
 	check(sim.amount_of(fuel) == keep, "us payina kadar vermedi: %d / %d" % [sim.amount_of(fuel), keep])
 	check(sh.fuel == mini(500, sim.ship_def(sh).fuel_capacity), "gemi fazlayi almadi: %d" % sh.fuel)
+	# Yakit satisi: esik "hepsi" olsa da kapasitenin %10'u satilmaz.
+	sim.sell_rules[fuel] = 0
+	sim.store[fuel] = cap * 30 / 100
+	check(sim.sellable(fuel) == cap * 30 / 100 - cap * Sim.SELL_FUEL_KEEP_PERMILLE / 1000,
+		"yakit satisi %%10 tabanini korumuyor: %d" % sim.sellable(fuel))
+	sim.store[fuel] = cap * 5 / 100
+	check(sim.sellable(fuel) == 0, "%%10'un altindaki yakit satilabiliyor")
 	stage_done("ikmal_payi")
 
 

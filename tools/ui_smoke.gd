@@ -1295,6 +1295,18 @@ func _check_ship_screen(main: Node, sim: Sim, port_id: int, cell: Vector2i) -> v
 	sim.tick += dt
 	main._sync_view()
 	main.view._ship_process(0.016)
+	# Yolda geri donus: gemi doner, sonra motor yanar, toz durup ters akar.
+	sh.turn_tick = sim.tick
+	main._sync_view()
+	_check(main.view.turning(), "geri donen gemide donus manevrasi baslamadi")
+	main.view.set_ship_time_scale(1.0)
+	for _i in 120:
+		main.view._ship_process(0.1)
+	_check(absf(absf(main.view._space_ship.basis.get_euler().y) - PI) < 0.05, "gemi 180 derece donmedi")
+	_check(main.view._dust_v < 0.0, "donus sonrasi toz ters akmiyor")
+	main._sync_view()
+	_check(not main.view.turning(), "donus manevrasi ikinci kez oynadi")
+	sh.turn_tick = -1
 	_check(main.view.in_space() and main.view._dust.visible and not main.view._modules_root.visible,
 		"yoldaki gemi bos uzayda tozla gorunmuyor")
 	main._refresh_ship_panel()

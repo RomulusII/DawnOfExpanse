@@ -112,6 +112,12 @@ var _dust: MultiMeshInstance3D
 var _dust_pts: PackedVector3Array = PackedVector3Array()
 var _dust_near: PackedFloat32Array = PackedFloat32Array()
 var _dust_on := false
+## Geri cagrilan geminin donus manevrasi (bos uzay): gecen sure (sn, oyun
+## hizina bagli; < 0 = yok), tozun yonu/hizi (1 = burun yonunde gidiyor),
+## motor alevleri ve RCS.
+var _turn_t := -1.0
+var _dust_v := 1.0
+var _space_fx: Dictionary = {}
 var _highlight: MeshInstance3D
 var _highlight_part := -1
 ## Tersane (docs/11 §2.4): bu kizaktaki gemi parcalari dokunulabilir (0 = yok).
@@ -1464,6 +1470,7 @@ func _set_space(on: bool) -> void:
 	if not on:
 		_dust_on = false
 		_dust.visible = false
+		_reset_turn()
 
 
 func _show_space_ship(design: Array, moving: bool, hatch: float) -> void:
@@ -1479,6 +1486,9 @@ func _show_space_ship(design: Array, moving: bool, hatch: float) -> void:
 		_space_ship.set_meta("o", o)
 		_space_hatch = hatch
 		_space_hinges = _fill_ship(_space_ship, o, design, Look.OK, hatch)
+		_space_fx = { "flames": [], "puffs": [] }
+		_add_thrusters(_space_ship, o, design, _space_fx)
+		_reset_turn()
 	_space_hatch_goal = hatch
 	_dust_on = moving
 
@@ -1494,7 +1504,69 @@ func _ship_process(delta: float) -> void:
 	if _space_root.visible and _space_hatch != _space_hatch_goal:
 		_space_hatch = move_toward(_space_hatch, _space_hatch_goal, delta / HATCH_SECONDS)
 		set_hatches(_space_hinges, _space_hatch)
+	_update_turn(delta)
 	_update_dust(delta)
+
+
+const TURN_ROT := 4.0                 ## donus: RCS ile 180 derece (sn, 1x)
+const TURN_BURN := 7.0                ## sonra ana motor: hiz sifira iner, ters yone artar (sn, 1x)
+
+
+## Yoldaki gemi geri cagrildi: donus manevrasini bastan oynat.
+func play_turn() -> void:
+	_turn_t = 0.0
+
+
+func turning() -> bool:
+	return _turn_t >= 0.0 and _turn_t < TURN_ROT + TURN_BURN
+
+
+func _reset_turn() -> void:
+	_turn_t = -1.0
+	_dust_v = 1.0
+	if _space_ship != null:
+		_space_ship.basis = Basis()
+	if not _space_fx.is_empty():
+		_drive_fx(_space_fx, 0.0, false)
+
+
+## Donus: once gemi suruklenmeye devam ederken RCS ile doner (toz ayni yone
+## akar), sonra motor yanar: hiz sifira iner ve gemi geldigi yone hizlanir.
+func _update_turn(delta: float) -> void:
+	if _turn_t < 0.0 or _space_ship == null or not _space_root.visible:
+		return
+	_turn_t += delta * maxf(_traffic.time_scale, 0.0)
+	var k := clampf(_turn_t / TURN_ROT, 0.0, 1.0)
+	_space_ship.basis = Basis(Vector3.UP, PI * k * k * (3.0 - 2.0 * k))
+	var b := clampf((_turn_t - TURN_ROT) / TURN_BURN, 0.0, 1.0)
+	_dust_v = 1.0 - 2.0 * b
+	var thrust := 0.0
+	if b > 0.0 and b < 1.0:
+		thrust = clampf(b / 0.08, 0.0, 1.0) * clampf((1.0 - b) / 0.08, 0.0, 1.0)
+	var rcs := k > 0.0 and (k < 0.25 or (k > 0.75 and k < 1.0))
+	_drive_fx(_space_fx, thrust, rcs)
+
+
+## Motor alevleri ve RCS puskurmeleri (thrust 0..1).
+func _drive_fx(fx: Dictionary, thrust: float, rcs: bool) -> void:
+	var clock := Time.get_ticks_msec() * 0.001
+	var i := 0
+	for f in fx.get("flames", []):
+		var fl := f as MeshInstance3D
+		fl.visible = thrust > 0.01
+		if fl.visible:
+			var length := lerpf(2.0, 11.0, thrust) * (1.0 + 0.12 * sin(clock * 37.0 + i * 1.7))
+			fl.scale = Vector3(3.0, 3.0, length)
+			fl.position.z = float(fl.get_meta("mouth")) + length * 0.5
+		i += 1
+	i = 0
+	for q in fx.get("puffs", []):
+		var pm := q as MeshInstance3D
+		var on := rcs and fposmod(clock * 6.0 + i * 0.37, 1.0) < 0.45
+		pm.visible = on
+		if on:
+			pm.scale = (pm.get_meta("shape") as Vector3) * (0.75 + 0.5 * fposmod(clock * 17.0 + i, 1.0))
+		i += 1
 
 
 ## Tozun bu karesi: konumlar ilerler, renk ve boy kameraya uzakliga gore.
@@ -1514,11 +1586,13 @@ func _update_dust(delta: float) -> void:
 		var d := p.distance_to(cam)
 		var near := 1.0 - clampf((d - 5.0) / far, 0.0, 1.0)
 		near = near * near
-		p.z += DUST_SPEED * lerpf(0.35, 1.0, near) * ts * delta
+		p.z += DUST_SPEED * lerpf(0.35, 1.0, near) * ts * delta * _dust_v
 		if p.z > DUST_LENGTH:
 			p.z -= span
+		elif p.z < -DUST_LENGTH:
+			p.z += span
 		_dust_pts[i] = p
-		var length := lerpf(0.8, 9.0, near) * clampf(ts, 0.12, 2.0)
+		var length := lerpf(0.8, 9.0, near) * clampf(ts, 0.12, 2.0) * maxf(absf(_dust_v), 0.1)
 		var thick := lerpf(1.0, 3.2, near)
 		# Bulutun uclarinda ve kameranin dibinde yumusakca belirip kaybolsun.
 		var edge := clampf((DUST_LENGTH - absf(p.z)) / 25.0, 0.0, 1.0) * clampf((d - 4.0) / 6.0, 0.0, 1.0)
