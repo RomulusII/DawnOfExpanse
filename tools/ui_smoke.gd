@@ -1251,7 +1251,35 @@ func _check_player_port_ship(main: Node, sim: Sim, port_id: int, cell: Vector2i)
 	pf = main.view._port_ships.get(cell, {})
 	_check(not pf.is_empty() and (pf["root"] as Node3D).position.is_equal_approx(pf["base"]),
 		"akista yanasma gercek surede bitmedi")
+	# Akista uzaktan gelis: yoldaki gemi gercek surede gelir; sim onu limana
+	# alinca yanasma gelisin kaldigi yerden (u < 0) devam eder.
+	sh.state = Sim.ShipState.WAITING
+	sh.berth = 0
+	main._flow_clock += 20.0
+	main._sync_slip_ships()
+	sh.state = Sim.ShipState.TRANSIT
+	sh.arrive_tick = sim.tick + dt
+	main._sync_slip_ships()
+	var hs: Dictionary = main.view._hold_ships.get(int(main._hold_slot_of.get(sh.id, -1)), {})
+	_check(not hs.is_empty() and (hs["root"] as Node3D).position.distance_to(hs["hold"]) > 1500.0,
+		"akista uzaktan gelis 2 km'den baslamadi")
+	main._flow_clock += main.FLOW_INBOUND_SECONDS * 0.5
+	sh.state = Sim.ShipState.BERTHED
+	sh.berth = port_id
+	main._sync_slip_ships()
+	var mv: Vector2 = main._player_port_motion(port_id)
+	_check(int(mv.x) == BaseView.PortMotion.APPROACH and mv.y < -0.3 and mv.y > -0.7,
+		"akista yanasma gelisin kaldigi yerden devam etmedi: %.2f" % mv.y)
+	# Time-lapse: akista isik gece-gunduz yanip sonmez, ortalamada durur.
+	sim.tick = (sim.tick / Fixed.ORBIT_TICKS) * Fixed.ORBIT_TICKS + Fixed.ORBIT_SUNLIT_TICKS + 1
+	sim._recalc_station()
+	main._sync_view()
+	_check(main.view.timelapse(), "akista time-lapse acilmadi")
+	_check(absf(main.view._daylight_goal - float(Fixed.ORBIT_SUNLIT_TICKS) / Fixed.ORBIT_TICKS) < 0.01,
+		"time-lapse'ta isik golgeye dustu: %.2f" % main.view._daylight_goal)
 	main._speed = speed
+	main._sync_view()
+	_check(not main.view.timelapse(), "izlemede time-lapse kaldi")
 	sim.tick -= dt * 5
 	sim.ships.erase(sh)
 	main._sync_slip_ships()

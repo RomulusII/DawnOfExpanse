@@ -78,6 +78,13 @@ var _bounds := Rect2i(0, 0, 1, 1)
 var _daylight := 1.0
 var _daylight_goal := 1.0
 var _spin := 0.0
+## Time-lapse (akis rejimi, docs: oyun hizi): gece-gunduz yanip sonmez,
+## yorunge ortalamasi isikta durur; Dunya yer izi sakin bir hizla kayar.
+var _timelapse := false
+var _timelapse_light := 1.0
+var _sunlit_now := true
+var _track := -1.0                    ## yer izi konumu (tick)
+var _track_last := -1.0
 var _sky_daylight := 1.0
 
 ## Girdi durumu
@@ -750,7 +757,8 @@ func set_port_ship_motion(cell: Vector2i, motion: int, u: float) -> void:
 	var out: Vector3 = ps["out"]
 	var basis0: Basis = ps["basis"]
 	var nose := (basis0 * Vector3(0, 0, -1)).normalized()
-	u = clampf(u, 0.0, DEPART_SPAN if motion == PortMotion.DEPART else 1.0)
+	# APPROACH'ta u < 0: gemi hala uzaktan geliyor (-1 = INBOUND_RUN geride).
+	u = clampf(u, -1.0 if motion == PortMotion.APPROACH else 0.0, DEPART_SPAN if motion == PortMotion.DEPART else 1.0)
 	var clock_now := Time.get_ticks_msec() * 0.001
 	var dt := clampf(clock_now - float(ps.get("hatch_clock", clock_now)), 0.0, 0.5)
 	ps["hatch_clock"] = clock_now
@@ -773,8 +781,10 @@ func set_port_ship_motion(cell: Vector2i, motion: int, u: float) -> void:
 	var rcs := false
 	match motion:
 		PortMotion.APPROACH:
-			var e := 1.0 - u
+			var e := 1.0 - maxf(u, 0.0)
 			pos = base + out * (PORT_APPROACH_OUT * e * e) - nose * (PORT_APPROACH_AFT * e * e * e)
+			if u < 0.0:
+				pos -= nose * (INBOUND_RUN * u * u)
 			if ps.get("far", false):
 				# Alici gemi: uzaktan gelir, bekleme yerine yavaslayarak varir.
 				pos -= nose * (BUYER_RUN * pow(e, 6.0))
@@ -1032,7 +1042,24 @@ func set_design(on: bool) -> void:
 
 ## Gunesten golgeye gecis yumusak olur; sim yalnizca evet/hayir soyler.
 func set_sunlit(sunlit: bool) -> void:
-	_daylight_goal = 1.0 if sunlit else 0.0
+	_sunlit_now = sunlit
+	_daylight_goal = _timelapse_light if _timelapse else (1.0 if sunlit else 0.0)
+
+
+## Akis rejimi: light = yorungede gunesli payin ortalamasi (0..1).
+func set_timelapse(on: bool, light: float) -> void:
+	if on == _timelapse and is_equal_approx(light, _timelapse_light):
+		return
+	_timelapse = on
+	_timelapse_light = light
+	set_sunlit(_sunlit_now)
+
+
+func timelapse() -> bool:
+	return _timelapse
+
+
+const TRACK_TIMELAPSE_STEP := 0.12    ## time-lapse'ta yer izi esitleme basina en cok (tick)
 
 
 ## Yer izi: Dunya ussun altinda dogu-bati kayar. Gorsel bir hizdir, gercek
@@ -1040,7 +1067,13 @@ func set_sunlit(sunlit: bool) -> void:
 ## tick kesirlidir: sunum iki tick arasini kareye gore ara degerler, yoksa
 ## Dunya saniyede 2-8 kez sicrayarak kayar.
 func set_ground_track(tick: float) -> void:
-	_spin = tick * 0.00117    # 2026-12: 0.0035'ten 1/3'e (cok hizli kayiyordu)
+	var d := tick - _track_last
+	if _track < 0.0 or d < 0.0 or (not _timelapse and d > 30.0):
+		_track = tick
+	else:
+		_track += minf(d, TRACK_TIMELAPSE_STEP) if _timelapse else d
+	_track_last = tick
+	_spin = _track * 0.00117    # 2026-12: 0.0035'ten 1/3'e (cok hizli kayiyordu)
 
 
 func focus_on(cell: Vector2i) -> void:

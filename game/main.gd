@@ -1852,6 +1852,9 @@ func _sync_view(force := false) -> void:
 		view.set_zones(zs)
 		view.show_layout(entries)
 		view.set_valid_cells(_valid_cells() if design else [])
+	# Akista (16x+) time-lapse: isik yorunge ortalamasinda (asteroitte golge yok).
+	view.set_timelapse(_flow_mode() and not view.in_space(), 1.0 if st().site_kind() == "nea"
+		else float(Fixed.ORBIT_SUNLIT_TICKS) / Fixed.ORBIT_TICKS)
 	view.set_sunlit(st().sunlit)
 	view.set_ground_track(sim.tick + _tick_fraction())
 	view.set_ship_clock(sim.tick + _tick_fraction(), content.scenario.dock_ticks)
@@ -1901,6 +1904,7 @@ func _reset_ship_watch() -> void:
 	_port_watch.clear()
 	_port_leaving.clear()
 	_buyer_anim.clear()
+	_inbound_seen.clear()
 	_port_watch_ready = false
 	if view != null:
 		view.clear_ships()
@@ -6089,21 +6093,34 @@ func _sync_slip_ships() -> void:
 	var now_t := st().tick + _tick_fraction()
 	var inbound := float(content.scenario.dock_ticks * INBOUND_DOCKS)
 	_hold_slot_of.clear()
+	var hold_ids := {}
 	for sh in sim.ships:
 		if sh.at != _focus or sh.slipway != 0:
 			continue
 		var u := -1.0
 		if sh.state == Sim.ShipState.DOCKING or sh.state == Sim.ShipState.WAITING:
 			u = 1.0
+			_inbound_seen[sh.id] = { "done": true }
 		elif sh.state == Sim.ShipState.TRANSIT and float(sh.arrive_tick) - now_t < inbound:
 			u = 1.0 - (float(sh.arrive_tick) - now_t) / inbound
+			# Akista uzaktan gelis gercek surede oynar (sim'in penceresi cok kisa).
+			var ib: Dictionary = _inbound_seen.get(sh.id, {})
+			if ib.is_empty() or ib.has("done"):
+				ib = { "flow": _flow_mode() and _port_watch_ready, "fstart": _flow_clock }
+				_inbound_seen[sh.id] = ib
+			if bool(ib.get("flow", false)):
+				u = clampf((_flow_clock - float(ib["fstart"])) / FLOW_INBOUND_SECONDS, 0.0, 1.0)
 		if u < 0.0:
 			continue
+		hold_ids[sh.id] = true
 		_hold_slot_of[sh.id] = holds.size()
 		list.append({ "hold": hold_cell, "up": st().site != "", "look": BaseView.Look.OK,
 			"design": _sd_view_parts(sim.ship_def(sh).design), "slot": holds.size() })
 		key += "h%d;" % sh.id
 		holds.append([holds.size(), u])
+	for id in _inbound_seen.keys():
+		if not hold_ids.has(id):
+			_inbound_seen.erase(id)
 	for id in _port_watch.keys():
 		if not seen.has(id):
 			_port_watch.erase(id)
@@ -6127,6 +6144,11 @@ func _sync_slip_ships() -> void:
 
 ## Uzaktan gelen gemi varistan bu kadar yanasma suresi once gorunur.
 const INBOUND_DOCKS := 3
+## Akista uzaktan gelis (2 km'den bekleme yerine) gercek saniye.
+const FLOW_INBOUND_SECONDS := 3.0
+## Uzaktan gelen gemi -> { flow, fstart } ya da { done } (akista gelis yanasmaya
+## kesintisiz baglanir).
+var _inbound_seen: Dictionary = {}
 ## Geri donen gemi -> donus manevrasi oynatildigi turn_tick (bir kez oynar).
 var _turn_seen: Dictionary = {}
 ## Gemi ekrani geri cagirmadan bu kadar tick icinde aciksa manevra oynar.
@@ -6157,9 +6179,17 @@ func _player_port_motion(port: int) -> Vector2:
 		if w.is_empty() or int(w["ship"]) != docked.id:
 			w = { "ship": docked.id, "design": _sd_view_parts(sim.ship_def(docked).design) }
 			w.merge(_anim_start() if _port_watch_ready else { "start": -1.0e9, "flow": false })
+			# Akista yolda gorulen gemi gelisini bitirmeden yanasmaz: yanasma,
+			# gelisin kalan kismindan sonra baslar (u < 0 = hala geliyor).
+			var ib: Dictionary = _inbound_seen.get(docked.id, {})
+			if bool(w["flow"]) and bool(ib.get("flow", false)):
+				var left := 1.0 - clampf((_flow_clock - float(ib["fstart"])) / FLOW_INBOUND_SECONDS, 0.0, 1.0)
+				w["fstart"] = _flow_clock + left * FLOW_INBOUND_SECONDS
 			_port_watch[port] = w
 			_port_leaving.erase(port)
 		var u := _anim_progress(w)
+		if bool(w.get("flow", false)) and u < 0.0:
+			return Vector2(BaseView.PortMotion.APPROACH, maxf((_flow_clock - float(w["fstart"])) / FLOW_INBOUND_SECONDS, -1.0))
 		if u < 1.0:
 			return Vector2(BaseView.PortMotion.APPROACH, maxf(u, 0.0))
 		return Vector2(BaseView.PortMotion.DOCKED, 0.0)
