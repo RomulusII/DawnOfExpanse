@@ -28,6 +28,7 @@ func run() -> void:
 ## Safak + bir ya da iki asteroit istasyonu (depolu), elle kurulmus.
 func _world(db: ContentDb, count := 1) -> Sim:
 	var sim := Sim.new(db)
+	give_port(sim)
 	for i in count:
 		var t: ContentDb.NeaTarget = db.nea_targets()[i]
 		var o := Sim.new(db, t.id, sim)

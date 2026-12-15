@@ -117,6 +117,10 @@ var _highlight_part := -1
 ## Tersane (docs/11 §2.4): bu kizaktaki gemi parcalari dokunulabilir (0 = yok).
 var pick_slip := 0
 var _slip_ships: Dictionary = {}     ## kizak modul id -> { root, o, design }
+## Limani bekleyen ya da uzaktan gelen gemiler: sira -> { root, hold, nose }
+## (set_hold_ship_motion). Bekleme yeri limanin yanasma baslangicidir: liman
+## bosalinca yanasma ayni yerden surer.
+var _hold_ships: Dictionary = {}
 ## Gemi ekraninda arayuzun bos biraktigi dikey bant: gemi onun ortasinda
 ## gorunur (kamera v_offset ile kayar). dy: bant ortasinin ekran ortasindan
 ## farki (yari yukseklik orani, - yukari); frac: bandin ekrana orani.
@@ -564,10 +568,14 @@ func show_ships(list: Array) -> void:
 		c.queue_free()
 	_port_ships.clear()
 	_slip_ships.clear()
+	_hold_ships.clear()
 	for e in list:
 		var look: int = e["look"]
 		var root := Node3D.new()
 		_ships_root.add_child(root)
+		if e.has("hold"):
+			_add_hold_ship(root, e)
+			continue
 		if e.has("port"):
 			var up: bool = e["up"]
 			var p := cell_to_world(e["port"])
@@ -588,7 +596,8 @@ func show_ships(list: Array) -> void:
 			var hatches := _fill_ship(root, -ring, e["design"], look, float(e.get("hatch", 0.0)))
 			var ps := { "root": root, "base": root.position, "basis": root.basis, "out": Vector3(0, 1 if up else -1, 0),
 				"flames": [], "puffs": [], "hatches": hatches, "hatch": float(e.get("hatch", 0.0)),
-				"hatch_clock": Time.get_ticks_msec() * 0.001, "o": -ring, "design": e["design"] }
+				"hatch_clock": Time.get_ticks_msec() * 0.001, "o": -ring, "design": e["design"],
+				"far": bool(e.get("far", false)) }
 			if e.get("motion", false):
 				_add_thrusters(root, -ring, e["design"], ps)
 				ps["center"] = _design_center(e["design"]) - ring
@@ -608,6 +617,43 @@ func show_ships(list: Array) -> void:
 					cradle.material_override = _ghost_mats[look]
 					cradle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				root.add_child(cradle)
+
+
+## Limani bekleyen gemi: limanin yanasma baslangic noktasinda (sira ile yana
+## kayar). e = { hold: hucre, up, design, look, slot }.
+func _add_hold_ship(root: Node3D, e: Dictionary) -> void:
+	var up: bool = e["up"]
+	var p := cell_to_world(e["hold"])
+	var depth := PORT_DEPTH * CELL
+	var ring := _ring_center(e["design"])
+	if up:
+		root.transform = Transform3D(Basis(Vector3(0, 0, 1), PI), p + Vector3(0, depth + 2.0 * ModuleArt.AXIS, 0))
+	else:
+		root.position = p + Vector3(0, -depth, 0)
+	_fill_ship(root, -ring, e["design"], int(e["look"]), 0.0)
+	var out := Vector3(0, 1 if up else -1, 0)
+	var nose := (root.basis * Vector3(0, 0, -1)).normalized()
+	var side := (root.basis * Vector3(1, 0, 0)).normalized()
+	var slot := int(e.get("slot", 0))
+	var hold := root.position + out * PORT_APPROACH_OUT - nose * PORT_APPROACH_AFT \
+		+ side * (HOLD_SPACING * slot) + out * (12.0 * slot)
+	root.position = hold
+	_hold_ships[slot] = { "root": root, "hold": hold, "nose": nose, "o": -ring, "design": e["design"] }
+
+
+const BUYER_RUN := 700.0              ## alici gemi yanasmaya bu kadar geriden baslar (m)
+const HOLD_SPACING := 55.0            ## bekleyen gemiler arasi (m)
+const INBOUND_RUN := 900.0            ## uzaktan gelen gemi bu kadar geriden gorunur (m)
+
+
+## Bekleme yerine gelen gemi: u 0 -> 1 (1 = bekleme yerinde). Kictan (motor
+## yonunden) gelir, yavaslayarak durur.
+func set_hold_ship_motion(slot: int, u: float) -> void:
+	var hs: Dictionary = _hold_ships.get(slot, {})
+	if hs.is_empty() or not is_instance_valid(hs["root"]):
+		return
+	var e := 1.0 - clampf(u, 0.0, 1.0)
+	(hs["root"] as Node3D).position = (hs["hold"] as Vector3) - (hs["nose"] as Vector3) * (INBOUND_RUN * e * e)
 
 
 ## Limana gelip giden gemi (alici gemi) icin motor alevleri ve RCS
@@ -674,8 +720,8 @@ const DEPART_CLOSE := 0.12            ## ayrilmanin ilk bu kadari: kapaklar kapa
 
 enum PortMotion { APPROACH, DOCKED, DEPART }
 
-const PORT_APPROACH_OUT := 70.0       ## yanasma: koridordan disari baslangic (m)
-const PORT_APPROACH_AFT := 90.0       ## yanasma: kictan (motor yonunden) gelis (m)
+const PORT_APPROACH_OUT := 12.0       ## yanasma: koridordan disari baslangic (m)
+const PORT_APPROACH_AFT := 34.0       ## yanasma: kictan (motor yonunden) gelis (m)
 const PORT_BACK_OUT := 10.0           ## ayrilma: iticilerle geri cekilme (m)
 const PORT_DEPART_RUN := 160.0        ## ayrilma: ana motorla burun yonunde (m)
 
@@ -720,6 +766,9 @@ func set_port_ship_motion(cell: Vector2i, motion: int, u: float) -> void:
 		PortMotion.APPROACH:
 			var e := 1.0 - u
 			pos = base + out * (PORT_APPROACH_OUT * e * e) - nose * (PORT_APPROACH_AFT * e * e * e)
+			if ps.get("far", false):
+				# Alici gemi: uzaktan gelir, bekleme yerine yavaslayarak varir.
+				pos -= nose * (BUYER_RUN * pow(e, 6.0))
 			rcs = u > 0.55 or (u > 0.2 and u < 0.27)
 		PortMotion.DEPART:
 			if u < 0.25:
@@ -1344,6 +1393,12 @@ func ship_focus(spec: Dictionary) -> bool:
 				return false
 			_set_space(false)
 			_follow = { "root": ps["root"], "o": ps["o"], "design": ps["design"] }
+		"hold":
+			var hs: Dictionary = _hold_ships.get(int(spec["slot"]), {})
+			if hs.is_empty() or not is_instance_valid(hs["root"]):
+				return false
+			_set_space(false)
+			_follow = { "root": hs["root"], "o": hs["o"], "design": hs["design"] }
 		"slip":
 			var ss: Dictionary = _slip_ships.get(int(spec["module"]), {})
 			if ss.is_empty() or not is_instance_valid(ss["root"]):

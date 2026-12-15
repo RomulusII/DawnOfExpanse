@@ -298,6 +298,30 @@ func _check_nea() -> void:
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
 	sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" })
 	sim.apply_action({ "type": "commit" })
+	# Gemiler yalniz Gemi Limani'na yanasir: liman yokken gelen gemi
+	# istasyonun yakininda bekler ve sahnede gorunur.
+	var waiter := Sim.Ship.new()
+	waiter.id = 4242
+	waiter.def_id = "work_ship"
+	waiter.design = main.content.get_variant("work_ship", "mk1").design.duplicate(true)
+	waiter.state = Sim.ShipState.DOCKING
+	waiter.stall = Sim.ShipStall.NO_BERTH
+	sim.ships.append(waiter)
+	main._sync_slip_ships()
+	_check(main.view._hold_ships.size() == 1, "limani bekleyen gemi sahnede yok")
+	_check(main._ship_stall_text(waiter).contains("Gemi Limanı yok"), "liman yok uyarisi yok: " + main._ship_stall_text(waiter))
+	# Uzaktan gelen gemi varistan once gorunur, bekleme yerine yavaslayarak gelir.
+	waiter.state = Sim.ShipState.TRANSIT
+	waiter.arrive_tick = sim.tick + main.content.scenario.dock_ticks
+	main._sync_slip_ships()
+	var hs: Dictionary = main.view._hold_ships.get(0, {})
+	_check(not hs.is_empty() and (hs["root"] as Node3D).position.distance_to(hs["hold"]) > 100.0,
+		"uzaktan gelen gemi uzakta gorunmuyor")
+	sim.ships.erase(waiter)
+	main._sync_slip_ships()
+	_check(main.view._hold_ships.is_empty(), "giden bekleyen gemi sahnede kaldi")
+	sim._spawn_built("ship_port", 0, 2)
+	sim._recalc_station()
 	# Kurulum is ister (docs/12): is gemisi gelince kizagi hizla kurar.
 	_check(sim.spawn_ship_from_earth("work_ship") != null, "is gemisi gelmedi")
 	var slip := sim.module_at(2, 0)
@@ -416,7 +440,7 @@ func _check_nea() -> void:
 	while sim.outposts.is_empty() and guard < 20000:
 		sim.step()
 		guard += 1
-	_check(sim.outposts.size() == 1, "cekirdek gemisi istasyon kurmadi")
+	_check(sim.outposts.size() == 1, "cekirdek gemisi istasyon kurmadi: durum %d durak %d at %d berth %d kargo %s" % [sh.state, sh.stall, sh.at, sh.berth, sh.cargo])
 	if sim.outposts.is_empty():
 		return
 	# Gemi istasyonda kalir (docs/11 G12): panelde geri cagirma.
@@ -1174,7 +1198,8 @@ func _check_player_port_ship(main: Node, sim: Sim, port_id: int, cell: Vector2i)
 		return
 	var ps: Dictionary = main.view._port_ships[cell]
 	var far := (ps["root"] as Node3D).position
-	_check(far.distance_to(ps["base"]) > 40.0, "oyuncu gemisi uzaktan yanasmiyor: %.1f m" % far.distance_to(ps["base"]))
+	# Oyuncu gemisi yanasmaya bekleme yerinden baslar (uzaktan gelisi ayri).
+	_check(far.distance_to(ps["base"]) > 25.0, "oyuncu gemisi bekleme yerinden yanasmiyor: %.1f m" % far.distance_to(ps["base"]))
 	_check(not (ps["flames"] as Array).is_empty(), "oyuncu gemisinde motor alevi yok")
 	sim.tick += dt
 	main._sync_slip_ships()
@@ -1268,7 +1293,7 @@ func _check_ship_screen(main: Node, sim: Sim, port_id: int, cell: Vector2i) -> v
 	main._sync_view()
 	ps = main.view._port_ships.get(cell, {})
 	_check(not main.view.in_space() and main.view._modules_root.visible, "yanasan gemide istasyon gorunmuyor")
-	_check(not ps.is_empty() and (ps["root"] as Node3D).position.distance_to(ps["base"]) > 40.0,
+	_check(not ps.is_empty() and (ps["root"] as Node3D).position.distance_to(ps["base"]) > 25.0,
 		"yoldan gelen gemi yanasmayi oynamadi")
 	main._close_ship()
 	_check(not main.view.ship_mode and main._view_bar.visible and main._station_body.visible

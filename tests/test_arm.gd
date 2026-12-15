@@ -33,6 +33,7 @@ func _world(db: ContentDb) -> Sim:
 	sim.research["kes_spec_water"] = 1
 	for rid in ["struct", "mech", "elec"]:
 		sim.store[rid] = sim.capacity_of(rid)
+	give_port(sim)
 	return sim
 
 

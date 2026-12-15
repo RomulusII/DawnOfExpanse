@@ -43,6 +43,17 @@ func suite_name() -> String:
 	return get_script().resource_path.get_file().get_basename()
 
 
+## Safak'a kurulu bir Gemi Limani koyar: gemiler yalniz limana yanasir
+## (docs/11 G9). Bos bir hucre secer; yerlesim kurallarini atlar.
+func give_port(sim: Sim) -> void:
+	for c in [Vector2i(0, 2), Vector2i(-2, 0), Vector2i(0, -3), Vector2i(-3, 1), Vector2i(4, 2)]:
+		if sim.module_at(c.x, c.y) == null:
+			sim._spawn_built("ship_port", c.x, c.y)
+			sim._recalc_station()
+			return
+	check(false, "test limani konamadi")
+
+
 func check(condition: bool, message: String) -> void:
 	assertions += 1
 	if not condition:

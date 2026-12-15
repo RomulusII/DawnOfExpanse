@@ -316,6 +316,7 @@ func _test_ship_parts(db: ContentDb) -> void:
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
 	sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" })
 	sim.apply_action({ "type": "commit" })
+	give_port(sim)
 	var slip := sim.module_at(2, 0)
 	if slip == null:
 		check(false, "kizak konamadi")
@@ -452,6 +453,7 @@ func _test_ship_build(db: ContentDb) -> Sim:
 	check(sim.apply_action({ "type": "buy_license", "license": "shipbuilding" }), "lisans alinamadi")
 	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" }), "kizak konamadi")
 	check(sim.apply_action({ "type": "commit" }), "tasari onaylanamadi")
+	give_port(sim)
 	sim.store["struct"] = sim.capacity_of("struct")
 	sim.store["mech"] = sim.capacity_of("mech")
 	sim.store["elec"] = sim.capacity_of("elec")
@@ -503,11 +505,15 @@ func _test_core_flight(db: ContentDb, sim: Sim) -> void:
 		"deliver": { "struct": 30, "mech": 20, "elec": 12 } }), "cekirdek gemisi fÄ±rlatilamadi")
 	sh.fuel = db.get_ship("core_ship").fuel_capacity
 	sim.step()
-	# Ayni tick'te yanasir, yukler, yakit alir; sonra iskeleyi birakip pencereyi bekler.
+	# Ayni tick'te limana yanasir, yukler, yakit alir; pencereyi limanda
+	# bekler (G9: gemi yalniz limana yanasir, isi bitince orada kalir).
 	eq(int(sh.cargo.get("mech", 0)), 20, "kit yuklenmedi")
-	check(sh.state == Sim.ShipState.WAITING or sh.state == Sim.ShipState.TRANSIT,
-		"yuklenen gemi iskeleyi birakmadi")
-	eq(sh.berth, 0, "bekleyen gemi iskeleyi tutuyor")
+	check(sh.state == Sim.ShipState.BERTHED or sh.state == Sim.ShipState.TRANSIT,
+		"yuklenen gemi limanda beklemiyor")
+	check(sh.berth == 0 or sim.content.get_module(sim.get_module(sh.berth).def_id).port_area > 0,
+		"gemi limandan baska yere yanasti")
+	sim.step()
+	eq(int(sh.cargo.get("mech", 0)), 20, "limanda bekleyen gemi her tick yeniden yukluyor")
 	# Ekonomik kalkis: yalnizca yesil pencerede.
 	var guard := 0
 	while sh.state != Sim.ShipState.TRANSIT and guard < LIMIT:

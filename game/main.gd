@@ -321,6 +321,9 @@ var _map_level: int = MapView.Level.EARTH
 var _map_minus: Button
 var _map_plus: Button
 var _stats_box: Control               ## istasyon kutusu: haritada gizli
+var _batt: Label                      ## bilgi kutusu: pil kWh (doluluk)
+var _batt_key: Control
+var _batt_bar: ProgressBar
 var _speed_tools: Control             ## sagdaki hiz dugmeleri
 var _map_extra_sig := ""
 ## Bilim ekrani (docs/14): yer sekmeleri, laboratuvar kutusu, kuyruk, agac.
@@ -797,6 +800,21 @@ func _build_stats() -> Control:
 	_power = _stat_row(grid, "Güç")
 	_tap_info(grid.get_child(grid.get_child_count() - 2), "enerji")
 	_tap_info(_power, "enerji")
+	# Pil: kWh ve doluluk, altinda ince cubuk.
+	_batt = _stat_row(grid, "Pil")
+	_batt_key = grid.get_child(grid.get_child_count() - 2)
+	_tap_info(_batt_key, "enerji")
+	_tap_info(_batt, "enerji")
+	var batt_cell := _vbox(2)
+	batt_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.remove_child(_batt)
+	grid.add_child(batt_cell)
+	batt_cell.add_child(_batt)
+	_batt_bar = ProgressBar.new()
+	_batt_bar.show_percentage = false
+	_batt_bar.custom_minimum_size = Vector2(0, 8)
+	_batt_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	batt_cell.add_child(_batt_bar)
 	_heat = _stat_row(grid, "Isı")
 	_tap_info(grid.get_child(grid.get_child_count() - 2), "enerji")
 	_tap_info(_heat, "enerji")
@@ -2472,8 +2490,15 @@ func _refresh() -> void:
 	# Asteroitte golge yok: yorunge ortalamasi gunes uretiminin kendisi.
 	var orbit_avg: int = cap["solar"] if here.site_kind() == "nea" 		else cap["solar"] * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
 	var power_short: bool = cap["use"] > orbit_avg
-	_power.text = "%s / %s · %%%d" % [_kw(here.power_used), _kw(here.power_generated), battery_pct]
-	_power.tooltip_text = "şimdi tüketim / üretim · batarya"
+	_power.text = "%s / %s" % [_kw(here.power_used), _kw(here.power_generated)]
+	_power.tooltip_text = "şimdi tüketim / üretim"
+	_batt.text = "%s / %s (%%%d)" % [_kwh_short(here.battery_charge), _kwh(here.battery_capacity), battery_pct]
+	_batt.tooltip_text = "pildeki enerji / pil kapasitesi (doluluk)"
+	_batt.add_theme_color_override("font_color", C_WARN if battery_pct < 20 else text)
+	_batt_bar.max_value = maxi(here.battery_capacity, 1)
+	_batt_bar.value = here.battery_charge
+	_batt_key.visible = here.battery_capacity > 0
+	_batt.get_parent().visible = here.battery_capacity > 0
 	_power.add_theme_color_override("font_color", C_WARN if power_short else text)
 	var heat_ok: bool = cap["heat"] <= cap["reject"]
 	_heat.text = "%s / %s %s" % [_kw(cap["heat"]), _kw(cap["reject"]), "✓" if heat_ok else "✗"]
@@ -4031,7 +4056,7 @@ func _ship_stall_text(sh: Sim.Ship) -> String:
 		Sim.ShipStall.NO_WORK:
 			return "taşınacak yük yok (kurallar)"
 		Sim.ShipStall.NO_BERTH:
-			return "iskele dolu"
+			return "Gemi Limanı dolu, yakında bekliyor" if _has_port(sh.at) else "Gemi Limanı yok (inşa et)"
 		Sim.ShipStall.NO_SPACE:
 			return "depoda yer yok, kargo gemide bekliyor"
 		Sim.ShipStall.NO_FUEL:
@@ -5948,7 +5973,7 @@ func _sync_slip_ships() -> void:
 	var moving: Array = []                # [hucre, PortMotion, ilerleme]
 	var seen := {}
 	for m in st().modules:
-		if content.get_module(m.def_id).port_area <= 0 or not m.is_built():
+		if not st().is_ship_berth(m.def_id) or not m.is_built():
 			continue
 		seen[m.id] = true
 		var e := { "port": Vector2i(m.x, m.y), "up": st().site != "", "look": BaseView.Look.OK }
@@ -5962,6 +5987,7 @@ func _sync_slip_ships() -> void:
 			motion = _buyer_motion(m.id)
 			if motion.x >= 0.0:
 				e["design"] = _sd_view_parts(content.scenario.buyer.design)
+				e["far"] = true    # alici gemi bekleme yerinden degil, uzaktan gelir
 		if motion.x >= 0.0:
 			e["motion"] = true
 			# Kenetli gorunen gemi (kayit, odak) kapaklari acik gelir.
@@ -5969,6 +5995,36 @@ func _sync_slip_ships() -> void:
 			moving.append([e["port"], int(motion.x), motion.y])
 		list.append(e)
 		key += "p%d:%s;" % [m.id, tag if motion.x >= 0.0 else "-"]
+	# Limani bekleyen ve uzaktan gelen gemiler (buyuk gemiler yalniz limana
+	# yanasir): limanin yanasma baslangicinda beklerler.
+	var holds: Array = []                 # [sira, ilerleme]
+	var hold_cell := Vector2i(0, 0)
+	var have_cell := false
+	for m in st().modules:
+		if st().is_ship_berth(m.def_id) and m.is_built():
+			hold_cell = Vector2i(m.x, m.y)
+			have_cell = true
+			break
+	if not have_cell and not st().modules.is_empty():
+		hold_cell = Vector2i(st().modules[0].x, st().modules[0].y)
+	var now_t := st().tick + _tick_fraction()
+	var inbound := float(content.scenario.dock_ticks * INBOUND_DOCKS)
+	_hold_slot_of.clear()
+	for sh in sim.ships:
+		if sh.at != _focus or sh.slipway != 0:
+			continue
+		var u := -1.0
+		if sh.state == Sim.ShipState.DOCKING or sh.state == Sim.ShipState.WAITING:
+			u = 1.0
+		elif sh.state == Sim.ShipState.TRANSIT and float(sh.arrive_tick) - now_t < inbound:
+			u = 1.0 - (float(sh.arrive_tick) - now_t) / inbound
+		if u < 0.0:
+			continue
+		_hold_slot_of[sh.id] = holds.size()
+		list.append({ "hold": hold_cell, "up": st().site != "", "look": BaseView.Look.OK,
+			"design": _sd_view_parts(sim.ship_def(sh).design), "slot": holds.size() })
+		key += "h%d;" % sh.id
+		holds.append([holds.size(), u])
 	for id in _port_watch.keys():
 		if not seen.has(id):
 			_port_watch.erase(id)
@@ -5986,6 +6042,25 @@ func _sync_slip_ships() -> void:
 		view.show_ships(list)
 	for mv in moving:
 		view.set_port_ship_motion(mv[0], mv[1], mv[2])
+	for h in holds:
+		view.set_hold_ship_motion(h[0], h[1])
+
+
+## Uzaktan gelen gemi varistan bu kadar yanasma suresi once gorunur.
+const INBOUND_DOCKS := 2
+## Limani bekleyen/gelen gemi -> sahnedeki sira (gemi ekrani kamerasi icin).
+var _hold_slot_of: Dictionary = {}
+
+
+## Istasyonda yapilmis Gemi Limani var mi?
+func _has_port(station_id: int) -> bool:
+	var s := sim.get_station(station_id)
+	if s == null:
+		return false
+	for m in s.modules:
+		if s.is_ship_berth(m.def_id) and m.is_built():
+			return true
+	return false
 
 
 ## Limandaki oyuncu gemisi: (BaseView.PortMotion, ilerleme 0..1), yoksa x = -1.
@@ -6749,6 +6824,11 @@ func _build_energy_page(box: VBoxContainer) -> void:
 
 func _kwh(wh: int) -> String:
 	return "%d kWh" % (wh / 1000)
+
+
+## Birimsiz kWh (pil satirinda "x / y kWh" icin).
+func _kwh_short(wh: int) -> String:
+	return "%d" % (wh / 1000)
 
 
 func _refresh_energy_page() -> void:
@@ -7547,6 +7627,11 @@ func _ship_sync() -> void:
 			var m := st().get_module(port)
 			if m != null:
 				spec = { "kind": "port", "cell": Vector2i(m.x, m.y) }
+		elif _hold_slot_of.has(sh.id):
+			# Limani bekleyen ya da yaklasan gemi: istasyonun yakininda.
+			if sh.at != _focus:
+				_set_focus(sh.at)
+			spec = { "kind": "hold", "slot": int(_hold_slot_of[sh.id]) }
 	var moving := sh.state == Sim.ShipState.TRANSIT
 	if spec.is_empty() or not view.ship_focus(spec):
 		view.ship_focus({ "kind": "space", "design": _sd_view_parts(sim.ship_def(sh).design),

@@ -2749,12 +2749,15 @@ func _ship_at_station(sh: Ship) -> void:
 	if wants_berth and sh.state != ShipState.BERTHED:
 		var b := st._find_free_berth(st._occupied_berths(), true)
 		if b == 0:
+			b = st._yield_port(sh)
+		if b == 0:
 			sh.state = ShipState.DOCKING
 			sh.stall = ShipStall.NO_BERTH
 			return
 		sh.berth = b
 		sh.state = ShipState.BERTHED
-	if sh.state == ShipState.BERTHED:
+	# Isi biten gemi limanda kalir (G9); yukleme her tick yinelenmesin.
+	if sh.state == ShipState.BERTHED and wants_berth:
 		if sh.phase == ShipPhase.UNLOAD:
 			# Safak'ta kargo tamamen inmeden kalkilmaz: tanker yuzen depo gibi
 			# yer acildikca bosaltir. Asteroitte sigmayan kalir, geri doner.
@@ -3835,10 +3838,18 @@ func _occupied_berths() -> Dictionary:
 	return occupied
 
 
-## Bos iskele. Limanlar (docs/11 G9) yalniz oyuncunun gemilerine: gemi once
-## bos limana, yoksa dok agzina yanasir; siparisler ve moduller limani almaz.
+## Bos iskele. Limanlar (docs/11 G9) yalniz oyuncunun gemilerine; gemiler
+## YALNIZ limana yanasir (dok agzi kapsuller icindir), liman yoksa ya da
+## doluysa istasyonun yakininda bekler. Asteroitte Capa'nin agzi kucuk liman
+## sayilir. Siparisler ve moduller limani almaz.
 func _find_free_berth(occupied: Dictionary, ship := false) -> int:
-	for pass_ports in ([true, false] if ship else [false]):
+	if ship:
+		for m in modules:
+			if m.is_built() and m.enabled and is_ship_berth(m.def_id) \
+					and int(occupied.get(m.id, 0)) < content.get_module(m.def_id).berths:
+				return m.id
+		return 0
+	for pass_ports in [false]:
 		for m in modules:
 			if not m.is_built() or not m.enabled:
 				continue
@@ -3848,6 +3859,26 @@ func _find_free_berth(occupied: Dictionary, ship := false) -> int:
 			if int(occupied.get(m.id, 0)) < d.berths:
 				return m.id
 	return 0
+
+
+## Limanda isi bitmis bekleyen (park etmis) gemi, limana ihtiyaci olan gemiye
+## yer acar: ayrilip istasyonun yakininda bekler. Bosalan liman, yoksa 0.
+func _yield_port(for_ship: Ship) -> int:
+	for other in world().ships:
+		if other == for_ship or other.at != station_id or other.state != ShipState.BERTHED:
+			continue
+		if other.phase != ShipPhase.READY or other.berth == 0 or not is_ship_berth(get_module(other.berth).def_id):
+			continue
+		var b: int = other.berth
+		_ship_undock(other)
+		return b
+	return 0
+
+
+## Gemi yanasabilir mi: Gemi Limani ya da asteroitte Capa (kucuk liman).
+func is_ship_berth(def_id: String) -> bool:
+	var d := content.get_module(def_id)
+	return d.port_area > 0 or d.outpost_root
 
 
 ## Bos Gemi Limani (dok agizlari sayilmaz).

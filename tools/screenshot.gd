@@ -153,6 +153,8 @@ func _process(_delta: float) -> bool:
 		main._open_map()
 	if frame == 5 and (nea or asteroid):
 		_nea_world()
+	if frame == 12 and OS.get_cmdline_user_args().has("bekle") and OS.get_cmdline_user_args().has("gemiekran"):
+		main._open_ship(98)    # limani bekleyen arastirma gemisi: kamera ona kilitli
 	if frame == 20 and _arg_prefix("zoom="):
 		# "zoom=<sira>": haritada surekli yakinlik (0 = Dunya, 1,5 = Ay/kusak arasi).
 		for a in OS.get_cmdline_user_args():
@@ -206,7 +208,12 @@ func _process(_delta: float) -> bool:
 				rs.at = 0
 				rs.state = Sim.ShipState.READY
 				main.sim.ships.append(rs)
+				if OS.get_cmdline_user_args().has("bekle"):
+					# Limani bekleyen gemi istasyonun yakininda gorunur.
+					rs.state = Sim.ShipState.DOCKING
 			main._on_map_node(main.content.nea_targets()[1].id)
+			if OS.get_cmdline_user_args().has("bekle"):
+				main._close_map()
 	if frame == 6 and asteroid:
 		main._set_focus(1)
 		main.view.dist = 70.0
@@ -386,6 +393,14 @@ func _nea_world() -> void:
 			{ "type": "place", "x": 1, "y": 0, "module": "truss" },
 			{ "type": "place", "x": 2, "y": 0, "module": "slipway" }, { "type": "commit" }]:
 		sim.apply_action(a)
+	# Gemiler yalniz Gemi Limani'na yanasir: Safak'ta kurulu bir liman.
+	if not OS.get_cmdline_user_args().has("limansiz"):
+		sim._spawn_built("ship_port", 0, 1)
+		sim._recalc_station()
+	if OS.get_cmdline_user_args().has("pil"):
+		sim._spawn_built("battery", -2, 0)
+		sim._recalc_station()
+		sim.battery_charge = sim.battery_capacity * 63 / 100
 	# Kurulum is ister (docs/12): is gemisi Dunya'dan gelir (arac kisayolu).
 	sim.spawn_ship_from_earth("work_ship")
 	var worker: Sim.Ship = sim.ships[0]

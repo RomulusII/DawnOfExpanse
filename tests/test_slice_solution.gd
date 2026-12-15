@@ -317,7 +317,7 @@ func _test_ship_port() -> void:
 	# Gemi once limana, siparis yalniz doka; iskele sayisi limani saymaz.
 	eq(sim._find_free_berth({}, true), port.id, "gemi limana yanasmiyor")
 	eq(sim._find_free_berth({}), dock.id, "siparis limani aldi")
-	eq(sim._find_free_berth({ port.id: 1 }, true), dock.id, "dolu limanda gemi doka gecmiyor")
+	eq(sim._find_free_berth({ port.id: 1 }, true), 0, "dolu limanda gemi doka gecti (yalniz limana yanasir)")
 	eq(sim.berth_total(), db.get_module("docking").berths, "iskele sayisi limani sayiyor")
 	# Gelen gemi limana yanasir ve isini bitirince de limanda kalir (dok agzini
 	# birakirdi); liman sokulunce ayrilir.

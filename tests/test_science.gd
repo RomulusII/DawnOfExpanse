@@ -91,6 +91,7 @@ func _place_away(sim: Sim, def_id: String, core: Sim.StationModule) -> Sim.Stati
 func _rich(db: ContentDb) -> Sim:
 	var sim := Sim.new(db)
 	sim.credits = 10000000
+	give_port(sim)
 	return sim
 
 
