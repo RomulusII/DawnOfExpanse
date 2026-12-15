@@ -321,8 +321,7 @@ var _map_level: int = MapView.Level.EARTH
 var _map_minus: Button
 var _map_plus: Button
 var _stats_box: Control               ## istasyon kutusu: haritada gizli
-var _batt: Label                      ## bilgi kutusu: pil kWh (doluluk)
-var _batt_key: Control
+var _batt_row: Control                ## Guc altinda pil doluluk cubugu satiri
 var _batt_bar: ProgressBar
 var _speed_tools: Control             ## sagdaki hiz dugmeleri
 var _map_extra_sig := ""
@@ -800,21 +799,28 @@ func _build_stats() -> Control:
 	_power = _stat_row(grid, "Güç")
 	_tap_info(grid.get_child(grid.get_child_count() - 2), "enerji")
 	_tap_info(_power, "enerji")
-	# Pil: kWh ve doluluk, altinda ince cubuk.
-	_batt = _stat_row(grid, "Pil")
-	_batt_key = grid.get_child(grid.get_child_count() - 2)
-	_tap_info(_batt_key, "enerji")
-	_tap_info(_batt, "enerji")
-	var batt_cell := _vbox(2)
-	batt_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.remove_child(_batt)
-	grid.add_child(batt_cell)
-	batt_cell.add_child(_batt)
+	# Pil doluluk cubugu: Guc degerinin altinda, depo cubuklariyla ayni
+	# genislikte (iki esit sutunun sagi), ayni mavi. Cubuk satiri ayri bir izgarada
+	# durdugu icin alttaki satirlar ikinci izgaraya gecer.
+	_batt_row = GridContainer.new()
+	_batt_row.columns = 2
+	_batt_row.add_theme_constant_override("h_separation", 20)
+	_station_body.add_child(_batt_row)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_batt_row.add_child(gap)
 	_batt_bar = ProgressBar.new()
 	_batt_bar.show_percentage = false
 	_batt_bar.custom_minimum_size = Vector2(0, 8)
+	_batt_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_batt_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	batt_cell.add_child(_batt_bar)
+	_batt_row.add_child(_batt_bar)
+	_tap_info(_batt_row, "enerji")
+	grid = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 20)
+	grid.add_theme_constant_override("v_separation", 2)
+	_station_body.add_child(grid)
 	_heat = _stat_row(grid, "Isı")
 	_tap_info(grid.get_child(grid.get_child_count() - 2), "enerji")
 	_tap_info(_heat, "enerji")
@@ -2490,15 +2496,12 @@ func _refresh() -> void:
 	# Asteroitte golge yok: yorunge ortalamasi gunes uretiminin kendisi.
 	var orbit_avg: int = cap["solar"] if here.site_kind() == "nea" 		else cap["solar"] * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
 	var power_short: bool = cap["use"] > orbit_avg
-	_power.text = "%s / %s" % [_kw(here.power_used), _kw(here.power_generated)]
-	_power.tooltip_text = "şimdi tüketim / üretim"
-	_batt.text = "%s / %s (%%%d)" % [_kwh_short(here.battery_charge), _kwh(here.battery_capacity), battery_pct]
-	_batt.tooltip_text = "pildeki enerji / pil kapasitesi (doluluk)"
-	_batt.add_theme_color_override("font_color", C_WARN if battery_pct < 20 else text)
+	_power.text = "%s / %s · %%%d" % [_kw(here.power_used), _kw(here.power_generated), battery_pct]
+	_power.tooltip_text = "şimdi tüketim / üretim · batarya"
 	_batt_bar.max_value = maxi(here.battery_capacity, 1)
 	_batt_bar.value = here.battery_charge
-	_batt_key.visible = here.battery_capacity > 0
-	_batt.get_parent().visible = here.battery_capacity > 0
+	_batt_bar.tooltip_text = "batarya %%%d" % battery_pct
+	_batt_row.visible = here.battery_capacity > 0
 	_power.add_theme_color_override("font_color", C_WARN if power_short else text)
 	var heat_ok: bool = cap["heat"] <= cap["reject"]
 	_heat.text = "%s / %s %s" % [_kw(cap["heat"]), _kw(cap["reject"]), "✓" if heat_ok else "✗"]
@@ -6824,11 +6827,6 @@ func _build_energy_page(box: VBoxContainer) -> void:
 
 func _kwh(wh: int) -> String:
 	return "%d kWh" % (wh / 1000)
-
-
-## Birimsiz kWh (pil satirinda "x / y kWh" icin).
-func _kwh_short(wh: int) -> String:
-	return "%d" % (wh / 1000)
 
 
 func _refresh_energy_page() -> void:

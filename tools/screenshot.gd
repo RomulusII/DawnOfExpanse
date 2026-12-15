@@ -153,6 +153,8 @@ func _process(_delta: float) -> bool:
 		main._open_map()
 	if frame == 5 and (nea or asteroid):
 		_nea_world()
+	if frame == 20 and OS.get_cmdline_user_args().has("pil"):
+		main._details.visible = true
 	if frame == 12 and OS.get_cmdline_user_args().has("bekle") and OS.get_cmdline_user_args().has("gemiekran"):
 		main._open_ship(98)    # limani bekleyen arastirma gemisi: kamera ona kilitli
 	if frame == 20 and _arg_prefix("zoom="):
@@ -401,6 +403,7 @@ func _nea_world() -> void:
 		sim._spawn_built("battery", -2, 0)
 		sim._recalc_station()
 		sim.battery_charge = sim.battery_capacity * 63 / 100
+
 	# Kurulum is ister (docs/12): is gemisi Dunya'dan gelir (arac kisayolu).
 	sim.spawn_ship_from_earth("work_ship")
 	var worker: Sim.Ship = sim.ships[0]
