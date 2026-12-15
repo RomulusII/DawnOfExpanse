@@ -7,7 +7,7 @@ const LIMIT := 20000
 
 
 func expected_stages() -> Array[String]:
-	return ["kural", "plan", "yoldaki", "sira", "bekleme", "sefer", "manifesto", "danisman", "kayit", "eski_kayit"]
+	return ["kural", "plan", "yoldaki", "sira", "bekleme", "sefer", "manifesto", "danisman", "kayit", "eski_kayit", "ikmal_payi"]
 
 
 func run() -> void:
@@ -23,6 +23,26 @@ func run() -> void:
 	_test_advisor(db)
 	_test_save(db)
 	_test_old_save(db)
+	_test_refuel_keep(db)
+
+
+## Us gemiye yakit verirken kapasitesinin %5'ini kendine ayirir.
+func _test_refuel_keep(db: ContentDb) -> void:
+	var sim := _world(db)
+	var sh := _tanker(sim)
+	var fuel := sim.ship_def(sh).fuel
+	var cap := sim.capacity_of(fuel)
+	check(cap > 0, "Safak'ta yakit deposu yok")
+	var keep := cap * Sim.REFUEL_KEEP_PERMILLE / 1000
+	sh.fuel = 0
+	sim.store[fuel] = keep - 1
+	sim._ship_refuel(sh, sim)
+	check(sh.fuel == 0 and sim.amount_of(fuel) == keep - 1, "payin altindaki us gemiye yakit verdi")
+	sim.store[fuel] = keep + 500
+	sim._ship_refuel(sh, sim)
+	check(sim.amount_of(fuel) == keep, "us payina kadar vermedi: %d / %d" % [sim.amount_of(fuel), keep])
+	check(sh.fuel == mini(500, sim.ship_def(sh).fuel_capacity), "gemi fazlayi almadi: %d" % sh.fuel)
+	stage_done("ikmal_payi")
 
 
 ## Safak + bir ya da iki asteroit istasyonu (depolu), elle kurulmus.

@@ -2919,9 +2919,14 @@ func cargo_room(sh: Ship, cls: String) -> int:
 	return maxi(0, int(sd.cargo_caps.get(cls, 0)) - int(used.get(cls, 0))) + general
 
 
+## Us gemiye yakit verirken deposunun binde bu kadarini kendine ayirir.
+const REFUEL_KEEP_PERMILLE := 50
+
+
 func _ship_refuel(sh: Ship, st: Sim) -> void:
 	var sd := ship_def(sh)
-	var n := mini(sd.fuel_capacity - sh.fuel, st.amount_of(sd.fuel))
+	var keep := st.capacity_of(sd.fuel) * REFUEL_KEEP_PERMILLE / 1000
+	var n := mini(sd.fuel_capacity - sh.fuel, st.amount_of(sd.fuel) - keep)
 	if n <= 0:
 		return
 	st.store[sd.fuel] = st.amount_of(sd.fuel) - n
