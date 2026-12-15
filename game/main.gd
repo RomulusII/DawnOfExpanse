@@ -6050,7 +6050,7 @@ func _sync_slip_ships() -> void:
 
 
 ## Uzaktan gelen gemi varistan bu kadar yanasma suresi once gorunur.
-const INBOUND_DOCKS := 2
+const INBOUND_DOCKS := 3
 ## Limani bekleyen/gelen gemi -> sahnedeki sira (gemi ekrani kamerasi icin).
 var _hold_slot_of: Dictionary = {}
 
@@ -6091,7 +6091,7 @@ func _player_port_motion(port: int) -> Vector2:
 	var lv: Dictionary = _port_leaving.get(port, {})
 	if not lv.is_empty():
 		var v := (now - float(lv["start"])) / dt
-		if v < 1.0:
+		if v < BaseView.DEPART_SPAN:
 			return Vector2(BaseView.PortMotion.DEPART, maxf(v, 0.0))
 		_port_leaving.erase(port)
 	return Vector2(-1, 0)

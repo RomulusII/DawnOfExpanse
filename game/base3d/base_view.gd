@@ -643,7 +643,7 @@ func _add_hold_ship(root: Node3D, e: Dictionary) -> void:
 
 const BUYER_RUN := 700.0              ## alici gemi yanasmaya bu kadar geriden baslar (m)
 const HOLD_SPACING := 55.0            ## bekleyen gemiler arasi (m)
-const INBOUND_RUN := 900.0            ## uzaktan gelen gemi bu kadar geriden gorunur (m)
+const INBOUND_RUN := 2000.0            ## uzaktan gelen gemi bu kadar geriden gorunur (m)
 
 
 ## Bekleme yerine gelen gemi: u 0 -> 1 (1 = bekleme yerinde). Kictan (motor
@@ -723,7 +723,10 @@ enum PortMotion { APPROACH, DOCKED, DEPART }
 const PORT_APPROACH_OUT := 12.0       ## yanasma: koridordan disari baslangic (m)
 const PORT_APPROACH_AFT := 34.0       ## yanasma: kictan (motor yonunden) gelis (m)
 const PORT_BACK_OUT := 10.0           ## ayrilma: iticilerle geri cekilme (m)
-const PORT_DEPART_RUN := 160.0        ## ayrilma: ana motorla burun yonunde (m)
+const PORT_DEPART_RUN := 160.0        ## ayrilma: ana motorla burun yonunde, ilk yanasma suresinde (m)
+## Ayrilma, yanasma suresinin bu kati surer: gemi ayni ivmeyle ~2 km uzaklasana
+## kadar cizilir (istasyon da gorunur kalir). u 0..DEPART_SPAN.
+const DEPART_SPAN := 2.0
 
 
 ## Limana gelip giden geminin konumu, iticileri ve kapaklari. APPROACH: u 0..1
@@ -741,7 +744,7 @@ func set_port_ship_motion(cell: Vector2i, motion: int, u: float) -> void:
 	var out: Vector3 = ps["out"]
 	var basis0: Basis = ps["basis"]
 	var nose := (basis0 * Vector3(0, 0, -1)).normalized()
-	u = clampf(u, 0.0, 1.0)
+	u = clampf(u, 0.0, DEPART_SPAN if motion == PortMotion.DEPART else 1.0)
 	var clock_now := Time.get_ticks_msec() * 0.001
 	var dt := clampf(clock_now - float(ps.get("hatch_clock", clock_now)), 0.0, 0.5)
 	ps["hatch_clock"] = clock_now
@@ -753,7 +756,7 @@ func set_port_ship_motion(cell: Vector2i, motion: int, u: float) -> void:
 			hatch = minf(1.0, hatch + dt / HATCH_SECONDS)
 		PortMotion.DEPART:
 			hatch = minf(hatch, 1.0 - clampf(u / DEPART_CLOSE, 0.0, 1.0))
-			u = clampf((u - DEPART_CLOSE) / (1.0 - DEPART_CLOSE), 0.0, 1.0)
+			u = maxf((u - DEPART_CLOSE) / (1.0 - DEPART_CLOSE), 0.0)
 	ps["hatch"] = hatch
 	set_hatches(ps["hatches"], hatch)
 	if motion == PortMotion.DEPART and u <= 0.0:

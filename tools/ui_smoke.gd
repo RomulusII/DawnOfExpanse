@@ -1213,6 +1213,15 @@ func _check_player_port_ship(main: Node, sim: Sim, port_id: int, cell: Vector2i)
 	main._sync_slip_ships()
 	if main.view._port_ships.has(cell):
 		_check((main.view._port_ships[cell]["flames"][0] as Node3D).visible, "kalkan oyuncu gemisinin motoru yanmiyor")
+	# Ayrilma ~2 km uzaklasana kadar surer; o sirada gemi istasyonla birlikte gorunur.
+	sim.tick += dt * 9 / 10
+	main._sync_slip_ships()
+	if main.view._port_ships.has(cell):
+		var pe: Dictionary = main.view._port_ships[cell]
+		var away := (pe["root"] as Node3D).position.distance_to(pe["base"])
+		_check(away > 1200.0 and away < 2600.0, "ayrilan gemi ~2 km uzaklasmadi: %.0f m" % away)
+	else:
+		_check(false, "ayrilan gemi 2 km olmadan kayboldu")
 	sim.tick += dt
 	main._sync_slip_ships()
 	_check(not main.view._port_ships.has(cell), "ayrilan oyuncu gemisi limanda kaldi")
@@ -1281,6 +1290,9 @@ func _check_ship_screen(main: Node, sim: Sim, port_id: int, cell: Vector2i) -> v
 	main._sync_view()
 	_check(not main.view.in_space(), "ayrilan gemi hemen bos uzaya gecti (manevra gorunmedi)")
 	sim.tick += dt + 1
+	main._sync_view()
+	_check(not main.view.in_space() and main.view._modules_root.visible, "uzaklasan gemide istasyon cizilmiyor")
+	sim.tick += dt
 	main._sync_view()
 	main.view._ship_process(0.016)
 	_check(main.view.in_space() and main.view._dust.visible and not main.view._modules_root.visible,
