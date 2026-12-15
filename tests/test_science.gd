@@ -498,6 +498,39 @@ func _test_ship(db: ContentDb) -> Sim:
 	check(sh.fuel > 0 or sh.state == Sim.ShipState.TRANSIT, "gemi yakiti almadi")
 	_run_until(sim, func() -> bool: return sh.at == 0 and sh.state != Sim.ShipState.TRANSIT)
 	eq(sh.at, 0, "acil yakitla gemi donmedi")
+	# "Hemen kalk" ile bekleyen gemi hizli rotayi ister: acil yakit ona yetmeli,
+	# gelince gemi kalkmali.
+	check(sim.apply_action({ "type": "launch", "ship": sh.id, "target": t.id }), "gemi ucuncu kez yollanamadi")
+	sh.fuel = db.get_ship("research_ship").fuel_capacity
+	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.WAITING and sh.at < 0)
+	check(sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "hizli donus icin geri cagrilamadi")
+	check(sim.apply_action({ "type": "hurry", "ship": sh.id }), "hemen kalk verilemedi")
+	# Yarisindan az yakit: takilir, acil yakit dugmesi cikar.
+	sh.fuel = sim.ship_leg_fuel(sh, true) * 4 / 10
+	sim.step()
+	eq(sh.stall, Sim.ShipStall.NO_FUEL, "yakiti yarisindan az gemi takilmadi")
+	check(sim.can_order_ship_fuel(sh), "hemen kalkta yakit dugmesi yok")
+	check(sh.fuel + sim.ship_fuel_order_amount(sh) >= sim.ship_leg_fuel(sh, true),
+		"hemen kalk icin ismarlanan yakit hizli rotaya yetmiyor")
+	sim.credits = sim.ship_fuel_order_cost(sh) + 1000000
+	check(sim.apply_action({ "type": "order_ship_fuel", "ship": sh.id }), "hizli icin yakit ismarlanamadi")
+	var due2 := sh.fuel_order_tick
+	_run_until(sim, func() -> bool: return sim.tick > due2 + 1)
+	eq(sh.state, Sim.ShipState.TRANSIT, "yakiti gelen gemi kalkmadi")
+	# Biraz eksik yakit: beklemez, eldekiyle daha yavas gider.
+	_run_until(sim, func() -> bool: return sh.state != Sim.ShipState.TRANSIT)
+	check(sim.apply_action({ "type": "launch", "ship": sh.id, "target": t.id }), "gemi dorduncu kez yollanamadi")
+	sh.fuel = db.get_ship("research_ship").fuel_capacity
+	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.WAITING and sh.at < 0)
+	check(sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "yavas donus icin geri cagrilamadi")
+	check(sim.apply_action({ "type": "hurry", "ship": sh.id }), "yavas donus icin hemen kalk verilemedi")
+	var fast_need := sim.ship_leg_fuel(sh, true)
+	sh.fuel = fast_need * 7 / 10
+	var trip_full := t.transit_fast()
+	sim.step()
+	eq(sh.state, Sim.ShipState.TRANSIT, "biraz eksik yakitli gemi kalkmadi")
+	eq(sh.fuel, 0, "eksik yakitli gemi tum yakitini kullanmadi")
+	check(sh.arrive_tick - sh.depart_tick > trip_full, "eksik yakitla yolculuk uzamadi")
 	stage_done("anomali")
 	return sim
 

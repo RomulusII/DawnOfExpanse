@@ -3706,7 +3706,7 @@ func _slipway_key(module_id: int) -> String:
 func _slipway_text(module_id: int) -> String:
 	var sh := st().slipway_ship(module_id)
 	if sh == null:
-		return "Kızak boş — gemi inşa et (fatura bu istasyonun deposundan)."
+		return "Kızak boş — gemi inşa et."
 	return _ship_status(sh)
 
 
@@ -4074,8 +4074,7 @@ func _ship_stall_text(sh: Sim.Ship) -> String:
 		Sim.ShipStall.NO_FUEL:
 			# Kalkista gercekten istenen: bu seferin (rotanin) yakiti. Hizliya
 			# yetmeyen "hep hizli" gemi ucuz rotayla kalkar.
-			var fast := sh.hurry or (sh.fast and sh.fuel >= sim.ship_leg_fuel(sh, true))
-			var need := sim.ship_leg_fuel(sh, fast)
+			var need := sim.ship_leg_fuel(sh, sim.ship_departs_fast(sh))
 			return "yakıt yetmiyor (%s / %s %s)" % [_fmt(sh.fuel, sd.fuel), _fmt(need, sd.fuel), _res_name(sd.fuel)]
 		Sim.ShipStall.WINDOW:
 			var t := sim.ship_leg_target(sh)

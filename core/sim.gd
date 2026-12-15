@@ -1614,7 +1614,12 @@ func ship_fuel_order_amount(sh: Ship) -> int:
 	var need := ship_reserve(sh)
 	var t := ship_leg_target(sh)
 	if sh.at < 0 and t != null:
-		need = ship_fuel_for(sh, t.dv_min + t.dv_span * t.green_half() * 2 / t.period)
+		# Gemi hangi rotayla kalkacaksa onun yakiti: "hemen kalk" hizli rotayi
+		# bekler; yoksa yesil penceredeki ucuz rota (pencerenin en pahali ani).
+		if ship_departs_fast(sh):
+			need = ship_leg_fuel(sh, true)
+		else:
+			need = ship_fuel_for(sh, t.dv_min + t.dv_span * t.green_half() * 2 / t.period)
 	need += need * SHIP_FUEL_MARGIN_PERMILLE / 1000
 	return clampi(need - sh.fuel, 0, sd.fuel_capacity - sh.fuel)
 
@@ -1634,6 +1639,15 @@ func ship_fuel_order_ticks(sh: Ship) -> int:
 	var s := content.get_supplier(SHIP_FUEL_SUPPLIER)
 	var far := mini(_ship_far_dv(sh), s.delta_v / 2)
 	return s.transit_ticks * SHIP_FUEL_SLOW * (s.delta_v / 2 + far) / maxi(s.delta_v / 2, 1)
+
+
+## Gemi gereken yakitin en az bu kadariyla (binde) kalkar; eksikse yavas gider.
+const SHIP_MIN_FUEL_PERMILLE := 500
+
+
+## Siradaki kalkis hizli rotayla mi olur (_ship_try_depart ile ayni kural)?
+func ship_departs_fast(sh: Ship) -> bool:
+	return sh.hurry or (sh.fast and sh.fuel >= ship_leg_fuel(sh, true))
 
 
 ## Acil yakit dugmesi acik mi?
@@ -2933,20 +2947,26 @@ func _ship_try_depart(sh: Ship, dest: int) -> void:
 		sh.stall = ShipStall.WINDOW
 		return
 	var need := ship_leg_fuel(sh, go_fast)
-	if sh.fuel < need:
+	# Yakit biraz eksikse beklemez: eldekiyle daha yavas gider (sure
+	# gereken/olan oraninda uzar). Yarisindan azsa takilir (acil yakit).
+	if sh.fuel * 1000 < need * SHIP_MIN_FUEL_PERMILLE:
 		sh.stall = ShipStall.NO_FUEL
 		if sh.state != ShipState.BERTHED:
 			sh.phase = ShipPhase.LOAD
 		return
-	sh.fuel -= need
-	sh.leg_fuel = need
+	var burn := mini(need, sh.fuel)
+	sh.fuel -= burn
+	sh.leg_fuel = burn
 	_ship_undock(sh)
 	if dest == 0:
 		sh.leg = 0
 	sh.from_station = sh.at
 	sh.at = dest
 	sh.depart_tick = tick
-	sh.arrive_tick = tick + (t.transit_fast() if go_fast else t.transit_eco)
+	var trip := t.transit_fast() if go_fast else t.transit_eco
+	if burn < need:
+		trip = Fixed.div_ceil(trip * need, maxi(burn, 1))
+	sh.arrive_tick = tick + trip
 	sh.state = ShipState.TRANSIT
 	sh.stall = ShipStall.NONE
 	sh.hurry = false
