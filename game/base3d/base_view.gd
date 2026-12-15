@@ -112,6 +112,11 @@ var _station_cam: Dictionary = {}    ## gemi ekranina girmeden onceki kamera
 var _space_root: Node3D              ## bos uzaydaki gemi + toz
 var _space_ship: Node3D
 var _space_key := ""
+var _space_ship_id := -1              ## bos uzayda gosterilen gemi (degisince kapak aninda)
+## Arastirilan asteroit (bos uzayda, gemi hedefteyken): hedef id -> mesh onbellegi.
+var _space_rock: MeshInstance3D
+var _rock_key := ""
+var _rock_meshes: Dictionary = {}
 var _space_hinges: Array = []
 var _space_hatch := 0.0
 var _space_hatch_goal := 0.0
@@ -1449,7 +1454,9 @@ func ship_focus(spec: Dictionary) -> bool:
 			_follow = ss
 		"space":
 			_set_space(true)
-			_show_space_ship(spec["design"], bool(spec.get("moving", false)), float(spec.get("hatch", 0.0)))
+			_show_space_ship(spec["design"], bool(spec.get("moving", false)), float(spec.get("hatch", 0.0)),
+				int(spec.get("ship", -1)))
+			_show_space_rock(spec.get("rock", {}))
 			_follow = { "root": _space_ship, "o": _space_ship.get_meta("o"), "design": spec["design"] }
 		_:
 			return false
@@ -1504,10 +1511,17 @@ func _set_space(on: bool) -> void:
 		_dust_on = false
 		_dust.visible = false
 		_reset_turn()
+		_space_ship_id = -1
 
 
-func _show_space_ship(design: Array, moving: bool, hatch: float) -> void:
+func _show_space_ship(design: Array, moving: bool, hatch: float, ship_id: int = -1) -> void:
 	var key := str(design.hash())
+	if ship_id != _space_ship_id:
+		# Baska gemiye gecildi: kapaklar oynamaz, o geminin haliyle cizilir.
+		_space_ship_id = ship_id
+		_space_hatch = hatch
+		if _space_ship != null and key == _space_key:
+			set_hatches(_space_hinges, hatch)
 	if key != _space_key or _space_ship == null:
 		_space_key = key
 		if _space_ship != null:
@@ -1539,10 +1553,118 @@ func _ship_process(delta: float) -> void:
 		set_hatches(_space_hinges, _space_hatch)
 	_update_turn(delta)
 	_update_dust(delta)
+	if _space_rock != null and _space_rock.visible:
+		_space_rock.rotate_y(delta * 0.015 * maxf(_traffic.time_scale, 0.0))
 
 
 const TURN_ROT := 4.0                 ## donus: RCS ile 180 derece (sn, 1x)
 const TURN_BURN := 7.0                ## sonra ana motor: hiz sifira iner, ters yone artar (sn, 1x)
+
+
+## Arastirilan asteroit: rock = { id, kind (C/S/M), diameter (m) }; bos ise gizli.
+## Kaya geminin altinda, boyu capiyla (gorsel olcekte sinirli).
+func _show_space_rock(rock: Dictionary) -> void:
+	if rock.is_empty():
+		if _space_rock != null:
+			_space_rock.visible = false
+		return
+	if _space_rock == null:
+		_space_rock = MeshInstance3D.new()
+		_space_rock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_space_root.add_child(_space_rock)
+	var id := String(rock.get("id", ""))
+	if id != _rock_key:
+		_rock_key = id
+		if not _rock_meshes.has(id):
+			_rock_meshes[id] = _make_rock_mesh(hash(id))
+		_space_rock.mesh = _rock_meshes[id]
+		_space_rock.material_override = _rock_material(String(rock.get("kind", "C")), hash(id))
+		var r := clampf(float(rock.get("diameter", 300)) * 0.5, 70.0, 420.0)
+		_space_rock.scale = Vector3.ONE * r
+		# Kameranin baktigi yonde, geminin arkasinda ve biraz altinda.
+		var fwd := -Vector3(sin(yaw), 0.0, cos(yaw))
+		var side := Vector3(cos(yaw), 0.0, -sin(yaw))
+		_space_rock.position = fwd * (r * 2.0 + 160.0) + side * (r * 0.8) + Vector3(0.0, -(r * 0.7 + 40.0), 0.0)
+		_space_rock.rotation = Vector3(0.3, float(hash(id) % 628) * 0.01, 0.2)
+	_space_rock.visible = true
+
+
+const ROCK_KINDS := {
+	"C": [Color(0.11, 0.1, 0.095), 0.0, 0.97],    # karbonlu: koyu, mat
+	"S": [Color(0.42, 0.36, 0.29), 0.0, 0.9],     # tasli: kahve-gri
+	"M": [Color(0.5, 0.5, 0.52), 0.55, 0.5],      # metalik: gri, parlak
+}
+
+
+func _rock_material(kind: String, seed_value: int) -> StandardMaterial3D:
+	var k: Array = ROCK_KINDS.get(kind, ROCK_KINDS["C"])
+	var m := StandardMaterial3D.new()
+	m.albedo_color = k[0]
+	m.metallic = k[1]
+	m.roughness = k[2]
+	m.albedo_texture = _noise_tex(seed_value % 1000, 4.0, 5)
+	m.uv1_scale = Vector3(3, 2, 1)
+	return m
+
+
+## Yamru yumru kaya: kure, gurultuyle itilir, eksenlerde uzatilir. Dikiste
+## kopma olmasin diye normaller ayni konumdaki koselerde birlestirilir.
+func _make_rock_mesh(seed_value: int) -> ArrayMesh:
+	var sph := SphereMesh.new()
+	sph.radius = 1.0
+	sph.height = 2.0
+	sph.radial_segments = 48
+	sph.rings = 24
+	var arr := sph.get_mesh_arrays()
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var n := FastNoiseLite.new()
+	n.seed = seed_value
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.frequency = 0.9
+	n.fractal_octaves = 4
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var stretch := Vector3(rng.randf_range(1.0, 1.6), rng.randf_range(0.7, 1.0), rng.randf_range(0.75, 1.05))
+	# Birkac krater: merkez yonu ve yaricap.
+	var craters: Array = []
+	for i in 6:
+		craters.append([Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized(),
+			rng.randf_range(0.15, 0.4)])
+	for i in verts.size():
+		var d := verts[i].normalized()
+		var h := 1.0 + 0.28 * n.get_noise_3dv(d * 1.7)
+		for c in craters:
+			var a := d.distance_to(c[0])
+			var cr: float = c[1]
+			if a < cr:
+				var t := a / cr
+				h -= 0.07 * (1.0 - t * t) - 0.02 * maxf(0.0, t - 0.7) / 0.3
+		verts[i] = d * h * stretch
+	var sums := {}
+	for t in range(0, idx.size(), 3):
+		var a := verts[idx[t]]
+		var b := verts[idx[t + 1]]
+		var c := verts[idx[t + 2]]
+		var fn := (b - a).cross(c - a)
+		for k in 3:
+			var key := Vector3i((verts[idx[t + k]] * 4096.0).round())
+			sums[key] = (sums.get(key, Vector3.ZERO) as Vector3) + fn
+	var normals := PackedVector3Array()
+	normals.resize(verts.size())
+	for i in verts.size():
+		var nn: Vector3 = sums.get(Vector3i((verts[i] * 4096.0).round()), Vector3.UP)
+		normals[i] = nn.normalized()
+	# SphereMesh ucgenleri disa bakar; normal yonu ona gore duzeltilir.
+	for i in verts.size():
+		if normals[i].dot(verts[i]) < 0.0:
+			normals[i] = -normals[i]
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = normals
+	arr[Mesh.ARRAY_TANGENT] = null
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return mesh
 
 
 ## Yoldaki gemi geri cagrildi: donus manevrasini bastan oynat.

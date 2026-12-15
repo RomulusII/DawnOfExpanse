@@ -155,6 +155,9 @@ func _process(_delta: float) -> bool:
 		_nea_world()
 	if frame == 20 and OS.get_cmdline_user_args().has("pil"):
 		main._details.visible = true
+	if frame == 12 and OS.get_cmdline_user_args().has("hedefte"):
+		main._close_map()
+		main._open_ship(98)
 	if frame == 12 and OS.get_cmdline_user_args().has("bekle") and OS.get_cmdline_user_args().has("gemiekran"):
 		main._open_ship(98)    # limani bekleyen arastirma gemisi: kamera ona kilitli
 	if frame == 20 and _arg_prefix("zoom="):
@@ -213,6 +216,11 @@ func _process(_delta: float) -> bool:
 				if OS.get_cmdline_user_args().has("bekle"):
 					# Limani bekleyen gemi istasyonun yakininda gorunur.
 					rs.state = Sim.ShipState.DOCKING
+				if OS.get_cmdline_user_args().has("hedefte"):
+					# Asteroidin yorungesinde arastiran gemi (bos uzay, asteroit).
+					rs.at = -1
+					rs.target = main.content.nea_targets()[1].id
+					rs.state = Sim.ShipState.WAITING
 			main._on_map_node(main.content.nea_targets()[1].id)
 			if OS.get_cmdline_user_args().has("bekle"):
 				main._close_map()

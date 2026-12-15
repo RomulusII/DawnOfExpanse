@@ -7790,8 +7790,14 @@ func _ship_sync() -> void:
 			spec = { "kind": "hold", "slot": int(_hold_slot_of[sh.id]) }
 	var moving := sh.state == Sim.ShipState.TRANSIT
 	if spec.is_empty() or not view.ship_focus(spec):
+		var rock := {}
+		if sh.at < 0 and not moving:
+			var tg := content.get_target(sh.target)
+			if tg != null:
+				rock = { "id": tg.id, "kind": tg.kind, "diameter": tg.diameter_m }
 		view.ship_focus({ "kind": "space", "design": _sd_view_parts(sim.ship_def(sh).design),
-			"moving": moving, "hatch": 1.0 if (sh.at < 0 and not moving) else 0.0 })
+			"moving": moving, "hatch": 1.0 if (sh.at < 0 and not moving) else 0.0, "ship": sh.id,
+			"rock": rock })
 		# Yolda geri cagrildi: donus manevrasi bir kez, az once olduysa oynar.
 		if moving and sh.turn_tick >= 0 and int(_turn_seen.get(sh.id, -2)) != sh.turn_tick:
 			_turn_seen[sh.id] = sh.turn_tick

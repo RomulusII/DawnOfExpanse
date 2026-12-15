@@ -1363,6 +1363,17 @@ func _check_ship_screen(main: Node, sim: Sim, port_id: int, cell: Vector2i) -> v
 	main._sync_view()
 	_check(not main.view.turning(), "donus manevrasi ikinci kez oynadi")
 	sh.turn_tick = -1
+	# Ayni tasarimli baska gemiye gecis: kapaklar oynamaz, aninda o geminin hali.
+	var dz: Array = main._sd_view_parts(sim.ship_def(sh).design)
+	main.view.ship_focus({ "kind": "space", "design": dz, "hatch": 1.0, "ship": 501 })
+	main.view.ship_focus({ "kind": "space", "design": dz, "hatch": 0.0, "ship": 502 })
+	_check(main.view._space_hatch == 0.0, "gemi degisince kapak animasyonla kapandi")
+	# Hedefteki gemi: asteroit cizilir; yoldayken gizli.
+	main.view.ship_focus({ "kind": "space", "design": dz, "hatch": 1.0, "ship": 502,
+		"rock": { "id": "nea_x", "kind": "M", "diameter": 400 } })
+	_check(main.view._space_rock != null and main.view._space_rock.visible, "hedefte asteroit cizilmiyor")
+	main.view.ship_focus({ "kind": "space", "design": dz, "moving": true, "ship": 502 })
+	_check(not main.view._space_rock.visible, "yolda asteroit gorunuyor")
 	_check(main.view.in_space() and main.view._dust.visible and not main.view._modules_root.visible,
 		"yoldaki gemi bos uzayda tozla gorunmuyor")
 	main._refresh_ship_panel()
