@@ -1339,6 +1339,12 @@ func _check_ship_screen(main: Node, sim: Sim, port_id: int, cell: Vector2i) -> v
 	_check(main._ship_part == -1, "ayni parcaya ikinci dokunus secimi kaldirmadi")
 	main._refresh_ship_panel()
 	_check(main._ship_panel_text.text.contains("yakıt deposu") and main._ship_panel_text.text.contains("tahsis: yok"), "genel bakis yok: " + main._ship_panel_text.text)
+	# Ust kutu: yakit satiri ve cubugu.
+	_check(main._ship_info.visible and main._ship_info.get_child_count() >= 1, "gemi bilgi kutusu bos")
+	if main._ship_info.get_child_count() >= 1:
+		var row0: Node = main._ship_info.get_child(0)
+		_check((row0.get_child(0) as Label).text.begins_with("yakıt") and (row0.get_child(1) as ProgressBar).visible,
+			"bilgi kutusunda yakit cubugu yok")
 	# Kalkis: ayrilma limanda oynar, sonra bos uzay ve kayan toz.
 	sh.state = Sim.ShipState.TRANSIT
 	sh.berth = 0
@@ -1372,6 +1378,25 @@ func _check_ship_screen(main: Node, sim: Sim, port_id: int, cell: Vector2i) -> v
 	main.view.ship_focus({ "kind": "space", "design": dz, "hatch": 1.0, "ship": 502,
 		"rock": { "id": "nea_x", "kind": "M", "diameter": 400 } })
 	_check(main.view._space_rock != null and main.view._space_rock.visible, "hedefte asteroit cizilmiyor")
+	# Inis araci isi: arac besikten ayrilir; is bitince yerine doner.
+	dz = main._sd_view_parts(main.content.get_variant("research_ship", "mk1").design)
+	main.view.ship_focus({ "kind": "space", "design": dz, "hatch": 1.0, "ship": 502,
+		"rock": { "id": "nea_x", "kind": "M", "diameter": 400 }, "work": "lander" })
+	var an: Dictionary = main.view._space_ship.get_meta("anim", {})
+	_check(not (an.get("landers", []) as Array).is_empty(), "inis araci dugumu yok")
+	_check(not (an.get("dish", []) as Array).is_empty(), "radar canagi dugumu yok")
+	if not (an.get("landers", []) as Array).is_empty():
+		var ld := an["landers"][0] as Node3D
+		main.view._work_since = 0.0
+		main.view._traffic.sim_now = main.view.LANDER_FLY + 30.0
+		main.view._update_work()
+		_check(ld.position.distance_to(ld.get_meta("home")) > 50.0, "inis araci yuzeye inmedi")
+		main.view.ship_focus({ "kind": "space", "design": dz, "hatch": 1.0, "ship": 502,
+			"rock": { "id": "nea_x", "kind": "M", "diameter": 400 }, "work": "deck" })
+		main.view._work_t = 3.0
+		main.view._update_work()
+		_check(ld.position == ld.get_meta("home"), "is degisince inis araci yerine donmedi")
+		_check((an["dish"][0] as Node3D).rotation != Vector3.ZERO, "canak taramiyor")
 	main.view.ship_focus({ "kind": "space", "design": dz, "moving": true, "ship": 502 })
 	_check(not main.view._space_rock.visible, "yolda asteroit gorunuyor")
 	_check(main.view.in_space() and main.view._dust.visible and not main.view._modules_root.visible,

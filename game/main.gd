@@ -187,6 +187,7 @@ var _ui: Control
 var _title: Button                   ## istasyon / gemi adi; dokununca liste acilir
 var _mode_tag: Label
 var _clock: Label
+var _date_label: Label                ## duraklat dugmesinin solunda: oyun tarihi ve saati
 var _pause_button: Button               ## duraklat / surdur (ayri dugme)
 var _speed_button: Button               ## hiz menusunu acar; secili hizi yazar
 var _speed_menu: PanelContainer         ## acilir hiz menusu (1x..64x)
@@ -421,6 +422,8 @@ var _pick_scroll: ScrollContainer
 var _pick_box: VBoxContainer
 var _station_body: VBoxContainer      ## ust kutunun istasyona ait kismi (gemi ekraninda gizli)
 var _ship_line: Label                 ## gemi ekraninda ust kutudaki durum
+var _ship_info: VBoxContainer         ## gemi ekraninda ust kutu: yakit, yuk, is cubuklari
+var _ship_info_sig := ""
 
 # Gemi ekrani: kamera gemiye kilitli, parcalara dokunulur (docs/11 §2.7).
 var _ship_open := 0                   ## ekrandaki gemi (0 = kapali)
@@ -552,14 +555,29 @@ func _build_ui() -> void:
 	_pause_button = _button(SPEED_LABELS[0], _toggle_pause, Vector2(TOUCH_HEIGHT + 12, TOUCH_HEIGHT))
 	_pause_button.toggle_mode = true
 	_pause_button.tooltip_text = "Duraklat / sürdür — skor saati de durur (boşluk)"
-	tools.add_child(_pause_button)
+	# Duraklat dugmesinin solunda oyunun tarihi ve saati.
+	var pause_row := _hbox(10)
+	pause_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pause_row.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_date_label = _label(FONT_SMALL, C_TEXT)
+	_date_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_date_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_date_label.size_flags_vertical = Control.SIZE_FILL
+	_date_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_date_label.add_theme_constant_override("outline_size", 8)
+	_date_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pause_row.add_child(_date_label)
+	pause_row.add_child(_pause_button)
+	tools.add_child(pause_row)
 	_speed_button = _button(SPEED_LABELS[1] + " ▾", _toggle_speed_menu, Vector2(TOUCH_HEIGHT + 12, TOUCH_HEIGHT))
 	_speed_button.toggle_mode = true
 	_speed_button.clip_text = false
 	_speed_button.tooltip_text = "Simülasyon hızı: dokun, menüden seç"
+	_speed_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	tools.add_child(_speed_button)
 	_compass = _button("K", _on_compass, Vector2(TOUCH_HEIGHT + 12, TOUCH_HEIGHT))
 	_compass.tooltip_text = "Kamerayı yeniden güneyden kuzeye çevir"
+	_compass.size_flags_horizontal = Control.SIZE_SHRINK_END
 	tools.add_child(_compass)
 
 	# --- alt: bildirim, modul bilgisi ve modun cubugu; yukari dogru buyur
@@ -746,6 +764,10 @@ func _build_stats() -> Control:
 	_ship_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_ship_line.visible = false
 	box.add_child(_ship_line)
+	# Gemi bilgi satirlari: yakit, yukler, suren is (cubuklu).
+	_ship_info = _vbox(3)
+	_ship_info.visible = false
+	box.add_child(_ship_info)
 	_station_body = _vbox(4)
 	box.add_child(_station_body)
 	_title = Button.new()
@@ -2117,9 +2139,16 @@ func _refresh_inspector() -> void:
 	_inspect_label.text = text
 
 
-## Oyun saati: bir tick bir dakika. "T+ 2 g 05:17"
+## Oyun saati: bir tick bir dakika; baslangic tarihinden sayilir. "3 Ocak 2030 05:17"
 func _clock_text(ticks: int) -> String:
-	return "T+ %d g %02d:%02d" % [ticks / 1440, (ticks % 1440) / 60, ticks % 60]
+	return "%s %02d:%02d" % [_date_of(ticks), (ticks % 1440) / 60, ticks % 60]
+
+
+## Bir tick'in tarihi: "3 Ocak 2030".
+func _date_of(ticks: int) -> String:
+	var t0 := Time.get_unix_time_from_datetime_string(content.scenario.start_date + "T00:00:00")
+	var d := Time.get_datetime_dict_from_unix_time(int(t0) + ticks / 1440 * 86400)
+	return "%d %s %d" % [int(d["day"]), MONTHS[int(d["month"]) - 1], int(d["year"])]
 
 
 ## Ust ortada, normal yazidan iri, birkac saniye kalan duyuru kutusu.
@@ -2469,10 +2498,11 @@ func _capacity_stats(modules: Array) -> Dictionary:
 func _refresh() -> void:
 	var text := Color(0.91, 0.93, 0.96)
 	var here := st()
+	_date_label.text = "%s\n%02d:%02d" % [_date_of(sim.tick), (sim.tick % 1440) / 60, sim.tick % 60]
 	if here.site_kind() == "nea":
-		_clock.text = "%s · asteroit · sürekli güneş" % _clock_text(sim.tick)
+		_clock.text = "asteroit · sürekli güneş"
 	else:
-		_clock.text = "%s · LEO %d km · %s %d dk" % [_clock_text(sim.tick), sim.altitude / 1000,
+		_clock.text = "LEO %d km · %s %d dk" % [sim.altitude / 1000,
 			"güneşte" if sim.sunlit else "GÖLGEDE", sim.ticks_to_orbit_change()]
 	_check_windows()
 	if sim.deorbited and not _deorbit_shown:
@@ -3039,9 +3069,7 @@ const MONTHS := ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz
 
 ## Oyun tarihi: "12 Mart 2030" (baslangic tarihi + gecen gunler).
 func _game_date() -> String:
-	var t0 := Time.get_unix_time_from_datetime_string(content.scenario.start_date + "T00:00:00")
-	var d := Time.get_datetime_dict_from_unix_time(int(t0) + sim.tick / 1440 * 86400)
-	return "%d %s %d" % [int(d["day"]), MONTHS[int(d["month"]) - 1], int(d["year"])]
+	return _date_of(sim.tick)
 
 
 ## Asteroit arama dugmesi (harita, kontrol, gozlemevi); arama yoksa null.
@@ -4047,7 +4075,8 @@ func _ship_status(sh: Sim.Ship) -> String:
 		Sim.ShipState.TRANSIT:
 			return "yolda · hedef: %s · varış %s" % [_dest_name(sh), _eta_short(sh.arrive_tick - sim.tick)]
 	if sh.at < 0:
-		var here := "%s yörüngesinde araştırıyor" % _dest_name(sh)
+		var here := "%s yörüngesinde %s" % [_dest_name(sh),
+			"araştırıyor" if sim.ship_anomaly(sh) != null else "bekliyor · görevi bitti"]
 		if not sh.recall:
 			return here
 		var why_back := _ship_stall_text(sh)
@@ -7697,6 +7726,8 @@ func _open_ship(ship_id: int) -> void:
 	_station_body.visible = false
 	_details_button.visible = false
 	_ship_line.visible = true
+	_ship_info.visible = true
+	_ship_info_sig = ""
 	view.enter_ship_mode()
 	_refresh_title()
 	_ship_sync()
@@ -7713,6 +7744,7 @@ func _close_ship() -> void:
 	_station_body.visible = true
 	_details_button.visible = true
 	_ship_line.visible = false
+	_ship_info.visible = false
 	view.exit_ship_mode()
 	_refresh_title()
 	_ship_back.text = "◂ İstasyon"
@@ -7791,13 +7823,17 @@ func _ship_sync() -> void:
 	var moving := sh.state == Sim.ShipState.TRANSIT
 	if spec.is_empty() or not view.ship_focus(spec):
 		var rock := {}
+		var work := ""
 		if sh.at < 0 and not moving:
 			var tg := content.get_target(sh.target)
 			if tg != null:
 				rock = { "id": tg.id, "kind": tg.kind, "diameter": tg.diameter_m }
+			var an := sim.ship_anomaly(sh)
+			if an != null:
+				work = "lander" if an.instrument == "lander" else "deck"
 		view.ship_focus({ "kind": "space", "design": _sd_view_parts(sim.ship_def(sh).design),
 			"moving": moving, "hatch": 1.0 if (sh.at < 0 and not moving) else 0.0, "ship": sh.id,
-			"rock": rock })
+			"rock": rock, "work": work, "since": sh.arrive_tick })
 		# Yolda geri cagrildi: donus manevrasi bir kez, az once olduysa oynar.
 		if moving and sh.turn_tick >= 0 and int(_turn_seen.get(sh.id, -2)) != sh.turn_tick:
 			_turn_seen[sh.id] = sh.turn_tick
@@ -7828,6 +7864,7 @@ func _refresh_ship_panel() -> void:
 	var sd := sim.ship_def(sh)
 	_refresh_title()
 	_ship_line.text = _ship_status(sh)
+	_refresh_ship_info(sh)
 	_ship_back.text = "◂ " + _station_name(_focus)
 	var lines: Array[String] = []
 	var all_acts: Array = []
@@ -7971,6 +8008,84 @@ func _hold_text(sh: Sim.Ship) -> String:
 		var label: String = ", ".join(names[cls]) if names.has(cls) else HOLD_NAMES[cls]
 		parts.append("%s (%d/%d)" % [label, int(used.get(cls, 0)), int(sd.cargo_caps[cls])])
 	return "depo: " + " · ".join(parts)
+
+
+## Gemi ust kutusu: yakit, yuk siniflari ve suren is; her biri yazi + cubuk.
+## Satirlar imza (gemi, siniflar, is var mi) degisince kurulur, yoksa guncellenir.
+func _refresh_ship_info(sh: Sim.Ship) -> void:
+	var sd := sim.ship_def(sh)
+	var rows: Array = []          # [yazi, oran 0..1 ya da -1]
+	rows.append(["yakıt %d / %d kg" % [sh.fuel / 1000, sd.fuel_capacity / 1000],
+		float(sh.fuel) / maxf(sd.fuel_capacity, 1)])
+	var used := {}
+	var names := {}
+	for rid in sh.cargo.keys():
+		var amount := int(sh.cargo[rid])
+		var r := content.get_resource(String(rid))
+		if amount <= 0 or r == null:
+			continue
+		var cls := r.cargo if sd.cargo_caps.has(r.cargo) else "general"
+		used[cls] = int(used.get(cls, 0)) + Fixed.div_ceil(amount * r.payload, maxi(r.scale, 1))
+		if not names.has(cls):
+			names[cls] = []
+		(names[cls] as Array).append(_res_name(String(rid)).to_lower())
+	for cls in HOLD_ORDER:
+		var cap := int(sd.cargo_caps.get(cls, 0))
+		if cap <= 0:
+			continue
+		var what: String = HOLD_NAMES[cls] + ("" if not names.has(cls) else ": " + ", ".join(names[cls]))
+		rows.append(["%s %d / %d" % [what, int(used.get(cls, 0)), cap], float(used.get(cls, 0)) / cap])
+	var job := _ship_job(sh)
+	if String(job[0]) != "":
+		rows.append(job)
+	var sig := "%d|%d" % [sh.id, rows.size()]
+	for r in rows:
+		sig += "|%s" % ("b" if float(r[1]) >= 0.0 else "-")
+	if sig != _ship_info_sig:
+		_ship_info_sig = sig
+		_clear(_ship_info)
+		for r in rows:
+			var cell := _vbox(1)
+			var l := _label(FONT_SMALL - 3, C_DIM)
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			cell.add_child(l)
+			var pb := ProgressBar.new()
+			pb.show_percentage = false
+			pb.custom_minimum_size = Vector2(0, 7)
+			pb.max_value = 1.0
+			pb.step = 0.0
+			pb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cell.add_child(pb)
+			_ship_info.add_child(cell)
+	for i in rows.size():
+		var cell := _ship_info.get_child(i)
+		(cell.get_child(0) as Label).text = String(rows[i][0])
+		var pb := cell.get_child(1) as ProgressBar
+		pb.visible = float(rows[i][1]) >= 0.0
+		pb.value = clampf(float(rows[i][1]), 0.0, 1.0)
+
+
+## Geminin suren isi: [yazi, ilerleme 0..1 (-1 = cubuk yok)]. Yazi bossa is yok.
+func _ship_job(sh: Sim.Ship) -> Array:
+	match sh.state:
+		Sim.ShipState.BUILDING:
+			var work := maxi(sim.ship_work(sh), 1)
+			return ["%s · kalan %s" % ["yükseltme" if not sh.refit.is_empty() else "inşa",
+				_eta_text(work - sh.progress, true)], float(sh.progress) / work]
+		Sim.ShipState.TRANSIT:
+			var span := maxi(sh.arrive_tick - sh.depart_tick, 1)
+			return ["yol → %s · kalan %s / %s" % [_dest_name(sh), _eta_short(sh.arrive_tick - sim.tick),
+				_eta_short(span)], float(sim.tick - sh.depart_tick) / span]
+	if sh.fuel_order > 0:
+		return ["acil yakıt geliyor · kalan %s" % _eta_short(sh.fuel_order_tick - sim.tick), -1.0]
+	var a := sim.ship_anomaly(sh)
+	if a != null:
+		var done := sim.anomaly_hours(a.id)
+		return ["%s · kalan %s / %s" % [a.name, _eta_short((a.hours - done) * Fixed.TICKS_PER_HOUR),
+			_eta_short(a.hours * Fixed.TICKS_PER_HOUR)], float(done) / maxf(a.hours, 1)]
+	if sh.state == Sim.ShipState.BERTHED:
+		return ["boşaltıyor" if sh.phase == Sim.ShipPhase.UNLOAD else "yüklüyor", -1.0]
+	return ["", -1.0]
 
 
 ## Kisa sure: 45 dk, 15 sa, 2 g 6 sa.

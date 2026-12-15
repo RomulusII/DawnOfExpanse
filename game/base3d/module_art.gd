@@ -452,8 +452,11 @@ const ENGINE_BELL := 2.6              ## motor caninin boyu (m); agiz 0.4 + bu k
 
 ## Govdenin kapladigi parcalar (docs/11 §2.4): kargo, tanklar, yakit, batarya,
 ## omurga. Kokpit, kabin, halka, motor, panel, radyator ve aletler disarida.
+## Kaportanin icindekiler. Disarida kalanlar: gunes paneli ve radyator (hep
+## acik calisir), motor (kapaklar kapaliyken yanar), kokpit (kendi burnu) ve
+## kenetlenme halkasi (yanasma yuzu).
 const SHIP_COVERED := ["spine", "fuel_tank", "battery", "hold", "hold_solid",
-	"tank_liquid", "tank_gas", "tank_cryo"]
+	"tank_liquid", "tank_gas", "tank_cryo", "cabin", "science_deck", "lander", "robotic_arm"]
 const HULL_HALF := 2.1                ## omurganin oturdugu yukseklik: eksenden bu kadar asagisi
 const HULL_PLATE := 0.12              ## sac kalinligi
 const HULL_MARGIN := 0.2              ## silindirin blok kenarindan iceride kaldigi pay
@@ -825,9 +828,8 @@ static func ship_part_mesh(pid: String, w: int, h: int) -> ArrayMesh:
 			for a in [0.0, 2.1, 4.2]:
 				k.add(_box(Vector3(0.5, 0.36, 0.1)), "win", Vector3(sin(a) * 1.9, AXIS + 0.4, 0.4 + cos(a) * 1.9),
 					Vector3(0, a, 0))
+			# Radar canagi ayri dugumdur (science_dish_mesh): arastirirken doner.
 			k.beam(Vector3(0, AXIS + 1.8, 0.4), Vector3(0, AXIS + 3.4, -2.6), 0.16, "steel")
-			k.add(_cyl(2.6, 0.18, 32, 0.5), "dish", Vector3(0, AXIS + 3.6, -2.9), Vector3(0.6, 0, 0))
-			k.add(_sphere(0.22, 10), "dark", Vector3(0, AXIS + 4.4, -2.2))
 			k.add(_cyl(0.75, 3.4, 18), "dark", Vector3(-sx * 0.5 + 1.6, AXIS + 0.6, sz * 0.5 - 2.2), Vector3(-0.45, 0, 0))
 			k.add(_cyl(0.6, 0.1, 18), "win", Vector3(-sx * 0.5 + 1.6, AXIS + 1.35, sz * 0.5 - 3.7), Vector3(-0.45, 0, 0))
 			k.add(_box(Vector3(1.3, 1.1, 1.3)), "hull", Vector3(sx * 0.5 - 1.6, AXIS - 0.4, sz * 0.5 - 1.8))
@@ -835,18 +837,11 @@ static func ship_part_mesh(pid: String, w: int, h: int) -> ArrayMesh:
 			k.add(_sphere(0.1, 8), "green", Vector3(sx * 0.5 - 1.6, AXIS + 0.25, sz * 0.5 - 1.8))
 			k.beam(Vector3(sx * 0.5 - 1.6, AXIS + 0.2, sz * 0.5 - 1.8), Vector3(sx * 0.5 - 1.6, AXIS + 2.2, sz * 0.5 - 1.8), 0.05, "steel")
 		"lander":
-			# Inis araci kenetlenme beşiginde: altin govde, dort ayak, ust canak.
+			# Kenetlenme besigi; inis aracinin kendisi ayri dugum (lander_mesh):
+			# arastirirken kopup yuzeye iner.
 			_ship_frame(k, sx, sz, AXIS - 1.4)
-			k.add(_cyl(2.0, 2.0, 8), "gold", Vector3(0, AXIS - 0.1, 0))
-			k.add(_cyl(1.4, 0.8, 8, 0.9), "gold", Vector3(0, AXIS + 1.3, 0))
-			k.add(_cyl(0.5, 0.9, 16, 1.0), "bell", Vector3(0, AXIS - 1.4, 0))
 			for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
-				var hip := Vector3(c.x * 1.4, AXIS - 0.2, c.y * 1.4)
-				var foot := Vector3(c.x * (sx * 0.5 - 1.0), AXIS - 1.2, c.y * (sz * 0.5 - 1.0))
-				k.beam(hip, foot, 0.12, "steel")
-				k.add(_cyl(0.45, 0.12, 12), "steel", foot)
-			k.add(_cyl(0.9, 0.12, 20, 0.25), "dish", Vector3(0.8, AXIS + 2.0, 0), Vector3(0, 0, -0.5))
-			k.add(_sphere(0.08, 8), "red", Vector3(-1.9, AXIS + 0.6, 0))
+				k.add(_cyl(0.6, 0.2, 12), "dark", Vector3(c.x * (sx * 0.5 - 1.0), AXIS - 1.35, c.y * (sz * 0.5 - 1.0)))
 		"robotic_arm":
 			# Katlanmis robotik kol: doner taban, iki kol parcasi, uc tutucu.
 			_ship_frame(k, sx, sz, AXIS - 1.4)
@@ -887,6 +882,40 @@ static func ship_part_mesh(pid: String, w: int, h: int) -> ArrayMesh:
 			k.add(_sphere(0.07, 8), "green", Vector3(1.6, AXIS + 0.4, 0))
 		_:
 			k.add(_box(Vector3(sx - 1.0, 2.0, sz - 1.0)), "hull", Vector3(0, AXIS, 0))
+	_meshes[key] = k.commit()
+	return _meshes[key]
+
+
+## Bilim Guvertesinin radar canagi: kok kirisin ucunda (0, AXIS+3.4, -2.6).
+static func science_dish_mesh() -> ArrayMesh:
+	if _meshes.has("sci_dish"):
+		return _meshes["sci_dish"]
+	var k := Kit.new()
+	k.add(_sphere(0.3, 10), "steel", Vector3.ZERO)
+	k.add(_cyl(2.6, 0.18, 32, 0.5), "dish", Vector3(0, 0.2, -0.3), Vector3(0.6, 0, 0))
+	k.add(_sphere(0.22, 10), "dark", Vector3(0, 1.0, 0.4))
+	for a in [0.0, 2.1, 4.2]:
+		k.beam(Vector3(sin(a) * 2.0, 0.3, -0.3 + cos(a) * 1.2), Vector3(0, 1.0, 0.4), 0.05, "steel")
+	_meshes["sci_dish"] = k.commit()
+	return _meshes["sci_dish"]
+
+
+## Inis araci: altin govde, dort ayak, ust canak; orijin govde ekseninde
+## (parca icinde (0, AXIS, 0)). sx/sz: parcanin boyu (ayaklar kenara uzanir).
+static func lander_mesh(sx: float, sz: float) -> ArrayMesh:
+	var key := "lander:%d:%d" % [roundi(sx), roundi(sz)]
+	if _meshes.has(key):
+		return _meshes[key]
+	var k := Kit.new()
+	k.add(_cyl(2.0, 2.0, 8), "gold", Vector3(0, -0.1, 0))
+	k.add(_cyl(1.4, 0.8, 8, 0.9), "gold", Vector3(0, 1.3, 0))
+	k.add(_cyl(0.5, 0.9, 16, 1.0), "bell", Vector3(0, -1.4, 0))
+	for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+		var hip := Vector3(c.x * 1.4, -0.2, c.y * 1.4)
+		var foot := Vector3(c.x * (sx * 0.5 - 1.0), -1.2, c.y * (sz * 0.5 - 1.0))
+		k.beam(hip, foot, 0.12, "steel")
+		k.add(_cyl(0.45, 0.12, 12), "steel", foot)
+	k.add(_cyl(0.9, 0.12, 20, 0.25), "dish", Vector3(0.8, 2.0, 0), Vector3(0, 0, -0.5))
 	_meshes[key] = k.commit()
 	return _meshes[key]
 

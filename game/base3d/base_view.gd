@@ -113,6 +113,11 @@ var _space_root: Node3D              ## bos uzaydaki gemi + toz
 var _space_ship: Node3D
 var _space_key := ""
 var _space_ship_id := -1              ## bos uzayda gosterilen gemi (degisince kapak aninda)
+## Hedefte suren is: "deck" (bilim guvertesi olcuyor), "lander" (inis araci
+## yuzeyde) ya da "". _work_t: isin gercek zamanli saati (duraklatinca durur).
+var _space_work := ""
+var _work_t := 0.0
+var _work_since := 0.0                ## isin basladigi oyun ani (tick): inis araci dongusu ondan sayilir
 ## Arastirilan asteroit (bos uzayda, gemi hedefteyken): hedef id -> mesh onbellegi.
 var _space_rock: MeshInstance3D
 var _rock_key := ""
@@ -885,8 +890,53 @@ func _fill_ship(root: Node3D, o: Vector3, design: Array, look: int, hatch := 0.0
 			mi.material_override = _ghost_mats[look]
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mi)
+		_add_part_moving(root, String(part["p"]), mi.position, w, h, look)
 	_add_ship_links(root, o, design, look)
 	return hinges
+
+
+## Hareketli parca dugumleri (radar canagi, isiklar, inis araci): kokun "anim"
+## meta'sinda toplanir; bos uzaydaki gemide _update_work oynatir.
+func _add_part_moving(root: Node3D, pid: String, at: Vector3, w: int, h: int, look: int) -> void:
+	if pid != "science_deck" and pid != "lander":
+		return
+	var anim: Dictionary = root.get_meta("anim", { "dish": [], "lights": [], "landers": [] })
+	root.set_meta("anim", anim)
+	var ghost: Material = null if look == Look.OK else _ghost_mats[look]
+	var add := func(mesh: Mesh, pos: Vector3, mat: Material) -> MeshInstance3D:
+		var n := MeshInstance3D.new()
+		n.mesh = mesh
+		n.position = pos
+		if ghost != null:
+			n.material_override = ghost
+			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif mat != null:
+			n.material_override = mat
+		root.add_child(n)
+		return n
+	var ax := ModuleArt.AXIS
+	if pid == "science_deck":
+		(anim["dish"] as Array).append(add.call(ModuleArt.science_dish_mesh(), at + Vector3(0, ax + 3.4, -2.6), null))
+		var lamps := [["red", 0.6], ["green", 2.4], ["lamp", 4.3], ["green", 5.5]]
+		for i in lamps.size():
+			var a: float = lamps[i][1]
+			var l: MeshInstance3D = add.call(ModuleArt._sphere(0.16, 8),
+				at + Vector3(sin(a) * 1.45, ax + 1.95, 0.4 + cos(a) * 1.45), ModuleArt.mat(lamps[i][0]))
+			l.set_meta("rate", 0.7 + i * 0.45)
+			l.set_meta("phase", i * 0.31)
+			(anim["lights"] as Array).append(l)
+	else:
+		var sx := ModuleArt.SHIP_CELL * w
+		var sz := ModuleArt.SHIP_CELL * h
+		var body: MeshInstance3D = add.call(ModuleArt.lander_mesh(sx, sz), at + Vector3(0, ax, 0), null)
+		var lamp := MeshInstance3D.new()
+		lamp.mesh = ModuleArt._sphere(0.14, 8)
+		lamp.material_override = ghost if ghost != null else ModuleArt.mat("red")
+		lamp.position = Vector3(-1.9, 0.6, 0)
+		body.add_child(lamp)
+		body.set_meta("home", body.position)
+		body.set_meta("lamp", lamp)
+		(anim["landers"] as Array).append(body)
 
 
 ## Govde kapaklarini acar (0 kapali, 1 acik): silindirin ust yarisinin iki
@@ -1457,6 +1507,11 @@ func ship_focus(spec: Dictionary) -> bool:
 			_show_space_ship(spec["design"], bool(spec.get("moving", false)), float(spec.get("hatch", 0.0)),
 				int(spec.get("ship", -1)))
 			_show_space_rock(spec.get("rock", {}))
+			_work_since = float(spec.get("since", 0))
+			var work := String(spec.get("work", ""))
+			if work != _space_work:
+				_space_work = work
+				_work_t = 0.0
 			_follow = { "root": _space_ship, "o": _space_ship.get_meta("o"), "design": spec["design"] }
 		_:
 			return false
@@ -1555,6 +1610,90 @@ func _ship_process(delta: float) -> void:
 	_update_dust(delta)
 	if _space_rock != null and _space_rock.visible:
 		_space_rock.rotate_y(delta * 0.015 * maxf(_traffic.time_scale, 0.0))
+	if _space_root.visible and _space_ship != null:
+		if _traffic.time_scale > 0.0:
+			_work_t += delta
+		_update_work()
+
+
+## Inis araci dongusu oyun saatiyle (tick = dakika): iner, birkac saat
+## yuzeyde kalir, doner; bir iki saat gemide bekleyip yeniden iner.
+const LANDER_FLY := 20.0              ## gemiden yuzeye / geri (tick)
+const LANDER_STAY := 180.0            ## yuzeyde kalis (tick)
+const LANDER_DOCK := 90.0             ## gemide bekleyis (tick)
+
+
+## Inis araci icin kaya kosesi: kameraya donuk, gemiden biraz yana.
+func _rock_landing_vertex() -> int:
+	var verts: PackedVector3Array = _space_rock.mesh.get_meta("verts")
+	var c := _space_rock.global_position
+	var want := (_camera.global_position - c).normalized().rotated(Vector3.UP, -0.45)
+	var best := 0
+	var best_dot := -2.0
+	var b := _space_rock.global_transform.basis
+	for i in range(0, verts.size(), 3):
+		var d := (b * verts[i]).normalized().dot(want)
+		if d > best_dot:
+			best_dot = d
+			best = i
+	return best
+
+
+## Hedefteki gemide suren is: guverte canagi tarar, isiklar yanip soner; inis
+## araci kopup asteroide iner, bekler, doner. Is yoksa her sey yerinde.
+func _update_work() -> void:
+	var anim: Dictionary = _space_ship.get_meta("anim", {})
+	if anim.is_empty():
+		return
+	var t := _work_t
+	var deck := _space_work == "deck"
+	for d in anim["dish"]:
+		var n := d as Node3D
+		n.rotation = Vector3(sin(t * 0.27) * 0.35, sin(t * 0.4) * 0.9, 0.0) if deck else Vector3.ZERO
+	for l in anim["lights"]:
+		var n := l as Node3D
+		n.visible = not deck or fmod(t * float(n.get_meta("rate")) + float(n.get_meta("phase")), 1.0) < 0.5
+	var rock_ok := _space_rock != null and _space_rock.visible
+	for b in anim["landers"]:
+		var n := b as Node3D
+		var home: Vector3 = n.get_meta("home")
+		var lamp := n.get_meta("lamp") as Node3D
+		if _space_work != "lander" or not rock_ok:
+			n.position = home
+			n.basis = Basis.IDENTITY
+			lamp.visible = true
+			lamp.scale = Vector3.ONE
+			continue
+		var period := LANDER_FLY * 2.0 + LANDER_STAY + LANDER_DOCK
+		var p := fposmod(_traffic.sim_now - _work_since, period)
+		# Inis noktasi: kaya modelinin bir kosesi (kaya donerken arac da doner).
+		# Her turun basinda kameraya bakan, geminin arkasinda kalmayan yuz secilir.
+		var vi := int(n.get_meta("vert", -1))
+		if vi < 0 or p > period - LANDER_DOCK:
+			vi = _rock_landing_vertex()
+			n.set_meta("vert", vi)
+		var verts: PackedVector3Array = _space_rock.mesh.get_meta("verts")
+		var v := verts[vi]
+		var surf_g := _space_rock.to_global(v)
+		var out_g := _space_rock.global_transform.basis * v.normalized()
+		var surf := _space_ship.to_local(surf_g + out_g.normalized() * 1.2)
+		var up := _space_ship.to_local(surf_g + out_g.normalized() * 10.0) - _space_ship.to_local(surf_g)
+		var u := 0.0
+		if p < LANDER_FLY:
+			u = p / LANDER_FLY
+		elif p < LANDER_FLY + LANDER_STAY:
+			u = 1.0
+		elif p < LANDER_FLY * 2.0 + LANDER_STAY:
+			u = 1.0 - (p - LANDER_FLY - LANDER_STAY) / LANDER_FLY
+		var e := u * u * (3.0 - 2.0 * u)
+		n.position = home.lerp(surf, e)
+		# Yuzeye yaklastikca ayaklari kayaya doner.
+		var land := Basis(Quaternion(Vector3.UP, up.normalized()))
+		n.basis = Basis.IDENTITY.slerp(land, clampf(e * 1.6, 0.0, 1.0))
+		lamp.visible = fmod(t * 1.3, 1.0) < 0.5
+		# Uzakta da secilsin: isaret isigi uzakliga gore buyur.
+		var far := _camera.global_position.distance_to(n.global_position) * 0.0045 / 0.14
+		lamp.scale = Vector3.ONE * lerpf(1.0, maxf(far, 1.0), e)
 
 
 const TURN_ROT := 4.0                 ## donus: RCS ile 180 derece (sn, 1x)
@@ -1664,6 +1803,7 @@ func _make_rock_mesh(seed_value: int) -> ArrayMesh:
 	arr[Mesh.ARRAY_TANGENT] = null
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mesh.set_meta("verts", verts)
 	return mesh
 
 

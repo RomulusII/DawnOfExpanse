@@ -158,6 +158,19 @@ func _process(_delta: float) -> bool:
 	if frame == 12 and OS.get_cmdline_user_args().has("hedefte"):
 		main._close_map()
 		main._open_ship(98)
+	if frame == 58 and OS.get_cmdline_user_args().has("hedefte"):
+		main._toast_left = 0.0
+		main._toast.visible = false
+		main._news.visible = false
+		main._news_left = 0.0
+	if frame == 58:
+		# "isvakti=S": hedefteki isin animasyon saati (sn).
+		for a in OS.get_cmdline_user_args():
+			if String(a).begins_with("isvakti="):
+				main.view._work_t = float(String(a).substr(8))
+				main.view._work_since = main.view._traffic.sim_now - float(String(a).substr(8))
+				main.view._update_work()
+
 	if frame == 12 and OS.get_cmdline_user_args().has("bekle") and OS.get_cmdline_user_args().has("gemiekran"):
 		main._open_ship(98)    # limani bekleyen arastirma gemisi: kamera ona kilitli
 	if frame == 20 and _arg_prefix("zoom="):
@@ -219,7 +232,11 @@ func _process(_delta: float) -> bool:
 				if OS.get_cmdline_user_args().has("hedefte"):
 					# Asteroidin yorungesinde arastiran gemi (bos uzay, asteroit).
 					rs.at = -1
-					rs.target = main.content.nea_targets()[1].id
+					var ti := 1
+					for a in OS.get_cmdline_user_args():
+						if String(a).begins_with("hedef="):
+							ti = int(String(a).substr(6))
+					rs.target = main.content.nea_targets()[ti].id
 					rs.state = Sim.ShipState.WAITING
 			main._on_map_node(main.content.nea_targets()[1].id)
 			if OS.get_cmdline_user_args().has("bekle"):
