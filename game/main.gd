@@ -4823,7 +4823,7 @@ func _refresh_science() -> void:
 		sim.institute_level, sim.institute_budget, sim.institute_upgrade_at, sim.institute_unpaid,
 		sim.credits / 1000, sim.has_rd_core(), str(sim.rd_bonus_fields()), str(sim.research_rate),
 		",".join(ships), sim.orbit_points(), str(sim.anomalies_solved), str(sim.anomaly_progress),
-		sim.known_anomalies().size()]
+		sim.known_anomalies().size()] + "|w%d" % int(_sci_avail_width() / 40.0)
 	if key == _sci_key:
 		if _sci_live_tick != sim.tick:
 			_sci_live_tick = sim.tick
@@ -4924,7 +4924,14 @@ func _sci_tree_view() -> Control:
 	var tree := SciTreeView.new()
 	var cards := {}
 	var height := 0.0
-	for c in cols.size():
+	var avail := _sci_avail_width()
+	var vertical := cols.size() * (SCI_CARD.x + SCI_GAP.x) - SCI_GAP.x > avail
+	if vertical:
+		# Yatay sigmiyor: derinlik yukaridan asagi satirlar, satira sigmayan
+		# kartlar alt satira iner. Yatay kaydirma olmaz.
+		tree.vertical = true
+		height = _sci_layout_rows(tree, cols, ghosts, cards, avail)
+	for c in (0 if vertical else cols.size()):
 		var want := {}
 		for nid in cols[c]:
 			var sum := 0.0
@@ -4963,20 +4970,17 @@ func _sci_tree_view() -> Control:
 				col = C_ACCENT
 				w = 4.0
 			tree.edges.append({ "from": cards[rid], "to": cards[nid], "color": col, "width": w })
-	tree.custom_minimum_size = Vector2(cols.size() * (SCI_CARD.x + SCI_GAP.x) - SCI_GAP.x, height)
+	tree.custom_minimum_size = Vector2(minf(avail, cols.size() * (SCI_CARD.x + SCI_GAP.x) - SCI_GAP.x), height)
 	var box := _vbox(10)
 	if not cards.is_empty():
 		var h := _label(FONT_SMALL, C_DIM)
 		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		h.text = "Araştırma ağacı"
 		box.add_child(h)
-		# Genis agac yatayda kaydirilir; dikey kaydirma disaridaki listenindir.
-		var scroll := ScrollContainer.new()
-		scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		scroll.custom_minimum_size = Vector2(0, height + 24)
-		scroll.add_child(tree)
-		box.add_child(scroll)
+		# Agac ekrana sigar (sigmazsa yukaridan asagi dizilir); dikey kaydirma
+		# disaridaki listenindir.
+		tree.custom_minimum_size.y = height + 12
+		box.add_child(tree)
 	if not alone.is_empty():
 		var h2 := _label(FONT_SMALL, C_DIM)
 		h2.text = "İyileştirmeler"
@@ -5025,6 +5029,57 @@ func _sci_card(nid: String, ghost := false) -> Button:
 
 
 const C_SCI_QUEUED := Color(1.0, 0.74, 0.45)
+
+
+## Agacin sigacagi genislik (mantiksal piksel).
+func _sci_avail_width() -> float:
+	var w := _sci_body.size.x if _sci_body != null else 0.0
+	if w < 200.0:
+		w = _ui.get_rect().size.x - 80.0
+	return maxf(w - 8.0, 240.0)
+
+
+## Yukaridan asagi yerlesim: her derinlik bir satir grubu; kartlar
+## ebeveynlerinin ortalama x'ine gore siralanir, sigmayan alt satira iner.
+## Toplam yukseklik doner.
+func _sci_layout_rows(tree: Control, cols: Array, ghosts: Dictionary, cards: Dictionary, avail: float) -> float:
+	var order: Array = content.science_order
+	var gap_y := SCI_GAP.y + 46.0       # satirlar arasi: baglar icin yer
+	var card_w := minf(SCI_CARD.x, avail)
+	var per_line := maxi(int((avail + SCI_GAP.y) / (card_w + SCI_GAP.y)), 1)
+	var xpos := {}
+	var y := 0.0
+	for c in cols.size():
+		var want := {}
+		for nid in cols[c]:
+			var sum := 0.0
+			var cnt := 0
+			for r in content.get_science(nid).requires:
+				var rid := String(r["node"])
+				if xpos.has(rid):
+					sum += float(xpos[rid])
+					cnt += 1
+			want[nid] = sum / cnt if cnt > 0 else 0.0
+		var row: Array = (cols[c] as Array).duplicate()
+		if c > 0:
+			row.sort_custom(func(x: String, z: String) -> bool:
+				return float(want[x]) < float(want[z]) or (float(want[x]) == float(want[z]) and order.find(x) < order.find(z)))
+		var i := 0
+		while i < row.size():
+			var n := mini(per_line, row.size() - i)
+			var line_w := n * card_w + (n - 1) * SCI_GAP.y
+			var x0 := maxf((avail - line_w) * 0.5, 0.0)
+			for k in n:
+				var nid: String = row[i + k]
+				var card := _sci_card(nid, ghosts.has(nid))
+				card.position = Vector2(x0 + k * (card_w + SCI_GAP.y), y)
+				card.size = Vector2(card_w, SCI_CARD.y)
+				tree.add_child(card)
+				cards[nid] = card
+				xpos[nid] = card.position.x + card_w * 0.5
+			i += n
+			y += SCI_CARD.y + (SCI_GAP.y if i < row.size() else gap_y)
+	return maxf(y - gap_y, 0.0)
 
 
 ## Kartin adi: bitmis dugumde basta onay isareti (renk de yesil).

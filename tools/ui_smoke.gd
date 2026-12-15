@@ -534,6 +534,14 @@ func _check_science() -> void:
 		"sira satiri canli ilerlemeyi yazmiyor")
 	main._set_sci_tab("Y")
 	_check(main._sci_selected == "", "yorunge sekmesinde Dunya dugumu secili kaldi")
+	# Agac yatayda kaydirilmaz: her kart govdenin genisligine sigar.
+	var avail: float = main._sci_avail_width()
+	var widest := 0.0
+	for c in main._sci_body.find_children("*", "Button", true, false):
+		var cb := c as Button
+		if cb.get_parent() != null and cb.get_parent().get_script() == main.SciTreeView:
+			widest = maxf(widest, cb.position.x + cb.size.x)
+	_check(widest > 0.0 and widest <= avail + 1.0, "bilim agaci yatay tasiyor: %.0f > %.0f" % [widest, avail])
 	var core := _button_with(main._sci_body, "ARGE çekirdeği kur")
 	_check(core != null, "cekirdek kur dugmesi yok")
 	if core != null:

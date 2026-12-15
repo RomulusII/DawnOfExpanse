@@ -6,6 +6,8 @@ extends Control
 ## Cizgi on kosulun sag kenarindan bagimli kartin sol kenarina gider.
 
 var edges: Array = []
+## Yukaridan asagi agac: cizgi on kosulun alt ortasindan bagimli kartin ust ortasina.
+var vertical := false
 
 
 func _draw() -> void:
@@ -17,6 +19,12 @@ func _draw() -> void:
 		var bend := maxf((p1.x - p0.x) * 0.5, 24.0)
 		var c0 := p0 + Vector2(bend, 0)
 		var c1 := p1 - Vector2(bend, 0)
+		if vertical:
+			p0 = a.position + Vector2(a.size.x * 0.5, a.size.y)
+			p1 = b.position + Vector2(b.size.x * 0.5, 0)
+			bend = maxf((p1.y - p0.y) * 0.5, 24.0)
+			c0 = p0 + Vector2(0, bend)
+			c1 = p1 - Vector2(0, bend)
 		var pts := PackedVector2Array()
 		for i in 25:
 			var t := i / 24.0
@@ -27,4 +35,7 @@ func _draw() -> void:
 		draw_polyline(pts, col, w, true)
 		# Ok ucu: bagimli kartin kenarinda kucuk bir uc.
 		var s := w * 3.0 + 4.0
-		draw_colored_polygon(PackedVector2Array([p1, p1 + Vector2(-s, -s * 0.6), p1 + Vector2(-s, s * 0.6)]), col)
+		if vertical:
+			draw_colored_polygon(PackedVector2Array([p1, p1 + Vector2(-s * 0.6, -s), p1 + Vector2(s * 0.6, -s)]), col)
+		else:
+			draw_colored_polygon(PackedVector2Array([p1, p1 + Vector2(-s, -s * 0.6), p1 + Vector2(-s, s * 0.6)]), col)
