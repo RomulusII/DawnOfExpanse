@@ -1234,7 +1234,27 @@ func _check_player_port_ship(main: Node, sim: Sim, port_id: int, cell: Vector2i)
 	main._sync_slip_ships()
 	_check(not main.view._port_ships.has(cell), "ayrilan oyuncu gemisi limanda kaldi")
 	sim.tick -= dt * 2 + dt * 8 / 10
+	# Akis rejimi (16x ve ustu): yanasma sim suresini izlemez, gercek surede
+	# oynar. Sim cok ilerlese de gemi hala yaklasir; akis saati ilerleyince kenetlenir.
+	var speed: int = main._speed
+	main._speed = main.TICK_RATES.find(128)
+	sh.state = Sim.ShipState.BERTHED
+	sh.berth = port_id
+	main._sync_slip_ships()
+	sim.tick += dt * 5
+	main._sync_slip_ships()
+	var pf: Dictionary = main.view._port_ships.get(cell, {})
+	_check(not pf.is_empty() and not (pf["root"] as Node3D).position.is_equal_approx(pf["base"]),
+		"akista yanasma sim suresiyle bitti")
+	main._flow_clock += main.FLOW_DOCK_SECONDS * 1.1
+	main._sync_slip_ships()
+	pf = main.view._port_ships.get(cell, {})
+	_check(not pf.is_empty() and (pf["root"] as Node3D).position.is_equal_approx(pf["base"]),
+		"akista yanasma gercek surede bitmedi")
+	main._speed = speed
+	sim.tick -= dt * 5
 	sim.ships.erase(sh)
+	main._sync_slip_ships()
 
 
 ## Gemi ekrani: baslik listesinden acilir, kamera gemiye kilitli; limanda

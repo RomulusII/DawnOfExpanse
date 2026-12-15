@@ -406,6 +406,10 @@ var _port_watch: Dictionary = {}
 ## liman modul id'si -> { ship, design, start } (start: ayrilmanin basladigi an)
 var _port_leaving: Dictionary = {}
 var _port_watch_ready := false
+## Alici gemi animasyonu: liman -> { kind "in"/"out", start (sim), flow, fstart }.
+var _buyer_anim: Dictionary = {}
+## Akis rejimi saati (gercek saniye; oyun duraklayinca durur).
+var _flow_clock := 0.0
 
 ## Kaydirmali pencerelerin surukleyerek kaydirilmasi (game/drag_scroll.gd).
 const DragScrollScript := preload("res://game/drag_scroll.gd")
@@ -1704,6 +1708,7 @@ func _process(delta: float) -> void:
 	# isletilecegine karar vermek icin kullanilir (docs/02, §3.3).
 	var rate: int = TICK_RATES[_speed]
 	if rate > 0:
+		_flow_clock += delta
 		var now := Time.get_ticks_usec()
 		var interval := 1000000 / rate
 		if _last_tick_usec == 0:
@@ -1895,6 +1900,7 @@ func _reset_ship_watch() -> void:
 	_ship_watch_ready = false
 	_port_watch.clear()
 	_port_leaving.clear()
+	_buyer_anim.clear()
 	_port_watch_ready = false
 	if view != null:
 		view.clear_ships()
@@ -6146,26 +6152,25 @@ func _has_port(station_id: int) -> bool:
 ## boyunca yaklasir, giden gemi ayni surede ayrilir. Izleme sifirlandiktan
 ## sonraki ilk esitlemede limanda olan gemi kenetli gorunur (kayit, odak).
 func _player_port_motion(port: int) -> Vector2:
-	var now := st().tick + _tick_fraction()
-	var dt := float(maxi(content.scenario.dock_ticks, 1))
 	var docked := st().ship_at_port(port)
 	var w: Dictionary = _port_watch.get(port, {})
 	if docked != null:
 		if w.is_empty() or int(w["ship"]) != docked.id:
-			w = { "ship": docked.id, "design": _sd_view_parts(sim.ship_def(docked).design),
-				"start": now if _port_watch_ready else -1.0e9 }
+			w = { "ship": docked.id, "design": _sd_view_parts(sim.ship_def(docked).design) }
+			w.merge(_anim_start() if _port_watch_ready else { "start": -1.0e9, "flow": false })
 			_port_watch[port] = w
 			_port_leaving.erase(port)
-		var u := (now - float(w["start"])) / dt
+		var u := _anim_progress(w)
 		if u < 1.0:
 			return Vector2(BaseView.PortMotion.APPROACH, maxf(u, 0.0))
 		return Vector2(BaseView.PortMotion.DOCKED, 0.0)
 	if not w.is_empty():
 		_port_watch.erase(port)
-		_port_leaving[port] = { "ship": w["ship"], "design": w["design"], "start": now }
+		_port_leaving[port] = { "ship": w["ship"], "design": w["design"] }
+		_port_leaving[port].merge(_anim_start())
 	var lv: Dictionary = _port_leaving.get(port, {})
 	if not lv.is_empty():
-		var v := (now - float(lv["start"])) / dt
+		var v := _anim_progress(lv)
 		if v < BaseView.DEPART_SPAN:
 			return Vector2(BaseView.PortMotion.DEPART, maxf(v, 0.0))
 		_port_leaving.erase(port)
@@ -6176,18 +6181,67 @@ func _player_port_motion(port: int) -> Vector2:
 ## Yanasma sim'in dock_ticks suresine bagli; satis bitince ayni surede ayrilir.
 func _buyer_motion(port: int) -> Vector2:
 	var s := st()
-	var now := s.tick + _tick_fraction()
 	var dt := float(maxi(content.scenario.dock_ticks, 1))
-	if s.buyer_port == port:
-		if s.buyer_state == Sim.BuyerState.LOADING:
-			return Vector2(BaseView.PortMotion.DOCKED, 0.0)
-		if s.buyer_state == Sim.BuyerState.DOCKING:
-			return Vector2(BaseView.PortMotion.APPROACH, clampf((now - float(s.buyer_tick) + dt) / dt, 0.0, 1.0))
-	if int(s.buyer_last.get("port", 0)) == port and s.buyer_port != port:
-		var v := (now - float(s.buyer_last.get("tick", 0))) / dt
+	var a: Dictionary = _buyer_anim.get(port, {})
+	if s.buyer_port == port and (s.buyer_state == Sim.BuyerState.DOCKING or s.buyer_state == Sim.BuyerState.LOADING):
+		if a.get("kind", "") != "in":
+			# Akista ilk gorulen yanasma gercek surede oynar; yuklerken ilk
+			# gorulen alici (kayit, odak) kenetli gelir.
+			a = { "kind": "in", "flow": false }
+			if s.buyer_state == Sim.BuyerState.DOCKING and _flow_mode() and _port_watch_ready:
+				a.merge(_anim_start(), true)
+			_buyer_anim[port] = a
+		if not a["flow"]:
+			# Izleme: sim'e bagli (yanasma buyer_tick - dock_ticks'te basladi).
+			if s.buyer_state == Sim.BuyerState.LOADING:
+				return Vector2(BaseView.PortMotion.DOCKED, 0.0)
+			a["start"] = float(s.buyer_tick) - dt
+		var u := _anim_progress(a)
+		if u < 1.0:
+			return Vector2(BaseView.PortMotion.APPROACH, clampf(u, 0.0, 1.0))
+		return Vector2(BaseView.PortMotion.DOCKED, 0.0)
+	if a.get("kind", "") == "in":
+		a = {}
+		if int(s.buyer_last.get("port", 0)) == port:
+			a = { "kind": "out" }
+			a.merge(_anim_start())
+			_buyer_anim[port] = a
+		else:
+			_buyer_anim.erase(port)
+	elif a.is_empty() and int(s.buyer_last.get("port", 0)) == port and s.buyer_port != port:
+		a = { "kind": "out", "flow": false }
+	if a.get("kind", "") == "out":
+		if not a["flow"]:
+			a["start"] = float(s.buyer_last.get("tick", 0))
+		var v := _anim_progress(a)
 		if v >= 0.0 and v < 1.0:
 			return Vector2(BaseView.PortMotion.DEPART, v)
+		_buyer_anim.erase(port)
 	return Vector2(-1, 0)
+
+
+## Akis rejimi (docs: oyun hizi): 16x ve ustunde gemi yanasma/kalkisi sim
+## suresini izlemez, sabit gercek surede oynar. Akista baslayan animasyon hiz
+## dusse de akista biter; izlemede baslayan sim suresine bagli kalir.
+const FLOW_MIN_RATE := 32
+const FLOW_DOCK_SECONDS := 2.5        ## akista bir yanasma suresi (gercek sn)
+
+
+func _flow_mode() -> bool:
+	return TICK_RATES[_speed] >= FLOW_MIN_RATE
+
+
+## Animasyonun baslangici: simdiki sim zamani, rejim, akis saati.
+func _anim_start() -> Dictionary:
+	return { "start": st().tick + _tick_fraction(), "flow": _flow_mode(), "fstart": _flow_clock }
+
+
+## Animasyonun ilerlemesi (yanasma suresi biriminde: 1 = bir yanasma).
+func _anim_progress(e: Dictionary) -> float:
+	if bool(e.get("flow", false)):
+		return (_flow_clock - float(e.get("fstart", 0.0))) / FLOW_DOCK_SECONDS
+	var dt := float(maxi(content.scenario.dock_ticks, 1))
+	return (st().tick + _tick_fraction() - float(e.get("start", 0.0))) / dt
 
 
 func _sd_view_parts(d: Array) -> Array:
@@ -7693,7 +7747,7 @@ func _ship_sync() -> void:
 				_set_focus(sh.at)
 			if _ship_was_space and _port_watch.has(sh.berth):
 				# Az once yanasti: yanasma simdi baslasin.
-				_port_watch[sh.berth]["start"] = st().tick + _tick_fraction()
+				_port_watch[sh.berth].merge(_anim_start(), true)
 				_sync_slip_ships()
 			port = _ship_port_here(sh.id)
 		if port != 0:
