@@ -157,6 +157,9 @@ class Ship extends RefCounted:
 	## Arastirma gemisi hedefte: geri cagrildi mi (donus penceresinde kalkar).
 	var recall: bool = false
 	var turn_tick: int = -1       ## yolda geri dondugu tick (gorsel: donus manevrasi)
+	var leg_fuel: int = 0         ## bu sefer icin kalkista ayrilan yakit (geri donuste hesap)
+	var fuel_order: int = 0       ## Dunya'dan gemiye gelen acil yakit (0 = yok)
+	var fuel_order_tick: int = 0  ## o yakitin varis tick'i
 	## Kizakta yukseltme (docs/11 G14): { design } eski tasarim (iptalde geri
 	## gelir). Bos = yukseltme yok. Yukseltilen gemi kizakta
 	## AWAITING/BUILDING durumundadir; is bitince limana doner.
@@ -485,6 +488,8 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_unqueue_research(String(action.get("node", "")))
 		"recall_ship":
 			ok = _do_recall_ship(int(action.get("ship", 0)))
+		"order_ship_fuel":
+			ok = _do_order_ship_fuel(int(action.get("ship", 0)))
 		"build_ship":
 			ok = _do_build_ship(int(action.get("at", 0)), int(action.get("slipway", 0)),
 				String(action.get("ship", "")), String(action.get("variant", "")), action.get("options", []))
@@ -1573,23 +1578,131 @@ func _do_recall_ship(ship_id: int) -> bool:
 		sh.target = ""
 		sh.fast = false
 		return true
-	sh.recall = true
 	if sh.state == ShipState.TRANSIT and sh.at < 0:
+		if not can_turn_back(sh):
+			return false
+		sh.recall = true
 		_turn_back(sh)
+		return true
+	sh.recall = true
 	return true
 
 
-## Yoldaki gemi geri doner: yavaslar, durur, geldigi yone hizlanir. Donus,
-## o ana kadar yolda gecen sure kadar surer; haritada gemi hattin ayni
-## noktasindan geri gelir (hat ters cevrilir, oran korunur).
+## Acil yakit (yakitsiz kalan gemi): Dunya'dan geminin bulundugu yere tek
+## seferde. Miktar uzakliga bagli (dondurecek kadar); fiyat yakitin Dunya
+## fiyati, uzakligin delta-v'siyle artar; normal siparisten 5..10 kat yavas.
+const SHIP_FUEL_SUPPLIER := "earth"
+const SHIP_FUEL_SLOW := 5             ## Safak'a: normal siparisin bu kati
+const SHIP_FUEL_MARGIN_PERMILLE := 100  ## ihtiyacin ustune pay
+
+
+## Geminin bulundugu yerin uzakligi (m/s delta-v; Safak'ta 0).
+func _ship_far_dv(sh: Ship) -> int:
+	if sh.at >= 0:
+		return 0
+	var t := content.get_target(sh.target)
+	return 0 if t == null else t.dv_min
+
+
+## Ismarlanacak yakit: geminin oradan ucuz rotayla donmesine (Safak'ta
+## gidis-donus yedegine) yetecek kadar, payiyla; depoya sigdigi kadar.
+func ship_fuel_order_amount(sh: Ship) -> int:
+	var s := content.get_supplier(SHIP_FUEL_SUPPLIER)
+	var sd := ship_def(sh)
+	if s == null or not s.sells(sd.fuel):
+		return 0
+	var need := ship_reserve(sh)
+	var t := ship_leg_target(sh)
+	if sh.at < 0 and t != null:
+		need = ship_fuel_for(sh, t.dv_min + t.dv_span * t.green_half() * 2 / t.period)
+	need += need * SHIP_FUEL_MARGIN_PERMILLE / 1000
+	return clampi(need - sh.fuel, 0, sd.fuel_capacity - sh.fuel)
+
+
+func ship_fuel_order_cost(sh: Ship) -> int:
+	var n := ship_fuel_order_amount(sh)
+	var s := content.get_supplier(SHIP_FUEL_SUPPLIER)
+	if n <= 0 or s == null:
+		return -1
+	var base := world().order_cost(SHIP_FUEL_SUPPLIER, { ship_def(sh).fuel: n })
+	# Uzaga gitmek Dunya'dan kalkis kadar delta-v daha ister: fiyat o oranda artar.
+	return Fixed.div_ceil(base * (s.delta_v + _ship_far_dv(sh)), maxi(s.delta_v, 1))
+
+
+## Teslim suresi: Safak'a normalin 5 kati, uzaga uzakliga gore 10 katina kadar.
+func ship_fuel_order_ticks(sh: Ship) -> int:
+	var s := content.get_supplier(SHIP_FUEL_SUPPLIER)
+	var far := mini(_ship_far_dv(sh), s.delta_v / 2)
+	return s.transit_ticks * SHIP_FUEL_SLOW * (s.delta_v / 2 + far) / maxi(s.delta_v / 2, 1)
+
+
+## Acil yakit dugmesi acik mi?
+func can_order_ship_fuel(sh: Ship) -> bool:
+	return sh.stall == ShipStall.NO_FUEL and sh.state != ShipState.TRANSIT and sh.fuel_order == 0 \
+		and ship_fuel_order_amount(sh) > 0
+
+
+func _do_order_ship_fuel(ship_id: int) -> bool:
+	var sh := get_ship(ship_id)
+	if _world != null or sh == null or not can_order_ship_fuel(sh):
+		return false
+	var cost := ship_fuel_order_cost(sh)
+	if cost < 0 or cost > spendable():
+		return false
+	credits -= cost
+	_book("order", -cost)
+	sh.fuel_order = ship_fuel_order_amount(sh)
+	sh.fuel_order_tick = tick + ship_fuel_order_ticks(sh)
+	return true
+
+
+## Acil yakit geldi: geminin deposuna (siparis depoya sigacak kadardi).
+func _deliver_ship_fuel(sh: Ship) -> void:
+	var sd := ship_def(sh)
+	sh.fuel = mini(sh.fuel + sh.fuel_order, sd.fuel_capacity)
+	sh.fuel_order = 0
+	sh.fuel_order_tick = 0
+	if sh.stall == ShipStall.NO_FUEL:
+		sh.stall = ShipStall.NONE
+
+
+## Yakit yalniz hizlanmada (yolun ilk bu kadari) ve yavaslamada (son bu
+## kadari) yanar; aradaki yol suzulerek gecer.
+const BURN_PERMILLE := 200
+
+
+## Hizlanma suresi (tick) bu sefer icin.
+func _burn_ticks(sh: Ship) -> int:
+	return maxi((sh.arrive_tick - sh.depart_tick) * BURN_PERMILLE / 1000, 1)
+
+
+## Yoldaki gemi geri donebilir mi: hizlanmanin yarisini gecmediyse (sonrasinda
+## durup geri gelecek yakiti kalmaz).
+func can_turn_back(sh: Ship) -> bool:
+	if sh.state != ShipState.TRANSIT or sh.at >= 0:
+		return true
+	return (tick - sh.depart_tick) * 2 <= _burn_ticks(sh)
+
+
+## Yoldaki gemi geri doner (hizlanmanin p <= 1/2'sinde). Sefer yakiti L'nin
+## yarisi hizlanma, yarisi yavaslama icindi; simdiye kadar L*p/2 yandi. Durmak
+## yine L*p/2, kalkis noktasina geri gidip durmak L*p yakar; artan L*(1-2p)
+## depoya doner. Durmak gecen sure kadar, geri gelmek onun iki kati surer:
+## donus toplam gecen surenin uc kati. Haritada gemi hattin ayni noktasindan
+## geri gelir (hat ters cevrilir, oran korunur).
 func _turn_back(sh: Ship) -> void:
 	var span := maxi(sh.arrive_tick - sh.depart_tick, 1)
-	var gone := clampi(tick - sh.depart_tick, 1, span)
+	var burn := _burn_ticks(sh)
+	var gone := clampi(tick - sh.depart_tick, 1, burn)
+	sh.fuel = mini(sh.fuel + maxi(sh.leg_fuel - 2 * sh.leg_fuel * gone / burn, 0), ship_def(sh).fuel_capacity)
+	sh.leg_fuel = 0
+	var back := 3 * gone
+	var new_span := maxi(span * 3, back)
 	sh.from_station = -1          # hat hedef adadan baslar (sh.target)
 	sh.at = 0
 	sh.leg = 0
-	sh.depart_tick = tick - (span - gone)
-	sh.arrive_tick = tick + gone
+	sh.arrive_tick = tick + back
+	sh.depart_tick = sh.arrive_tick - new_span
 	sh.turn_tick = tick
 
 
@@ -2601,6 +2714,8 @@ func _clean_items(raw: Variant) -> Dictionary:
 ## adimlarini attiktan sonra, gemi id sirasinda.
 func _step_ships() -> void:
 	for sh in ships:
+		if sh.fuel_order > 0 and tick >= sh.fuel_order_tick and sh.state != ShipState.TRANSIT:
+			_deliver_ship_fuel(sh)
 		match sh.state:
 			ShipState.AWAITING, ShipState.BUILDING:
 				_ship_build(sh)
@@ -2824,6 +2939,7 @@ func _ship_try_depart(sh: Ship, dest: int) -> void:
 			sh.phase = ShipPhase.LOAD
 		return
 	sh.fuel -= need
+	sh.leg_fuel = need
 	_ship_undock(sh)
 	if dest == 0:
 		sh.leg = 0
@@ -4588,6 +4704,9 @@ func to_dict() -> Dictionary:
 			"design": sh.design.duplicate(true),
 			"recall": sh.recall,
 			"turn_tick": sh.turn_tick,
+			"leg_fuel": sh.leg_fuel,
+			"fuel_order": sh.fuel_order,
+			"fuel_order_tick": sh.fuel_order_tick,
 			"refit": sh.refit.duplicate(true),
 		})
 	return {
@@ -4913,6 +5032,9 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		sh.berth = int(e.get("berth", 0))
 		sh.recall = bool(e.get("recall", false))
 		sh.turn_tick = int(e.get("turn_tick", -1))
+		sh.leg_fuel = int(e.get("leg_fuel", 0))
+		sh.fuel_order = int(e.get("fuel_order", 0))
+		sh.fuel_order_tick = int(e.get("fuel_order_tick", 0))
 		sh.design = raw_design
 		if not sh.design.is_empty():
 			# Tur tasarimdan (icerik degistiyse de tutarli kalsin).

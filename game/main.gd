@@ -3434,6 +3434,7 @@ func _ship_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> void:
 	var sd := sim.ship_def(sh)
 	lines.append(_ship_status(sh))
 	lines.append(_fuel_line(sh))
+	_ship_fuel_order_lines(sh, lines, acts)
 	if sd.cargo_capacity > 0:
 		lines.append(_hold_text(sh))
 	if sd.founds != "":
@@ -3452,8 +3453,10 @@ func _ship_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> void:
 				" · geri çağrıldı" if sh.recall else " · geri çağrılana kadar orada kalır"])
 			if sh.at < 0 and sh.state != Sim.ShipState.TRANSIT:
 				lines.append(_ship_anomaly_text(sh))
-			if not sh.recall:
+			if not sh.recall and sim.can_turn_back(sh):
 				acts.append({ "text": "Geri çağır", "call": _recall_ship.bind(sh.id), "tag": "science" })
+			elif not sh.recall:
+				lines.append("Hızlanmanın yarısını geçti: dönecek yakıtı yok, geri çağrılamaz.")
 		elif sh.at == 0 and sh.state >= Sim.ShipState.READY and sh.state != Sim.ShipState.TRANSIT:
 			lines.append("Haritada bir adaya dokun ve gemiyi oraya gönder.")
 		acts.append({ "text": "Bilim ▸", "call": _open_science_tab.bind("G"), "tag": "science" })
@@ -4063,7 +4066,10 @@ func _ship_stall_text(sh: Sim.Ship) -> String:
 		Sim.ShipStall.NO_SPACE:
 			return "depoda yer yok, kargo gemide bekliyor"
 		Sim.ShipStall.NO_FUEL:
-			var need := maxi(sim.ship_reserve(sh), sim.ship_leg_fuel(sh, sh.fast or sh.hurry))
+			# Kalkista gercekten istenen: bu seferin (rotanin) yakiti. Hizliya
+			# yetmeyen "hep hizli" gemi ucuz rotayla kalkar.
+			var fast := sh.hurry or (sh.fast and sh.fuel >= sim.ship_leg_fuel(sh, true))
+			var need := sim.ship_leg_fuel(sh, fast)
 			return "yakıt yetmiyor (%s / %s %s)" % [_fmt(sh.fuel, sd.fuel), _fmt(need, sd.fuel), _res_name(sd.fuel)]
 		Sim.ShipStall.WINDOW:
 			var t := sim.ship_leg_target(sh)
@@ -5009,9 +5015,16 @@ func _sci_card(nid: String, ghost := false) -> Button:
 	elif sim.is_queued(nid) and sim.research_blocker(nid) != "":
 		# Sirada ama puan alamiyor: kirmizi, nedeni sirada ve ayrintida.
 		b.add_theme_color_override("font_color", C_WARN)
+	elif sim.is_queued(nid):
+		# Arastirma sirasinda: acik turuncu yazi.
+		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+			b.add_theme_color_override(k, C_SCI_QUEUED)
 	elif not sim.is_queued(nid) and sim.queue_blocker(nid) != "":
 		b.add_theme_color_override("font_color", C_DIM)
 	return b
+
+
+const C_SCI_QUEUED := Color(1.0, 0.74, 0.45)
 
 
 ## Kartin adi: bitmis dugumde basta onay isareti (renk de yesil).
@@ -7758,6 +7771,29 @@ func _set_ship_actions(acts: Array) -> void:
 
 
 ## "yakıt deposu 1500/1500 kg" (itki yakıti disindaysa turu de).
+## Yakitsiz gemi: Dunya'dan dogrudan bir kapsul yakit (yavas gelir).
+func _ship_fuel_order_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> void:
+	if sh.fuel_order > 0:
+		lines.append("Dünya'dan %d kg yakıt geliyor · varış %s" % [sh.fuel_order / 1000,
+			_eta_short(sh.fuel_order_tick - sim.tick)])
+		return
+	if not sim.can_order_ship_fuel(sh):
+		return
+	var cost := sim.ship_fuel_order_cost(sh)
+	var a := { "text": "Acil yakıt ısmarla: %d kg · %s ₢ · %s" % [sim.ship_fuel_order_amount(sh) / 1000,
+		_thousands(cost), _eta_short(sim.ship_fuel_order_ticks(sh))],
+		"call": _order_ship_fuel.bind(sh.id), "tag": "fuel" }
+	if cost > sim.spendable():
+		a["disabled"] = true
+	acts.append(a)
+
+
+func _order_ship_fuel(ship_id: int) -> void:
+	if _do({ "type": "order_ship_fuel", "ship": ship_id }):
+		_toast_msg("Acil yakıt ısmarlandı — Dünya'dan geminin yanına gelecek")
+	_map_key = ""
+
+
 func _fuel_line(sh: Sim.Ship) -> String:
 	var sd := sim.ship_def(sh)
 	var kind := "" if sd.fuel == ContentDb.THRUST_RESOURCE else " (%s)" % _res_name(sd.fuel)

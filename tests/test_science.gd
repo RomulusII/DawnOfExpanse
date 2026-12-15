@@ -439,23 +439,65 @@ func _test_ship(db: ContentDb) -> Sim:
 	eq(sh.target, "", "donen geminin hedefi kalkmadi")
 	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.WAITING)
 	check(sim.apply_action({ "type": "launch", "ship": sh.id, "target": t.id }), "donen gemi yeniden yollanamadi")
-	# Yolda geri cagirma: gemi yolun ortasinda doner, gecen sure kadar sonra
-	# Safak'a varir; hatta ayni noktadan geri gelir.
+	# Yolda geri cagirma (hizlanmanin ilk yarisinda): gemi durur, geri gelir.
+	# Donus gecen surenin 3 kati; kullanilmayan sefer yakiti depoya doner.
 	sh.fuel = db.get_ship("research_ship").fuel_capacity
 	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.TRANSIT)
 	for _i in 30:
 		sim.step()
 	var span := sh.arrive_tick - sh.depart_tick
 	var gone := sim.tick - sh.depart_tick
+	var burn := span * Sim.BURN_PERMILLE / 1000
+	check(gone * 2 <= burn, "test: gemi hizlanmanin yarisini gecti")
+	var leg := sh.leg_fuel
+	check(leg > 0, "sefer yakiti kaydedilmedi")
+	var fuel_before := sh.fuel
 	check(sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "yoldaki gemi geri cagrilamadi")
 	eq(sh.at, 0, "yoldaki gemi Safak'a donmedi")
-	eq(sh.arrive_tick, sim.tick + gone, "donus suresi gecen sureye esit degil")
-	eq(sh.arrive_tick - sh.depart_tick, span, "hat orani korunmadi")
+	eq(sh.arrive_tick, sim.tick + 3 * gone, "donus gecen surenin 3 kati degil")
+	eq(sh.arrive_tick - sh.depart_tick, span * 3, "hat orani korunmadi")
+	eq(sh.fuel - fuel_before, leg - 2 * leg * gone / burn, "artan sefer yakiti donmedi")
 	eq(sh.turn_tick, sim.tick, "donus ani kaydedilmedi")
 	_run_until(sim, func() -> bool: return sh.state != Sim.ShipState.TRANSIT)
 	eq(sh.at, 0, "geri donen gemi Safak'a varmadi")
 	eq(sh.target, "", "geri donen geminin hedefi kalmadi")
 	check(not sh.recall, "geri donen gemide cagri bayragi kaldi")
+	# Hizlanmanin yarisini gecen gemi geri cagrilamaz.
+	check(sim.apply_action({ "type": "launch", "ship": sh.id, "target": t.id }), "gemi yine yollanamadi")
+	sh.fuel = db.get_ship("research_ship").fuel_capacity
+	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.TRANSIT)
+	_run_until(sim, func() -> bool:
+		return (sim.tick - sh.depart_tick) * 2 > (sh.arrive_tick - sh.depart_tick) * Sim.BURN_PERMILLE / 1000)
+	check(not sim.can_turn_back(sh), "hizlanmanin yarisini gecen gemi donebilir gorunuyor")
+	check(not sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "hizlanmanin yarisini gecen gemi geri cagrildi")
+	check(not sh.recall and sh.at < 0, "reddedilen cagri gemiyi degistirdi")
+	# Acil yakit: hedefte yakitsiz kalan gemiye, oraya, tek seferde.
+	_run_until(sim, func() -> bool: return sh.state != Sim.ShipState.TRANSIT)
+	check(sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "hedefteki gemi geri cagrilamadi")
+	sh.fuel = 0
+	check(not sim.can_order_ship_fuel(sh), "takilmamis gemiye yakit dugmesi")
+	_run_until(sim, func() -> bool: return sh.stall == Sim.ShipStall.NO_FUEL)
+	check(sim.can_order_ship_fuel(sh), "yakitsiz gemiye yakit ismarlanamiyor")
+	var amount := sim.ship_fuel_order_amount(sh)
+	var green_need := sim.ship_fuel_for(sh, t.dv_min + t.dv_span * t.green_half() * 2 / t.period)
+	check(amount >= green_need, "ismarlanan yakit donuse yetmiyor: %d < %d" % [amount, green_need])
+	var cost := sim.ship_fuel_order_cost(sh)
+	check(cost > sim.order_cost("earth", { "propellant": amount }), "uzaga yakit Safak fiyatinda")
+	var ticks := sim.ship_fuel_order_ticks(sh)
+	var tt := db.get_supplier("earth").transit_ticks
+	check(ticks >= tt * 5 and ticks <= tt * 10, "acil yakit suresi 5-10 kat degil: %d" % ticks)
+	sim.credits = cost + 1000000
+	var before := sim.credits
+	check(sim.apply_action({ "type": "order_ship_fuel", "ship": sh.id }), "yakit ismarlanamadi")
+	eq(before - sim.credits, cost, "yakit bedeli dusulmedi")
+	check(not sim.apply_action({ "type": "order_ship_fuel", "ship": sh.id }), "ikinci yakit siparisi")
+	eq(sh.fuel_order_tick - sim.tick, ticks, "yakit teslim zamani yanlis")
+	var due := sh.fuel_order_tick
+	_run_until(sim, func() -> bool: return sim.tick >= due + 1)
+	eq(sh.fuel_order, 0, "yakit teslim edilmedi")
+	check(sh.fuel > 0 or sh.state == Sim.ShipState.TRANSIT, "gemi yakiti almadi")
+	_run_until(sim, func() -> bool: return sh.at == 0 and sh.state != Sim.ShipState.TRANSIT)
+	eq(sh.at, 0, "acil yakitla gemi donmedi")
 	stage_done("anomali")
 	return sim
 
