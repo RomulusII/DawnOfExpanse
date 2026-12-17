@@ -135,6 +135,9 @@ func _test_outpost_fuel(db: ContentDb) -> void:
 	check(sim.amount_of(fuel) >= sim.capacity_of(fuel) * Sim.REFUEL_KEEP_PERMILLE / 1000, "Safak ikmal payini verdi")
 	sim.step()
 	eq(o.orders.size(), 1, "yoldaki sayilmadi, ikinci yakit kapsulu")
+	_run_until(sim, func() -> bool: return o.orders.is_empty() or o.orders[0].state == Sim.OrderState.DOCKING)
+	check(not o.orders.is_empty() and o.orders[0].berth_module == o.capsule_dock_id(),
+		"yakit kapsulu kapsul iskelesine baglanmadi")
 	_run_until(sim, func() -> bool: return o.orders.is_empty())
 	check(o.amount_of(fuel) > 0, "yakit asteroite inmedi")
 	# Alis siniri: %0'a cekilince siparis yok.
@@ -256,6 +259,7 @@ func _world(db: ContentDb, count := 1) -> Sim:
 		sim._next_station_id += 1
 		sim.outposts.append(o)
 		o._spawn_built("general_store", -1, 0)
+		o._ensure_capsule_dock()
 		o._recalc_station()
 	return sim
 

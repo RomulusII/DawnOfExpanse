@@ -394,6 +394,16 @@ func _process(_delta: float) -> bool:
 			main.view._workers._process(0.1)
 	if frame == 40 and _arg_prefix("iscilik"):
 		main.view.look_at_point(_work_look, 38.0)
+	# "astgemi": asteroitte bekleyen gemi Safak odaktayken acilir.
+	if frame == 40 and OS.get_cmdline_user_args().has("astgemi"):
+		for sh in main.sim.ships:
+			if sh.at > 0:
+				sh.state = Sim.ShipState.WAITING
+				sh.berth = 0
+				print("astgemi: ", sh.id, " at ", sh.at)
+				main._set_focus(0)
+				main._open_ship(sh.id)
+				break
 	# "yakitdepo": Depo sekmesi, yakit bolumune kaydirilmis.
 	if frame == 30 and OS.get_cmdline_user_args().has("yakitdepo"):
 		main.sim.run_ticks(5)

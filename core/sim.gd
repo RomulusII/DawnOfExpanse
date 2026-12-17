@@ -791,6 +791,77 @@ func _cell_score(c: Vector2i, def_id: String) -> int:
 	return s
 
 
+## Asteroit istasyonunun kapsul iskelesi: Safak'tan gelen bilesen ve yakit
+## kapsulleri yalniz buraya baglanir (gemiler limana). Kurulurken kit ile
+## hazir gelir; eski kayitta yoksa Capa'nin yanina eklenir. Asteroitte agiz
+## yalniz ustte (alti kaya).
+const CAPSULE_DOCK := "docking"
+
+
+func capsule_dock_id() -> int:
+	for m in modules:
+		var d := content.get_module(m.def_id)
+		if d.berths > 0 and d.port_area == 0 and not d.outpost_root and not d.is_root:
+			return m.id
+	return 0
+
+
+func _ensure_capsule_dock() -> void:
+	if _world == null or capsule_dock_id() != 0:
+		return
+	var root := get_module(_root_id())
+	if root == null:
+		return
+	var zones := build_zones()
+	var best := Vector2i.ZERO
+	var found := false
+	# Once kurulum duzeninin kosesi (Kontrol'un kuzeyi, limanin dogusu; guney
+	# kaziciya kalsin), yoksa Capa'ya en yakin bos, bir module komsu hucre.
+	var corners: Array = [Vector2i(1, -1), Vector2i(-1, -1), Vector2i(1, 1), Vector2i(-1, 1)]
+	for c: Vector2i in corners:
+		if found:
+			break
+		var cx := root.x + c.x
+		var cy := root.y + c.y
+		if module_at(cx, cy) == null and foot_owner_at(cx, cy) == 0 and _cell_free_of_zones(cx, cy, zones) \
+				and (module_at(cx - c.x, cy) != null or module_at(cx, cy - c.y) != null):
+			best = Vector2i(cx, cy)
+			found = true
+	for r in range(1, 6):
+		if found:
+			break
+		var rows: Array = [r, -r]
+		rows.append_array(range(-r + 1, r))
+		for dy: int in rows:
+			for dx: int in range(-r, r + 1):
+				if found or (absi(dx) != r and absi(dy) != r):
+					continue
+				var x := root.x + dx
+				var y := root.y + dy
+				if module_at(x, y) != null or foot_owner_at(x, y) != 0:
+					continue
+				if not _cell_free_of_zones(x, y, zones):
+					continue
+				var touch := false
+				for dd in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					if module_at(x + dd.x, y + dd.y) != null:
+						touch = true
+				if touch:
+					best = Vector2i(x, y)
+					found = true
+		if found:
+			break
+	if found:
+		_spawn_built(CAPSULE_DOCK, best.x, best.y)
+
+
+func _cell_free_of_zones(x: int, y: int, zones: Array) -> bool:
+	for z in zones:
+		if x >= int(z["x0"]) and x <= int(z["x1"]) and y >= int(z["y0"]) and y <= int(z["y1"]):
+			return false
+	return true
+
+
 func _root_id() -> int:
 	for m in modules:
 		var d := content.get_module(m.def_id)
@@ -3432,6 +3503,7 @@ func _found_outpost(sh: Ship) -> void:
 	outposts.append(o)
 	if not ship_def(sh).layout.is_empty():
 		o._arm_layout(ship_def(sh).layout)
+	o._ensure_capsule_dock()
 	o._recalc_station()
 	sh.at = o.station_id
 	sh.target = ""
@@ -4030,10 +4102,12 @@ func _step_logistics() -> void:
 				continue
 		if o.state == OrderState.WAITING_BERTH:
 			var berth := _find_free_berth(occupied)
-			if berth == 0 and o.supplier_id == STATION_SUPPLY:
-				# Asteroitte Capa'nin tek agzini gemi tutabilir; Safak'in kucuk
-				# kapsulu yine de Capa'ya baglanir.
-				berth = _root_id()
+			if _world != null and o.supplier_id == STATION_SUPPLY:
+				# Safak'in kucuk kapsulu kapsul iskelesine baglanir; iskele
+				# doluysa da (sirayla bosaltir) beklemez.
+				berth = capsule_dock_id()
+				if berth == 0:
+					berth = _root_id()
 			if berth == 0:
 				continue
 			o.state = OrderState.DOCKING
@@ -4432,8 +4506,8 @@ func fluid_order_plan(rid: String) -> Dictionary:
 
 ## Asteroit istasyonu: yakit/gaz (stok + yoldaki) alis sinirinin altindaysa
 ## depoyu dolduracak kadari Safak'tan kapsulle gelir; Safak kendi deposunun
-## ikmal payini (%5) tutar. Safak'ta yetmezse (en az depo onda biri ya da
-## eksigin hepsi) bekler ve fluid_wait'e yazilir.
+## ikmal payini (%5) tutar. Yolda tek kapsul olur; Safak'ta hic yoksa (deponun
+## %2'si kadar bile) bekler ve fluid_wait'e yazilir.
 func _station_fluid_order(rid: String) -> bool:
 	var cap := capacity_of(rid)
 	if cap <= 0:
@@ -4443,10 +4517,13 @@ func _station_fluid_order(rid: String) -> bool:
 	if have * 100 >= cap * fluid_buy_pct(rid):
 		fluid_wait.erase(rid)
 		return false
+	# Kaynak basina yolda tek kapsul: Safak'ta ne varsa onu getirir.
+	if incoming_of(rid) > 0:
+		return false
 	var want := cap - have
 	var w := world()
 	var n := mini(want, w.amount_of(rid) - w.capacity_of(rid) * REFUEL_KEEP_PERMILLE / 1000)
-	if n < mini(want, cap / 10) or n <= 0:
+	if n < mini(want, cap / 50) or n <= 0:
 		fluid_wait[rid] = want
 		return false
 	fluid_wait.erase(rid)
@@ -4742,6 +4819,9 @@ func _find_free_berth(occupied: Dictionary, ship := false) -> int:
 				continue
 			var d := content.get_module(m.def_id)
 			if (d.port_area > 0) != pass_ports:
+				continue
+			# Asteroitte Capa'nin agzi gemiler icindir (kucuk liman).
+			if d.outpost_root and capsule_dock_id() != 0:
 				continue
 			if int(occupied.get(m.id, 0)) < d.berths:
 				return m.id
@@ -5595,6 +5675,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	if migrated:
 		s._migrate_mining_core()
 	s._drop_small_footprints()
+	s._ensure_capsule_dock()
 	if d.has("store"):
 		s.store = _int_map(d["store"])
 	if d.has("store_capacity"):

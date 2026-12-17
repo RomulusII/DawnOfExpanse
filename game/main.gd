@@ -2155,12 +2155,15 @@ func _entry(m: Sim.StationModule, look: int) -> Dictionary:
 			if not design else _dst().foot_rect(m.x, m.y, m.foot_dir, content.get_module(m.def_id).footprint)
 		e["anim"] = m.def_id
 	var berths := content.get_module(m.def_id).berths
-	if berths > 0 and content.get_module(m.def_id).port_area == 0:
+	var nea := (st() if not design else _dst()).site != ""
+	if berths > 0 and content.get_module(m.def_id).port_area == 0 \
+			and not (nea and content.get_module(m.def_id).outpost_root):
 		# Gemiler istasyon duzlemine dik yanasir: dokun ustunde ve altinda
 		# birer agiz. Tek yerli modul (madencilik cekirdegi) yalnizca alttan
-		# alir; ustunde iletisim direkleri var.
+		# alir; ustunde iletisim direkleri var. Asteroitte alt yok (kaya):
+		# kapsuller iskelenin ustune baglanir; Capa'nin ustu gemi limanidir.
 		e["port"] = true
-		e["slots"] = [0, 1] if berths >= 2 else [1]
+		e["slots"] = [0] if nea else ([0, 1] if berths >= 2 else [1])
 		if m.def_id != "docking":
 			e["port_face"] = 2.0
 	return e
@@ -8384,6 +8387,13 @@ func _ship_sync() -> void:
 				_port_watch[sh.berth].merge(_anim_start(), true)
 				_sync_slip_ships()
 			port = _ship_port_here(sh.id)
+		if port == 0 and not _hold_slot_of.has(sh.id) and sh.at >= 0 and sh.at != _focus \
+				and sim.get_station(sh.at) != null and sh.state != Sim.ShipState.TRANSIT:
+			# Baska istasyonun yakininda bekleyen gemi: o istasyona gecilir,
+			# bekleyen gemiler onun icin hesaplanir.
+			_set_focus(sh.at)
+			_sync_slip_ships()
+			port = _ship_port_here(sh.id)
 		if port != 0:
 			var m := st().get_module(port)
 			if m != null:
@@ -8397,8 +8407,10 @@ func _ship_sync() -> void:
 	if spec.is_empty() or not view.ship_focus(spec):
 		var rock := {}
 		var work := ""
-		if sh.at < 0 and not moving:
+		if sh.at != 0 and not moving:
 			var tg := content.get_target(sh.target)
+			if sh.at > 0 and sim.get_station(sh.at) != null:
+				tg = content.get_target(sim.get_station(sh.at).site)
 			if tg != null:
 				rock = { "id": tg.id, "kind": tg.kind, "diameter": tg.diameter_m }
 			var an := sim.ship_anomaly(sh)

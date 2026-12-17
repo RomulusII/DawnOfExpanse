@@ -550,7 +550,12 @@ func _test_core_flight(db: ContentDb, sim: Sim) -> void:
 	var placed: Array = []
 	for m in o.modules:
 		placed.append(m.def_id)
-	eq(placed, ["anchor", "outpost_control", "ship_port", "general_store"], "kol ilk modulleri koymadi")
+	eq(placed, ["anchor", "outpost_control", "ship_port", "general_store", "docking"], "kol ilk modulleri koymadi")
+	# Kapsul iskelesi kurulu gelir; Capa'nin agzi kapsul almaz.
+	var dock := o.get_module(o.capsule_dock_id())
+	check(dock != null and dock.is_built() and dock.def_id == "docking", "kapsul iskelesi kurulu gelmedi")
+	check(dock != null and (dock.x != 0 or dock.y != 1), "iskele kazicinin yerini (Capa'nin guneyi) aldi")
+	check(o._find_free_berth({}) != o._root_id(), "kapsul Capa'ya yanasabiliyor")
 	eq(o.module_at(1, 0).state, Sim.ModuleState.AWAITING, "kolun modulu aninda kuruldu")
 	check(o.sunlit and o.altitude == 0, "asteroitte golge ya da irtifa var")
 	# Kol modulleri ambardaki kitle ve kendi is gucuyle kurar.
