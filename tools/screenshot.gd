@@ -401,6 +401,25 @@ func _process(_delta: float) -> bool:
 			main.view._workers._process(0.1)
 	if frame == 40 and _arg_prefix("iscilik"):
 		main.view.look_at_point(_work_look, 38.0)
+	# "gemiinsa" (nea ile): kizakta tanker kuruluyor, isciler gemide.
+	if _arg_prefix("gemiinsa"):
+		if frame == 8:
+			main._close_map()
+			var slip: Variant = main.sim.module_at(2, 0)
+			print("gemiinsa: ", main.sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker" }))
+		if frame == 14:
+			var sl: Variant = main.sim.module_at(2, 0)
+			var job: Dictionary = main._work_job(main.st(), ["build", sl.id])
+			main.view.set_work(job, 3, {}, 0, 3)
+			for i in 160:
+				main.view._workers._process(0.1)
+		if frame == 40:
+			for k in main.view._slip_ships:
+				var box: AABB = main.view._world_box(main.view._slip_ships[k]["root"])
+				print("gemiinsa gemi ", k, " ", box)
+				main.view.look_at_point(box.get_center(), 70.0)
+			for w in main.view._workers._robots:
+				print("gemiinsa robot ", w["state"], " ", w["pos"])
 	# "astgemi": asteroitte bekleyen gemi Safak odaktayken acilir.
 	if frame == 40 and OS.get_cmdline_user_args().has("astgemi"):
 		for sh in main.sim.ships:

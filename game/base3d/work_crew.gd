@@ -135,9 +135,13 @@ func _nearest(list: Array, p: Vector3) -> Vector3:
 ## Iste i. figurun yeri: modulun cevresinde esit aralikli.
 func _spot(job: Dictionary, i: int, n: int, angle: float) -> Vector3:
 	var c: Vector3 = job["center"]
-	var r: float = float(job.get("r", WORK_R)) * (BUILD_R if job["kind"] == "build" else 1.0)
 	var a := TAU * float(i) / maxf(n, 1) + 0.6 + angle
-	return c + Vector3(cos(a) * r, ModuleArt.AXIS - 0.6 + float(i % 2) * 1.4, sin(a) * r)
+	var y := ModuleArt.AXIS - 0.6 + float(i % 2) * 1.4
+	if job.has("rx"):
+		# Kizaktaki gemi: govdenin cevresinde elips, govdeye yakin.
+		return c + Vector3(cos(a) * float(job["rx"]), y, sin(a) * float(job["rz"]))
+	var r: float = float(job.get("r", WORK_R)) * (BUILD_R if job["kind"] == "build" else 1.0)
+	return c + Vector3(cos(a) * r, y, sin(a) * r)
 
 
 ## Yol: once yukari, yolculuk yuksekliginde ustune, sonra in.
@@ -210,8 +214,8 @@ func _step(a: Dictionary, delta: float) -> void:
 						a["state"] = WORK
 						a["work_t"] = 0.0
 						a["ang"] = 0.0
-						a["from_p"] = p
-						a["to_p"] = p
+						a["ang0"] = 0.0
+						a["shifting"] = false
 				else:
 					_puff(a, 0)
 		WORK:
@@ -235,28 +239,22 @@ func _step(a: Dictionary, delta: float) -> void:
 				var wt: float = a["work_t"]
 				var cyc_len := WELD_HOLD + SHIFT_TIME
 				var cyc := fposmod(wt, cyc_len)
-				var to_p: Vector3 = a["to_p"]
 				if cyc < WELD_HOLD:
-					if a["from_p"] != to_p:
-						a["from_p"] = to_p
-					p = to_p
+					a["shifting"] = false
+					a["ang0"] = a["ang"]
+					p = _spot(job, int(w["slot"]), int(w["n"]), float(a["ang"]))
 					welding = fposmod(t * 9.0, 1.0) < 0.75 and fposmod(t, 1.7) < 1.3
 				else:
-					if a["from_p"] == to_p:
+					if not a["shifting"]:
 						# Yeni aci: kucuk adim; tek/cift figurler ters yone kayar.
-						var step := (0.7 + fposmod(float(a["seed"]) * 3.1 + floorf(wt / cyc_len), 0.6)) \
+						a["shifting"] = true
+						a["ang0"] = a["ang"]
+						a["ang"] = float(a["ang"]) + (0.7 + fposmod(float(a["seed"]) * 3.1 + floorf(wt / cyc_len), 0.6)) \
 							* (1.0 if int(w["slot"]) % 2 == 0 else -1.0)
-						a["ang"] = float(a["ang"]) + step
-						to_p = _spot(job, int(w["slot"]), int(w["n"]), float(a["ang"]))
-						a["to_p"] = to_p
 						_puff(a, 0)
-					var from_p: Vector3 = a["from_p"]
+					# Aci uzerinden kayar: modulun/govdenin icinden gecmez.
 					var u := smoothstep(0.0, 1.0, (cyc - WELD_HOLD) / SHIFT_TIME)
-					var mid := from_p.lerp(to_p, u)
-					# Yay uzerinden kaysin, modulun icinden gecmesin.
-					var rr := Vector2(to_p.x - c.x, to_p.z - c.z).length()
-					var flat := Vector3(mid.x - c.x, 0, mid.z - c.z)
-					p = Vector3(c.x, mid.y, c.z) + flat.normalized() * rr if flat.length() > 0.01 else mid
+					p = _spot(job, int(w["slot"]), int(w["n"]), lerpf(float(a["ang0"]), float(a["ang"]), u))
 			var to_c := Vector3(c.x - p.x, 0, c.z - p.z)
 			var yaw := atan2(-to_c.x, -to_c.z)
 			_place(a, p, lerp_angle(float(a["yaw"]), yaw, clampf(delta * 4.0, 0.0, 1.0)))

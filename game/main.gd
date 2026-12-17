@@ -1960,7 +1960,7 @@ func _work_job(here: Sim, ref: Array) -> Dictionary:
 		var f: Dictionary = here.foot_rect(m.x, m.y, m.foot_dir, content.get_module(m.def_id).footprint)
 		c = (BaseView.cell_to_world(Vector2i(int(f["x0"]), int(f["y0"]))) + BaseView.cell_to_world(Vector2i(int(f["x1"]), int(f["y1"])))) * 0.5
 		r = float(int(f["x1"]) - int(f["x0"]) + 1) * 0.5 * BaseView.CELL
-	return { "kind": String(ref[0]), "center": c, "r": r }
+	return { "kind": String(ref[0]), "center": c, "r": r, "module": m.id }
 
 
 ## Siparis gemileri (yalnizca gorsel). Sim kargoyu cogu zaman ayni tick'te

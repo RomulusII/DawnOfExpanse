@@ -477,7 +477,27 @@ func set_work(robot_job: Dictionary, robot_n: int, crew_job: Dictionary, crew_n:
 	if robots != _robot_total:
 		_robot_total = robots
 		_workers.set_homes(_workers._robot_homes, _workers._crew_homes, robots)
-	_workers.set_jobs(robot_job, robot_n, crew_job, crew_n)
+	_workers.set_jobs(_ship_job(robot_job), robot_n, _ship_job(crew_job), crew_n)
+
+
+## Kizak isi ve kizakta gemi varsa: isciler kizagin degil gemi govdesinin
+## dibinde calisir (govdenin cevresinde elips).
+func _ship_job(job: Dictionary) -> Dictionary:
+	if job.is_empty() or job["kind"] != "build" or not _slip_ships.has(int(job.get("module", 0))):
+		return job
+	var root: Node3D = _slip_ships[int(job["module"])]["root"]
+	if not is_instance_valid(root):
+		return job
+	var box: Variant = _world_box(root)
+	if box == null:
+		return job
+	var b := box as AABB
+	var out := job.duplicate()
+	var c := b.get_center()
+	out["center"] = Vector3(c.x, c.y - ModuleArt.AXIS, c.z)
+	out["rx"] = b.size.x * 0.5 + 1.0
+	out["rz"] = b.size.z * 0.5 + 1.0
+	return out
 
 
 # ----------------------------------------------------------------- gemiler ---
