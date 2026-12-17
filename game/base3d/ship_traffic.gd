@@ -53,6 +53,7 @@ class Ship extends RefCounted:
 	var t := 0.0                      ## fazin icindeki gecen sure
 	var side := 1.0                   ## yaklasma/ayrilma hangi yandan
 	var seed_f := 0.0                 ## puskurme titremesi icin
+	var info: Dictionary = {}         ## secilince gosterilecek kimlik (main verir)
 
 
 ## Oyun hizina gore animasyon carpani. 0 = durur (oyun duraklatildi).
@@ -118,17 +119,17 @@ func set_busy(ids: Dictionary) -> void:
 ## disaridan (Ay, asteroit) gelen bossa ust agiza (zenit) yanasir.
 ## start: yanasmanin basladigi oyun ani (tick); verilirse yaklasma oyun
 ## saatine gore oynar ve gec gelen gemi yolun ortasindan baslar.
-func arrive(dock: int, kind: String, from_earth := true, start := -1.0) -> void:
+func arrive(dock: int, kind: String, from_earth := true, start := -1.0, info := {}) -> void:
 	var port := _pick_port(dock, 1 if from_earth else 0)
 	if port == 0:
 		return
 	if _active.has(port):
 		var q: Array = _queues.get(port, [])
 		if q.size() < MAX_QUEUE:
-			q.append({ "kind": kind, "start": start })
+			q.append({ "kind": kind, "start": start, "info": info })
 		_queues[port] = q
 		return
-	_spawn(port, kind, Phase.APPROACH, start)
+	_spawn(port, kind, Phase.APPROACH, start, info)
 
 
 ## Yukleme/acilis: zaten kenetli kargo icin gemiyi animasyonsuz yerine koyar.
@@ -187,9 +188,10 @@ func _must_stay(s: Ship) -> bool:
 	return docked.find(s.port) < n
 
 
-func _spawn(port: int, kind: String, phase: int, start := -1.0) -> void:
+func _spawn(port: int, kind: String, phase: int, start := -1.0, info := {}) -> void:
 	var s := Ship.new()
 	s.start = start
+	s.info = info
 	s.port = port
 	s.dock = int(_ports[port]["dock"])
 	s.xf = _ports[port]["xf"]
@@ -201,6 +203,7 @@ func _spawn(port: int, kind: String, phase: int, start := -1.0) -> void:
 
 	s.node = Node3D.new()
 	s.node.name = "Gemi%d" % _spawned
+	s.node.set_meta("info", info)
 	var body := MeshInstance3D.new()
 	body.mesh = ModuleArt.ship_mesh(kind)
 	s.node.add_child(body)
@@ -259,7 +262,7 @@ func _release(s: Ship) -> void:
 	if not q.is_empty() and _ports.has(port):
 		var next: Dictionary = q.pop_front()
 		_queues[port] = q
-		_spawn(port, String(next["kind"]), Phase.APPROACH, float(next["start"]))
+		_spawn(port, String(next["kind"]), Phase.APPROACH, float(next["start"]), next.get("info", {}))
 
 
 func _process(delta: float) -> void:

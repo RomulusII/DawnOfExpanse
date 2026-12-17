@@ -239,6 +239,7 @@ var _comp_info: Label
 var _comp_wait_line: Label            ## istasyon kutusunda: Safak'ta bilesen yok uyarisi
 var _comp_rows := {}                  ## kaynak -> Label (cubuktaki serit sirasiyla)
 var _fluid_box: VBoxContainer         ## Depo: yakit ve gazlar (Safak), her biri kendi cizgileriyle
+var _fluid_info: Label
 var _fluid_rows := {}                 ## kaynak -> [Label, CheckBox alis, CheckBox satis, LimitBar, Label sinir]
 var _comp_bar: Control                ## LimitBar: uc bilesen seridi, ortak iki sinir
 var _comp_limits_label: Label
@@ -302,6 +303,11 @@ var _confirm_ok: Button
 var _confirm_action: Callable
 
 var _inspector: PanelContainer
+var _ship_pick: PanelContainer        ## ekranda dokunulan gemi: kimin, ne yapiyor
+var _ship_pick_label: Label
+var _ship_pick_actions: HFlowContainer
+var _ship_pick_info: Dictionary = {}  ## { order, supplier, items, station } | { buyer } | { ship }
+var _ship_pick_key := ""
 var _inspect_label: Label
 var _inspect_actions: HFlowContainer
 
@@ -481,6 +487,7 @@ func _ready() -> void:
 	view.ground_tapped.connect(_on_ground_tapped)
 	view.camera_turned.connect(_on_camera_turned)
 	view.ship_part_tapped.connect(_on_ship_part_tapped)
+	view.ship_tapped.connect(_open_ship_pick)
 
 	_new_run()
 	if persist:
@@ -631,6 +638,17 @@ func _build_ui() -> void:
 	ib.add_child(_inspect_label)
 	_inspect_actions = _flow()
 	ib.add_child(_inspect_actions)
+
+	_ship_pick = _panel()
+	_ship_pick.visible = false
+	bottom.add_child(_ship_pick)
+	var sb := _vbox(6)
+	_ship_pick.add_child(_margin(sb, 22, 14))
+	_ship_pick_label = _label(FONT_SMALL)
+	_ship_pick_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sb.add_child(_ship_pick_label)
+	_ship_pick_actions = _flow()
+	sb.add_child(_ship_pick_actions)
 
 	bottom.add_child(_build_ship_screen_bar())
 	bottom.add_child(_build_view_bar())
@@ -1864,6 +1882,7 @@ func _set_focus(id: int) -> void:
 		return
 	_focus = id
 	_close_inspector()
+	_close_ship_pick()
 	_reset_ship_watch()
 	view.set_site(st().site_kind())
 	view.focus_on(Vector2i.ZERO)
@@ -1909,9 +1928,39 @@ func _sync_view(force := false) -> void:
 	view.set_ground_track(sim.tick + _tick_fraction())
 	view.set_ship_clock(sim.tick + _tick_fraction(), content.scenario.dock_ticks)
 	view.set_shake(_shake_strength())
+	_sync_work()
 	_sync_ships()
 	_sync_slip_ships()
 	_ship_sync()
+
+
+## Insaat saydamligi ve iscilerin animasyonu (yalniz gorsel).
+func _sync_work() -> void:
+	var here := st()
+	var prog := {}
+	for m in here.modules:
+		if not m.is_built():
+			var bw := content.get_module(m.def_id).build_work
+			prog[m.id] = 0.0 if bw <= 0 else float(m.build_progress) / bw
+	view.set_build_progress(prog)
+	var jobs := {} if design else here.work_now()
+	view.set_work(_work_job(here, jobs.get("robot", [])), here.work_robots,
+		_work_job(here, jobs.get("crew", [])), here.work_crew, here.robot_count())
+
+
+func _work_job(here: Sim, ref: Array) -> Dictionary:
+	if ref.is_empty():
+		return {}
+	var m := here.get_module(int(ref[1]))
+	if m == null:
+		return {}
+	var c := BaseView.cell_to_world(Vector2i(m.x, m.y))
+	var r := 5.2
+	if m.foot_dir != "":
+		var f: Dictionary = here.foot_rect(m.x, m.y, m.foot_dir, content.get_module(m.def_id).footprint)
+		c = (BaseView.cell_to_world(Vector2i(int(f["x0"]), int(f["y0"]))) + BaseView.cell_to_world(Vector2i(int(f["x1"]), int(f["y1"])))) * 0.5
+		r = float(int(f["x1"]) - int(f["x0"]) + 1) * 0.5 * BaseView.CELL
+	return { "kind": String(ref[0]), "center": c, "r": r }
 
 
 ## Siparis gemileri (yalnizca gorsel). Sim kargoyu cogu zaman ayni tick'te
@@ -1924,20 +1973,21 @@ func _sync_ships() -> void:
 	for o in st().orders:
 		var w: Dictionary = _ship_watch.get(o.id, {})
 		if w.is_empty():
-			w = { "kind": _ship_kind(o), "shown": false, "earth": o.supplier_id == "earth" }
+			w = { "kind": _ship_kind(o), "shown": false, "earth": o.supplier_id == "earth",
+				"info": { "order": o.id, "supplier": o.supplier_id, "items": o.items.duplicate(), "station": _focus } }
 		if o.state == Sim.OrderState.BERTHED or o.state == Sim.OrderState.DOCKING:
 			busy[o.berth_module] = int(busy.get(o.berth_module, 0)) + 1
 			if not w["shown"]:
 				# Yanasma oyun saatine bagli: kayittan acilista da gemi yolun
 				# kaldigi yerinden (ya da kenetli) baslar.
 				w["shown"] = true
-				view.ship_arrive(o.berth_module, w["kind"], w["earth"], float(o.dock_tick))
+				view.ship_arrive(o.berth_module, w["kind"], w["earth"], float(o.dock_tick), w["info"])
 		now[o.id] = w
 	if _ship_watch_ready:
 		for id in _ship_watch.keys():
 			var gone: Dictionary = _ship_watch[id]
 			if not now.has(id) and not gone["shown"]:
-				view.ship_arrive(0, gone["kind"], gone["earth"])
+				view.ship_arrive(0, gone["kind"], gone["earth"], -1.0, gone["info"])
 	_ship_watch = now
 	_ship_watch_ready = true
 	view.set_busy_berths(busy)
@@ -1958,6 +2008,111 @@ func _reset_ship_watch() -> void:
 	_port_watch_ready = false
 	if view != null:
 		view.clear_ships()
+
+
+# ------------------------------------------------------ dokunulan gemiler ---
+
+## Ekranda dokunulan gemi: alttaki panelde kimin oldugu ve ne yaptigi.
+func _open_ship_pick(info: Dictionary) -> void:
+	_close_inspector()
+	_ship_pick_info = info
+	_ship_pick_key = ""
+	_ship_pick.visible = true
+	_refresh_ship_pick()
+
+
+func _close_ship_pick() -> void:
+	_ship_pick_info = {}
+	if _ship_pick != null:
+		_ship_pick.visible = false
+
+
+func _refresh_ship_pick() -> void:
+	if _ship_pick_info.is_empty() or not _ship_pick.visible:
+		return
+	if design:
+		_close_ship_pick()
+		return
+	var lines: Array[String] = []
+	var acts: Array = []
+	var info := _ship_pick_info
+	if info.has("ship"):
+		var sh := sim.get_ship(int(info["ship"]))
+		if sh == null:
+			lines.append("Bu gemi artık yok.")
+		else:
+			var sd := sim.ship_def(sh)
+			lines.append("%s #%d" % [sd.display_name, sh.id])
+			lines.append("Sahibi: sen.")
+			lines.append(_ship_status(sh))
+			if sd.cargo_capacity > 0:
+				lines.append(_hold_text(sh))
+			acts.append(["Gemiye git ▸", _ship_pick_go.bind(sh.id)])
+	elif info.has("buyer"):
+		lines.append("Alıcı gemi")
+		lines.append("Sahibi: Dünya'dan bir ticaret firması. Gemi Limanı'na yanaşır, satış eşiğinin üstündeki malı satın alır, bedelini öder ve gider.")
+		lines.append(_buyer_text())
+		if not sim.buyer_last.is_empty():
+			lines.append("Son satış: %s → %s ₢" % [_items_text(sim.buyer_last["items"]),
+				_thousands(int(sim.buyer_last["credits"]))])
+		acts.append(["Satış ayarları ▸", _ship_pick_sales])
+	elif info.has("order"):
+		var sid := String(info.get("supplier", ""))
+		var here := sim.get_station(int(info.get("station", 0)))
+		var tanker := _items_tanker(info.get("items", {}))
+		if sid == Sim.STATION_SUPPLY:
+			lines.append("Bileşen kapsülü")
+			lines.append("Sahibi: sen — %s'tan bu istasyona bileşen getiren insansız kapsül." % _station_name(0))
+		else:
+			var s := content.get_supplier(sid)
+			var who := sid if s == null else s.display_name
+			lines.append("%s" % ("Tanker" if tanker else "Kargo gemisi"))
+			lines.append("Sahibi: %s (tedarikçi hattı). Senin verdiğin siparişi getiriyor; bedeli sipariş verilirken ödendi." % who)
+		var o: Sim.Order = null
+		if here != null:
+			for x in here.orders:
+				if x.id == int(info["order"]):
+					o = x
+		lines.append("Yük: %s" % _items_text(info.get("items", {}) if o == null else o.items))
+		var state := "Teslim etti, geri dönüyor."
+		if o != null:
+			match o.state:
+				Sim.OrderState.TRANSIT:
+					state = "Yolda."
+				Sim.OrderState.WAITING_BERTH:
+					state = "Boş iskele bekliyor."
+				Sim.OrderState.DOCKING:
+					state = "Yanaşıyor."
+				Sim.OrderState.BERTHED:
+					state = "Yanaşık, yükü boşaltıyor (depoda yer açıldıkça)."
+		lines.append("Sipariş #%d · %s" % [int(info["order"]), state])
+	_ship_pick_label.text = "\n".join(lines)
+	var key := str(acts.map(func(a: Array) -> String: return String(a[0])))
+	if key != _ship_pick_key:
+		_ship_pick_key = key
+		for c in _ship_pick_actions.get_children():
+			_ship_pick_actions.remove_child(c)
+			c.queue_free()
+		for a in acts:
+			_ship_pick_actions.add_child(_flow_button(String(a[0]), a[1]))
+		_ship_pick_actions.add_child(_flow_button("Kapat ×", _close_ship_pick))
+
+
+func _ship_pick_go(ship_id: int) -> void:
+	_close_ship_pick()
+	_open_ship(ship_id)
+
+
+func _ship_pick_sales() -> void:
+	_close_ship_pick()
+	_open_logistics()
+
+
+func _items_tanker(items: Dictionary) -> bool:
+	for rid in items.keys():
+		if rid != "water" and rid != "propellant":
+			return false
+	return true
 
 
 ## Yalnizca su / yakit tasiyan siparis tankerle, digerleri kargo gemisiyle gelir.
@@ -2034,6 +2189,7 @@ func _on_cell_tapped(cell: Vector2i) -> void:
 
 
 func _open_inspector(module_id: int) -> void:
+	_close_ship_pick()
 	_selected_module = module_id
 	_inspector.visible = true
 	# Agactan hemen cikar (yenilenen dugmeler eskileriyle karismasin), sonra sil:
@@ -2645,6 +2801,7 @@ func _refresh() -> void:
 	else:
 		_refresh_supply()
 		_refresh_inspector()
+	_refresh_ship_pick()
 
 
 func _refresh_design_bar() -> void:
@@ -2686,6 +2843,9 @@ func _refresh_supply() -> void:
 	_bill.text = "  ·  ".join(parts)
 
 	var wait := _comp_wait_text(st())
+	var fwait := _fluid_wait_text(st())
+	if fwait != "":
+		wait = fwait if wait == "" else wait + "\n" + fwait
 	_comp_wait_line.visible = wait != ""
 	_comp_wait_line.text = wait
 	if outpost:
@@ -4218,7 +4378,7 @@ func _outpost_line() -> String:
 		for o in st().orders:
 			if o.state == Sim.OrderState.TRANSIT and (soon < 0 or o.arrive_tick < soon):
 				soon = o.arrive_tick
-		line += "  ·  Şafak'tan %d bileşen kapsülü" % st().orders.size()
+		line += "  ·  Şafak'tan %d kapsül" % st().orders.size()
 		if soon > sim.tick:
 			line += " (ilki %s sonra)" % _span_words(soon - sim.tick)
 	if st().auto_comp_buy:
@@ -6134,7 +6294,8 @@ func _sync_slip_ships() -> void:
 		if sh.slipway == _sd_slip:
 			continue
 		var look := BaseView.Look.OK if sh.state == Sim.ShipState.READY else BaseView.Look.BUILD
-		list.append({ "zone": zones[sh.slipway], "design": _sd_view_parts(sim.ship_def(sh).design), "look": look })
+		list.append({ "zone": zones[sh.slipway], "design": _sd_view_parts(sim.ship_def(sh).design), "look": look,
+			"info": { "ship": sh.id } })
 		key += "%d:%d:%d;" % [sh.id, sh.slipway, look]
 	# Limanlar: koridor her zaman, yanasik gemi varsa ucunda (docs/11 G9).
 	# Oyuncu gemisi ve alici gemi (docs/11 §4.1) yanasirken, kenetliyken ve
@@ -6151,12 +6312,14 @@ func _sync_slip_ships() -> void:
 		if motion.x >= 0.0:
 			var w: Dictionary = _port_watch.get(m.id, _port_leaving.get(m.id, {}))
 			e["design"] = w["design"]
+			e["info"] = { "ship": int(w["ship"]) }
 			tag = "s%d" % int(w["ship"])
 		else:
 			motion = _buyer_motion(m.id)
 			if motion.x >= 0.0:
 				e["design"] = _sd_view_parts(content.scenario.buyer.design)
 				e["far"] = true    # alici gemi bekleme yerinden degil, uzaktan gelir
+				e["info"] = { "buyer": true }
 		if motion.x >= 0.0:
 			e["motion"] = true
 			# Kenetli gorunen gemi (kayit, odak) kapaklari acik gelir.
@@ -6201,7 +6364,7 @@ func _sync_slip_ships() -> void:
 		hold_ids[sh.id] = true
 		_hold_slot_of[sh.id] = holds.size()
 		list.append({ "hold": hold_cell, "up": st().site != "", "look": BaseView.Look.OK,
-			"design": _sd_view_parts(sim.ship_def(sh).design), "slot": holds.size() })
+			"design": _sd_view_parts(sim.ship_def(sh).design), "slot": holds.size(), "info": { "ship": sh.id } })
 		key += "h%d;" % sh.id
 		holds.append([holds.size(), u])
 	for id in _inbound_seen.keys():
@@ -7435,11 +7598,9 @@ func _build_fluid_box(box: VBoxContainer) -> void:
 	var head := _label(FONT_SMALL, C_ACCENT)
 	head.text = "Yakıt ve gazlar"
 	_fluid_box.add_child(head)
-	var info := _label(FONT_SMALL - 2, C_DIM)
-	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.text = "Turuncu çizgi alış, yeşil çizgi satış sınırı (deponun yüzdesi); sürükleyerek değiştir. Satış sınırı %%%d'un altına inmez; gemilere ikmalde %%%d pay ayrıca kalır." % [
-		Sim.FLUID_SELL_MIN_PCT, Sim.REFUEL_KEEP_PERMILLE / 10]
-	_fluid_box.add_child(info)
+	_fluid_info = _label(FONT_SMALL - 2, C_DIM)
+	_fluid_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_fluid_box.add_child(_fluid_info)
 	for rid in Sim.FLUIDS:
 		var name_l := _label(FONT_SMALL)
 		_fluid_box.add_child(name_l)
@@ -7451,14 +7612,14 @@ func _build_fluid_box(box: VBoxContainer) -> void:
 			cb.add_theme_font_size_override("font_size", FONT_SMALL)
 			cb.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
 			cb.toggled.connect(func(on: bool) -> void:
-				_do({ "type": "auto_fluid", "resource": rid, "mode": mode, "on": on })
+				_do({ "type": "auto_fluid", "station": st().station_id, "resource": rid, "mode": mode, "on": on })
 				_refresh_fluid_rows())
 			checks.add_child(cb)
 			cbs.append(cb)
 		var bar = LimitBar.new()
 		bar.min_sell = Sim.FLUID_SELL_MIN_PCT
 		bar.limits_changed.connect(func(b: int, s: int) -> void:
-			_do({ "type": "fluid_limit", "resource": rid, "buy": b, "sell": s })
+			_do({ "type": "fluid_limit", "station": st().station_id, "resource": rid, "buy": b, "sell": s })
 			_refresh_fluid_rows())
 		_fluid_box.add_child(bar)
 		var lim := _label(FONT_SMALL - 2, C_DIM)
@@ -7467,38 +7628,52 @@ func _build_fluid_box(box: VBoxContainer) -> void:
 
 
 func _refresh_fluid_rows() -> void:
+	var here := st()
+	var outpost := here != sim
 	var any := false
+	_fluid_info.text = ("Turuncu çizgi alış sınırı (deponun yüzdesi); sürükleyerek değiştir. Altına inince Şafak'tan kapsülle gelir; Şafak kendi deposunun %%%d'ini ikmal payı olarak tutar." % [
+		Sim.REFUEL_KEEP_PERMILLE / 10]) if outpost else \
+		("Turuncu çizgi alış, yeşil çizgi satış sınırı (deponun yüzdesi); sürükleyerek değiştir. Satış sınırı %%%d'un altına inmez; gemilere ikmalde %%%d pay ayrıca kalır." % [
+		Sim.FLUID_SELL_MIN_PCT, Sim.REFUEL_KEEP_PERMILLE / 10])
+	var wait := _fluid_wait_text(here) if outpost else ""
+	if wait != "":
+		_fluid_info.text = wait + " " + _fluid_info.text
 	for rid in Sim.FLUIDS:
 		var r: Array = _fluid_rows[rid]
-		var cap := sim.capacity_of(rid)
+		var cap := here.capacity_of(rid)
 		var shown := cap > 0
 		for c in r:
 			(c as Control).visible = shown
 		if not shown:
 			continue
 		any = true
-		var inc := sim.incoming_of(rid)
-		var amount := sim.amount_of(rid)
+		var inc := here.incoming_of(rid)
+		var amount := here.amount_of(rid)
 		(r[0] as Label).text = "%s  %s / %s · %%%d%s" % [_res_name(rid), _fmt_short(amount, rid),
 			_fmt_short(cap, rid), amount * 100 / cap, "" if inc <= 0 else " +%s" % _fmt_short(inc, rid)]
 		var buy_cb: CheckBox = r[1]
 		var sell_cb: CheckBox = r[2]
-		var can_buy := sim.fluid_supplier(rid) != ""
-		var can_sell := content.scenario.buyer.sells(rid)
-		buy_cb.set_pressed_no_signal(sim.fluid_auto_buy(rid))
-		sell_cb.set_pressed_no_signal(sim.fluid_auto_sell(rid))
-		buy_cb.text = ("✓ " if sim.fluid_auto_buy(rid) else "") + "Otomatik alış"
-		sell_cb.text = ("✓ " if sim.fluid_auto_sell(rid) else "") + "Otomatik satış"
-		buy_cb.disabled = not can_buy and not sim.fluid_auto_buy(rid)
+		var can_buy := here.fluid_supplier(rid) != ""
+		var can_sell := not outpost and content.scenario.buyer.sells(rid)
+		sell_cb.visible = not outpost
+		buy_cb.set_pressed_no_signal(here.fluid_auto_buy(rid))
+		sell_cb.set_pressed_no_signal(here.fluid_auto_sell(rid))
+		buy_cb.text = ("✓ " if here.fluid_auto_buy(rid) else "") + "Otomatik alış"
+		sell_cb.text = ("✓ " if here.fluid_auto_sell(rid) else "") + "Otomatik satış"
+		buy_cb.disabled = not can_buy and not here.fluid_auto_buy(rid)
 		sell_cb.disabled = not can_sell
-		buy_cb.tooltip_text = "Turuncu çizginin altına düşünce satış çizgisine kadar ısmarlanır" if can_buy \
-			else "Bunu satan açık hat yok"
+		buy_cb.tooltip_text = ("Turuncu çizginin altına düşünce Şafak'tan depoyu dolduracak kadar kapsülle gelir" if outpost
+			else "Turuncu çizginin altına düşünce satış çizgisine kadar ısmarlanır") if can_buy else "Bunu satan açık hat yok"
 		sell_cb.tooltip_text = "Yeşil çizginin üstü alıcı gemiye satılır"
 		var bar = r[3]
-		bar.set_values([[cap, amount, inc]], sim.fluid_buy_pct(rid), sim.fluid_sell_pct(rid),
-			sim.fluid_auto_buy(rid), sim.fluid_auto_sell(rid))
-		(r[4] as Label).text = "alış sınırı %%%d (%s)  ·  satış sınırı %%%d (%s)" % [bar.buy,
-			_fmt_short(cap * bar.buy / 100, rid), bar.sell, _fmt_short(cap * bar.sell / 100, rid)]
+		bar.show_sell = not outpost
+		bar.set_values([[cap, amount, inc]], here.fluid_buy_pct(rid), here.fluid_sell_pct(rid),
+			here.fluid_auto_buy(rid), here.fluid_auto_sell(rid))
+		if outpost:
+			(r[4] as Label).text = "alış sınırı %%%d (%s)" % [bar.buy, _fmt_short(cap * bar.buy / 100, rid)]
+		else:
+			(r[4] as Label).text = "alış sınırı %%%d (%s)  ·  satış sınırı %%%d (%s)" % [bar.buy,
+				_fmt_short(cap * bar.buy / 100, rid), bar.sell, _fmt_short(cap * bar.sell / 100, rid)]
 	_fluid_box.visible = any
 
 
@@ -7527,7 +7702,7 @@ func _refresh_store_page() -> void:
 	_comp_box.visible = comps
 	if comps:
 		_refresh_comp_rows()
-	var fluids := here == sim
+	var fluids := true
 	_fluid_box.visible = fluids
 	if fluids:
 		_refresh_fluid_rows()
@@ -7624,6 +7799,17 @@ func _comp_wait_text(here: Sim) -> String:
 		if need > have:
 			short.append("%s %d/%d" % [_res_name(rid), have, need])
 	return "⚠ Bileşen siparişi bekliyor: Şafak'ta yeterli bileşen yok (%s)." % ", ".join(short)
+
+
+## Asteroit istasyonunun Safak'ta bekleyen yakit/gaz kapsulu; yoksa "".
+func _fluid_wait_text(here: Sim) -> String:
+	if here.fluid_wait.is_empty():
+		return ""
+	var parts: Array[String] = []
+	for rid in Sim.FLUIDS:
+		if here.fluid_wait.has(rid):
+			parts.append("%s %s gerek" % [_res_name(rid), _fmt_short(int(here.fluid_wait[rid]), rid)])
+	return "⚠ Yakıt siparişi bekliyor: Şafak'ta yeterli yok (%s)." % ", ".join(parts)
 
 
 const CASH_LABELS := {

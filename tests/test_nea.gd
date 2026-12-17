@@ -503,6 +503,12 @@ func _test_core_flight(db: ContentDb, sim: Sim) -> void:
 	check(not sim.apply_action({ "type": "launch", "ship": sh.id, "target": "yok" }), "tanimsiz adaya fÄ±rlatildi")
 	check(sim.apply_action({ "type": "launch", "ship": sh.id, "target": target.id,
 		"deliver": { "struct": 30, "mech": 20, "elec": 12 } }), "cekirdek gemisi fÄ±rlatilamadi")
+	# Kurmaya giden gemi gidis + donusun %50 fazlasi (2,5 bacak) yakit ister.
+	var green: int = target.dv_min + target.dv_span * target.green_half() * 2 / target.period
+	eq(sim.ship_reserve(sh), mini(sim.ship_fuel_for(sh, green) * 5 / 2, db.get_ship("core_ship").fuel_capacity),
+		"cekirdek gemisi donus yakitini yaninda getirmiyor")
+	check(sim.ship_fuel_for(sh, green) * 5 / 2 <= db.get_ship("core_ship").fuel_capacity,
+		"cekirdek gemisinin deposu donus payina yetmiyor")
 	sh.fuel = db.get_ship("core_ship").fuel_capacity
 	sim.step()
 	# Ayni tick'te limana yanasir, yukler, yakit alir; pencereyi limanda

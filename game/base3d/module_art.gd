@@ -1024,7 +1024,7 @@ static func _warehouse(k: Kit) -> void:
 	for i in sizes.size():
 		var s: Vector3 = sizes[i]
 		var mat_name := "fabric" if i % 2 == 0 else "hull"
-		k.add(_box(s), mat_name, spots[i] + Vector3(0, AXIS - 1.05 + s.y * 0.5, 0))
+		k.add(_box(s), mat_name, spots[i] + Vector3(0, AXIS - 1.2 + s.y * 0.5, 0))
 	k.add(_box(Vector3(1.6, 1.0, 1.4)), "gold", Vector3(2.4, AXIS - 0.55, 1.2))
 	k.add(_box(Vector3(1.0, 1.0, 1.0)), "dark", Vector3(0, AXIS, 0))
 
@@ -1301,7 +1301,7 @@ static func _mini_robot(k: Kit, at: Vector3, yaw: float) -> void:
 
 
 ## Robot istasyonu: palet uzerinde imalat blogu ve kolu, koselerde sarj
-## besikleri; uc besikte robot bekler, biri bos (robot gorevde).
+## besikleri. Robotlar ayri cizilir (base_view WorkCrew): besiklerden kalkar.
 static func _robot_station(k: Kit) -> void:
 	var y0 := AXIS - 1.6
 	k.add(_box(Vector3(7.6, 0.3, 7.6)), "truss", Vector3(0, y0, 0))
@@ -1329,8 +1329,6 @@ static func _robot_station(k: Kit) -> void:
 		var post := base + Vector3(c.x, 0, c.y).normalized() * 0.95
 		k.add(_cyl(0.1, 1.6, 8), "steel", post + Vector3(0, 0.8, 0))
 		k.add(_box(Vector3(0.3, 0.3, 0.3)), "dark", post + Vector3(0, 1.6, 0))
-		if i != 1:
-			_mini_robot(k, base + Vector3(0, 0.25, 0), atan2(c.x, c.y))
 	k.add(_cyl(0.07, 2.0, 8), "steel", Vector3(1.2, y0 + 3.9, -1.2))
 	k.add(_cyl(0.55, 0.08, 16, 0.2), "dish", Vector3(1.2, y0 + 5.0, -1.2), Vector3(0.5, 0, 0))
 
@@ -1682,5 +1680,47 @@ static func dig_arm_mesh(length: float, tool := false) -> ArrayMesh:
 			for s in [-0.35, 0.35]:
 				k.add(_box(Vector3(0.15, 0.9, 0.3)), "steel", Vector3(s, length + 0.4, 0))
 			k.add(_sphere(0.12, 8), "lamp", Vector3(0, length, 0.35))
+		_meshes[key] = k.commit()
+	return _meshes[key]
+
+
+## Robot istasyonunun sarj besikleri (yerel; robotun ayak ucu).
+const ROBOT_PADS: Array[Vector3] = [Vector3(-2.7, AXIS - 1.2, -2.7), Vector3(2.7, AXIS - 1.2, -2.7),
+	Vector3(2.7, AXIS - 1.2, 2.7), Vector3(-2.7, AXIS - 1.2, 2.7)]
+
+
+## Tek robot (ayak ucu orijinde, -Z ileri): isci animasyonu icin.
+static func mini_robot_mesh() -> ArrayMesh:
+	var key := "work:robot"
+	if not _meshes.has(key):
+		var k := Kit.new()
+		_mini_robot(k, Vector3.ZERO, PI)
+		# Manevra memeleri.
+		for d in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
+			k.add(_cyl(0.07, 0.18, 6), "dark", Vector3(0, 0.75, 0) + d * 0.48, Vector3(0, 0, PI / 2) if d.x != 0 else Vector3(PI / 2, 0, 0))
+		_meshes[key] = k.commit()
+	return _meshes[key]
+
+
+## Uzay giysili insan (ayak ucu orijinde, -Z ileri): beyaz giysi, altin vizor,
+## sirt cantasi.
+static func astronaut_mesh() -> ArrayMesh:
+	var key := "work:astro"
+	if not _meshes.has(key):
+		var k := Kit.new()
+		k.add(_box(Vector3(0.62, 0.72, 0.4)), "fabric", Vector3(0, 1.25, 0))
+		k.add(_box(Vector3(0.56, 0.3, 0.36)), "fabric", Vector3(0, 0.82, 0))
+		k.add(_sphere(0.27, 14), "fabric", Vector3(0, 1.82, 0))
+		k.add(_sphere(0.2, 12), "gold", Vector3(0, 1.84, -0.12))
+		k.add(_box(Vector3(0.56, 0.7, 0.28)), "fabric", Vector3(0, 1.3, 0.33))
+		k.add(_box(Vector3(0.4, 0.08, 0.05)), "blue", Vector3(0, 1.42, -0.21))
+		k.add(_sphere(0.05, 6), "red", Vector3(0.2, 1.55, 0.48))
+		for sx in [-1.0, 1.0]:
+			k.beam(Vector3(sx * 0.38, 1.52, 0), Vector3(sx * 0.48, 1.18, -0.2), 0.16, "fabric")
+			k.beam(Vector3(sx * 0.48, 1.18, -0.2), Vector3(sx * 0.3, 1.1, -0.55), 0.14, "fabric")
+			k.add(_sphere(0.09, 8), "dark", Vector3(sx * 0.3, 1.1, -0.6))
+			k.beam(Vector3(sx * 0.16, 0.72, 0), Vector3(sx * 0.2, 0.36, 0.06), 0.2, "fabric")
+			k.beam(Vector3(sx * 0.2, 0.36, 0.06), Vector3(sx * 0.2, 0.04, 0.0), 0.18, "fabric")
+			k.add(_box(Vector3(0.2, 0.1, 0.3)), "dark", Vector3(sx * 0.2, 0.03, -0.06))
 		_meshes[key] = k.commit()
 	return _meshes[key]

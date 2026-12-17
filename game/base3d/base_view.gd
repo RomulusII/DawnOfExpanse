@@ -19,6 +19,8 @@ signal ground_tapped(point: Vector3)
 signal camera_turned(yaw: float)
 ## Gemi ekraninda dokunulan parca: tasarim listesindeki sirasi (-1 = bos yer).
 signal ship_part_tapped(index: int)
+## Ekrandaki baska bir gemiye dokunuldu: main'in verdigi kimlik sozlugu.
+signal ship_tapped(info: Dictionary)
 
 const CELL := ModuleArt.CELL
 ## Titreme genligi (dunya birimi; hucre 10): esikte hafif, dususte sert.
@@ -64,6 +66,10 @@ var _zones_root: Node3D
 var _zones: Array = []               ## Sim.build_zones() sozlukleri
 ## Kaziyicilarin hareketli parcalari: { cart, wheels, bucket, arms, lamps, phase }.
 var _dig_fx: Array = []
+const WorkCrew := preload("res://game/base3d/work_crew.gd")
+var _workers: Node3D                  ## WorkCrew: robotlar ve giysili insanlar (yalniz gorsel)
+var _build_mats: Dictionary = {}      ## insaattaki modul id -> kendi yari saydam malzemesi
+var _robot_total := 0
 var _ships_root: Node3D              ## kizaklardaki gemiler (docs/11 §2.4)
 var _port_ships: Dictionary = {}     ## liman hucresi -> { root, base, out, flames, puffs } (set_port_ship_motion)
 var _ship_grid: MeshInstance3D       ## gemi tasariminda yarim hucre izgarasi
@@ -254,6 +260,9 @@ func _build_world() -> void:
 	_ships_root = Node3D.new()
 	_ships_root.name = "KizakGemileri"
 	add_child(_ships_root)
+	_workers = WorkCrew.new()
+	_workers.name = "Isciler"
+	add_child(_workers)
 	_ship_grid = MeshInstance3D.new()
 	_ship_grid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_ship_grid.visible = false
@@ -344,6 +353,10 @@ func show_layout(entries: Array) -> void:
 	var solid: Array = []
 	var ports: Dictionary = {}
 	_dig_fx.clear()
+	_build_mats.clear()
+	var robot_homes: Array = []
+	var crew_homes: Array = []
+	var fallback: Array = []
 	for e in entries:
 		var cell := Vector2i(int(e["x"]), int(e["y"]))
 		var turn := Basis(Vector3.UP, float(e.get("yaw", 0.0)))
@@ -370,12 +383,27 @@ func show_layout(entries: Array) -> void:
 				"face": float(e.get("port_face", ModuleArt.DOCK_FACE)),
 			}
 		if look == Look.OK:
-			solid.append([mesh, Transform3D(turn, cell_to_world(cell))])
+			var at_xf := Transform3D(turn, cell_to_world(cell))
+			match String(e["def"]):
+				"robot_station":
+					for pad in ModuleArt.ROBOT_PADS:
+						robot_homes.append(at_xf * pad)
+				"habitat":
+					crew_homes.append(at_xf * Vector3(0, ModuleArt.AXIS + 2.3, 0))
+				"control", "outpost_control":
+					fallback.append(at_xf * Vector3(0, ModuleArt.AXIS + 2.6, 0))
+			solid.append([mesh, at_xf])
 			continue
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
 		mi.transform = Transform3D(turn, cell_to_world(cell))
 		mi.material_override = _ghost_mats[look]
+		if look == Look.BUILD:
+			# Insaat ilerledikce koyulasir (set_build_progress).
+			var bm: StandardMaterial3D = (_ghost_mats[look] as StandardMaterial3D).duplicate()
+			bm.albedo_color.a = _build_alpha(float(e.get("progress", 0.0)))
+			mi.material_override = bm
+			_build_mats[int(e["id"])] = bm
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_mark_cell(cell, look)
 		_modules_root.add_child(mi)
@@ -384,6 +412,15 @@ func show_layout(entries: Array) -> void:
 		b = zr if first else b.merge(zr)
 		first = false
 	_bounds = b
+	# Robot istasyonu yoksa robotlar kontrol modulunun ustunde bekler; yasam
+	# modulu yoksa insanlar kontrol modulunden cikar.
+	if robot_homes.is_empty():
+		for f: Vector3 in fallback:
+			robot_homes.append(f + Vector3(-1.4, 0, 0))
+			robot_homes.append(f + Vector3(1.4, 0, 0))
+	if crew_homes.is_empty():
+		crew_homes = fallback
+	_workers.set_homes(robot_homes, crew_homes, _robot_total)
 
 	# Baglantilar: her komsu cift icin bir kez (dogu ve guney komsusu).
 	for cell in at.keys():
@@ -418,13 +455,38 @@ func show_layout(entries: Array) -> void:
 	_traffic.set_ports(ports)
 
 
+# --------------------------------------------------------------- iscilik ---
+
+## Insaattaki modulun opakligi: emir verilince %30, bitmeye yakin %80; bitince
+## kalici (tam opak) cizilir.
+func _build_alpha(progress: float) -> float:
+	return 0.3 + 0.5 * clampf(progress, 0.0, 1.0)
+
+
+## Insaat ilerlemesi: modul id -> 0..1.
+func set_build_progress(progress: Dictionary) -> void:
+	for id in progress.keys():
+		var bm: StandardMaterial3D = _build_mats.get(int(id))
+		if bm != null:
+			bm.albedo_color.a = _build_alpha(float(progress[id]))
+
+
+## Iscilerin isi: job = { kind: "build"|"maint", center: Vector3, r } ya da {}.
+## robots: istasyondaki robot sayisi (besiklerde bekleyenler dahil).
+func set_work(robot_job: Dictionary, robot_n: int, crew_job: Dictionary, crew_n: int, robots: int) -> void:
+	if robots != _robot_total:
+		_robot_total = robots
+		_workers.set_homes(_workers._robot_homes, _workers._crew_homes, robots)
+	_workers.set_jobs(robot_job, robot_n, crew_job, crew_n)
+
+
 # ----------------------------------------------------------------- gemiler ---
 
 ## Siparis indi: gemi gelir, kenetlenir, bekler, gider. berth = dok modul id'si
 ## (0 = bilinmiyor, en bos agiz); dokun bos agzi (ust, sonra alt) secilir.
 ## kind: "cargo" ya da "tanker".
-func ship_arrive(berth: int, kind: String, from_earth := true, start := -1.0) -> void:
-	_traffic.arrive(berth, kind, from_earth, start)
+func ship_arrive(berth: int, kind: String, from_earth := true, start := -1.0, info := {}) -> void:
+	_traffic.arrive(berth, kind, from_earth, start, info)
 
 
 ## Oyun saati (tick + kesir) ve yanasma suresi: yanasma animasyonu bunlara
@@ -707,6 +769,8 @@ func show_ships(list: Array) -> void:
 		var look: int = e["look"]
 		var root := Node3D.new()
 		_ships_root.add_child(root)
+		if e.has("info"):
+			root.set_meta("info", e["info"])
 		if e.has("hold"):
 			_add_hold_ship(root, e)
 			continue
@@ -1467,11 +1531,22 @@ func _end_press(p: Vector2) -> void:
 	if not tapped:
 		return
 	if ship_mode:
-		ship_part_tapped.emit(_pick_part(p))
+		var part := _pick_part(p)
+		if part < 0:
+			var other := pick_ship(p)
+			if not other.is_empty():
+				ship_tapped.emit(other)
+				return
+		ship_part_tapped.emit(part)
 		return
 	if pick_slip != 0:
 		ship_part_tapped.emit(_pick_in(_slip_ships.get(pick_slip, {}), p))
 		return
+	if not design:
+		var other := pick_ship(p)
+		if not other.is_empty():
+			ship_tapped.emit(other)
+			return
 	var h: Variant = _ground_at(p)
 	if h == null:
 		return
@@ -2037,6 +2112,49 @@ func _part_box(part: Dictionary, o: Vector3) -> AABB:
 	var hh := clampf(maxf(w, h) * sc * 0.5, 1.4, 3.0)
 	return AABB(o + Vector3(int(part["x"]) * sc, ModuleArt.AXIS - hh, int(part["y"]) * sc),
 		Vector3(w * sc, hh * 2.0, h * sc))
+
+
+## Ekrandaki noktanin altindaki gemi (kameraya en yakin; kilitli gemi haric):
+## kimlik sozlugu, yoksa {}. Kutu: gorunen parcalarin birlesik siniri.
+func pick_ship(p: Vector2) -> Dictionary:
+	var ro := _camera.project_ray_origin(p)
+	var rd := _camera.project_ray_normal(p)
+	var nodes: Array = []
+	for s in _traffic._ships:
+		nodes.append(s.node)
+	for c in _ships_root.get_children():
+		nodes.append(c)
+	var skip: Node3D = _follow.get("root") if ship_mode else null
+	var best := {}
+	var best_d := INF
+	for n in nodes:
+		var node := n as Node3D
+		if node == null or not is_instance_valid(node) or node == skip or not node.is_visible_in_tree() \
+				or not node.has_meta("info") or (node.get_meta("info") as Dictionary).is_empty():
+			continue
+		var box: Variant = _world_box(node)
+		if box == null:
+			continue
+		var hit: Variant = (box as AABB).grow(1.0).intersects_ray(ro, rd)
+		if hit == null:
+			continue
+		var d := ro.distance_to(hit as Vector3)
+		if d < best_d:
+			best_d = d
+			best = node.get_meta("info")
+	return best
+
+
+## Dugumun gorunen orgu parcalarinin dunya sinir kutusu; yoksa null.
+func _world_box(node: Node3D) -> Variant:
+	var box: Variant = null
+	for c in node.find_children("*", "MeshInstance3D", true, false):
+		var mi := c as MeshInstance3D
+		if not mi.visible or mi.mesh == null:
+			continue
+		var b := mi.global_transform * mi.get_aabb()
+		box = b if box == null else (box as AABB).merge(b)
+	return box
 
 
 ## Ekrandaki noktanin altindaki parca (kameraya en yakin), yoksa -1.

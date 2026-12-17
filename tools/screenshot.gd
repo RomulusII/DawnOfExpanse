@@ -385,6 +385,42 @@ func _process(_delta: float) -> bool:
 	if frame == 45 and OS.get_cmdline_user_args().has("hizmenu"):
 		main._pick_speed(2)
 		main._toggle_speed_menu()
+	# "iscilik[=bakim]": kurulan bir depo (ya da bakim isteyen modul); robotlar
+	# ve insanlar ise varmis olsun (animasyon ileri sarilir).
+	if frame == 6 and _arg_prefix("iscilik"):
+		_work_setup(OS.get_cmdline_user_args().has("iscilik=bakim"))
+	if frame == 12 and _arg_prefix("iscilik"):
+		for i in 160:
+			main.view._workers._process(0.1)
+	if frame == 40 and _arg_prefix("iscilik"):
+		main.view.look_at_point(_work_look, 38.0)
+	# "yakitdepo": Depo sekmesi, yakit bolumune kaydirilmis.
+	if frame == 30 and OS.get_cmdline_user_args().has("yakitdepo"):
+		main.sim.run_ticks(5)
+		main._open_info("depo")
+	if frame == 34 and OS.get_cmdline_user_args().has("yakitdepo"):
+		var n: Node = main._fluid_box
+		while n != null and not (n is ScrollContainer):
+			n = n.get_parent()
+		if n != null:
+			(n as ScrollContainer).ensure_control_visible(main._fluid_rows["methalox"][4])
+	# "gemisec": ekrandaki ilk kimlikli gemiye dokunulur (alttaki gemi paneli).
+	if frame == 52 and OS.get_cmdline_user_args().has("gemisec"):
+		var v = main.view
+		var nodes: Array = []
+		for sh in v._traffic._ships:
+			nodes.append(sh.node)
+		nodes.append_array(v._ships_root.get_children())
+		for n in nodes:
+			if n.has_meta("info") and not (n.get_meta("info") as Dictionary).is_empty():
+				var box: Variant = v._world_box(n)
+				if box == null:
+					continue
+				var sp: Vector2 = v._camera.unproject_position((box as AABB).get_center())
+				var got: Dictionary = v.pick_ship(sp)
+				print("gemisec: ", n.get_meta("info"), " -> ", got, " @", sp)
+				main._open_ship_pick(got)
+				break
 	# Ilk kareler duzen hesaplanirken ve kamera tepeye donerken gecer.
 	if frame < 60:
 		return false
@@ -566,6 +602,31 @@ func _queue_builds() -> void:
 	sim.apply_action({ "type": "commit" })
 	sim.run_ticks(200)
 	print("insaat sirasi: ", sim.build_queue().size())
+
+
+var _work_look := Vector3.ZERO
+
+
+func _work_setup(maint: bool) -> void:
+	var sim: Sim = main.sim
+	if maint:
+		var m: Sim.StationModule = null
+		for x in sim.modules:
+			if sim.maint_interval_of(x.def_id) > 0 and x.def_id != "control":
+				m = x
+		m.wear = sim.maint_interval_of(m.def_id) * 2
+		_work_look = BaseView.cell_to_world(Vector2i(m.x, m.y))
+		return
+	for rid in ["struct", "mech", "elec"]:
+		sim.store[rid] = sim.capacity_of(rid)
+	var spot := sim.quick_spot("warehouse")
+	sim.apply_action({ "type": "quick_build", "module": "warehouse" })
+	for i in 4:
+		sim.step()
+	var at: Vector2i = spot.get("at", Vector2i.ZERO)
+	var m := sim.module_at(at.x, at.y)
+	print("iscilik: ", spot, " ", sim.work_now(), " ", m.build_progress if m != null else -1)
+	_work_look = BaseView.cell_to_world(at)
 
 
 func _arg_prefix(prefix: String) -> bool:

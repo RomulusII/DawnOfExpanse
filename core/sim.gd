@@ -351,6 +351,9 @@ var comp_sell_pct: int = 80
 ## auto_buy, auto_sell }. Varsayilan: alis kapali %0, satis acik %20.
 ## Satis siniri %10'un altina inmez. Yalnizca Safak'ta.
 var fluid_limits: Dictionary = {}
+## Asteroit istasyonu: Safak'ta yeterli yakit/gaz yokken bekleyen kapsul
+## (kaynak -> istenen miktar). Bilgi ekraninda uyari olarak gorunur.
+var fluid_wait: Dictionary = {}
 var auto_comp_buy: bool = false
 var auto_comp_sell: bool = false
 ## Asteroit istasyonu: bilesen kapsulu Safak'tan gelir. Safak'ta istenen kadar
@@ -3161,10 +3164,11 @@ func ship_reserve(sh: Ship) -> int:
 		return 0
 	var dv := t.fast_dv_at(ship_leg_tick(sh)) if (sh.fast or sh.hurry) else \
 		t.dv_min + t.dv_span * t.green_half() * 2 / t.period
-	# Istasyon kurmaya giden kollu gemi tek bacak yakit ister: donusu sonra,
-	# kurdugu istasyondan alir ya da oraya tankerle gelir.
-	var legs := 1 if (sd.founds != "" and ship_dest(sh) == -1) else 2
-	return mini(ship_fuel_for(sh, dv) * legs, sd.fuel_capacity)
+	# Istasyon kurmaya giden kollu gemi gidis ve donus yakitini, donusun %50
+	# fazlasiyla birlikte yaninda getirir: pencere disinda da geri donebilsin.
+	if sd.founds != "" and ship_dest(sh) == -1:
+		return mini(ship_fuel_for(sh, dv) * 5 / 2, sd.fuel_capacity)
+	return mini(ship_fuel_for(sh, dv) * 2, sd.fuel_capacity)
 
 
 ## Bacagin takvimdeki ani. Donus bacaginin (asteroitten Safak'a) penceresi
@@ -3840,6 +3844,31 @@ func _step_work() -> void:
 		_apply_work(tasks[crew_task], work_crew * s.crew_rate)
 
 
+## Su an robotlarin ve insanlarin calistigi is (yalniz gorsel; durumu
+## degistirmez): { "robot": [kind, modul id], "crew": [kind, modul id] }.
+## kind "build" ya da "maint"; kizaktaki gemi "build" sayilir, modul kizaktir.
+## Calisan yoksa o anahtar bulunmaz.
+func work_now() -> Dictionary:
+	var out := {}
+	var tasks := _work_tasks()
+	if tasks.is_empty():
+		return out
+	if robot_count() > 0:
+		out["robot"] = _task_ref(tasks[_pick_task(tasks, false)])
+	if crew_working() > 0:
+		out["crew"] = _task_ref(tasks[_pick_task(tasks, true)])
+	return out
+
+
+func _task_ref(t: Dictionary) -> Array:
+	match String(t["kind"]):
+		"maint":
+			return ["maint", (t["ref"] as StationModule).id]
+		"build":
+			return ["build", (t["ref"] as StationModule).id]
+	return ["build", (t["ref"] as Ship).slipway]
+
+
 ## Siradaki isler: { kind: "maint"|"build"|"ship", ref, complex }.
 func _work_tasks() -> Array:
 	var maint: Array = []
@@ -4049,10 +4078,13 @@ func _step_logistics() -> void:
 		_auto_comp_order()
 	else:
 		comp_wait = {}
-	if _world == null:
-		for rid in FLUIDS:
-			if fluid_auto_buy(rid):
-				_auto_fluid_order(rid)
+	for rid in FLUIDS:
+		if not fluid_auto_buy(rid):
+			fluid_wait.erase(rid)
+		elif _world == null:
+			_auto_fluid_order(rid)
+		else:
+			_station_fluid_order(rid)
 
 
 ## Satis esigi: stogun "above" ustu satilir; -1 esigi kaldirir. Yalniz Safak'ta
@@ -4298,10 +4330,18 @@ const COMPONENTS: Array[String] = ["struct", "mech", "elec"]
 const FLUIDS: Array[String] = ["propellant", "methalox", "o2", "h2"]
 const FLUID_SELL_MIN_PCT := 10        ## satis siniri bundan asagi cekilemez
 const FLUID_DEFAULT := { "buy": 0, "sell": 20, "auto_buy": false, "auto_sell": true }
+## Asteroit istasyonunda yakitlar: %90'in altina inince Safak'tan kapsul gelir
+## (istasyon kurulur kurulmaz dolmaya baslar). Gazlar kapali; satis yok.
+const OUTPOST_FUEL_DEFAULT := { "buy": 90, "sell": 100, "auto_buy": true, "auto_sell": false }
+const OUTPOST_GAS_DEFAULT := { "buy": 0, "sell": 100, "auto_buy": false, "auto_sell": false }
 
 
 func _fluid(rid: String) -> Dictionary:
-	return fluid_limits.get(rid, FLUID_DEFAULT)
+	if fluid_limits.has(rid):
+		return fluid_limits[rid]
+	if _world == null:
+		return FLUID_DEFAULT
+	return OUTPOST_FUEL_DEFAULT if SELL_FUEL_FLOOR.has(rid) else OUTPOST_GAS_DEFAULT
 
 
 func fluid_buy_pct(rid: String) -> int:
@@ -4333,11 +4373,13 @@ func _fluid_selling() -> bool:
 ## Yakit/gaz sinirlari (yuzde): 0 <= alis <= satis <= 100, satis >= %10.
 ## -1 o siniri degistirmez.
 func _do_fluid_limit(rid: String, buy: int, sell: int) -> bool:
-	if _world != null or not FLUIDS.has(rid):
+	if not FLUIDS.has(rid):
 		return false
 	var b := fluid_buy_pct(rid) if buy < 0 else buy
 	var s := fluid_sell_pct(rid) if sell < 0 else sell
-	if b > s or s > 100 or s < FLUID_SELL_MIN_PCT:
+	if _world != null:
+		s = 100    # asteroitte satis yok: yalniz alis cizgisi
+	if b > s or s > 100 or (_world == null and s < FLUID_SELL_MIN_PCT):
 		return false
 	var f := _fluid(rid).duplicate()
 	f["buy"] = b
@@ -4347,7 +4389,7 @@ func _do_fluid_limit(rid: String, buy: int, sell: int) -> bool:
 
 
 func _do_auto_fluid(rid: String, mode: String, on: bool) -> bool:
-	if _world != null or not FLUIDS.has(rid) or not (mode == "buy" or mode == "sell"):
+	if not FLUIDS.has(rid) or not (mode == "buy" or (mode == "sell" and _world == null)):
 		return false
 	var f := _fluid(rid).duplicate()
 	f["auto_" + mode] = on
@@ -4355,8 +4397,10 @@ func _do_auto_fluid(rid: String, mode: String, on: bool) -> bool:
 	return true
 
 
-## Yakit/gaz getiren ilk acik hat; yoksa "".
+## Yakit/gaz getiren ilk acik hat (asteroitte Safak); yoksa "".
 func fluid_supplier(rid: String) -> String:
+	if _world != null:
+		return STATION_SUPPLY
 	for sid in content.supplier_order:
 		if is_supplier_open(sid) and content.get_supplier(sid).sells(rid):
 			return sid
@@ -4384,6 +4428,39 @@ func fluid_order_plan(rid: String) -> Dictionary:
 	if amount <= 0:
 		return {}
 	return { "supplier": sid, "amount": amount }
+
+
+## Asteroit istasyonu: yakit/gaz (stok + yoldaki) alis sinirinin altindaysa
+## depoyu dolduracak kadari Safak'tan kapsulle gelir; Safak kendi deposunun
+## ikmal payini (%5) tutar. Safak'ta yetmezse (en az depo onda biri ya da
+## eksigin hepsi) bekler ve fluid_wait'e yazilir.
+func _station_fluid_order(rid: String) -> bool:
+	var cap := capacity_of(rid)
+	if cap <= 0:
+		fluid_wait.erase(rid)
+		return false
+	var have := amount_of(rid) + incoming_of(rid)
+	if have * 100 >= cap * fluid_buy_pct(rid):
+		fluid_wait.erase(rid)
+		return false
+	var want := cap - have
+	var w := world()
+	var n := mini(want, w.amount_of(rid) - w.capacity_of(rid) * REFUEL_KEEP_PERMILLE / 1000)
+	if n < mini(want, cap / 10) or n <= 0:
+		fluid_wait[rid] = want
+		return false
+	fluid_wait.erase(rid)
+	w.store[rid] = w.amount_of(rid) - n
+	var o := Order.new()
+	o.id = _next_order_id
+	_next_order_id += 1
+	o.supplier_id = STATION_SUPPLY
+	o.items = { rid: n }
+	o.cost = 0
+	o.arrive_tick = tick + station_transit()
+	o.state = OrderState.TRANSIT
+	orders.append(o)
+	return true
 
 
 func _auto_fluid_order(rid: String) -> bool:
@@ -5459,6 +5536,7 @@ func to_dict() -> Dictionary:
 		"comp_buy_pct": comp_buy_pct,
 		"comp_sell_pct": comp_sell_pct,
 		"fluid_limits": fluid_limits.duplicate(true),
+		"fluid_wait": fluid_wait.duplicate(),
 		"auto_comp_buy": auto_comp_buy,
 		"auto_comp_sell": auto_comp_sell,
 		"comp_wait": comp_wait.duplicate(),
@@ -5644,6 +5722,10 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	# Eski kayitlarda sinirlar adetti: varsayilan yuzdelere doner.
 	s.comp_buy_pct = clampi(int(d.get("comp_buy_pct", 20)), 0, 100)
 	s.comp_sell_pct = clampi(int(d.get("comp_sell_pct", 80)), s.comp_buy_pct, 100)
+	var raw_fw: Dictionary = d.get("fluid_wait", {})
+	for rid in raw_fw.keys():
+		if FLUIDS.has(String(rid)):
+			s.fluid_wait[String(rid)] = int(raw_fw[rid])
 	var raw_fluid: Dictionary = d.get("fluid_limits", {})
 	for rid in raw_fluid.keys():
 		var f: Dictionary = raw_fluid[rid]

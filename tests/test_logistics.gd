@@ -26,6 +26,7 @@ func run() -> void:
 	_test_refuel_keep(db)
 	_test_components(db)
 	_test_outpost_components(db)
+	_test_outpost_fuel(db)
 
 
 ## Asteroit istasyonu: bilesen kapsulu Safak'in deposundan gelir; Safak'ta
@@ -100,6 +101,49 @@ func _test_outpost_components(db: ContentDb) -> void:
 	check(loaded != null and (loaded.outposts[0] as Sim).auto_comp_buy and (loaded.outposts[0] as Sim).comp_buy_pct == o.comp_buy_pct,
 		"asteroit bilesen ayarlari kayittan donmedi")
 	stage_done("bilesen_ussu")
+
+
+## Asteroit istasyonunun yakiti: %90'in altinda Safak'tan kapsulle gelir;
+## Safak'ta yoksa bekler (fluid_wait).
+func _test_outpost_fuel(db: ContentDb) -> void:
+	var sim := _world(db)
+	var o: Sim = sim.outposts[0]
+	var fuel := "propellant"
+	var cap := o.capacity_of(fuel)
+	check(cap >= 500000, "asteroitte yakit deposu kucuk: %d" % cap)
+	check(o.fluid_auto_buy(fuel) and o.fluid_buy_pct(fuel) == 90, "asteroit yakit varsayilani %90 oto alis degil")
+	check(not o.fluid_auto_sell(fuel), "asteroitte yakit satisi acik")
+	check(not sim.apply_action({ "type": "auto_fluid", "station": o.station_id, "resource": fuel, "mode": "sell", "on": true }),
+		"asteroitte yakit satisi acildi")
+	o.store[fuel] = 0
+	o.orders.clear()
+	sim.store[fuel] = 0
+	sim.step()
+	eq(o.incoming_of(fuel), 0, "Safak bosken yakit kapsulu cikti")
+	check(o.fluid_wait.has(fuel), "yakit bekleme uyarisi yok")
+	var copy := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(copy != null and (copy.outposts[0] as Sim).fluid_wait.has(fuel), "yakit beklemesi kayittan donmedi")
+	# Safak'in kendi deposu kucuk: kriyo tank kurulur, doldurulur.
+	sim._spawn_built("tank_cryo", 20, 20)
+	sim._recalc_station()
+	sim.store[fuel] = sim.capacity_of(fuel)
+	var before := sim.amount_of(fuel)
+	sim.step()
+	check(o.incoming_of(fuel) > 0, "yakit kapsulu cikmadi")
+	check(not o.fluid_wait.has(fuel), "kapsul cikti ama uyari kalkmadi")
+	eq(before - sim.amount_of(fuel), o.incoming_of(fuel), "Safak'tan dusen yakit kapsuldekine esit degil")
+	check(sim.amount_of(fuel) >= sim.capacity_of(fuel) * Sim.REFUEL_KEEP_PERMILLE / 1000, "Safak ikmal payini verdi")
+	sim.step()
+	eq(o.orders.size(), 1, "yoldaki sayilmadi, ikinci yakit kapsulu")
+	_run_until(sim, func() -> bool: return o.orders.is_empty())
+	check(o.amount_of(fuel) > 0, "yakit asteroite inmedi")
+	# Alis siniri: %0'a cekilince siparis yok.
+	check(sim.apply_action({ "type": "fluid_limit", "station": o.station_id, "resource": fuel, "buy": 0, "sell": 100 }),
+		"asteroit yakit siniri konamadi")
+	o.store[fuel] = 0
+	sim.step()
+	eq(o.incoming_of(fuel), 0, "%0 sinirda yakit ismarlandi")
+	stage_done("yakit_ussu")
 
 
 ## Bilesen otomatik alisi: kapsul sayilari esitler; satis siniri ustu satilir.

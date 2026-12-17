@@ -446,7 +446,7 @@
       "display_name": "Çapa",
       "short_name": "Çapa",
       "category": "core",
-      "description": "Asteroit istasyonunun kökü: yüzeye tutunan kafes. Robotik kollu gemi varınca ilk iş bunu çakar. Gövdesindeki paneller ve radyatör ilk modülleri besler; küçük bir yakıt ve yapı taşı deposu, bir de dok ağzı vardır.",
+      "description": "Asteroit istasyonunun kökü: yüzeye tutunan kafes. Robotik kollu gemi varınca ilk iş bunu çakar. Gövdesindeki paneller ve radyatör ilk modülleri besler; 500 kg itki ve 500 kg metan yakıtı tutan bir yakıt deposu, küçük bir yapı taşı deposu ve bir dok ağzı vardır. Yakıt %90'ın altına inince Şafak'tan kapsülle gelir.",
       "outpost_root": true,
       "max_instances": 1,
       "build_work": 0,
@@ -459,7 +459,7 @@
       "heat_reject": 3000,
       "berths": 1,
       "drag_area": 0,
-      "storage": { "propellant": 30000, "methalox": 30000, "struct": 60, "mech": 30, "elec": 30 }
+      "storage": { "propellant": 500000, "methalox": 500000, "struct": 60, "mech": 30, "elec": 30 }
     },
     {
       "id": "outpost_control",
