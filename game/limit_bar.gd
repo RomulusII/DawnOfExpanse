@@ -1,8 +1,9 @@
 extends Control
-## Bilesen doluluk cubugu: her bilesen alt alta bir serit (kendi kapasitesi
-## kadar uzun), ustlerinde ORTAK iki dikey sinir cizgisi: alis (turuncu; altina
-## dusunce siparis) ve satis (yesil; ustu satilir). Olcek en buyuk kapasite.
-## Cizgiler surukleyerek degisir; birakinca limits_changed yayilir. Degerler adet.
+## Doluluk cubugu: her kaynak alt alta bir serit (her serit kendi kapasitesine
+## gore tam genislik), ustlerinde ORTAK iki dikey sinir cizgisi: alis (turuncu;
+## altina dusunce siparis) ve satis (yesil; ustu satilir). Degerler kapasitenin
+## yuzdesi: cizgiler birbirini gecemez (alis <= satis), satis min_sell'in altina
+## inmez; baska sinir yok. Birakinca limits_changed yayilir.
 
 signal limits_changed(buy: int, sell: int)
 
@@ -16,10 +17,10 @@ const ROW_H := 12.0
 const ROW_GAP := 5.0
 const PAD := 12.0                     ## ust ve altta tutamak payi
 
-var scale_cap := 1                    ## yatay olcek (adet)
 var rows: Array = []                  ## [[cap, amount, incoming], ...]
-var buy := 0
-var sell := 0
+var buy := 0                          ## yuzde
+var sell := 100                       ## yuzde
+var min_sell := 0                     ## satis cizgisinin inebilecegi en alt yuzde
 var buy_on := true                    ## kapaliyken cizgi soluk
 var sell_on := true
 var show_sell := true                 ## false: satis cizgisi yok (asteroit istasyonu)
@@ -36,12 +37,10 @@ func _fit() -> void:
 	custom_minimum_size = Vector2(0, PAD * 2 + n * ROW_H + (n - 1) * ROW_GAP)
 
 
-## Surukleme yokken disaridan gelen degerler. r: [[cap, amount, incoming], ...]
+## Surukleme yokken disaridan gelen degerler. r: [[cap, amount, incoming], ...];
+## b, s: yuzde.
 func set_values(r: Array, b: int, s: int, b_on: bool, s_on: bool) -> void:
 	rows = r
-	scale_cap = 1
-	for e in rows:
-		scale_cap = maxi(scale_cap, int(e[0]))
 	buy_on = b_on
 	sell_on = s_on
 	if dragging == "":
@@ -51,22 +50,29 @@ func set_values(r: Array, b: int, s: int, b_on: bool, s_on: bool) -> void:
 	queue_redraw()
 
 
-func _x_of(v: int) -> float:
-	return clampf(float(v) / scale_cap, 0.0, 1.0) * size.x
+## Yuzdenin x'i.
+func _x_of(pct: int) -> float:
+	return clampf(pct / 100.0, 0.0, 1.0) * size.x
+
+
+## Bir seritte miktarin x'i (kendi kapasitesine gore).
+func _x_amount(v: int, cap: int) -> float:
+	return clampf(float(v) / maxi(cap, 1), 0.0, 1.0) * size.x
 
 
 func _value_at(x: float) -> int:
-	return clampi(roundi(x / maxf(size.x, 1.0) * scale_cap), 0, scale_cap)
+	return clampi(roundi(x / maxf(size.x, 1.0) * 100.0), 0, 100)
 
 
 func _draw() -> void:
 	for i in rows.size():
 		var e: Array = rows[i]
+		var cap := int(e[0])
 		var y := PAD + i * (ROW_H + ROW_GAP)
-		draw_rect(Rect2(0, y, _x_of(int(e[0])), ROW_H), C_BG)
-		var a := _x_of(int(e[1]))
+		draw_rect(Rect2(0, y, size.x if cap > 0 else 0.0, ROW_H), C_BG)
+		var a := _x_amount(int(e[1]), cap)
 		draw_rect(Rect2(0, y, a, ROW_H), C_FILL)
-		var inc_end := _x_of(int(e[1]) + int(e[2]))
+		var inc_end := _x_amount(int(e[1]) + int(e[2]), cap)
 		if inc_end > a:
 			draw_rect(Rect2(a, y, inc_end - a, ROW_H), C_INCOMING)
 	_draw_line_at(_x_of(buy), C_BUY if buy_on else Color(C_BUY, 0.35), true)
@@ -105,6 +111,6 @@ func _gui_input(event: InputEvent) -> void:
 		if dragging == "buy":
 			buy = mini(v, sell) if show_sell else v
 		else:
-			sell = maxi(v, buy)
+			sell = maxi(maxi(v, buy), min_sell)
 		queue_redraw()
 		accept_event()

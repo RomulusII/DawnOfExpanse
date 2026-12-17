@@ -238,6 +238,8 @@ var _comp_sell_check: CheckBox
 var _comp_info: Label
 var _comp_wait_line: Label            ## istasyon kutusunda: Safak'ta bilesen yok uyarisi
 var _comp_rows := {}                  ## kaynak -> Label (cubuktaki serit sirasiyla)
+var _fluid_box: VBoxContainer         ## Depo: yakit ve gazlar (Safak), her biri kendi cizgileriyle
+var _fluid_rows := {}                 ## kaynak -> [Label, CheckBox alis, CheckBox satis, LimitBar, Label sinir]
 var _comp_bar: Control                ## LimitBar: uc bilesen seridi, ortak iki sinir
 var _comp_limits_label: Label
 const LimitBar := preload("res://game/limit_bar.gd")
@@ -6681,8 +6683,8 @@ func _logi_sales() -> void:
 	st.text = _buyer_text()
 	_logi_list.add_child(st)
 	for rid in b.order:
-		if Sim.COMPONENTS.has(rid):
-			continue    # bilesenlerin satis siniri Depo sekmesinde
+		if Sim.COMPONENTS.has(rid) or Sim.FLUIDS.has(rid):
+			continue    # bilesen, yakit ve gazlarin satis siniri Depo sekmesinde
 		if sim.capacity_of(rid) <= 0 and sim.amount_of(rid) <= 0 and not sim.sell_rules.has(rid):
 			continue
 		var r := content.get_resource(rid)
@@ -7410,7 +7412,7 @@ func _build_store_page(box: VBoxContainer) -> void:
 	_comp_bar.limits_changed.connect(func(b: int, s: int) -> void:
 		var here := st()
 		if here != sim:
-			s = maxi(b, here.comp_sell_above())
+			s = maxi(b, here.comp_sell_pct)
 		_do({ "type": "comp_limit", "station": here.station_id, "buy": b, "sell": s })
 		_refresh_store_page())
 	_comp_box.add_child(_comp_bar)
@@ -7419,10 +7421,85 @@ func _build_store_page(box: VBoxContainer) -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 10)
 	_comp_box.add_child(gap)
+	_build_fluid_box(box)
 	_store_grid = _info_grid(3)
 	box.add_child(_store_grid)
 	_store_bars = _vbox(8)
 	box.add_child(_store_bars)
+
+
+## Yakit ve gazlar: her biri icin oto alis/satis ve kendi iki cizgisi (yuzde).
+func _build_fluid_box(box: VBoxContainer) -> void:
+	_fluid_box = _vbox(6)
+	box.add_child(_fluid_box)
+	var head := _label(FONT_SMALL, C_ACCENT)
+	head.text = "Yakıt ve gazlar"
+	_fluid_box.add_child(head)
+	var info := _label(FONT_SMALL - 2, C_DIM)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.text = "Turuncu çizgi alış, yeşil çizgi satış sınırı (deponun yüzdesi); sürükleyerek değiştir. Satış sınırı %%%d'un altına inmez; gemilere ikmalde %%%d pay ayrıca kalır." % [
+		Sim.FLUID_SELL_MIN_PCT, Sim.REFUEL_KEEP_PERMILLE / 10]
+	_fluid_box.add_child(info)
+	for rid in Sim.FLUIDS:
+		var name_l := _label(FONT_SMALL)
+		_fluid_box.add_child(name_l)
+		var checks := _hbox(24)
+		_fluid_box.add_child(checks)
+		var cbs: Array = []
+		for mode in ["buy", "sell"]:
+			var cb := CheckBox.new()
+			cb.add_theme_font_size_override("font_size", FONT_SMALL)
+			cb.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+			cb.toggled.connect(func(on: bool) -> void:
+				_do({ "type": "auto_fluid", "resource": rid, "mode": mode, "on": on })
+				_refresh_fluid_rows())
+			checks.add_child(cb)
+			cbs.append(cb)
+		var bar = LimitBar.new()
+		bar.min_sell = Sim.FLUID_SELL_MIN_PCT
+		bar.limits_changed.connect(func(b: int, s: int) -> void:
+			_do({ "type": "fluid_limit", "resource": rid, "buy": b, "sell": s })
+			_refresh_fluid_rows())
+		_fluid_box.add_child(bar)
+		var lim := _label(FONT_SMALL - 2, C_DIM)
+		_fluid_box.add_child(lim)
+		_fluid_rows[rid] = [name_l, cbs[0], cbs[1], bar, lim]
+
+
+func _refresh_fluid_rows() -> void:
+	var any := false
+	for rid in Sim.FLUIDS:
+		var r: Array = _fluid_rows[rid]
+		var cap := sim.capacity_of(rid)
+		var shown := cap > 0
+		for c in r:
+			(c as Control).visible = shown
+		if not shown:
+			continue
+		any = true
+		var inc := sim.incoming_of(rid)
+		var amount := sim.amount_of(rid)
+		(r[0] as Label).text = "%s  %s / %s · %%%d%s" % [_res_name(rid), _fmt_short(amount, rid),
+			_fmt_short(cap, rid), amount * 100 / cap, "" if inc <= 0 else " +%s" % _fmt_short(inc, rid)]
+		var buy_cb: CheckBox = r[1]
+		var sell_cb: CheckBox = r[2]
+		var can_buy := sim.fluid_supplier(rid) != ""
+		var can_sell := content.scenario.buyer.sells(rid)
+		buy_cb.set_pressed_no_signal(sim.fluid_auto_buy(rid))
+		sell_cb.set_pressed_no_signal(sim.fluid_auto_sell(rid))
+		buy_cb.text = ("✓ " if sim.fluid_auto_buy(rid) else "") + "Otomatik alış"
+		sell_cb.text = ("✓ " if sim.fluid_auto_sell(rid) else "") + "Otomatik satış"
+		buy_cb.disabled = not can_buy and not sim.fluid_auto_buy(rid)
+		sell_cb.disabled = not can_sell
+		buy_cb.tooltip_text = "Turuncu çizginin altına düşünce satış çizgisine kadar ısmarlanır" if can_buy \
+			else "Bunu satan açık hat yok"
+		sell_cb.tooltip_text = "Yeşil çizginin üstü alıcı gemiye satılır"
+		var bar = r[3]
+		bar.set_values([[cap, amount, inc]], sim.fluid_buy_pct(rid), sim.fluid_sell_pct(rid),
+			sim.fluid_auto_buy(rid), sim.fluid_auto_sell(rid))
+		(r[4] as Label).text = "alış sınırı %%%d (%s)  ·  satış sınırı %%%d (%s)" % [bar.buy,
+			_fmt_short(cap * bar.buy / 100, rid), bar.sell, _fmt_short(cap * bar.sell / 100, rid)]
+	_fluid_box.visible = any
 
 
 func _refresh_store_page() -> void:
@@ -7450,10 +7527,16 @@ func _refresh_store_page() -> void:
 	_comp_box.visible = comps
 	if comps:
 		_refresh_comp_rows()
+	var fluids := here == sim
+	_fluid_box.visible = fluids
+	if fluids:
+		_refresh_fluid_rows()
 	# Doluluk cubuklari: ana ekrandaki gibi; yapi degisince kurulur.
 	var shown: Array = []
 	for rid in content.resource_order:
 		if comps and Sim.COMPONENTS.has(rid):
+			continue
+		if fluids and Sim.FLUIDS.has(rid) and here.capacity_of(rid) > 0:
 			continue
 		if here.capacity_of(rid) > 0 or here.amount_of(rid) > 0:
 			shown.append(rid)
@@ -7504,11 +7587,11 @@ func _refresh_comp_rows() -> void:
 		(_comp_rows[rid] as Label).text = "%s %d/%d%s" % [_res_name(rid), here.amount_of(rid),
 			here.capacity_of(rid), "" if inc <= 0 else " +%d" % inc]
 	_comp_bar.show_sell = not outpost
-	_comp_bar.set_values(rows, here.comp_buy_below(), here.comp_sell_above(), here.auto_comp_buy, here.auto_comp_sell)
+	_comp_bar.set_values(rows, here.comp_buy_pct, here.comp_sell_pct, here.auto_comp_buy, here.auto_comp_sell)
 	var names := ", ".join(Sim.COMPONENTS.map(func(r: String) -> String: return _res_name(r)))
 	var info := ""
 	if outpost:
-		_comp_limits_label.text = "alış sınırı %d (üçü için ortak)" % _comp_bar.buy
+		_comp_limits_label.text = "alış sınırı %%%d (her biri kendi deposunun; üçü için ortak)" % _comp_bar.buy
 		info = "Şeritler yukarıdan aşağı: %s. Turuncu çizgi alış sınırı; sürükleyerek değiştir. Kapsül Şafak'ın deposundan gelir." % names
 		var wait := _comp_wait_text(here)
 		if wait != "":
@@ -7518,7 +7601,7 @@ func _refresh_comp_rows() -> void:
 			if not plan.is_empty():
 				info += " Sıradaki kapsül: %s." % _items_text(plan["items"])
 	else:
-		_comp_limits_label.text = "alış sınırı %d  ·  satış sınırı %d (üçü için ortak)" % [_comp_bar.buy, _comp_bar.sell]
+		_comp_limits_label.text = "alış sınırı %%%d  ·  satış sınırı %%%d (her biri kendi deposunun; üçü için ortak)" % [_comp_bar.buy, _comp_bar.sell]
 		info = "Şeritler yukarıdan aşağı: %s. Turuncu çizgi alış, yeşil çizgi satış sınırı; sürükleyerek değiştir." % names
 		if here.comp_supplier() == "":
 			info = "Bileşen getiren açık hat yok. " + info

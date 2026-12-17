@@ -42,15 +42,15 @@ func _test_outpost_components(db: ContentDb) -> void:
 		"asteroitte otomatik satis acildi")
 	check(sim.apply_action({ "type": "auto_comp", "station": o.station_id, "mode": "buy", "on": true }),
 		"asteroitte otomatik alis acilmadi")
-	check(sim.apply_action({ "type": "comp_limit", "station": o.station_id, "buy": 5, "sell": o.comp_sell_above() }),
+	check(sim.apply_action({ "type": "comp_limit", "station": o.station_id, "buy": 5, "sell": o.comp_sell_pct }),
 		"asteroit siniri konamadi")
 	var want: Dictionary = o.comp_order_plan().get("items", {})
 	check(not want.has("struct") and int(want.get("elec", 0)) > 0, "asteroit plani: %s" % str(want))
 	# Kucuk bir eksik (Safak'in baslangic deposu kucuk): mekanizma 10, elektronik 15.
 	o.store["mech"] = o.capacity_of("mech") - 10
 	o.store["elec"] = o.capacity_of("elec") - 15
-	check(sim.apply_action({ "type": "comp_limit", "station": o.station_id, "buy": o.capacity_of("elec") - 5,
-		"sell": o.capacity_of("struct") }), "asteroit siniri yukseltilemedi")
+	check(sim.apply_action({ "type": "comp_limit", "station": o.station_id, "buy": 95,
+		"sell": 100 }), "asteroit siniri yukseltilemedi")
 	# Safak'ta yok: bekler, uyari doludur, kredi ve stok degismez.
 	for rid in Sim.COMPONENTS:
 		sim.store[rid] = 0
@@ -85,7 +85,7 @@ func _test_outpost_components(db: ContentDb) -> void:
 	for rid in Sim.COMPONENTS:
 		o.store[rid] = o.capacity_of(rid) / 2
 		sim.store[rid] = sim.capacity_of(rid)
-	check(sim.apply_action({ "type": "comp_limit", "station": o.station_id, "buy": 1, "sell": o.comp_sell_above() }),
+	check(sim.apply_action({ "type": "comp_limit", "station": o.station_id, "buy": 1, "sell": o.comp_sell_pct }),
 		"alis siniri dusurulemedi")
 	var spot := o.quick_spot("tank_water_large")
 	check(not spot.is_empty() and sim.apply_action({ "type": "quick_build", "station": o.station_id,
@@ -97,7 +97,7 @@ func _test_outpost_components(db: ContentDb) -> void:
 	eq(o.awaiting_count(), 0, "eksik bilesen icin kapsul gelmedi, modul bekliyor")
 	# Kayit.
 	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
-	check(loaded != null and (loaded.outposts[0] as Sim).auto_comp_buy and (loaded.outposts[0] as Sim).comp_buy_below() == o.comp_buy_below(),
+	check(loaded != null and (loaded.outposts[0] as Sim).auto_comp_buy and (loaded.outposts[0] as Sim).comp_buy_pct == o.comp_buy_pct,
 		"asteroit bilesen ayarlari kayittan donmedi")
 	stage_done("bilesen_ussu")
 
@@ -124,9 +124,13 @@ func _test_components(db: ContentDb) -> void:
 		"alis satistan buyuk kabul edildi")
 	check(sim.apply_action({ "type": "comp_limit", "buy": 10, "sell": 30 }), "sinir kabul edilmedi")
 	# Sinir uc bilesende ortak.
+	check(not sim.apply_action({ "type": "comp_limit", "buy": 10, "sell": 101 }), "%100 ustu kabul edildi")
+	check(sim.apply_action({ "type": "comp_limit", "buy": 0, "sell": 100 }), "uclar kabul edilmedi")
+	check(sim.apply_action({ "type": "comp_limit", "buy": 10, "sell": 30 }), "sinir kabul edilmedi")
+	# Yuzde ortak, adet her bilesenin kendi deposuna gore.
 	for rid in Sim.COMPONENTS:
-		eq(sim.comp_buy_below(rid), 10, "%s alis siniri" % rid)
-		eq(sim.comp_sell_above(rid), 30, "%s satis siniri" % rid)
+		eq(sim.comp_buy_below(rid), sim.capacity_of(rid) * 10 / 100, "%s alis siniri" % rid)
+		eq(sim.comp_sell_above(rid), sim.capacity_of(rid) * 30 / 100, "%s satis siniri" % rid)
 	# Otomatik alis kapaliyken siparis yok; acinca bir kapsul, yoldaki sayilinca ikincisi yok.
 	sim.step()
 	eq(sim.orders.size(), 0, "kapaliyken siparis verildi")
@@ -136,12 +140,12 @@ func _test_components(db: ContentDb) -> void:
 	sim.step()
 	eq(sim.orders.size(), 1, "yoldaki sayilmadi, ikinci kapsul")
 	# Satis: kapaliyken satilmaz; acikken satis sinirinin ustu.
-	sim.store["mech"] = 35
+	sim.store["mech"] = sim.comp_sell_above("mech") + 5
 	eq(sim.sellable("mech"), 0, "otomatik satis kapaliyken satiliyor")
 	sim.apply_action({ "type": "auto_comp", "mode": "sell", "on": true })
 	eq(sim.sellable("mech"), 5, "satis siniri ustu")
 	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
-	check(loaded != null and loaded.auto_comp_buy and loaded.auto_comp_sell and loaded.comp_sell_above("mech") == 30,
+	check(loaded != null and loaded.auto_comp_buy and loaded.auto_comp_sell and loaded.comp_sell_pct == 30,
 		"bilesen ayarlari kayittan donmedi")
 	stage_done("bilesen")
 
@@ -162,13 +166,38 @@ func _test_refuel_keep(db: ContentDb) -> void:
 	sim._ship_refuel(sh, sim)
 	check(sim.amount_of(fuel) == keep, "us payina kadar vermedi: %d / %d" % [sim.amount_of(fuel), keep])
 	check(sh.fuel == mini(500, sim.ship_def(sh).fuel_capacity), "gemi fazlayi almadi: %d" % sh.fuel)
-	# Yakit satisi: esik "hepsi" olsa da kapasitenin %10'u satilmaz.
-	sim.sell_rules[fuel] = 0
+	# Yakit satisi: varsayilan acik, %20 ustu; sinir %10'un altina inmez.
+	check(sim.fluid_auto_sell(fuel) and not sim.fluid_auto_buy(fuel), "yakit varsayilanlari yanlis")
+	eq(sim.fluid_buy_pct(fuel), 0, "yakit alis varsayilani")
+	eq(sim.fluid_sell_pct(fuel), 20, "yakit satis varsayilani")
 	sim.store[fuel] = cap * 30 / 100
-	check(sim.sellable(fuel) == cap * 30 / 100 - cap * Sim.SELL_FUEL_KEEP_PERMILLE / 1000,
-		"yakit satisi %%10 tabanini korumuyor: %d" % sim.sellable(fuel))
+	eq(sim.sellable(fuel), cap * 30 / 100 - cap * 20 / 100, "yakit %20 ustu satilmiyor")
+	check(not sim.apply_action({ "type": "fluid_limit", "resource": fuel, "buy": 0, "sell": 9 }),
+		"satis siniri %10'un altina indi")
+	check(not sim.apply_action({ "type": "fluid_limit", "resource": fuel, "buy": 50, "sell": 40 }),
+		"alis satisin ustune cikti")
+	check(sim.apply_action({ "type": "fluid_limit", "resource": fuel, "buy": 0, "sell": 10 }), "%10 kabul edilmedi")
+	eq(sim.sellable(fuel), cap * 30 / 100 - cap * 10 / 100, "%10 ustu satilmiyor")
 	sim.store[fuel] = cap * 5 / 100
 	check(sim.sellable(fuel) == 0, "%%10'un altindaki yakit satilabiliyor")
+	check(not sim.apply_action({ "type": "set_sell", "resource": fuel, "above": 0 }), "yakita eski esik kondu")
+	for g in ["o2", "h2"]:
+		check(sim.content.scenario.buyer.sells(g), "%s satilmiyor" % g)
+	# Otomatik alis: kapaliyken siparis yok; acik ve alis sinirinin altindaysa
+	# satis sinirina kadar ismarlanir.
+	sim.store[fuel] = 0
+	sim.orders.clear()
+	check(sim.apply_action({ "type": "fluid_limit", "resource": fuel, "buy": 30, "sell": 40 }), "sinir konamadi")
+	sim._step_logistics()
+	eq(sim.incoming_of(fuel), 0, "otomatik alis kapaliyken yakit ismarlandi")
+	check(sim.apply_action({ "type": "auto_fluid", "resource": fuel, "mode": "buy", "on": true }), "oto alis acilmadi")
+	var plan := sim.fluid_order_plan(fuel)
+	if sim.fluid_supplier(fuel) != "":
+		check(not plan.is_empty() and int(plan["amount"]) <= cap * 40 / 100, "yakit plani yanlis: %s" % str(plan))
+	sim.apply_action({ "type": "auto_fluid", "resource": fuel, "mode": "sell", "on": false })
+	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(loaded != null and loaded.fluid_auto_buy(fuel) and not loaded.fluid_auto_sell(fuel)
+		and loaded.fluid_buy_pct(fuel) == 30 and loaded.fluid_sell_pct(fuel) == 40, "yakit ayarlari kayittan donmedi")
 	stage_done("ikmal_payi")
 
 

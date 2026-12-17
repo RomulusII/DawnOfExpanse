@@ -645,8 +645,21 @@ func _check_auto_water() -> void:
 	rel.pressed = false
 	rel.position = mv.position
 	cbar._gui_input(rel)
-	_check(sim.comp_sell_above("mech") == cbar.sell and sim.comp_sell_above("elec") == cbar.sell
-		and cbar.sell < cbar.scale_cap, "surukleme ortak satis sinirini degistirmedi: %d" % sim.comp_sell_above("mech"))
+	_check(sim.comp_sell_pct == cbar.sell and cbar.sell < 80,
+		"surukleme ortak satis sinirini degistirmedi: %d" % sim.comp_sell_pct)
+	# Satis cizgisi alisin altina inmez; alis cizgisi istenen yere gider.
+	_check(main._fluid_box.visible and main._fluid_rows.has("propellant"), "depo sekmesinde yakit bolumu yok")
+	var fbar = main._fluid_rows["propellant"][3]
+	fbar.size = Vector2(400, 40)
+	var fx: float = fbar._x_of(fbar.sell)
+	press.position = Vector2(fx, 30)
+	fbar._gui_input(press)
+	mv.position = Vector2(0, 30)
+	fbar._gui_input(mv)
+	rel.position = mv.position
+	fbar._gui_input(rel)
+	_check(sim.fluid_sell_pct("propellant") == Sim.FLUID_SELL_MIN_PCT,
+		"yakit satis cizgisi %%10'da durmadi: %d" % sim.fluid_sell_pct("propellant"))
 	main._comp_buy_check.toggled.emit(true)
 	_check(sim.auto_comp_buy, "otomatik alis acilmadi")
 	main._comp_buy_check.toggled.emit(false)

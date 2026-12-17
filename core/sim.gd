@@ -341,12 +341,16 @@ var build_order: Array = []
 ## ucuz hattan, kredinin yettigi kadar su ismarlanir. Yalnizca Dunya yorungesinde.
 var auto_water: bool = false
 ## Bilesenler (yapi elemani, mekanizma, elektronik): Depo ekraninda uc bilesen
-## icin ORTAK alis ve satis siniri (adet; -1 = kapasiteye gore varsayilan).
+## icin ORTAK alis ve satis siniri (her bilesenin kendi kapasitesinin yuzdesi).
 ## Otomatik alis acikken biri alis sinirinin altina dusunce Dunya'dan bir kapsul
 ## dolusu bilesen ismarlanir, sayilari esitleyecek bicimde. Otomatik satis
 ## acikken satis sinirinin ustu aliciya satilir. Yalnizca Safak'ta.
-var comp_buy: int = -1
-var comp_sell: int = -1
+var comp_buy_pct: int = 20
+var comp_sell_pct: int = 80
+## Yakit ve gazlar (FLUIDS): kaynak -> { buy, sell (kapasitenin yuzdesi),
+## auto_buy, auto_sell }. Varsayilan: alis kapali %0, satis acik %20.
+## Satis siniri %10'un altina inmez. Yalnizca Safak'ta.
+var fluid_limits: Dictionary = {}
 var auto_comp_buy: bool = false
 var auto_comp_sell: bool = false
 ## Asteroit istasyonu: bilesen kapsulu Safak'tan gelir. Safak'ta istenen kadar
@@ -567,6 +571,12 @@ func apply_action(action: Dictionary) -> bool:
 					ok = false
 		"comp_limit":
 			ok = _do_comp_limit(int(action.get("buy", -1)), int(action.get("sell", -1)))
+		"fluid_limit":
+			ok = _do_fluid_limit(String(action.get("resource", "")), int(action.get("buy", -1)),
+				int(action.get("sell", -1)))
+		"auto_fluid":
+			ok = _do_auto_fluid(String(action.get("resource", "")), String(action.get("mode", "")),
+				bool(action.get("on", false)))
 		"set_altitude":
 			ok = _do_set_altitude(int(action.get("altitude", 0)))
 		"build_priority":
@@ -4039,12 +4049,16 @@ func _step_logistics() -> void:
 		_auto_comp_order()
 	else:
 		comp_wait = {}
+	if _world == null:
+		for rid in FLUIDS:
+			if fluid_auto_buy(rid):
+				_auto_fluid_order(rid)
 
 
 ## Satis esigi: stogun "above" ustu satilir; -1 esigi kaldirir. Yalniz Safak'ta
 ## ve alicinin aldigi kaynaklarda.
 func _do_set_sell(rid: String, above: int) -> bool:
-	if _world != null or not content.scenario.buyer.sells(rid) or above < -1:
+	if _world != null or not content.scenario.buyer.sells(rid) or above < -1 or FLUIDS.has(rid):
 		return false
 	if above == -1:
 		sell_rules.erase(rid)
@@ -4063,6 +4077,10 @@ func sellable(rid: String) -> int:
 		if not auto_comp_sell or _world != null or not content.scenario.buyer.sells(rid):
 			return 0
 		return maxi(amount_of(rid) - comp_sell_above(rid), 0)
+	if FLUIDS.has(rid):
+		if not fluid_auto_sell(rid) or _world != null or not content.scenario.buyer.sells(rid):
+			return 0
+		return maxi(amount_of(rid) - capacity_of(rid) * fluid_sell_pct(rid) / 100, 0)
 	if not sell_rules.has(rid):
 		return 0
 	var keep := int(sell_rules[rid])
@@ -4186,7 +4204,7 @@ func _step_buyer() -> void:
 				market.erase(rid)
 	match buyer_state:
 		BuyerState.NONE:
-			if (not sell_rules.is_empty() or auto_comp_sell) and has_port():
+			if (not sell_rules.is_empty() or auto_comp_sell or _fluid_selling()) and has_port():
 				var plan := buyer_plan()
 				if not plan.is_empty() and plan_value(plan) >= b.min_value:
 					_do_call_buyer()
@@ -4275,8 +4293,104 @@ func water_full_load(sid: String) -> int:
 
 
 const COMPONENTS: Array[String] = ["struct", "mech", "elec"]
-const COMP_BUY_PERMILLE := 250        ## varsayilan alis siniri: kapasitenin %25'i
-const COMP_SELL_PERMILLE := 900       ## varsayilan satis siniri: kapasitenin %90'i
+
+## Depo ekraninda alis/satis cizgisi olan yakit ve gazlar.
+const FLUIDS: Array[String] = ["propellant", "methalox", "o2", "h2"]
+const FLUID_SELL_MIN_PCT := 10        ## satis siniri bundan asagi cekilemez
+const FLUID_DEFAULT := { "buy": 0, "sell": 20, "auto_buy": false, "auto_sell": true }
+
+
+func _fluid(rid: String) -> Dictionary:
+	return fluid_limits.get(rid, FLUID_DEFAULT)
+
+
+func fluid_buy_pct(rid: String) -> int:
+	return int(_fluid(rid)["buy"])
+
+
+func fluid_sell_pct(rid: String) -> int:
+	return int(_fluid(rid)["sell"])
+
+
+func fluid_auto_buy(rid: String) -> bool:
+	return bool(_fluid(rid)["auto_buy"])
+
+
+func fluid_auto_sell(rid: String) -> bool:
+	return bool(_fluid(rid)["auto_sell"])
+
+
+## Alicinin aldigi ve otomatik satisi acik bir yakit/gaz var mi?
+func _fluid_selling() -> bool:
+	if _world != null:
+		return false
+	for rid in FLUIDS:
+		if fluid_auto_sell(rid) and content.scenario.buyer.sells(rid) and capacity_of(rid) > 0:
+			return true
+	return false
+
+
+## Yakit/gaz sinirlari (yuzde): 0 <= alis <= satis <= 100, satis >= %10.
+## -1 o siniri degistirmez.
+func _do_fluid_limit(rid: String, buy: int, sell: int) -> bool:
+	if _world != null or not FLUIDS.has(rid):
+		return false
+	var b := fluid_buy_pct(rid) if buy < 0 else buy
+	var s := fluid_sell_pct(rid) if sell < 0 else sell
+	if b > s or s > 100 or s < FLUID_SELL_MIN_PCT:
+		return false
+	var f := _fluid(rid).duplicate()
+	f["buy"] = b
+	f["sell"] = s
+	fluid_limits[rid] = f
+	return true
+
+
+func _do_auto_fluid(rid: String, mode: String, on: bool) -> bool:
+	if _world != null or not FLUIDS.has(rid) or not (mode == "buy" or mode == "sell"):
+		return false
+	var f := _fluid(rid).duplicate()
+	f["auto_" + mode] = on
+	fluid_limits[rid] = f
+	return true
+
+
+## Yakit/gaz getiren ilk acik hat; yoksa "".
+func fluid_supplier(rid: String) -> String:
+	for sid in content.supplier_order:
+		if is_supplier_open(sid) and content.get_supplier(sid).sells(rid):
+			return sid
+	return ""
+
+
+## Yakit/gaz (stok + yoldaki) alis sinirinin altindaysa satis sinirina (en cok
+## depo) kadar ismarlar: roketin tasima siniri ve kredinin yettigi kadar.
+## Doner { supplier, amount } ya da {}.
+func fluid_order_plan(rid: String) -> Dictionary:
+	var cap := capacity_of(rid)
+	var sid := fluid_supplier(rid)
+	var r := content.get_resource(rid)
+	if cap <= 0 or sid == "" or r == null:
+		return {}
+	var have := amount_of(rid) + incoming_of(rid)
+	if have * 100 >= cap * fluid_buy_pct(rid):
+		return {}
+	var amount := cap * fluid_sell_pct(rid) / 100 - have
+	var s := content.get_supplier(sid)
+	if s.max_payload > 0 and r.payload > 0:
+		amount = mini(amount, s.max_payload * maxi(r.scale, 1) / r.payload)
+	while amount > 0 and order_cost(sid, { rid: amount }) > spendable():
+		amount = amount * 3 / 4
+	if amount <= 0:
+		return {}
+	return { "supplier": sid, "amount": amount }
+
+
+func _auto_fluid_order(rid: String) -> bool:
+	var plan := fluid_order_plan(rid)
+	if plan.is_empty():
+		return false
+	return _do_order(String(plan["supplier"]), { rid: int(plan["amount"]) })
 
 
 ## Bilesen deposu olcegi: en kucuk bilesen kapasitesi (varsayilan sinirlar buna gore).
@@ -4289,23 +4403,24 @@ func comp_capacity() -> int:
 	return c
 
 
-## Ortak alis siniri (adet); rid yalniz eski cagrilar icin, sinir hepsinde ayni.
-func comp_buy_below(_rid: String = "") -> int:
-	return comp_buy if comp_buy >= 0 else comp_capacity() * COMP_BUY_PERMILLE / 1000
+## Alis siniri (adet): bilesenin kendi kapasitesinin ortak yuzdesi.
+func comp_buy_below(rid: String) -> int:
+	return capacity_of(rid) * comp_buy_pct / 100
 
 
-func comp_sell_above(_rid: String = "") -> int:
-	return comp_sell if comp_sell >= 0 else comp_capacity() * COMP_SELL_PERMILLE / 1000
+func comp_sell_above(rid: String) -> int:
+	return capacity_of(rid) * comp_sell_pct / 100
 
 
-## Ortak bilesen sinirlari (adet): alis <= satis olmali; -1 o siniri degistirmez.
+## Ortak bilesen sinirlari (yuzde): 0 <= alis <= satis <= 100; -1 o siniri
+## degistirmez.
 func _do_comp_limit(buy: int, sell: int) -> bool:
-	var b := comp_buy_below() if buy < 0 else buy
-	var s := comp_sell_above() if sell < 0 else sell
-	if b > s:
+	var b := comp_buy_pct if buy < 0 else buy
+	var s := comp_sell_pct if sell < 0 else sell
+	if b > s or s > 100:
 		return false
-	comp_buy = b
-	comp_sell = s
+	comp_buy_pct = b
+	comp_sell_pct = s
 	return true
 
 
@@ -5341,8 +5456,9 @@ func to_dict() -> Dictionary:
 		"build_first": build_first,
 		"build_order": build_order.duplicate(),
 		"auto_water": auto_water,
-		"comp_buy": comp_buy,
-		"comp_sell": comp_sell,
+		"comp_buy_pct": comp_buy_pct,
+		"comp_sell_pct": comp_sell_pct,
+		"fluid_limits": fluid_limits.duplicate(true),
 		"auto_comp_buy": auto_comp_buy,
 		"auto_comp_sell": auto_comp_sell,
 		"comp_wait": comp_wait.duplicate(),
@@ -5458,7 +5574,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			s.rules[String(rid)] = [int(r[0]), int(r[1])]
 	var raw_sell: Dictionary = d.get("sell_rules", {})
 	for rid in raw_sell.keys():
-		if content_db.scenario.buyer.sells(String(rid)):
+		if content_db.scenario.buyer.sells(String(rid)) and not FLUIDS.has(String(rid)):
 			s.sell_rules[String(rid)] = int(raw_sell[rid])
 	var raw_market: Dictionary = d.get("market", {})
 	for rid in raw_market.keys():
@@ -5525,8 +5641,16 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	for mid in d.get("build_order", []):
 		s.build_order.append(int(mid))
 	s.auto_water = bool(d.get("auto_water", false))
-	s.comp_buy = int(d.get("comp_buy", -1))
-	s.comp_sell = int(d.get("comp_sell", -1))
+	# Eski kayitlarda sinirlar adetti: varsayilan yuzdelere doner.
+	s.comp_buy_pct = clampi(int(d.get("comp_buy_pct", 20)), 0, 100)
+	s.comp_sell_pct = clampi(int(d.get("comp_sell_pct", 80)), s.comp_buy_pct, 100)
+	var raw_fluid: Dictionary = d.get("fluid_limits", {})
+	for rid in raw_fluid.keys():
+		var f: Dictionary = raw_fluid[rid]
+		if FLUIDS.has(String(rid)) and f is Dictionary:
+			var sp := clampi(int(f.get("sell", 20)), FLUID_SELL_MIN_PCT, 100)
+			s.fluid_limits[String(rid)] = { "buy": clampi(int(f.get("buy", 0)), 0, sp), "sell": sp,
+				"auto_buy": bool(f.get("auto_buy", false)), "auto_sell": bool(f.get("auto_sell", true)) }
 	s.auto_comp_buy = bool(d.get("auto_comp_buy", false))
 	s.auto_comp_sell = bool(d.get("auto_comp_sell", false))
 	var cw: Dictionary = d.get("comp_wait", {})
