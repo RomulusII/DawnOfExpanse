@@ -627,6 +627,47 @@ func _check_auto_water() -> void:
 	main._show_info_tab("depo")
 	_check(_grid_has(main._store_grid, main.content.get_module("control").short_name), "depo tablosunda kontrol modulu yok")
 	_check(main._store_bar_rows.has("water"), "depo sekmesinde su cubugu yok")
+	# Bilesenler ayri bolumde; cizgi surukleyince satis siniri degisir.
+	_check(main._comp_box.visible and not main._store_bar_rows.has("struct"), "bilesenler ayri gosterilmiyor")
+	var cbar = main._comp_bar
+	cbar.size = Vector2(400, 40)
+	var sx: float = cbar._x_of(cbar.sell)
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = Vector2(sx, 30)
+	cbar._gui_input(press)
+	var mv := InputEventMouseMotion.new()
+	mv.position = Vector2(sx - 100, 30)
+	cbar._gui_input(mv)
+	var rel := InputEventMouseButton.new()
+	rel.button_index = MOUSE_BUTTON_LEFT
+	rel.pressed = false
+	rel.position = mv.position
+	cbar._gui_input(rel)
+	_check(sim.comp_sell_above("mech") == cbar.sell and sim.comp_sell_above("elec") == cbar.sell
+		and cbar.sell < cbar.scale_cap, "surukleme ortak satis sinirini degistirmedi: %d" % sim.comp_sell_above("mech"))
+	main._comp_buy_check.toggled.emit(true)
+	_check(sim.auto_comp_buy, "otomatik alis acilmadi")
+	main._comp_buy_check.toggled.emit(false)
+	# Hizli kurulum: Guc ve Isi sekmesinde "+ Panel" tasarim ekranina girmeden kuyruga ekler.
+	main._show_info_tab("enerji")
+	var solar_btn: Button = null
+	for qb in main._quick_buttons:
+		if String(qb[1]) == "solar" and (qb[0] as Button).is_visible_in_tree():
+			solar_btn = qb[0]
+	_check(solar_btn != null and not solar_btn.disabled, "Guc sekmesinde + Panel yok")
+	if solar_btn != null:
+		var n_before: int = sim.modules.size()
+		solar_btn.pressed.emit()
+		var qlast: Sim.StationModule = sim.modules[sim.modules.size() - 1]
+		_check(sim.modules.size() > n_before and qlast.def_id == "solar" and qlast.state == Sim.ModuleState.AWAITING,
+			"+ Panel modul kurmadi")
+		while sim.modules.size() > n_before:
+			sim._do_remove(sim.modules[sim.modules.size() - 1].id)
+	main._show_info_tab("uretim")
+	_check(not main._prod_rows.is_empty(), "uretim sekmesi bos")
+	main._show_info_tab("depo")
 	main._close_info()
 	_check(not main._info.visible, "bilgi penceresi kapanmadi")
 	# Duran moduller: alt satira dokununca pencere; satira dokununca inceleme.

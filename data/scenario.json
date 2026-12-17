@@ -37,8 +37,8 @@
     "capacity": 3000,
     "min_value": 5000,
     "recover_permille_per_hour": 29,
-    "prices": { "pgm": 30000, "ree": 4000, "carbon": 35, "metal": 15, "feni": 8 },
-    "depth": { "pgm": 10, "ree": 40, "carbon": 1500, "metal": 3000, "feni": 5000 },
+    "prices": { "pgm": 30000, "ree": 4000, "carbon": 35, "metal": 15, "feni": 8, "elec": 540, "mech": 240, "struct": 60 },
+    "depth": { "pgm": 10, "ree": 40, "carbon": 1500, "metal": 3000, "feni": 5000, "elec": 150, "mech": 150, "struct": 400 },
     "design": [
       { "p": "cockpit", "x": 8, "y": 3 }, { "p": "dock_ring", "x": 8, "y": 4 }, { "p": "solar", "x": 6, "y": 4 }, { "p": "solar", "x": 9, "y": 4 },
       { "p": "hold_solid", "x": 6, "y": 5 }, { "p": "battery", "x": 8, "y": 5 }, { "p": "hold_solid", "x": 9, "y": 5 }, { "p": "spine", "x": 8, "y": 6 },

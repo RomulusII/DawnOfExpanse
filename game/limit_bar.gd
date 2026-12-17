@@ -1,0 +1,108 @@
+extends Control
+## Bilesen doluluk cubugu: her bilesen alt alta bir serit (kendi kapasitesi
+## kadar uzun), ustlerinde ORTAK iki dikey sinir cizgisi: alis (turuncu; altina
+## dusunce siparis) ve satis (yesil; ustu satilir). Olcek en buyuk kapasite.
+## Cizgiler surukleyerek degisir; birakinca limits_changed yayilir. Degerler adet.
+
+signal limits_changed(buy: int, sell: int)
+
+const C_BG := Color(1, 1, 1, 0.08)
+const C_FILL := Color(0.55, 0.62, 0.72)
+const C_INCOMING := Color(0.55, 0.62, 0.72, 0.35)
+const C_BUY := Color(1.0, 0.62, 0.25)
+const C_SELL := Color(0.35, 0.85, 0.5)
+const GRAB := 28.0                    ## dokunusun cizgiyi yakaladigi yaricap (px)
+const ROW_H := 12.0
+const ROW_GAP := 5.0
+const PAD := 12.0                     ## ust ve altta tutamak payi
+
+var scale_cap := 1                    ## yatay olcek (adet)
+var rows: Array = []                  ## [[cap, amount, incoming], ...]
+var buy := 0
+var sell := 0
+var buy_on := true                    ## kapaliyken cizgi soluk
+var sell_on := true
+var dragging := ""                    ## "", "buy", "sell"
+
+
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_fit()
+
+
+func _fit() -> void:
+	var n := maxi(rows.size(), 1)
+	custom_minimum_size = Vector2(0, PAD * 2 + n * ROW_H + (n - 1) * ROW_GAP)
+
+
+## Surukleme yokken disaridan gelen degerler. r: [[cap, amount, incoming], ...]
+func set_values(r: Array, b: int, s: int, b_on: bool, s_on: bool) -> void:
+	rows = r
+	scale_cap = 1
+	for e in rows:
+		scale_cap = maxi(scale_cap, int(e[0]))
+	buy_on = b_on
+	sell_on = s_on
+	if dragging == "":
+		buy = b
+		sell = s
+	_fit()
+	queue_redraw()
+
+
+func _x_of(v: int) -> float:
+	return clampf(float(v) / scale_cap, 0.0, 1.0) * size.x
+
+
+func _value_at(x: float) -> int:
+	return clampi(roundi(x / maxf(size.x, 1.0) * scale_cap), 0, scale_cap)
+
+
+func _draw() -> void:
+	for i in rows.size():
+		var e: Array = rows[i]
+		var y := PAD + i * (ROW_H + ROW_GAP)
+		draw_rect(Rect2(0, y, _x_of(int(e[0])), ROW_H), C_BG)
+		var a := _x_of(int(e[1]))
+		draw_rect(Rect2(0, y, a, ROW_H), C_FILL)
+		var inc_end := _x_of(int(e[1]) + int(e[2]))
+		if inc_end > a:
+			draw_rect(Rect2(a, y, inc_end - a, ROW_H), C_INCOMING)
+	_draw_line_at(_x_of(buy), C_BUY if buy_on else Color(C_BUY, 0.35), true)
+	_draw_line_at(_x_of(sell), C_SELL if sell_on else Color(C_SELL, 0.35), false)
+
+
+## Dikey cizgi ve tutamak: alis ustte, satis altta ucgen (ust uste binse de secilsin).
+func _draw_line_at(x: float, c: Color, top: bool) -> void:
+	draw_line(Vector2(x, 4), Vector2(x, size.y - 4), c, 3.0)
+	var y := 0.0 if top else size.y
+	var d := 10.0 if top else -10.0
+	draw_colored_polygon(PackedVector2Array([Vector2(x - 9, y), Vector2(x + 9, y), Vector2(x, y + d)]), c)
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			var p: Vector2 = event.position
+			var db := absf(p.x - _x_of(buy))
+			var ds := absf(p.x - _x_of(sell))
+			if minf(db, ds) > GRAB:
+				return
+			# Ust uste binmisse: ust yari alis, alt yari satis.
+			if absf(db - ds) < 2.0:
+				dragging = "buy" if p.y < size.y * 0.5 else "sell"
+			else:
+				dragging = "buy" if db < ds else "sell"
+			accept_event()
+		elif dragging != "":
+			dragging = ""
+			limits_changed.emit(buy, sell)
+			accept_event()
+	elif event is InputEventMouseMotion and dragging != "":
+		var v := _value_at(event.position.x)
+		if dragging == "buy":
+			buy = mini(v, sell)
+		else:
+			sell = maxi(v, buy)
+		queue_redraw()
+		accept_event()

@@ -7,7 +7,7 @@ const LIMIT := 20000
 
 
 func expected_stages() -> Array[String]:
-	return ["kural", "plan", "yoldaki", "sira", "bekleme", "sefer", "manifesto", "danisman", "kayit", "eski_kayit", "ikmal_payi"]
+	return ["kural", "plan", "yoldaki", "sira", "bekleme", "sefer", "manifesto", "danisman", "kayit", "eski_kayit", "ikmal_payi", "bilesen"]
 
 
 func run() -> void:
@@ -24,6 +24,51 @@ func run() -> void:
 	_test_save(db)
 	_test_old_save(db)
 	_test_refuel_keep(db)
+	_test_components(db)
+
+
+## Bilesen otomatik alisi: kapsul sayilari esitler; satis siniri ustu satilir.
+func _test_components(db: ContentDb) -> void:
+	var sim := Sim.new(db)
+	for rid in Sim.COMPONENTS:
+		check(sim.capacity_of(rid) > 0, "Safak'ta %s deposu yok" % rid)
+	check(sim.comp_supplier() != "", "bilesen getiren hat yok")
+	sim.store["struct"] = 60
+	sim.store["mech"] = 20
+	sim.store["elec"] = 0
+	var plan := sim.comp_order_plan()
+	var items: Dictionary = plan.get("items", {})
+	check(not items.has("struct"), "en cok olan da ismarlandi: %s" % str(items))
+	# Elektronik once mekanizmaya yetisir, sonra ikisi depolari dolana kadar birlikte artar.
+	check(int(items.get("elec", 0)) > int(items.get("mech", 0)), "elektronik az: %s" % str(items))
+	check(int(items.get("elec", 0)) - int(items.get("mech", 0)) <= 20 + 1, "esitlemiyor: %s" % str(items))
+	var s := db.get_supplier(String(plan.get("supplier", "")))
+	check(s != null and db.order_payload(items) <= s.max_payload, "kapsul tasima sinirini asti")
+	# Sinirlar: alis satistan buyuk olamaz.
+	check(not sim.apply_action({ "type": "comp_limit", "buy": 30, "sell": 10 }),
+		"alis satistan buyuk kabul edildi")
+	check(sim.apply_action({ "type": "comp_limit", "buy": 10, "sell": 30 }), "sinir kabul edilmedi")
+	# Sinir uc bilesende ortak.
+	for rid in Sim.COMPONENTS:
+		eq(sim.comp_buy_below(rid), 10, "%s alis siniri" % rid)
+		eq(sim.comp_sell_above(rid), 30, "%s satis siniri" % rid)
+	# Otomatik alis kapaliyken siparis yok; acinca bir kapsul, yoldaki sayilinca ikincisi yok.
+	sim.step()
+	eq(sim.orders.size(), 0, "kapaliyken siparis verildi")
+	sim.apply_action({ "type": "auto_comp", "mode": "buy", "on": true })
+	sim.step()
+	eq(sim.orders.size(), 1, "otomatik bilesen siparisi verilmedi")
+	sim.step()
+	eq(sim.orders.size(), 1, "yoldaki sayilmadi, ikinci kapsul")
+	# Satis: kapaliyken satilmaz; acikken satis sinirinin ustu.
+	sim.store["mech"] = 35
+	eq(sim.sellable("mech"), 0, "otomatik satis kapaliyken satiliyor")
+	sim.apply_action({ "type": "auto_comp", "mode": "sell", "on": true })
+	eq(sim.sellable("mech"), 5, "satis siniri ustu")
+	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(loaded != null and loaded.auto_comp_buy and loaded.auto_comp_sell and loaded.comp_sell_above("mech") == 30,
+		"bilesen ayarlari kayittan donmedi")
+	stage_done("bilesen")
 
 
 ## Us gemiye yakit verirken kapasitesinin %5'ini kendine ayirir.

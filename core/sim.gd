@@ -338,6 +338,15 @@ var build_order: Array = []
 ## Otomatik su siparisi: su (stok + yoldaki) kapasitenin %20'sine inince en
 ## ucuz hattan, kredinin yettigi kadar su ismarlanir. Yalnizca Dunya yorungesinde.
 var auto_water: bool = false
+## Bilesenler (yapi elemani, mekanizma, elektronik): Depo ekraninda uc bilesen
+## icin ORTAK alis ve satis siniri (adet; -1 = kapasiteye gore varsayilan).
+## Otomatik alis acikken biri alis sinirinin altina dusunce Dunya'dan bir kapsul
+## dolusu bilesen ismarlanir, sayilari esitleyecek bicimde. Otomatik satis
+## acikken satis sinirinin ustu aliciya satilir. Yalnizca Safak'ta.
+var comp_buy: int = -1
+var comp_sell: int = -1
+var auto_comp_buy: bool = false
+var auto_comp_sell: bool = false
 ## Asteroit arama (docs/09 §4): adaylar ancak aranip bulununca haritada gorunur.
 var asteroids_found: bool = false
 var asteroid_search_end: int = 0     ## arama suruyorsa bitis tick'i
@@ -464,6 +473,8 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_set_vent(bool(action.get("vent", false)))
 		"commit":
 			ok = _do_commit()
+		"quick_build":
+			ok = _do_quick_build(String(action.get("module", "")))
 		"order":
 			ok = _do_order(String(action.get("supplier", "")), action.get("items", {}))
 		"return_order":
@@ -537,6 +548,17 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _world == null
 			if ok:
 				auto_water = bool(action.get("on", false))
+		"auto_comp":
+			ok = _world == null
+			if ok:
+				if String(action.get("mode", "")) == "sell":
+					auto_comp_sell = bool(action.get("on", false))
+				elif String(action.get("mode", "")) == "buy":
+					auto_comp_buy = bool(action.get("on", false))
+				else:
+					ok = false
+		"comp_limit":
+			ok = _do_comp_limit(int(action.get("buy", -1)), int(action.get("sell", -1)))
 		"set_altitude":
 			ok = _do_set_altitude(int(action.get("altitude", 0)))
 		"build_priority":
@@ -570,6 +592,207 @@ func _do_place(x: int, y: int, def_id: String) -> bool:
 	_grid[_key(m.x, m.y)] = m.id
 	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
 	return true
+
+
+## Tasarim ekranina girmeden kurulum: modul en uygun hucreye konur, gerekirse
+## once omurga (en cok iki) eklenir; hepsi dogrudan malzeme kuyruguna girer.
+func _do_quick_build(def_id: String) -> bool:
+	if quick_block(def_id) != PlaceError.OK:
+		return false
+	var spot := quick_spot(def_id)
+	if spot.is_empty():
+		return false
+	var added: Array[int] = []
+	for t in spot["truss"]:
+		var c: Vector2i = t
+		if not _do_place(c.x, c.y, "truss"):
+			break
+		added.append(modules[modules.size() - 1].id)
+	var at: Vector2i = spot["at"]
+	if added.size() != (spot["truss"] as Array).size() or not _do_place(at.x, at.y, def_id):
+		for mid in added:
+			_do_remove(mid)
+		return false
+	added.append(modules[modules.size() - 1].id)
+	for mid in added:
+		get_module(mid).state = ModuleState.AWAITING
+	return true
+
+
+## Hucreden bagimsiz engel (site, kilit, sinir, on kosul); yoksa OK.
+func quick_block(def_id: String) -> int:
+	var d := content.get_module(def_id)
+	if d == null or d.is_root or d.outpost_root or d.arm_only:
+		return PlaceError.UNKNOWN
+	if not d.allowed_at(site_kind()):
+		return PlaceError.SITE
+	if d.max_instances >= 0 and int(_instance_count.get(def_id, 0)) >= d.max_instances:
+		return PlaceError.MAX_INSTANCES
+	if d.requires_module != "" and not has_module_type(d.requires_module):
+		return PlaceError.REQUIRES
+	if not world().module_unlocked(def_id):
+		return PlaceError.LOCKED
+	if d.site_requires.has(site_kind()) and not has_module_type(String(d.site_requires[site_kind()])):
+		return PlaceError.REQUIRES
+	return PlaceError.OK
+
+
+const QUICK_TRUSS_PENALTY := 60       ## her eklenen omurga puandan duser
+const QUICK_GOOD_SCORE := -150        ## bundan iyi dogrudan yer varsa omurga aranmaz
+
+
+## En iyi yer: { at: Vector2i, truss: [Vector2i...] } ya da {}. Once omurgasiz
+## yerler; hicbiri yoksa bir, sonra iki omurgali yollar denenir.
+func quick_spot(def_id: String) -> Dictionary:
+	var best := _best_cell(def_id, _frontier())
+	if not best.is_empty() and (int(best["score"]) > QUICK_GOOD_SCORE or def_id == "truss"):
+		return { "at": best["at"], "truss": [] }
+	if def_id == "truss":
+		return {}
+	# Dogrudan yer yok ya da kotu (liman alani, ayrilmis hucre): omurgali yollar da denenir.
+	var pick := {}
+	var pick_score := 0
+	if not best.is_empty():
+		pick = { "at": best["at"], "truss": [] }
+		pick_score = int(best["score"])
+	for t1 in _frontier():
+		if not can_place(t1.x, t1.y, "truss"):
+			continue
+		_temp_add(t1.x, t1.y, "truss")
+		var b := _best_cell(def_id, _cells_around(t1))
+		if not b.is_empty() and (pick.is_empty() or int(b["score"]) - QUICK_TRUSS_PENALTY > pick_score):
+			pick = { "at": b["at"], "truss": [t1] }
+			pick_score = int(b["score"]) - QUICK_TRUSS_PENALTY
+		_temp_pop()
+	if not pick.is_empty():
+		return pick
+	for t1 in _frontier():
+		if not can_place(t1.x, t1.y, "truss"):
+			continue
+		_temp_add(t1.x, t1.y, "truss")
+		for t2 in _cells_around(t1):
+			if not can_place(t2.x, t2.y, "truss"):
+				continue
+			_temp_add(t2.x, t2.y, "truss")
+			var b := _best_cell(def_id, _cells_around(t2))
+			if not b.is_empty() and (pick.is_empty() or int(b["score"]) - 2 * QUICK_TRUSS_PENALTY > pick_score):
+				pick = { "at": b["at"], "truss": [t1, t2] }
+				pick_score = int(b["score"]) - 2 * QUICK_TRUSS_PENALTY
+			_temp_pop()
+		_temp_pop()
+	return pick
+
+
+## Ussun bitisigindeki bos hucreler (y, x sirasinda; deterministik).
+func _frontier() -> Array[Vector2i]:
+	var seen := {}
+	var out: Array[Vector2i] = []
+	for m in modules:
+		for c in _cells_around(Vector2i(m.x, m.y)):
+			var k := _key(c.x, c.y)
+			if not seen.has(k):
+				seen[k] = true
+				out.append(c)
+	out.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
+	return out
+
+
+func _cells_around(c: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for dir in Fixed.DIRS:
+		var n := Vector2i(c.x + Fixed.dir_delta_x(dir), c.y + Fixed.dir_delta_y(dir))
+		if not _grid.has(_key(n.x, n.y)):
+			out.append(n)
+	return out
+
+
+## Adaylardan kurallara uyan en yuksek puanli hucre: { at, score } ya da {}.
+func _best_cell(def_id: String, cells: Array[Vector2i]) -> Dictionary:
+	var best := {}
+	for c in cells:
+		if not can_place(c.x, c.y, def_id):
+			continue
+		var s := _cell_score(c, def_id)
+		if best.is_empty() or s > int(best["score"]):
+			best = { "at": c, "score": s }
+	return best
+
+
+## Yer puani: ayni tur ve ayni kategori komsulari, laboratuvarin ARGE
+## cekirdegine bitisikligi, limanin gemi alaninin bos kalmasi, bos yan isteyenin
+## acik kalmasi; ussun merkezine yakinlik (derli toplu kalsin).
+func _cell_score(c: Vector2i, def_id: String) -> int:
+	var d := content.get_module(def_id)
+	var s := 0
+	for nid in linked_neighbors(c.x, c.y, def_id):
+		var nd := content.get_module(get_module(nid).def_id)
+		if nd.id == def_id:
+			s += 100
+		elif nd.category == d.category:
+			s += 40
+		if not d.rd_addon.is_empty() and nd.rd_core:
+			s += 300
+		if d.rd_core and not nd.rd_addon.is_empty():
+			s += 150
+	# Yer ayirma: basincli govdenin, ARGE cekirdeginin ve bos yan isteyenlerin
+	# komsu hucreleri onlara kalsin (govde buyuyebilsin, laboratuvarlar
+	# cekirdege bitisebilsin).
+	for nid in neighbors_of(c.x, c.y):
+		var nd := content.get_module(get_module(nid).def_id)
+		if nd.pressurized and not d.pressurized:
+			s -= 70
+		if nd.rd_core and d.rd_addon.is_empty():
+			s -= 250
+	var free := Fixed.DIRS.size() - neighbors_of(c.x, c.y).size()
+	if d.needs_free_side:
+		s += free * 20
+	if d.rd_core:
+		s += free * 60
+	var root := _root_cell()
+	var dist := absi(c.x - root.x) + absi(c.y - root.y)
+	if d.port_area > 0:
+		# Liman ucta, gemi alani modullerden bos ve govdeden uzak.
+		var pr := port_rect(c.x, c.y, d)
+		for m in modules:
+			if _rect_has(pr, m.x, m.y):
+				s -= 120
+		s += dist * 10 + free * 15
+	elif d.has_zone():
+		s += dist * 5
+	else:
+		s -= dist * 3
+		# Limanin gemi alanina ya da kizagin onune dusmesin (gemiler gecer).
+		for a in port_areas():
+			if _rect_has(a, c.x, c.y):
+				s -= 400
+	return s
+
+
+func _root_cell() -> Vector2i:
+	for m in modules:
+		var d := content.get_module(m.def_id)
+		if d.is_root or d.outpost_root:
+			return Vector2i(m.x, m.y)
+	return Vector2i.ZERO
+
+
+## Gecici yerlesim (yer aramasi icin): ekle / son ekleneni geri al.
+func _temp_add(x: int, y: int, def_id: String) -> void:
+	var m := StationModule.new()
+	m.id = -1 - modules.size()
+	m.def_id = def_id
+	m.x = x
+	m.y = y
+	m.state = ModuleState.PLANNED
+	modules.append(m)
+	_grid[_key(x, y)] = m.id
+	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
+
+
+func _temp_pop() -> void:
+	var m: StationModule = modules.pop_back()
+	_grid.erase(_key(m.x, m.y))
+	_instance_count[m.def_id] = int(_instance_count.get(m.def_id, 0)) - 1
 
 
 ## Yerlestirme reddinin sebebi. Arayuz bunu oyuncuya okunur bir mesaja cevirir;
@@ -3709,6 +3932,8 @@ func _step_logistics() -> void:
 		_step_buyer()
 	if auto_water:
 		_auto_water_order()
+	if auto_comp_buy:
+		_auto_comp_order()
 
 
 ## Satis esigi: stogun "above" ustu satilir; -1 esigi kaldirir. Yalniz Safak'ta
@@ -3729,6 +3954,10 @@ func sell_above(rid: String) -> int:
 
 ## Satisa ayrilan miktar (esik ustu stok).
 func sellable(rid: String) -> int:
+	if COMPONENTS.has(rid):
+		if not auto_comp_sell or _world != null or not content.scenario.buyer.sells(rid):
+			return 0
+		return maxi(amount_of(rid) - comp_sell_above(rid), 0)
 	if not sell_rules.has(rid):
 		return 0
 	var keep := int(sell_rules[rid])
@@ -3852,7 +4081,7 @@ func _step_buyer() -> void:
 				market.erase(rid)
 	match buyer_state:
 		BuyerState.NONE:
-			if not sell_rules.is_empty() and has_port():
+			if (not sell_rules.is_empty() or auto_comp_sell) and has_port():
 				var plan := buyer_plan()
 				if not plan.is_empty() and plan_value(plan) >= b.min_value:
 					_do_call_buyer()
@@ -3938,6 +4167,142 @@ func water_full_load(sid: String) -> int:
 	if s == null or r == null or s.max_payload <= 0 or r.payload <= 0:
 		return 0
 	return s.max_payload * maxi(r.scale, 1) / r.payload
+
+
+const COMPONENTS: Array[String] = ["struct", "mech", "elec"]
+const COMP_BUY_PERMILLE := 250        ## varsayilan alis siniri: kapasitenin %25'i
+const COMP_SELL_PERMILLE := 900       ## varsayilan satis siniri: kapasitenin %90'i
+
+
+## Bilesen deposu olcegi: en kucuk bilesen kapasitesi (varsayilan sinirlar buna gore).
+func comp_capacity() -> int:
+	var c := 0
+	for rid in COMPONENTS:
+		var k := capacity_of(rid)
+		if k > 0 and (c == 0 or k < c):
+			c = k
+	return c
+
+
+## Ortak alis siniri (adet); rid yalniz eski cagrilar icin, sinir hepsinde ayni.
+func comp_buy_below(_rid: String = "") -> int:
+	return comp_buy if comp_buy >= 0 else comp_capacity() * COMP_BUY_PERMILLE / 1000
+
+
+func comp_sell_above(_rid: String = "") -> int:
+	return comp_sell if comp_sell >= 0 else comp_capacity() * COMP_SELL_PERMILLE / 1000
+
+
+## Ortak bilesen sinirlari (adet): alis <= satis olmali; -1 o siniri degistirmez.
+func _do_comp_limit(buy: int, sell: int) -> bool:
+	if _world != null:
+		return false
+	var b := comp_buy_below() if buy < 0 else buy
+	var s := comp_sell_above() if sell < 0 else sell
+	if b > s:
+		return false
+	comp_buy = b
+	comp_sell = s
+	return true
+
+
+## Yoldaki siparislerdeki miktar.
+func incoming_of(rid: String) -> int:
+	var n := 0
+	for o in orders:
+		n += int(o.items.get(rid, 0))
+	return n
+
+
+## Bilesenleri getiren ilk acik hat (Dunya); yoksa "".
+func comp_supplier() -> String:
+	for sid in content.supplier_order:
+		var s := content.get_supplier(sid)
+		if not is_supplier_open(sid):
+			continue
+		for rid in COMPONENTS:
+			if s.sells(rid):
+				return sid
+	return ""
+
+
+## Otomatik bilesen siparisi: biri (stok + yoldaki) alis sinirinin altindaysa.
+func _auto_comp_order() -> bool:
+	if _world != null:
+		return false
+	var low := false
+	for rid in COMPONENTS:
+		if capacity_of(rid) > 0 and amount_of(rid) + incoming_of(rid) < comp_buy_below(rid):
+			low = true
+			break
+	if not low:
+		return false
+	var plan := comp_order_plan()
+	if plan.is_empty():
+		return false
+	return _do_order(String(plan["supplier"]), plan["items"])
+
+
+## Bir kapsul dolusu bilesen: her adimda sayisi (stok + yoldaki + eklenen) en az
+## olana bir adet eklenir; kapsulun tasima siniri, depo ve (otomatik satis
+## aciksa) satis siniri asilmaz. Kredi yetmezse sayisi en cok olandan eksiltilir.
+## Doner { supplier, items } ya da {}.
+func comp_order_plan() -> Dictionary:
+	var sid := comp_supplier()
+	if sid == "":
+		return {}
+	var s := content.get_supplier(sid)
+	var have := {}
+	var room := {}
+	var per := {}
+	for rid in COMPONENTS:
+		var r := content.get_resource(rid)
+		if r == null or not s.sells(rid) or capacity_of(rid) <= 0:
+			continue
+		have[rid] = amount_of(rid) + incoming_of(rid)
+		var top := capacity_of(rid)
+		if auto_comp_sell:
+			top = mini(top, comp_sell_above(rid))
+		room[rid] = maxi(top - int(have[rid]), 0)
+		per[rid] = maxi(Fixed.div_ceil(r.payload, maxi(r.scale, 1)), 1)
+	var load := s.max_payload if s.max_payload > 0 else 1 << 30
+	# Tavan: en cok olanin seviyesi. Onun ustune ancak hepsi oraya varinca
+	# birlikte cikilir; boylece fazla olana (digerleri depo yuzunden takilsa da)
+	# eklenmez.
+	var ceiling := 0
+	for rid in have.keys():
+		ceiling = maxi(ceiling, int(have[rid]))
+	var items := {}
+	while true:
+		var all_up := true
+		for rid in have.keys():
+			if int(have[rid]) + int(items.get(rid, 0)) < ceiling:
+				all_up = false
+		var pick := ""
+		for rid in COMPONENTS:
+			if not have.has(rid) or int(items.get(rid, 0)) >= int(room[rid]):
+				continue
+			if int(per[rid]) > load:
+				continue
+			if not all_up and int(have[rid]) + int(items.get(rid, 0)) >= ceiling:
+				continue
+			if pick == "" or int(have[rid]) + int(items.get(rid, 0)) < int(have[pick]) + int(items.get(pick, 0)):
+				pick = rid
+		if pick == "":
+			break
+		items[pick] = int(items.get(pick, 0)) + 1
+		load -= int(per[pick])
+	while not items.is_empty() and order_cost(sid, items) > spendable():
+		var most := ""
+		for rid in items.keys():
+			if most == "" or int(have[rid]) + int(items[rid]) > int(have[most]) + int(items[most]):
+				most = rid
+		items[most] = int(items[most]) - 1
+		if int(items[most]) <= 0:
+			items.erase(most)
+	if items.is_empty():
+		return {}
+	return { "supplier": sid, "items": items }
 
 
 ## En ucuz su siparisi: { supplier, amount } ya da {}. Her acik hat icin
@@ -4812,6 +5177,10 @@ func to_dict() -> Dictionary:
 		"build_first": build_first,
 		"build_order": build_order.duplicate(),
 		"auto_water": auto_water,
+		"comp_buy": comp_buy,
+		"comp_sell": comp_sell,
+		"auto_comp_buy": auto_comp_buy,
+		"auto_comp_sell": auto_comp_sell,
 		"asteroids_found": asteroids_found,
 		"asteroid_search_end": asteroid_search_end,
 		"work_robots": work_robots,
@@ -4989,6 +5358,10 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	for mid in d.get("build_order", []):
 		s.build_order.append(int(mid))
 	s.auto_water = bool(d.get("auto_water", false))
+	s.comp_buy = int(d.get("comp_buy", -1))
+	s.comp_sell = int(d.get("comp_sell", -1))
+	s.auto_comp_buy = bool(d.get("auto_comp_buy", false))
+	s.auto_comp_sell = bool(d.get("auto_comp_sell", false))
 	# Aramadan onceki kayitlarda adaylar hep gorunurdu.
 	s.asteroids_found = bool(d.get("asteroids_found", true))
 	s.asteroid_search_end = int(d.get("asteroid_search_end", 0))

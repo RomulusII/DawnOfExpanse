@@ -204,8 +204,19 @@ var _details_button: Button
 ## Kasa penceresi (Kredi satirina dokununca): bakiye, kredi hatti, sabit
 ## giderler, son 7 gunun gelir/gider dokumu.
 var _info: Control
-const INFO_TABS := ["kasa", "enerji", "yorunge", "depo"]
-const INFO_TAB_NAMES := { "kasa": "Kasa", "enerji": "Güç ve Isı", "yorunge": "Yörünge", "depo": "Depo" }
+const INFO_TABS := ["kasa", "enerji", "yorunge", "depo", "uretim"]
+const INFO_TAB_NAMES := { "kasa": "Kasa", "enerji": "Güç ve Isı", "yorunge": "Yörünge", "depo": "Depo",
+	"uretim": "Üretim" }
+## Tasarim ekranina girmeden kurulabilen moduller, sekme sekme (omurga otomatik).
+const QUICK_KASA := ["docking", "ship_port", "o2_transfer", "fuel_depot", "tug"]
+const QUICK_ENERGY := ["solar", "battery", "radiator"]
+const QUICK_ORBIT := ["thruster"]
+## Uretim sekmesi: baslik -> kategoriler (o kategorideki her modul bir satir).
+const PRODUCTION_GROUPS := [
+	["Üretim", ["process", "mining", "refining", "manufacture", "industry", "sink"]],
+	["Ekip", ["crew"]],
+	["Bilim", ["science"]],
+]
 var _info_tab := "kasa"
 var _info_tab_buttons := {}
 var _info_pages := {}
@@ -220,6 +231,15 @@ var _store_grid: GridContainer
 var _store_bars: VBoxContainer
 var _store_bar_rows := {}
 var _store_key := ""
+## Depo sekmesinde bilesenler: otomatik alis/satis secenekleri ve sinir cubuklari.
+var _comp_box: VBoxContainer
+var _comp_buy_check: CheckBox
+var _comp_sell_check: CheckBox
+var _comp_info: Label
+var _comp_rows := {}                  ## kaynak -> Label (cubuktaki serit sirasiyla)
+var _comp_bar: Control                ## LimitBar: uc bilesen seridi, ortak iki sinir
+var _comp_limits_label: Label
+const LimitBar := preload("res://game/limit_bar.gd")
 var _cash_balance: Label
 var _cash_line: Label
 var _cash_fixed: Label
@@ -6626,6 +6646,8 @@ func _logi_sales() -> void:
 	st.text = _buyer_text()
 	_logi_list.add_child(st)
 	for rid in b.order:
+		if Sim.COMPONENTS.has(rid):
+			continue    # bilesenlerin satis siniri Depo sekmesinde
 		if sim.capacity_of(rid) <= 0 and sim.amount_of(rid) <= 0 and not sim.sell_rules.has(rid):
 			continue
 		var r := content.get_resource(rid)
@@ -6879,10 +6901,11 @@ func _build_info() -> void:
 	center.add_child(panel)
 	var box := _vbox(12)
 	panel.add_child(_margin(box, 28, 24))
-	var tabs := _grid_row(4, 2)
+	var tabs := _grid_row(5, 3)
 	box.add_child(tabs)
 	for t in INFO_TABS:
 		var b := _button(String(INFO_TAB_NAMES[t]), _show_info_tab.bind(t))
+		b.add_theme_font_size_override("font_size", FONT_SMALL)
 		b.toggle_mode = true
 		tabs.add_child(b)
 		_info_tab_buttons[t] = b
@@ -6905,6 +6928,15 @@ func _build_info() -> void:
 	_build_energy_page(_info_pages["enerji"])
 	_build_orbit_page(_info_pages["yorunge"])
 	_build_store_page(_info_pages["depo"])
+	_add_quick(_info_pages["kasa"], "Ticaret ve lojistik modülü kur", QUICK_KASA)
+	_add_quick(_info_pages["enerji"], "Güç ve ısı modülü kur", QUICK_ENERGY)
+	_add_quick(_info_pages["yorunge"], "İtici kur", QUICK_ORBIT)
+	var stores: Array = []
+	for mid in content.module_order:
+		if content.get_module(mid).category == "storage":
+			stores.append(mid)
+	_add_quick(_info_pages["depo"], "Depo kur", stores)
+	_build_production_page(_info_pages["uretim"])
 	box.add_child(_button("Kapat ×", _close_info))
 
 
@@ -6939,6 +6971,134 @@ func _refresh_info() -> void:
 		"enerji": _refresh_energy_page()
 		"yorunge": _refresh_orbit_page()
 		"depo": _refresh_store_page()
+		"uretim": _refresh_production_page()
+	_refresh_quick()
+
+
+# --- Hizli kurulum: "+ Modul" dugmeleri (tasarim ekranina girmeden)
+
+var _quick_buttons: Array = []        ## [Button, modul id]
+var _prod_rows: Array = []            ## [Label, modul id] (Uretim sekmesi)
+var _prod_heads: Array = []           ## [Label, [modul id...]]
+
+
+## Sayfanin basina baslik ve "+ Modul" dugmeleri ekler.
+func _add_quick(box: VBoxContainer, title: String, ids: Array) -> void:
+	var head := _label(FONT_SMALL, C_ACCENT)
+	head.text = title
+	box.add_child(head)
+	box.move_child(head, 0)
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 8)
+	flow.add_theme_constant_override("v_separation", 8)
+	box.add_child(flow)
+	box.move_child(flow, 1)
+	for mid in ids:
+		flow.add_child(_quick_button(String(mid), "+ " + content.get_module(String(mid)).short_name))
+
+
+func _quick_button(mid: String, text: String) -> Button:
+	var b := _flow_button(text, _quick_build.bind(mid))
+	b.add_theme_font_size_override("font_size", FONT_SMALL)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	b.custom_minimum_size.x = 150
+	_quick_buttons.append([b, mid])
+	return b
+
+
+## Dugmeler: bu istasyonda olmayan gizli; kilitli ya da sinirdaki soluk, sebebi ipucunda.
+func _refresh_quick() -> void:
+	var here := st()
+	for e in _quick_buttons:
+		var b: Button = e[0]
+		var mid: String = e[1]
+		var d := content.get_module(mid)
+		var why := here.quick_block(mid)
+		b.visible = why != Sim.PlaceError.SITE and why != Sim.PlaceError.UNKNOWN
+		b.disabled = why != Sim.PlaceError.OK
+		var tip := "%s · fatura %s" % [d.display_name, _cost_text(d)]
+		if why != Sim.PlaceError.OK:
+			tip += "\n" + _quick_why(mid, why)
+		b.tooltip_text = tip
+	for h in _prod_heads:
+		var any := false
+		for mid in h[1]:
+			if content.get_module(String(mid)).allowed_at(here.site_kind()):
+				any = true
+		(h[0] as Label).visible = any
+
+
+func _quick_why(mid: String, why: int) -> String:
+	var d := content.get_module(mid)
+	match why:
+		Sim.PlaceError.MAX_INSTANCES:
+			return "en fazla %d adet olabilir" % d.max_instances
+		Sim.PlaceError.REQUIRES:
+			var req := d.requires_module if d.requires_module != "" else String(d.site_requires.get(st().site_kind(), ""))
+			return "önce %s gerekli" % content.get_module(req).display_name
+		Sim.PlaceError.LOCKED:
+			return _lock_reason(d)
+	return ""
+
+
+## Uygun yere (gerekirse omurgayla) kurar; malzeme kuyruguna girer.
+func _quick_build(mid: String) -> void:
+	var d := content.get_module(mid)
+	var why := st().quick_block(mid)
+	if why != Sim.PlaceError.OK:
+		_toast_msg("%s kurulamaz: %s" % [d.display_name, _quick_why(mid, why)])
+		return
+	var before := st().modules.size()
+	if _do(_at({ "type": "quick_build", "module": mid })):
+		var trusses := st().modules.size() - before - 1
+		_toast_msg("%s kuyruğa girdi%s" % [d.display_name,
+			"" if trusses <= 0 else " (%d omurgayla)" % trusses])
+		_refresh_info()
+	else:
+		_toast_msg("%s için kurallara uyan boş yer bulunamadı — tasarım modunda yer aç" % d.display_name)
+
+
+## Uretim sekmesi: uretim, ekip ve bilim modullerinin tipleri, sayilari ve "+".
+func _build_production_page(box: VBoxContainer) -> void:
+	for g in PRODUCTION_GROUPS:
+		var ids: Array = []
+		for mid in content.module_order:
+			if (g[1] as Array).has(content.get_module(mid).category):
+				ids.append(mid)
+		var head := _label(FONT_SMALL, C_ACCENT)
+		head.text = String(g[0])
+		box.add_child(head)
+		_prod_heads.append([head, ids])
+		for mid in ids:
+			var row := _hbox(12)
+			var l := _label(FONT_SMALL)
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			row.add_child(l)
+			var b := _quick_button(mid, "+ Kur")
+			b.custom_minimum_size.x = 120
+			row.add_child(b)
+			box.add_child(row)
+			_prod_rows.append([l, mid, row])
+
+
+func _refresh_production_page() -> void:
+	var here := st()
+	for e in _prod_rows:
+		var mid: String = e[1]
+		var d := content.get_module(mid)
+		(e[2] as Control).visible = d.allowed_at(here.site_kind())
+		var built := 0
+		var pending := 0
+		for m in here.modules:
+			if m.def_id == mid:
+				if m.is_built():
+					built += 1
+				else:
+					pending += 1
+		(e[0] as Label).text = "%s  ×%d%s  ·  %s" % [d.display_name, built,
+			"" if pending == 0 else " (+%d inşada)" % pending, _cost_text(d)]
+		(e[0] as Label).add_theme_color_override("font_color", C_TEXT if built + pending > 0 else C_DIM)
 
 
 func _build_cash_page(box: VBoxContainer) -> void:
@@ -7179,6 +7339,48 @@ func _duration_text(ticks: int) -> String:
 # --- Depo sekmesi
 
 func _build_store_page(box: VBoxContainer) -> void:
+	_comp_box = _vbox(6)
+	box.add_child(_comp_box)
+	var head := _label(FONT_SMALL, C_ACCENT)
+	head.text = "Bileşenler"
+	_comp_box.add_child(head)
+	var checks := _hbox(24)
+	_comp_box.add_child(checks)
+	_comp_buy_check = CheckBox.new()
+	_comp_buy_check.text = "Otomatik alış"
+	_comp_buy_check.tooltip_text = "Biri turuncu çizginin altına düşünce Dünya'dan bir kapsül dolusu bileşen ısmarlanır; sayıları eşitleyecek biçimde"
+	_comp_sell_check = CheckBox.new()
+	_comp_sell_check.text = "Otomatik satış"
+	_comp_sell_check.tooltip_text = "Yeşil çizginin üstü alıcı gemiye satılır"
+	for cb in [_comp_buy_check, _comp_sell_check]:
+		(cb as CheckBox).add_theme_font_size_override("font_size", FONT_SMALL)
+		(cb as CheckBox).custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+		checks.add_child(cb)
+	_comp_buy_check.toggled.connect(func(on: bool) -> void:
+		_do({ "type": "auto_comp", "mode": "buy", "on": on })
+		_refresh_comp_rows())
+	_comp_sell_check.toggled.connect(func(on: bool) -> void:
+		_do({ "type": "auto_comp", "mode": "sell", "on": on })
+		_refresh_comp_rows())
+	_comp_info = _label(FONT_SMALL - 2, C_DIM)
+	_comp_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_comp_box.add_child(_comp_info)
+	var names := _hbox(18)
+	_comp_box.add_child(names)
+	for rid in Sim.COMPONENTS:
+		var l := _label(FONT_SMALL)
+		names.add_child(l)
+		_comp_rows[rid] = l
+	_comp_bar = LimitBar.new()
+	_comp_bar.limits_changed.connect(func(b: int, s: int) -> void:
+		_do({ "type": "comp_limit", "buy": b, "sell": s })
+		_refresh_store_page())
+	_comp_box.add_child(_comp_bar)
+	_comp_limits_label = _label(FONT_SMALL)
+	_comp_box.add_child(_comp_limits_label)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 10)
+	_comp_box.add_child(gap)
 	_store_grid = _info_grid(3)
 	box.add_child(_store_grid)
 	_store_bars = _vbox(8)
@@ -7204,9 +7406,16 @@ func _refresh_store_page() -> void:
 				parts.append("%s %s" % [_res_name(rid), _fmt_short(int(d.storage[rid]) * n, rid)])
 		rows.append([[d.short_name, str(n), ", ".join(parts)], text])
 	_set_table(_store_grid, rows, 2)
+	# Bilesenler yalniz Safak'ta: ayri bolumde, sinir cizgileriyle.
+	var comps := here == sim
+	_comp_box.visible = comps
+	if comps:
+		_refresh_comp_rows()
 	# Doluluk cubuklari: ana ekrandaki gibi; yapi degisince kurulur.
 	var shown: Array = []
 	for rid in content.resource_order:
+		if comps and Sim.COMPONENTS.has(rid):
+			continue
 		if here.capacity_of(rid) > 0 or here.amount_of(rid) > 0:
 			shown.append(rid)
 	var key := str(shown)
@@ -7237,6 +7446,31 @@ func _refresh_store_page() -> void:
 		var pb: ProgressBar = r[1]
 		pb.max_value = maxi(capv, 1)
 		pb.value = amount
+
+
+func _refresh_comp_rows() -> void:
+	_comp_buy_check.set_pressed_no_signal(sim.auto_comp_buy)
+	_comp_sell_check.set_pressed_no_signal(sim.auto_comp_sell)
+	_comp_buy_check.text = ("✓ " if sim.auto_comp_buy else "") + "Otomatik alış"
+	_comp_sell_check.text = ("✓ " if sim.auto_comp_sell else "") + "Otomatik satış"
+	var rows: Array = []
+	for rid in Sim.COMPONENTS:
+		var inc := sim.incoming_of(rid)
+		rows.append([sim.capacity_of(rid), sim.amount_of(rid), inc])
+		(_comp_rows[rid] as Label).text = "%s %d/%d%s" % [_res_name(rid), sim.amount_of(rid),
+			sim.capacity_of(rid), "" if inc <= 0 else " +%d" % inc]
+	_comp_bar.set_values(rows, sim.comp_buy_below(), sim.comp_sell_above(), sim.auto_comp_buy, sim.auto_comp_sell)
+	_comp_limits_label.text = "alış sınırı %d  ·  satış sınırı %d (üçü için ortak)" % [_comp_bar.buy, _comp_bar.sell]
+	var info := "Şeritler yukarıdan aşağı: %s. Turuncu çizgi alış, yeşil çizgi satış sınırı; sürükleyerek değiştir." % \
+		", ".join(Sim.COMPONENTS.map(func(r: String) -> String: return _res_name(r)))
+	if sim.comp_supplier() == "":
+		info = "Bileşen getiren açık hat yok. " + info
+	elif sim.auto_comp_buy:
+		var plan := sim.comp_order_plan()
+		if not plan.is_empty():
+			info += " Sıradaki kapsül: %s (%s ₢)." % [_items_text(plan["items"]),
+				_thousands(sim.order_cost(String(plan["supplier"]), plan["items"]))]
+	_comp_info.text = info
 
 
 const CASH_LABELS := {

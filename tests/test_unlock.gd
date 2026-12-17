@@ -6,7 +6,7 @@ extends TestCase
 
 
 func expected_stages() -> Array[String]:
-	return ["baslangic", "zincir", "lisans", "tek_adim", "kalici", "gemiler", "kayit"]
+	return ["baslangic", "zincir", "lisans", "tek_adim", "kalici", "gemiler", "kayit", "hizli_kurulum"]
 
 
 func run() -> void:
@@ -18,6 +18,73 @@ func run() -> void:
 	_test_permanent(db)
 	_test_ships(db)
 	_test_save(db)
+	_test_quick_build()
+
+
+## Tasarim ekranina girmeden kurulum: her modul kurallara uyan bir yere (gerekirse
+## omurgayla) konur, dogrudan malzeme kuyruguna girer; laboratuvarlar ARGE
+## cekirdegine bitisir; liman gemi alani bos bir uca konur; deterministik.
+func _test_quick_build() -> void:
+	var db := ContentLoader.new().load_all()
+	for mid in db.module_order:
+		var d := db.get_module(mid)
+		d.requires_license = ""
+		d.requires_research = ""
+		d.requires_anywhere = ""
+	var a := Sim.new(db)
+	var b := Sim.new(db)
+	var order: Array[String] = []
+	for mid in db.module_order:
+		if a.quick_block(mid) == Sim.PlaceError.OK or db.get_module(mid).requires_module != "":
+			order.append(mid)
+	# Her biri iki kez: ayni turler yan yana toplanmali.
+	for round in 2:
+		for mid in order:
+			var n := a.modules.size()
+			var block := a.quick_block(mid)
+			var ok := a.apply_action({ "type": "quick_build", "module": mid })
+			b.apply_action({ "type": "quick_build", "module": mid })
+			if block != Sim.PlaceError.OK:
+				check(not ok, "%s engelliyken kuruldu" % mid)
+				continue
+			check(ok, "%s hizli kurulamadi (tur %d)" % [mid, round])
+			if ok:
+				var m: Sim.StationModule = a.modules[a.modules.size() - 1]
+				eq(m.def_id, mid, "son eklenen %s degil" % mid)
+				check(a.modules.size() - n <= 3, "%s icin ikiden cok omurga" % mid)
+				for i in range(n, a.modules.size()):
+					eq((a.modules[i] as Sim.StationModule).state, Sim.ModuleState.AWAITING, "%s kuyruga girmedi" % mid)
+				var md := db.get_module(mid)
+				if md.port_area > 0:
+					# Liman kuruldugu anda ucta: tek komsu, gemi alaninda govdenin azi.
+					eq(a.neighbors_of(m.x, m.y).size(), 1, "liman ucta degil")
+					var pr := a.port_rect(m.x, m.y, md)
+					var inside := 0
+					for o in a.modules:
+						if Sim._rect_has(pr, o.x, o.y):
+							inside += 1
+					check(inside * 2 <= a.modules.size(), "liman govdenin ortasinda: alaninda %d/%d modul" % [inside, a.modules.size()])
+	eq(a.modules.size(), b.modules.size(), "hizli kurulum deterministik degil")
+	for i in mini(a.modules.size(), b.modules.size()):
+		var ma: Sim.StationModule = a.modules[i]
+		var mb: Sim.StationModule = b.modules[i]
+		check(ma.def_id == mb.def_id and ma.x == mb.x and ma.y == mb.y, "hizli kurulum farkli yere koydu")
+	var core: Sim.StationModule = null
+	for m in a.modules:
+		if db.get_module(m.def_id).rd_core:
+			core = m
+			break
+	# Cekirdegin dort yani laboratuvarlara kalir (dortten fazlasi bitisemez).
+	var labs_touch := 0
+	var labs := 0
+	for m in a.modules:
+		var d := db.get_module(m.def_id)
+		if not d.rd_addon.is_empty() and core != null:
+			labs += 1
+			if absi(m.x - core.x) + absi(m.y - core.y) == 1:
+				labs_touch += 1
+	check(core == null or labs_touch >= mini(labs, 3), "laboratuvarlar ARGE cekirdegine bitismiyor: %d/%d" % [labs_touch, labs])
+	stage_done("hizli_kurulum")
 
 
 func _test_start(db: ContentDb) -> void:
