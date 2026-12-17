@@ -2,10 +2,10 @@ extends Node3D
 ## Iscilerin animasyonu (yalniz gorsel; is hizini etkilemez).
 ## Robotlar robot istasyonunun besiklerinde bekler; is verilince kalkar,
 ## istasyonun yarim modul ustune yukselir, manevra puskurtmeleriyle suzulerek
-## isin ustune gelir ve iner. Insanlar uzay giysisiyle yasam modulunun
-## tepesinden cikar, ayni yoldan gelir. Kurulumda modulun cevresinde saga sola
-## kayip kaynak yaparlar; bakimda modulun cevresinde doner, arada durup
-## calisirlar. Is bitince yuvalarina donerler.
+## isin ustune gelir ve modulun dibine iner. Insanlar uzay giysisiyle yasam
+## modulunun tepesinden cikar, ayni yoldan gelir. Kurulumda kimildamadan kaynak
+## yapar, sonra kayarak baska bir aciya gecip yine kaynak yaparlar; bakimda
+## modulun cevresinde doner, arada durup calisirlar. Is bitince yuvalarina donerler.
 
 const ModuleArt := preload("res://game/base3d/module_art.gd")
 
@@ -15,6 +15,9 @@ const CREW_SPEED := 3.6
 const MAX_BUILD := 3                 ## bir iste en cok bu kadar figur
 const MAX_MAINT := 2
 const WORK_R := 5.2                  ## modulun merkezinden calisma uzakligi (m)
+const BUILD_R := 0.6                 ## kurulumda r'nin bu kadari: modulun dibi
+const WELD_HOLD := 3.4               ## kurulumda kimildamadan kaynak (sn)
+const SHIFT_TIME := 2.0              ## baska aciya kayma (sn)
 const C_WELD := Color(0.75, 0.88, 1.0)
 
 enum { HOME, GO, WORK }
@@ -91,7 +94,7 @@ func _make_agent(robot: bool, i: int) -> Dictionary:
 	var puffs: Array = []
 	for k in 2:
 		var p := MeshInstance3D.new()
-		p.mesh = ModuleArt._sphere(0.22, 8)
+		p.mesh = ModuleArt._sphere(0.07, 6)
 		p.material_override = ModuleArt.mat("puff")
 		p.visible = false
 		root.add_child(p)
@@ -132,7 +135,7 @@ func _nearest(list: Array, p: Vector3) -> Vector3:
 ## Iste i. figurun yeri: modulun cevresinde esit aralikli.
 func _spot(job: Dictionary, i: int, n: int, angle: float) -> Vector3:
 	var c: Vector3 = job["center"]
-	var r: float = float(job.get("r", WORK_R))
+	var r: float = float(job.get("r", WORK_R)) * (BUILD_R if job["kind"] == "build" else 1.0)
 	var a := TAU * float(i) / maxf(n, 1) + 0.6 + angle
 	return c + Vector3(cos(a) * r, ModuleArt.AXIS - 0.6 + float(i % 2) * 1.4, sin(a) * r)
 
@@ -206,7 +209,9 @@ func _step(a: Dictionary, delta: float) -> void:
 					else:
 						a["state"] = WORK
 						a["work_t"] = 0.0
-						a["base"] = p
+						a["ang"] = 0.0
+						a["from_p"] = p
+						a["to_p"] = p
 				else:
 					_puff(a, 0)
 		WORK:
@@ -226,13 +231,32 @@ func _step(a: Dictionary, delta: float) -> void:
 				if cyc > 4.6 and cyc < 4.7 and float((a["puff_t"] as Array)[1]) <= 0.0:
 					_puff(a, 1)
 			else:
-				# Kurulum: yerinde saga sola, asagi yukari; kaynak patlamalari.
-				var base: Vector3 = a["base"]
-				var side := Vector3(c.z - base.z, 0, base.x - c.x).normalized()
-				p = base + side * sin(t * 0.55) * 1.6 + Vector3(0, sin(t * 0.37) * 0.7, 0)
-				welding = fposmod(t, 2.6) < 1.5 and fposmod(t * 9.0, 1.0) < 0.75
-				if fposmod(t, 4.3) < delta:
-					_puff(a, int(t) % 2)
+				# Kurulum: dipte kimildamadan kaynak, sonra kayarak baska bir aci.
+				var wt: float = a["work_t"]
+				var cyc_len := WELD_HOLD + SHIFT_TIME
+				var cyc := fposmod(wt, cyc_len)
+				var to_p: Vector3 = a["to_p"]
+				if cyc < WELD_HOLD:
+					if a["from_p"] != to_p:
+						a["from_p"] = to_p
+					p = to_p
+					welding = fposmod(t * 9.0, 1.0) < 0.75 and fposmod(t, 1.7) < 1.3
+				else:
+					if a["from_p"] == to_p:
+						# Yeni aci: kucuk adim; tek/cift figurler ters yone kayar.
+						var step := (0.7 + fposmod(float(a["seed"]) * 3.1 + floorf(wt / cyc_len), 0.6)) \
+							* (1.0 if int(w["slot"]) % 2 == 0 else -1.0)
+						a["ang"] = float(a["ang"]) + step
+						to_p = _spot(job, int(w["slot"]), int(w["n"]), float(a["ang"]))
+						a["to_p"] = to_p
+						_puff(a, 0)
+					var from_p: Vector3 = a["from_p"]
+					var u := smoothstep(0.0, 1.0, (cyc - WELD_HOLD) / SHIFT_TIME)
+					var mid := from_p.lerp(to_p, u)
+					# Yay uzerinden kaysin, modulun icinden gecmesin.
+					var rr := Vector2(to_p.x - c.x, to_p.z - c.z).length()
+					var flat := Vector3(mid.x - c.x, 0, mid.z - c.z)
+					p = Vector3(c.x, mid.y, c.z) + flat.normalized() * rr if flat.length() > 0.01 else mid
 			var to_c := Vector3(c.x - p.x, 0, c.z - p.z)
 			var yaw := atan2(-to_c.x, -to_c.z)
 			_place(a, p, lerp_angle(float(a["yaw"]), yaw, clampf(delta * 4.0, 0.0, 1.0)))
@@ -257,6 +281,6 @@ func _step(a: Dictionary, delta: float) -> void:
 			pt[k] = left - delta
 			var age := 1.0 - left / 0.45
 			var dir := Vector3(0, -1, 0) if k == 0 else Vector3(0, 0, -1)
-			pf.position = Vector3(0, 0.75 if a["robot"] else 1.3, 0) + dir * (0.5 + age * 1.2) \
+			pf.position = Vector3(0, 0.75 if a["robot"] else 1.3, 0) + dir * (0.35 + age * 0.6) \
 				+ Vector3(0.45 * (1 - k * 2), 0, 0)
-			pf.scale = Vector3.ONE * (0.4 + age * 1.4) * (1.0 - age * 0.6)
+			pf.scale = Vector3.ONE * (0.5 + age * 1.0) * (1.0 - age * 0.6)
