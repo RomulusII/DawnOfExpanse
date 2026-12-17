@@ -1745,7 +1745,7 @@ func in_space() -> bool:
 
 func _set_space(on: bool) -> void:
 	var station := not on
-	for n in [_modules_root, _links_root, _marks_root, _zones_root, _ships_root, _traffic]:
+	for n in [_modules_root, _links_root, _marks_root, _zones_root, _ships_root, _traffic, _workers]:
 		(n as Node3D).visible = station
 	_rock.visible = station and _site == "nea"
 	# Bos uzayda yildizlar kalir; Dunya cok uzakta, kucuk bir nokta.

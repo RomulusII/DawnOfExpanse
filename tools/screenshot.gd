@@ -287,6 +287,13 @@ func _process(_delta: float) -> bool:
 		main.sim.run_ticks(Fixed.TICKS_PER_DAY * 2 + 300)
 		main._refresh()
 		main._open_stalled()
+	# "modul=electrolyzer": o modulun bilgi paneli acik.
+	for a in OS.get_cmdline_user_args():
+		if frame == 30 and String(a).begins_with("modul="):
+			for m in main.st().modules:
+				if m.def_id == String(a).substr(6):
+					main._open_inspector(m.id)
+					break
 	# "bilgi=enerji|yorunge|depo": dolu kosuda bilgi penceresi o sekmede.
 	for a in OS.get_cmdline_user_args():
 		if frame == 5 and String(a).begins_with("bilgi="):

@@ -2317,6 +2317,8 @@ func _refresh_inspector() -> void:
 		return
 	var head := "%s%s" % [d.display_name, "" if m.enabled else "  (durduruldu)"]
 	var text := head + "\n" + _module_status(m).replace("\n", "  ·  ")
+	if d.has_process():
+		text += "\n" + _recipe_line(d)
 	if d.has_zone() and m.is_built():
 		text += "\n" + _slipway_text(m.id)
 	if d.port_area > 0 and m.is_built():
@@ -4919,6 +4921,32 @@ func _condition_text(m: Sim.StationModule) -> String:
 func _res_name(rid: String) -> String:
 	var r := content.get_resource(rid)
 	return rid if r == null else r.display_name
+
+
+## Uretici modulun tarifi tek satir: "9 kg Su → 1 kg H₂ + 8 kg O₂ · 10 dk · 50 kWh".
+func _recipe_line(d: ContentDb.ModuleDef) -> String:
+	var p := d.process
+	var ins: Array[String] = []
+	for rid in p.inputs.keys():
+		ins.append("%s %s" % [_fmt_short(int(p.inputs[rid]), String(rid)), _res_name(String(rid))])
+	var outs: Array[String] = []
+	for rid in p.outputs.keys():
+		outs.append("%s %s" % [_fmt_short(int(p.outputs[rid]), String(rid)), _res_name(String(rid))])
+	if p.refines != "":
+		var parts: Array[String] = []
+		for rid in p.refined():
+			parts.append(_res_name(rid))
+		outs.append("/".join(parts) + " (tenöre göre)")
+	if p.credits_per_cycle > 0:
+		outs.append("%s ₢" % _thousands(p.credits_per_cycle))
+	var line := " + ".join(ins) if not ins.is_empty() else "—"
+	line += " → " + (" + ".join(outs) if not outs.is_empty() else "—")
+	var mins := p.cycle_ticks * 60 / Fixed.TICKS_PER_HOUR
+	line += " · %s" % ("%d dk" % mins if mins < 60 else "%d sa" % (mins / 60) if mins % 60 == 0 else "%d sa %d dk" % [mins / 60, mins % 60])
+	if p.energy_per_cycle > 0:
+		var kwh := p.energy_per_cycle / 1000
+		line += " · %s" % ("%d kWh" % kwh if kwh > 0 else "%d Wh" % p.energy_per_cycle)
+	return line
 
 
 ## Wh/tick degerini kW olarak yazar (1 tick = 1 dakika, yani Wh/tick x 60 = W).
