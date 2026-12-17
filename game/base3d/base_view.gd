@@ -62,6 +62,8 @@ var _hover: MeshInstance3D
 var _marks_root: Node3D
 var _zones_root: Node3D
 var _zones: Array = []               ## Sim.build_zones() sozlukleri
+## Kaziyicilarin hareketli parcalari: { cart, wheels, bucket, arms, lamps, phase }.
+var _dig_fx: Array = []
 var _ships_root: Node3D              ## kizaklardaki gemiler (docs/11 §2.4)
 var _port_ships: Dictionary = {}     ## liman hucresi -> { root, base, out, flames, puffs } (set_port_ship_motion)
 var _ship_grid: MeshInstance3D       ## gemi tasariminda yarim hucre izgarasi
@@ -341,6 +343,7 @@ func show_layout(entries: Array) -> void:
 	# icin bu birlestirme yalnizca degisiklikte yapilir.
 	var solid: Array = []
 	var ports: Dictionary = {}
+	_dig_fx.clear()
 	for e in entries:
 		var cell := Vector2i(int(e["x"]), int(e["y"]))
 		var turn := Basis(Vector3.UP, float(e.get("yaw", 0.0)))
@@ -350,8 +353,15 @@ func show_layout(entries: Array) -> void:
 			first = false
 		else:
 			b = b.expand(cell).expand(cell + Vector2i(1, 1))
+		if e.has("foot"):
+			var f: Dictionary = e["foot"]
+			var fr := Rect2i(int(f["x0"]), int(f["y0"]), int(f["x1"]) - int(f["x0"]) + 1, int(f["y1"]) - int(f["y0"]) + 1)
+			b = fr if first else b.merge(fr)
+			first = false
 		var mesh := ModuleArt.mesh_for(String(e["def"]))
 		var look: int = e["look"]
+		if e.get("anim", "") == "regolith_digger" and look == Look.OK:
+			_add_digger_fx(Transform3D(turn, cell_to_world(cell)), int(e["id"]))
 		# Insaattaki ya da taslaktaki dok henuz gemi alamaz; sokulecek olan alir.
 		if e.get("port", false) and (look == Look.OK or look == Look.REMOVE):
 			ports[int(e["id"])] = {
@@ -525,6 +535,107 @@ func _mark_cell(cell: Vector2i, look: int) -> void:
 ## Insaat kizaklarinin bolgeleri (docs/08 §7): zeminde yari saydam alan ve
 ## kesik cerceve. Bir sonraki show_layout cagrisindan once verilir; bolgeler
 ## izgara ve kamera sinirlarina da katilir.
+## Kaziyicinin hareketli parcalari: rampada inip cikan tekerlekli kazi araci
+## (kepce carki doner), iki robot kol, kulelerde yanip sonen lambalar.
+func _add_digger_fx(xf: Transform3D, id: int) -> void:
+	var root := Node3D.new()
+	root.name = "Kazici%d" % id
+	root.transform = xf
+	_modules_root.add_child(root)
+	var fx := { "root": root, "phase": float(id % 7) * 1.7, "wheels": [], "arms": [], "lamps": [] }
+	var cart := MeshInstance3D.new()
+	cart.mesh = ModuleArt.dig_cart_mesh()
+	root.add_child(cart)
+	fx["cart"] = cart
+	for wz in [-2.2, 0.0, 2.2]:
+		for wx in [-2.6, 2.6]:
+			var w := MeshInstance3D.new()
+			w.mesh = ModuleArt.dig_wheel_mesh()
+			w.position = Vector3(wx, 0.0, wz)
+			cart.add_child(w)
+			(fx["wheels"] as Array).append(w)
+	var bucket := MeshInstance3D.new()
+	bucket.mesh = ModuleArt.dig_bucket_mesh()
+	bucket.position = Vector3(0, 1.6, -4.8)
+	cart.add_child(bucket)
+	fx["bucket"] = bucket
+	for a in ModuleArt.DIG_ARMS:
+		var base := Node3D.new()
+		base.position = a + Vector3(0, 0.8, 0)
+		root.add_child(base)
+		var upper := MeshInstance3D.new()
+		upper.mesh = ModuleArt.dig_arm_mesh(4.5)
+		base.add_child(upper)
+		var fore := MeshInstance3D.new()
+		fore.mesh = ModuleArt.dig_arm_mesh(3.6, true)
+		fore.position = Vector3(0, 4.5, 0)
+		upper.add_child(fore)
+		(fx["arms"] as Array).append([base, upper, fore])
+	for i in ModuleArt.DIG_LAMPS.size():
+		var l := MeshInstance3D.new()
+		l.mesh = ModuleArt._sphere(0.35, 8)
+		l.material_override = ModuleArt.mat(String(ModuleArt.DIG_LAMPS[i][1]))
+		l.position = ModuleArt.DIG_LAMPS[i][0]
+		l.set_meta("rate", 0.55 + i * 0.23)
+		l.set_meta("phase", i * 0.37)
+		root.add_child(l)
+		(fx["lamps"] as Array).append(l)
+	_dig_fx.append(fx)
+	_animate_digger(fx, Time.get_ticks_msec() * 0.001)
+
+
+## Kazi araci yolu (yerel): guverte ucundan rampadan iner, cukurda kazar,
+## geri cikar. Doner [konum, egim, yol (m)].
+func _dig_cart_at(t: float) -> Array:
+	var top := Vector3(ModuleArt.DIG_RAMP_X, 0.35, ModuleArt.DIG_RAMP_TOP + 3.0)
+	var foot := Vector3(ModuleArt.DIG_RAMP_X, ModuleArt.DIG_GROUND + 0.5, ModuleArt.DIG_RAMP_FOOT)
+	var pit := Vector3(ModuleArt.DIG_RAMP_X, ModuleArt.DIG_GROUND + 0.5, ModuleArt.DIG_PIT)
+	var tilt := atan2(top.y - foot.y, absf(top.z - foot.z))
+	var d1 := top.distance_to(foot)
+	var d2 := foot.distance_to(pit)
+	# Dongu (s): inis 9, kazi 8, cikis 9, guvertede bosaltma 4.
+	var c := fposmod(t, 30.0)
+	if c < 9.0:
+		var u := smoothstep(0.0, 1.0, c / 9.0)
+		var s := u * (d1 + d2)
+		if s < d1:
+			return [top.lerp(foot, s / d1), tilt, s]
+		return [foot.lerp(pit, (s - d1) / d2), 0.0, s]
+	if c < 17.0:
+		# Kazarken yuzeyde hafif ileri geri.
+		var wob := sin((c - 9.0) * 1.4) * 0.6
+		return [pit + Vector3(0, 0, wob), 0.0, d1 + d2 + wob]
+	if c < 26.0:
+		var u := smoothstep(0.0, 1.0, (c - 17.0) / 9.0)
+		var s := (1.0 - u) * (d1 + d2)
+		if s < d1:
+			return [top.lerp(foot, s / d1), tilt, s]
+		return [foot.lerp(pit, (s - d1) / d2), 0.0, s]
+	return [top, tilt, 0.0]
+
+
+func _animate_digger(fx: Dictionary, clock: float) -> void:
+	var t := clock + float(fx["phase"])
+	var p: Array = _dig_cart_at(t)
+	var cart: MeshInstance3D = fx["cart"]
+	cart.position = p[0]
+	cart.rotation = Vector3(-float(p[1]), 0, 0)
+	for w: MeshInstance3D in fx["wheels"]:
+		w.rotation.x = -float(p[2]) / 0.85
+	var digging := fposmod(t, 30.0) >= 9.0 and fposmod(t, 30.0) < 17.0
+	var bucket: MeshInstance3D = fx["bucket"]
+	bucket.rotation.x = -t * (2.4 if digging else 0.5)
+	var arms: Array = fx["arms"]
+	for i in arms.size():
+		var a: Array = arms[i]
+		var k := t * 0.45 + i * 2.1
+		(a[0] as Node3D).rotation.y = sin(k) * 1.3
+		(a[1] as Node3D).rotation.x = -0.5 + sin(k * 1.3) * 0.35
+		(a[2] as Node3D).rotation.x = 1.1 + sin(k * 1.7 + 0.8) * 0.5
+	for l: MeshInstance3D in fx["lamps"]:
+		l.visible = fposmod(t * float(l.get_meta("rate")) + float(l.get_meta("phase")), 1.0) < 0.5
+
+
 func set_zones(zones: Array) -> void:
 	_zones = zones
 	for c in _zones_root.get_children():
@@ -1152,6 +1263,11 @@ func _process(delta: float) -> void:
 			pitch = lerpf(pitch, goal, clampf(delta * 6.0, 0.0, 1.0))
 			_update_camera()
 		_show_highlight(_slip_ships.get(pick_slip, {}) if pick_slip != 0 else {})
+		if not _dig_fx.is_empty():
+			var clock := Time.get_ticks_msec() * 0.001
+			for fx in _dig_fx:
+				if is_instance_valid(fx["root"]):
+					_animate_digger(fx, clock)
 	_keyboard(delta)
 	_apply_shake(delta)
 

@@ -66,6 +66,8 @@ class StationModule extends RefCounted:
 	var berth_id: int = 0
 	## Kizaksa insaat bolgesinin baktigi yon (konduğu anda tek komsunun tersi).
 	var zone_dir: String = ""
+	## Buyuk modulse (footprint) alaninin baktigi yon: tek komsunun tersi.
+	var foot_dir: String = ""
 
 	func is_built() -> bool:
 		return state >= ModuleState.IDLE
@@ -347,6 +349,10 @@ var comp_buy: int = -1
 var comp_sell: int = -1
 var auto_comp_buy: bool = false
 var auto_comp_sell: bool = false
+## Asteroit istasyonu: bilesen kapsulu Safak'tan gelir. Safak'ta istenen kadar
+## bilesen yoksa siparis bekler; bekleyen kapsulun icerigi (her tick yeniden
+## hesaplanir).
+var comp_wait: Dictionary = {}
 ## Asteroit arama (docs/09 §4): adaylar ancak aranip bulununca haritada gorunur.
 var asteroids_found: bool = false
 var asteroid_search_end: int = 0     ## arama suruyorsa bitis tick'i
@@ -434,6 +440,8 @@ func _spawn_built(def_id: String, x: int, y: int) -> void:
 	m.x = x
 	m.y = y
 	m.state = ModuleState.IDLE
+	if content.get_module(def_id).footprint > 0:
+		m.foot_dir = slipway_dir(x, y)
 	modules.append(m)
 	_grid[_key(x, y)] = m.id
 	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
@@ -549,7 +557,7 @@ func apply_action(action: Dictionary) -> bool:
 			if ok:
 				auto_water = bool(action.get("on", false))
 		"auto_comp":
-			ok = _world == null
+			ok = _world == null or String(action.get("mode", "")) == "buy"
 			if ok:
 				if String(action.get("mode", "")) == "sell":
 					auto_comp_sell = bool(action.get("on", false))
@@ -588,6 +596,8 @@ func _do_place(x: int, y: int, def_id: String) -> bool:
 	m.state = ModuleState.PLANNED
 	if content.get_module(def_id).has_zone():
 		m.zone_dir = slipway_dir(x, y)
+	if content.get_module(def_id).footprint > 0:
+		m.foot_dir = slipway_dir(x, y)
 	modules.append(m)
 	_grid[_key(m.x, m.y)] = m.id
 	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
@@ -757,7 +767,7 @@ func _cell_score(c: Vector2i, def_id: String) -> int:
 			if _rect_has(pr, m.x, m.y):
 				s -= 120
 		s += dist * 10 + free * 15
-	elif d.has_zone():
+	elif d.has_zone() or d.footprint > 0:
 		s += dist * 5
 	else:
 		s -= dist * 3
@@ -809,6 +819,8 @@ enum PlaceError {
 	BLOCKS_FREE_SIDE,  ## komsunun son bos yanini kapatir (dok, itici, tahliye)
 	NO_FREE_SIDE,      ## kendisi bos yan isteyen modul, hucrenin bos yani yok
 	IN_BUILD_ZONE,     ## hucre bir kizagin insaat bolgesinde (docs/08 §7)
+	IN_FOOTPRINT,      ## hucre buyuk bir modulun (kaziyici) alaninda
+	FOOT_BLOCKED,      ## buyuk modulun alanina modul, bolge ya da baska alan dusuyor
 	SLIPWAY_EDGE,      ## kizak tam bir komsuyla, ussun ucuna konur
 	ZONE_BLOCKED,      ## kizagin bolgesine bir modul dusuyor
 	ZONE_OVERLAP,      ## kizagin bolgesi baska bir kizagin bolgesiyle cakisiyor
@@ -855,6 +867,8 @@ func place_error(x: int, y: int, def_id: String) -> int:
 		return PlaceError.OCCUPIED
 	if zone_owner_at(x, y) != 0:
 		return PlaceError.IN_BUILD_ZONE
+	if foot_owner_at(x, y) != 0:
+		return PlaceError.IN_FOOTPRINT
 	var near := neighbors_of(x, y)
 	if near.is_empty():
 		return PlaceError.DETACHED
@@ -889,7 +903,77 @@ func place_error(x: int, y: int, def_id: String) -> int:
 		for z in build_zones():
 			if _rects_overlap(r, z):
 				return PlaceError.ZONE_OVERLAP
+		for f in footprints():
+			if _rects_overlap(r, f):
+				return PlaceError.ZONE_OVERLAP
+	if d.footprint > 0:
+		if near.size() != 1:
+			return PlaceError.SLIPWAY_EDGE
+		var fr := foot_rect(x, y, slipway_dir(x, y), d.footprint)
+		for m in modules:
+			if _rect_has(fr, m.x, m.y):
+				return PlaceError.FOOT_BLOCKED
+		for z in build_zones():
+			if _rects_overlap(fr, z):
+				return PlaceError.FOOT_BLOCKED
+		for f in footprints():
+			if _rects_overlap(fr, f):
+				return PlaceError.FOOT_BLOCKED
 	return PlaceError.OK
+
+
+## Buyuk modulun alani: { x0, y0, x1, y1 } (uclar dahil). Modul hucresi alanin
+## yakin kenarinda; alan dir yonunde n hucre uzar, eni modul hucresinin bir
+## solundan n-2 sagina (dir'e gore sag: kuzeyde dogu).
+func foot_rect(x: int, y: int, dir: String, n: int) -> Dictionary:
+	var fx := Fixed.dir_delta_x(dir)
+	var fy := Fixed.dir_delta_y(dir)
+	var rx := -fy
+	var ry := fx
+	var ax := x - rx
+	var ay := y - ry
+	var bx := x + fx * (n - 1) + rx * (n - 2)
+	var by := y + fy * (n - 1) + ry * (n - 2)
+	return { "x0": mini(ax, bx), "x1": maxi(ax, bx), "y0": mini(ay, by), "y1": maxi(ay, by) }
+
+
+## Buyuk modullerin (tasari dahil) alanlari; "module": modulun id'si.
+func footprints() -> Array:
+	var out: Array = []
+	for m in modules:
+		if m.foot_dir == "":
+			continue
+		var d := content.get_module(m.def_id)
+		if d == null or d.footprint <= 0:
+			continue
+		var r := foot_rect(m.x, m.y, m.foot_dir, d.footprint)
+		r["module"] = m.id
+		out.append(r)
+	return out
+
+
+## Hucre hangi buyuk modulun alaninda (kendi hucresi haric)? 0 = hicbirinin.
+func foot_owner_at(x: int, y: int) -> int:
+	for f in footprints():
+		if _rect_has(f, x, y):
+			var m := get_module(int(f["module"]))
+			if m != null and m.x == x and m.y == y:
+				continue
+			return int(f["module"])
+	return 0
+
+
+## Eski kayitlardaki tek hucrelik buyuk moduller (alan yonu yok) kaldirilir.
+func _drop_small_footprints() -> void:
+	var gone: Array = []
+	for m in modules:
+		var d := content.get_module(m.def_id)
+		if d != null and d.footprint > 0 and m.foot_dir == "":
+			gone.append(m)
+	for m: StationModule in gone:
+		modules.erase(m)
+		_grid.erase(_key(m.x, m.y))
+		_instance_count[m.def_id] = maxi(int(_instance_count.get(m.def_id, 1)) - 1, 0)
 
 
 ## Tek komsulu hucreye konan kizagin bolge yonu: komsunun tersi ("" = tek komsu yok).
@@ -2075,6 +2159,13 @@ func _do_return_order(order_id: int) -> bool:
 	for i in orders.size():
 		if orders[i].id != order_id:
 			continue
+		if orders[i].supplier_id == STATION_SUPPLY:
+			# Safak'in kapsulu: inmemis bilesenler Safak'a geri doner.
+			var w := world()
+			for rid in orders[i].items.keys():
+				w.store[rid] = int(w.store.get(rid, 0)) + int(orders[i].items[rid])
+			orders.remove_at(i)
+			return true
 		var refund := return_refund(order_id)
 		credits += refund
 		_book("refund", refund)
@@ -3934,6 +4025,8 @@ func _step_logistics() -> void:
 		_auto_water_order()
 	if auto_comp_buy:
 		_auto_comp_order()
+	else:
+		comp_wait = {}
 
 
 ## Satis esigi: stogun "above" ustu satilir; -1 esigi kaldirir. Yalniz Safak'ta
@@ -4195,8 +4288,6 @@ func comp_sell_above(_rid: String = "") -> int:
 
 ## Ortak bilesen sinirlari (adet): alis <= satis olmali; -1 o siniri degistirmez.
 func _do_comp_limit(buy: int, sell: int) -> bool:
-	if _world != null:
-		return false
 	var b := comp_buy_below() if buy < 0 else buy
 	var s := comp_sell_above() if sell < 0 else sell
 	if b > s:
@@ -4214,8 +4305,15 @@ func incoming_of(rid: String) -> int:
 	return n
 
 
-## Bilesenleri getiren ilk acik hat (Dunya); yoksa "".
+## Asteroit istasyonlarinin bilesen kapsulunun kaynagi: Safak.
+const STATION_SUPPLY := "safak"
+
+
+## Bilesenleri getiren ilk acik hat (Dunya); asteroit istasyonunda Safak;
+## yoksa "".
 func comp_supplier() -> String:
+	if _world != null:
+		return STATION_SUPPLY
 	for sid in content.supplier_order:
 		var s := content.get_supplier(sid)
 		if not is_supplier_open(sid):
@@ -4228,8 +4326,7 @@ func comp_supplier() -> String:
 
 ## Otomatik bilesen siparisi: biri (stok + yoldaki) alis sinirinin altindaysa.
 func _auto_comp_order() -> bool:
-	if _world != null:
-		return false
+	comp_wait = {}
 	var low := false
 	for rid in COMPONENTS:
 		if capacity_of(rid) > 0 and amount_of(rid) + incoming_of(rid) < comp_buy_below(rid):
@@ -4240,7 +4337,53 @@ func _auto_comp_order() -> bool:
 	var plan := comp_order_plan()
 	if plan.is_empty():
 		return false
+	if _world != null:
+		return _station_comp_order(plan["items"])
 	return _do_order(String(plan["supplier"]), plan["items"])
+
+
+## Safak'tan asteroit istasyonuna bilesen kapsulu: Safak'ta hepsi varsa
+## stoktan dusulur ve kapsul yola cikar (kredi istemez, Safak'in mali);
+## yoksa siparis bekler ve comp_wait'e yazilir.
+func _station_comp_order(items: Dictionary) -> bool:
+	var w := world()
+	for rid in items.keys():
+		if w.amount_of(String(rid)) < int(items[rid]):
+			comp_wait = items.duplicate()
+			return false
+	var keys: Array = items.keys()
+	keys.sort()
+	var sorted := {}
+	for rid in keys:
+		w.store[rid] = int(w.store.get(rid, 0)) - int(items[rid])
+		sorted[String(rid)] = int(items[rid])
+	var o := Order.new()
+	o.id = _next_order_id
+	_next_order_id += 1
+	o.supplier_id = STATION_SUPPLY
+	o.items = sorted
+	o.cost = 0
+	o.arrive_tick = tick + station_transit()
+	o.state = OrderState.TRANSIT
+	orders.append(o)
+	return true
+
+
+## Safak'tan bu istasyona kapsulun yolculugu (tick).
+func station_transit() -> int:
+	var t := content.get_target(site)
+	return maxi(t.transit_eco if t != null else _earth_transit(), 1)
+
+
+## Bilesen kapsulunun tasima siniri: Dunya hattinin roketi (Safak'tan giden
+## kapsul ayni tur).
+func _comp_capsule() -> ContentDb.SupplierDef:
+	for sid in content.supplier_order:
+		var s := content.get_supplier(sid)
+		for rid in COMPONENTS:
+			if s.sells(rid):
+				return s
+	return null
 
 
 ## Bir kapsul dolusu bilesen: her adimda sayisi (stok + yoldaki + eklenen) en az
@@ -4251,7 +4394,10 @@ func comp_order_plan() -> Dictionary:
 	var sid := comp_supplier()
 	if sid == "":
 		return {}
-	var s := content.get_supplier(sid)
+	var station := _world != null
+	var s := _comp_capsule() if station else content.get_supplier(sid)
+	if s == null:
+		return {}
 	var have := {}
 	var room := {}
 	var per := {}
@@ -4261,7 +4407,7 @@ func comp_order_plan() -> Dictionary:
 			continue
 		have[rid] = amount_of(rid) + incoming_of(rid)
 		var top := capacity_of(rid)
-		if auto_comp_sell:
+		if auto_comp_sell and not station:
 			top = mini(top, comp_sell_above(rid))
 		room[rid] = maxi(top - int(have[rid]), 0)
 		per[rid] = maxi(Fixed.div_ceil(r.payload, maxi(r.scale, 1)), 1)
@@ -4292,7 +4438,7 @@ func comp_order_plan() -> Dictionary:
 			break
 		items[pick] = int(items.get(pick, 0)) + 1
 		load -= int(per[pick])
-	while not items.is_empty() and order_cost(sid, items) > spendable():
+	while not station and not items.is_empty() and order_cost(sid, items) > spendable():
 		var most := ""
 		for rid in items.keys():
 			if most == "" or int(have[rid]) + int(items[rid]) > int(have[most]) + int(items[most]):
@@ -5037,6 +5183,7 @@ func to_dict() -> Dictionary:
 			"enabled": m.enabled,
 			"berth_id": m.berth_id,
 			"zone_dir": m.zone_dir,
+			"foot_dir": m.foot_dir,
 		})
 	var ords: Array = []
 	for o in orders:
@@ -5181,6 +5328,7 @@ func to_dict() -> Dictionary:
 		"comp_sell": comp_sell,
 		"auto_comp_buy": auto_comp_buy,
 		"auto_comp_sell": auto_comp_sell,
+		"comp_wait": comp_wait.duplicate(),
 		"asteroids_found": asteroids_found,
 		"asteroid_search_end": asteroid_search_end,
 		"work_robots": work_robots,
@@ -5226,6 +5374,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			m.enabled = bool(e.get("enabled", true))
 			m.berth_id = int(e.get("berth_id", 0))
 			m.zone_dir = String(e.get("zone_dir", ""))
+			m.foot_dir = String(e.get("foot_dir", ""))
 			s.modules.append(m)
 	if d.has("_grid"):
 		s._grid = _int_map(d["_grid"])
@@ -5234,6 +5383,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		s._instance_count = _int_map(d["_instance_count"])
 	if migrated:
 		s._migrate_mining_core()
+	s._drop_small_footprints()
 	if d.has("store"):
 		s.store = _int_map(d["store"])
 	if d.has("store_capacity"):
@@ -5362,6 +5512,9 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.comp_sell = int(d.get("comp_sell", -1))
 	s.auto_comp_buy = bool(d.get("auto_comp_buy", false))
 	s.auto_comp_sell = bool(d.get("auto_comp_sell", false))
+	var cw: Dictionary = d.get("comp_wait", {})
+	for k in cw.keys():
+		s.comp_wait[String(k)] = int(cw[k])
 	# Aramadan onceki kayitlarda adaylar hep gorunurdu.
 	s.asteroids_found = bool(d.get("asteroids_found", true))
 	s.asteroid_search_end = int(d.get("asteroid_search_end", 0))
@@ -5463,7 +5616,7 @@ func _migrate_mining_core() -> void:
 		for dir in Fixed.DIRS:
 			var x: int = root.x + Fixed.dir_delta_x(dir)
 			var y: int = root.y + Fixed.dir_delta_y(dir)
-			if _grid.has(_key(x, y)) or zone_owner_at(x, y) != 0:
+			if _grid.has(_key(x, y)) or zone_owner_at(x, y) != 0 or foot_owner_at(x, y) != 0:
 				continue
 			if linked_neighbors(x, y, "general_store").is_empty():
 				continue

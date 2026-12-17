@@ -341,6 +341,7 @@ static func mesh_for(def_id: String) -> ArrayMesh:
 			"regolith_silo", "carbon_silo", "metal_silo": _warehouse(k)
 			"methalox_tank": _cryo_tank(k)
 			"refinery": _electrolyzer(k)
+			"regolith_digger": _digger(k)
 			"methane_plant": _propellant_plant(k)
 			"composite_shop", "foundry", "machine_shop", "electronics_fab": _assembler(k)
 			"mag_separator", "carbonyl_refinery", "pgm_refinery", "ree_refinery": _electrolyzer(k)
@@ -1498,3 +1499,188 @@ static func link_mesh(pressurized: bool) -> ArrayMesh:
 			k.beam(a + Vector3(0, 0.75, 0), b + Vector3(0, 0.75, 0), 0.12, "steel")
 		_link_meshes[key] = k.commit()
 	return _link_meshes[key]
+
+
+# ------------------------------------------------------------ kaziyici ---
+# Regolit kaziyici 4x4 hucre kaplar (Sim.foot_rect). Yerel cerceve: modul
+# hucresi orijinde, alan -Z yonune uzar (z +5 .. -35), eni x -15 .. +25.
+# Istasyon duzlemi y=0, asteroit yuzeyi DIG_GROUND'da (BaseView._rock).
+
+const DIG_GROUND := -7.0
+## Rampa: guverteden (z DIG_RAMP_TOP) yuzeye (z DIG_RAMP_FOOT) iner; ortasi x DIG_RAMP_X.
+const DIG_RAMP_X := 5.0
+const DIG_RAMP_TOP := -14.0
+const DIG_RAMP_FOOT := -29.0
+const DIG_PIT := -33.0               ## kazi aracinin yuzeyde durdugu uc
+## Robot kollarin ve isikli kulelerin yerleri (hareketli parcalar BaseView'da).
+const DIG_ARMS: Array[Vector3] = [Vector3(-7.0, 0.0, -10.0), Vector3(17.0, 0.0, -10.0)]
+const DIG_LAMPS: Array = [
+	[Vector3(-13.0, 15.6, -32.0), "red"], [Vector3(23.0, 13.6, -32.0), "red"],
+	[Vector3(23.0, 11.6, 2.0), "green"], [Vector3(-13.0, 9.6, 2.0), "lamp"],
+	[Vector3(-13.0, 7.0, -32.0), "lamp"], [Vector3(23.0, 7.0, -32.0), "lamp"],
+]
+
+
+static func _digger(k: Kit) -> void:
+	var g := DIG_GROUND
+	# Bas birim (ussun bagli oldugu hucre): kontrol ve kirici.
+	k.add(_box(Vector3(6.4, 4.2, 6.4)), "hull", Vector3(0, AXIS, 0))
+	k.add(_box(Vector3(6.8, 0.4, 6.8)), "steel", Vector3(0, AXIS + 2.2, 0))
+	k.add(_cyl(1.0, 1.4, 16), "hull", Vector3(0, AXIS, 3.6), _HZ)
+	k.add(_torus(1.03, 0.1), "steel", Vector3(0, AXIS, 4.3), Vector3(PI / 2, 0, 0))
+	for x in [-2.0, 0.0, 2.0]:
+		k.add(_box(Vector3(1.2, 0.5, 0.1)), "win", Vector3(x, AXIS + 1.2, -3.25))
+	k.add(_cyl(0.9, 0.12, 20, 0.3), "dish", Vector3(2.0, AXIS + 3.0, 2.0), Vector3(0.5, 0, 0))
+	# Kirici huni: konveyorun ucu.
+	k.add(_cyl(2.4, 3.0, 16, 1.0), "orange", Vector3(0, AXIS + 4.0, -5.5), Vector3(PI, 0, 0))
+	k.add(_torus(2.4, 0.12), "steel", Vector3(0, AXIS + 5.5, -5.5))
+	# Guverte: 40x40 m kafes cerceve, arka yarisi kapali levha; onde rampa agzi.
+	var x0 := -14.5
+	var x1 := 24.5
+	var z0 := 4.5
+	var z1 := -34.5
+	for z in [z0, -5.0, -14.5, -24.5, z1]:
+		k.beam(Vector3(x0, 0, z), Vector3(x1, 0, z), 0.5)
+	for x in [x0, -5.0, 0.5, 9.5, 15.0, x1]:
+		k.beam(Vector3(x, 0, z0), Vector3(x, 0, z1), 0.5)
+	for cx in [-9.75, 9.75 + 10.0]:
+		for cz in [-0.25, -9.75]:
+			k.add(_box(Vector3(9.4, 0.25, 9.4)), "dark", Vector3(cx, -0.1, cz))
+	k.add(_box(Vector3(9.4, 0.25, 9.4)), "dark", Vector3(-9.75, -0.1, -19.5))
+	k.add(_box(Vector3(9.4, 0.25, 9.4)), "dark", Vector3(19.75, -0.1, -19.5))
+	k.add(_box(Vector3(9.4, 0.25, 9.4)), "dark", Vector3(19.75, -0.1, -29.5))
+	# Korkuluk: guverte kenarinda ince ray.
+	for e in [[Vector3(x0, 1.1, z0), Vector3(x1, 1.1, z0)], [Vector3(x0, 1.1, z0), Vector3(x0, 1.1, z1)],
+			[Vector3(x1, 1.1, z0), Vector3(x1, 1.1, z1)]]:
+		k.beam(e[0], e[1], 0.08, "steel")
+	for x in range(-14, 25, 4):
+		k.beam(Vector3(x + 0.5, 0, z0), Vector3(x + 0.5, 1.1, z0), 0.06, "steel")
+	# Ayaklar: guverteden yuzeye, tabanlari genis pabuc.
+	for p in [Vector2(x0, z0), Vector2(x1, z0), Vector2(x0, z1), Vector2(x1, z1),
+			Vector2(x0, -14.5), Vector2(x1, -14.5), Vector2(0.5, z1), Vector2(15.0, z1)]:
+		k.beam(Vector3(p.x, 0, p.y), Vector3(p.x, g, p.y), 0.6)
+		k.add(_cyl(1.1, 0.35, 12), "dark", Vector3(p.x, g + 0.17, p.y))
+		k.beam(Vector3(p.x, -0.5, p.y), Vector3(p.x + signf(5.0 - p.x) * 3.0, g + 0.3, p.y), 0.25)
+	# Rampa: guverteden yuzeye inen egik levha ve uzerinde iki ray.
+	var top := Vector3(DIG_RAMP_X, 0.0, DIG_RAMP_TOP)
+	var foot := Vector3(DIG_RAMP_X, g + 0.15, DIG_RAMP_FOOT)
+	var run := top - foot
+	var tilt := -atan2(run.y, absf(run.z))
+	k.add(_box(Vector3(8.0, 0.3, run.length())), "steel", (top + foot) * 0.5, Vector3(tilt, 0, 0))
+	for s in [-2.6, 2.6]:
+		k.beam(top + Vector3(s, 0.35, 0), foot + Vector3(s, 0.35, 0), 0.22, "silver")
+		k.beam(foot + Vector3(s, 0.35, 0), Vector3(DIG_RAMP_X + s, g + 0.35, DIG_PIT - 2.0), 0.22, "silver")
+		k.beam(top + Vector3(s * 1.55, 1.2, 0), foot + Vector3(s * 1.55, 1.2, 0), 0.07, "steel")
+	for i in 14:
+		var t := float(i) / 13.0
+		var p := top.lerp(foot, t)
+		k.add(_box(Vector3(6.4, 0.18, 0.4)), "dark", p + Vector3(0, 0.22, 0), Vector3(tilt, 0, 0))
+	for z in range(int(DIG_RAMP_FOOT) - 1, int(DIG_PIT) - 2, -1):
+		k.add(_box(Vector3(6.4, 0.18, 0.4)), "dark", Vector3(DIG_RAMP_X, g + 0.2, z))
+	# Kazi cukuru ve regolit yiginlari (yuzeyde).
+	k.add(_cyl(5.5, 0.12, 24), "dark", Vector3(DIG_RAMP_X, g + 0.05, DIG_PIT - 1.0))
+	k.add(_sphere(3.2, 16, true), "regolith", Vector3(-6.0, g, -28.0))
+	k.add(_sphere(2.2, 12, true), "regolith", Vector3(-9.5, g, -24.0))
+	k.add(_sphere(2.6, 12, true), "regolith", Vector3(16.5, g, -31.0))
+	# Konveyor: rampanin ustunden huniye kapali bant.
+	var c0 := Vector3(DIG_RAMP_X + 3.6, 0.4, DIG_RAMP_TOP + 1.0)
+	var c1 := Vector3(1.8, AXIS + 5.2, -5.5)
+	k.beam(c0, c1, 1.1, "orange")
+	k.beam(c0 + Vector3(0, -0.8, 0), c1 + Vector3(0, -0.8, 0), 0.2, "steel")
+	k.beam(c0, Vector3(c0.x, 0, c0.z), 0.3)
+	k.beam((c0 + c1) * 0.5 + Vector3(0, -0.6, 0), Vector3((c0.x + c1.x) * 0.5, 0, (c0.z + c1.z) * 0.5), 0.3)
+	k.beam(Vector3(DIG_RAMP_X + 3.6, g + 0.5, DIG_PIT), c0, 0.9, "orange")
+	# Isikli kuleler: kafes direkler, tepede lamba yuvasi (lamba BaseView'da yanar).
+	for t in [[Vector3(-13.0, 0, -32.0), 15.0], [Vector3(23.0, 0, -32.0), 13.0],
+			[Vector3(23.0, 0, 2.0), 11.0], [Vector3(-13.0, 0, 2.0), 9.0]]:
+		var b: Vector3 = t[0]
+		var h: float = t[1]
+		k.truss(b + Vector3(0, g, 0), b + Vector3(0, h, 0), 1.2, 0.08)
+		k.add(_box(Vector3(1.6, 0.25, 1.6)), "steel", b + Vector3(0, h, 0))
+		k.add(_cyl(0.3, 0.3, 10), "dark", b + Vector3(0, h + 0.3, 0))
+		k.add(_box(Vector3(1.3, 0.12, 1.3)), "steel", b + Vector3(0, 7.0 - 0.6, 0))
+	k.add(_cyl(1.2, 0.1, 20, 0.4), "dish", Vector3(23.0, 14.6, -32.0), Vector3(0.4, 0, 0.3))
+	# Ince merdivenler: guverteden yuzeye ve kulelere.
+	for l in [[Vector3(x0 - 0.6, 0, -6.0), Vector3(x0 - 0.6, g, -6.0)],
+			[Vector3(x1 + 0.6, 0, -22.0), Vector3(x1 + 0.6, g, -22.0)],
+			[Vector3(-13.0 + 0.9, 0, -32.0), Vector3(-13.0 + 0.9, 14.0, -32.0)],
+			[Vector3(23.0 - 0.9, 0, 2.0), Vector3(23.0 - 0.9, 10.0, 2.0)]]:
+		_ladder(k, l[0], l[1])
+	# Robot kol kaideleri.
+	for a in DIG_ARMS:
+		k.add(_cyl(1.3, 0.8, 16), "dark", a + Vector3(0, 0.4, 0))
+
+
+## a'dan b'ye dikey ince merdiven (x yonunde iki ray, basamaklar).
+static func _ladder(k: Kit, a: Vector3, b: Vector3) -> void:
+	for s in [-0.35, 0.35]:
+		k.beam(a + Vector3(0, 0, s), b + Vector3(0, 0, s), 0.06, "steel")
+	var n := int(absf(b.y - a.y) / 0.6)
+	for i in n + 1:
+		var p := a.lerp(b, float(i) / maxf(n, 1))
+		k.beam(p + Vector3(0, 0, -0.35), p + Vector3(0, 0, 0.35), 0.05, "steel")
+
+
+## Kazi araci govdesi (tekerlek ve kepce carki haric). Yerel: ileri -Z,
+## orijin tekerlek akslarinin ortasi; rayin uzerinde durur.
+static func dig_cart_mesh() -> ArrayMesh:
+	var key := "dig:cart"
+	if not _meshes.has(key):
+		var k := Kit.new()
+		k.add(_box(Vector3(4.6, 1.6, 6.4)), "orange", Vector3(0, 1.3, 0))
+		k.add(_box(Vector3(4.8, 0.3, 6.8)), "dark", Vector3(0, 0.45, 0))
+		k.add(_box(Vector3(2.2, 1.6, 2.0)), "hull", Vector3(-1.0, 2.9, 1.6))
+		k.add(_box(Vector3(1.9, 0.7, 0.1)), "win", Vector3(-1.0, 3.1, 0.55))
+		k.add(_box(Vector3(2.0, 1.0, 2.6)), "steel", Vector3(1.2, 2.6, 1.8))
+		# Kepce kolu: carkin yatagina uzanan iki kiris.
+		for s in [-1.9, 1.9]:
+			k.beam(Vector3(s, 1.6, -2.4), Vector3(s, 1.6, -4.6), 0.35, "steel")
+		k.add(_sphere(0.14, 8), "lamp", Vector3(-1.6, 2.2, -3.25))
+		k.add(_sphere(0.14, 8), "lamp", Vector3(1.6, 2.2, -3.25))
+		k.add(_cyl(0.06, 1.6, 6), "steel", Vector3(1.8, 3.6, 2.6))
+		_meshes[key] = k.commit()
+	return _meshes[key]
+
+
+static func dig_wheel_mesh() -> ArrayMesh:
+	var key := "dig:wheel"
+	if not _meshes.has(key):
+		var k := Kit.new()
+		k.add(_cyl(0.85, 0.6, 14), "dark", Vector3.ZERO, _HX)
+		k.add(_cyl(0.45, 0.66, 10), "steel", Vector3.ZERO, _HX)
+		for i in 6:
+			var a := i * TAU / 6.0
+			k.add(_box(Vector3(0.64, 0.12, 0.3)), "steel", Vector3(0, sin(a) * 0.86, cos(a) * 0.86), Vector3(a, 0, 0))
+		_meshes[key] = k.commit()
+	return _meshes[key]
+
+
+## Kepce carki: X ekseni etrafinda doner; cevresinde kovalar.
+static func dig_bucket_mesh() -> ArrayMesh:
+	var key := "dig:bucket"
+	if not _meshes.has(key):
+		var k := Kit.new()
+		k.add(_torus(1.9, 0.18), "steel", Vector3.ZERO, Vector3(0, 0, PI / 2))
+		k.add(_cyl(0.35, 3.6, 10), "dark", Vector3.ZERO, _HX)
+		for i in 8:
+			var a := i * TAU / 8.0
+			var p := Vector3(0, sin(a) * 2.0, cos(a) * 2.0)
+			k.add(_box(Vector3(1.4, 0.7, 0.8)), "orange", p, Vector3(a, 0, 0))
+			k.beam(Vector3.ZERO, p * 0.9, 0.12, "steel")
+		_meshes[key] = k.commit()
+	return _meshes[key]
+
+
+## Robot kol parcasi: boyu boyunca +Y'ye uzanan kiris, ucunda eklem.
+static func dig_arm_mesh(length: float, tool := false) -> ArrayMesh:
+	var key := "dig:arm%.1f%d" % [length, int(tool)]
+	if not _meshes.has(key):
+		var k := Kit.new()
+		k.add(_box(Vector3(0.6, length, 0.6)), "orange" if not tool else "hull", Vector3(0, length * 0.5, 0))
+		k.add(_cyl(0.5, 0.9, 12), "dark", Vector3.ZERO, _HX)
+		if tool:
+			for s in [-0.35, 0.35]:
+				k.add(_box(Vector3(0.15, 0.9, 0.3)), "steel", Vector3(s, length + 0.4, 0))
+			k.add(_sphere(0.12, 8), "lamp", Vector3(0, length, 0.35))
+		_meshes[key] = k.commit()
+	return _meshes[key]

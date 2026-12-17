@@ -7,7 +7,7 @@ const LIMIT := 20000
 
 
 func expected_stages() -> Array[String]:
-	return ["kural", "plan", "yoldaki", "sira", "bekleme", "sefer", "manifesto", "danisman", "kayit", "eski_kayit", "ikmal_payi", "bilesen"]
+	return ["kural", "plan", "yoldaki", "sira", "bekleme", "sefer", "manifesto", "danisman", "kayit", "eski_kayit", "ikmal_payi", "bilesen", "bilesen_ussu"]
 
 
 func run() -> void:
@@ -25,6 +25,66 @@ func run() -> void:
 	_test_old_save(db)
 	_test_refuel_keep(db)
 	_test_components(db)
+	_test_outpost_components(db)
+
+
+## Asteroit istasyonu: bilesen kapsulu Safak'in deposundan gelir; Safak'ta
+## yetmezse siparis bekler (comp_wait), gelince yola cikar.
+func _test_outpost_components(db: ContentDb) -> void:
+	var sim := _world(db)
+	var o: Sim = sim.outposts[0]
+	for rid in Sim.COMPONENTS:
+		check(o.capacity_of(rid) > 0, "asteroitte %s deposu yok" % rid)
+		o.store[rid] = 0
+	o.store["struct"] = o.capacity_of("struct")
+	eq(o.comp_supplier(), Sim.STATION_SUPPLY, "asteroit kaynagi Safak degil")
+	check(not sim.apply_action({ "type": "auto_comp", "station": o.station_id, "mode": "sell", "on": true }),
+		"asteroitte otomatik satis acildi")
+	check(sim.apply_action({ "type": "auto_comp", "station": o.station_id, "mode": "buy", "on": true }),
+		"asteroitte otomatik alis acilmadi")
+	check(sim.apply_action({ "type": "comp_limit", "station": o.station_id, "buy": 5, "sell": o.comp_sell_above() }),
+		"asteroit siniri konamadi")
+	var want: Dictionary = o.comp_order_plan().get("items", {})
+	check(not want.has("struct") and int(want.get("elec", 0)) > 0, "asteroit plani: %s" % str(want))
+	# Kucuk bir eksik (Safak'in baslangic deposu kucuk): mekanizma 10, elektronik 15.
+	o.store["mech"] = o.capacity_of("mech") - 10
+	o.store["elec"] = o.capacity_of("elec") - 15
+	check(sim.apply_action({ "type": "comp_limit", "station": o.station_id, "buy": o.capacity_of("elec") - 5,
+		"sell": o.capacity_of("struct") }), "asteroit siniri yukseltilemedi")
+	# Safak'ta yok: bekler, uyari doludur, kredi ve stok degismez.
+	for rid in Sim.COMPONENTS:
+		sim.store[rid] = 0
+	var credits := sim.credits
+	sim.step()
+	eq(o.orders.size(), 0, "Safak bosken kapsul yola cikti")
+	check(not o.comp_wait.is_empty(), "bekleme uyarisi yok")
+	# Safak'ta yetecek kadar: stoktan duser, kapsul yola cikar, kredi istemez.
+	for rid in Sim.COMPONENTS:
+		sim.store[rid] = mini(sim.capacity_of(rid), 500)
+	var before := {}
+	for rid in Sim.COMPONENTS:
+		before[rid] = sim.amount_of(rid)
+	sim.step()
+	eq(o.orders.size(), 1, "Safak doluyken kapsul cikmadi")
+	check(o.comp_wait.is_empty(), "uyari kalkmadi")
+	if o.orders.is_empty():
+		return
+	var cap: Sim.Order = o.orders[0]
+	eq(cap.supplier_id, Sim.STATION_SUPPLY, "kapsulun kaynagi")
+	for rid in cap.items.keys():
+		check(sim.amount_of(rid) <= int(before[rid]) - int(cap.items[rid]) + 0, "%s Safak'tan dusmedi" % rid)
+	check(sim.credits >= credits - 1000000, "kapsul kredi harcadi")
+	sim.step()
+	eq(o.orders.size(), 1, "yoldaki sayilmadi, ikinci kapsul")
+	# Varis: asteroitin deposuna iner.
+	var elec := o.amount_of("elec")
+	_run_until(sim, func() -> bool: return o.orders.is_empty())
+	check(o.amount_of("elec") > elec, "kapsul asteroite inmedi")
+	# Kayit.
+	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(loaded != null and (loaded.outposts[0] as Sim).auto_comp_buy and (loaded.outposts[0] as Sim).comp_buy_below() == o.comp_buy_below(),
+		"asteroit bilesen ayarlari kayittan donmedi")
+	stage_done("bilesen_ussu")
 
 
 ## Bilesen otomatik alisi: kapsul sayilari esitler; satis siniri ustu satilir.

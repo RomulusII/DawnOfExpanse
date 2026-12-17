@@ -22,6 +22,7 @@ var buy := 0
 var sell := 0
 var buy_on := true                    ## kapaliyken cizgi soluk
 var sell_on := true
+var show_sell := true                 ## false: satis cizgisi yok (asteroit istasyonu)
 var dragging := ""                    ## "", "buy", "sell"
 
 
@@ -69,7 +70,8 @@ func _draw() -> void:
 		if inc_end > a:
 			draw_rect(Rect2(a, y, inc_end - a, ROW_H), C_INCOMING)
 	_draw_line_at(_x_of(buy), C_BUY if buy_on else Color(C_BUY, 0.35), true)
-	_draw_line_at(_x_of(sell), C_SELL if sell_on else Color(C_SELL, 0.35), false)
+	if show_sell:
+		_draw_line_at(_x_of(sell), C_SELL if sell_on else Color(C_SELL, 0.35), false)
 
 
 ## Dikey cizgi ve tutamak: alis ustte, satis altta ucgen (ust uste binse de secilsin).
@@ -85,7 +87,7 @@ func _gui_input(event: InputEvent) -> void:
 		if event.pressed:
 			var p: Vector2 = event.position
 			var db := absf(p.x - _x_of(buy))
-			var ds := absf(p.x - _x_of(sell))
+			var ds := absf(p.x - _x_of(sell)) if show_sell else INF
 			if minf(db, ds) > GRAB:
 				return
 			# Ust uste binmisse: ust yari alis, alt yari satis.
@@ -101,7 +103,7 @@ func _gui_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and dragging != "":
 		var v := _value_at(event.position.x)
 		if dragging == "buy":
-			buy = mini(v, sell)
+			buy = mini(v, sell) if show_sell else v
 		else:
 			sell = maxi(v, buy)
 		queue_redraw()

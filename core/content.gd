@@ -80,6 +80,10 @@ class ModuleDef extends RefCounted:
 	## ustunde) port_area x port_area hucrelik gemi alani, limanlar cakismaz.
 	## Limana yalniz oyuncunun gemileri yanasir.
 	var port_area: int = 0
+	## Buyuk modul (kaziyici): ussun ucuna tek komsuyla konur; kendi hucresi
+	## dahil, komsunun tersi yonunde footprint x footprint hucre kaplar. Bu
+	## alana baska modul konamaz. 0 = tek hucre.
+	var footprint: int = 0
 
 	## Isgucu ve bakim (docs/12). Kurulum ve bakim IS ister; istasyonun is
 	## havuzu (robotlar + insan) onu tick tick oder.

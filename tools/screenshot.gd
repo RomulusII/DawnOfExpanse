@@ -158,7 +158,7 @@ func _process(_delta: float) -> bool:
 	if frame == 12 and OS.get_cmdline_user_args().has("hedefte"):
 		main._close_map()
 		main._open_ship(98)
-	if frame == 58 and OS.get_cmdline_user_args().has("hedefte"):
+	if frame == 58 and (OS.get_cmdline_user_args().has("hedefte") or OS.get_cmdline_user_args().has("sessiz")):
 		main._toast_left = 0.0
 		main._toast.visible = false
 		main._news.visible = false
@@ -244,6 +244,16 @@ func _process(_delta: float) -> bool:
 	if frame == 6 and asteroid:
 		main._set_focus(1)
 		main.view.dist = 70.0
+		for a in OS.get_cmdline_user_args():
+			if String(a).begins_with("uzak="):
+				main.view.dist = float(String(a).substr(5))
+			if String(a).begins_with("don="):
+				main.view.yaw = float(String(a).substr(4))
+			if String(a) == "kazici":
+				# Kazicinin alaninin ortasi.
+				for f in main.st().footprints():
+					main.view.target = Vector3((int(f["x0"]) + int(f["x1"])) * 0.5 * BaseView.CELL, -3.0,
+						(int(f["y0"]) + int(f["y1"])) * 0.5 * BaseView.CELL)
 		main.view._update_camera()
 	# "liman": odaktaki istasyona Gemi Limani kurulur, tanker yanasik
 	# ("liman=tasarim": tasarim modunda liman alani gorunur; "liman=alici":
@@ -455,8 +465,8 @@ func _nea_world() -> void:
 	# Rafineri bir kazici kurulunca acilir (docs/13).
 	# (1,0) Kontrol, (-1,0) Genel Ambar, (0,-1) Gemi Limani: kolun yerlesimi.
 	for a in [{ "type": "place", "station": 1, "x": 0, "y": 1, "module": "regolith_digger" },
-			{ "type": "place", "station": 1, "x": 0, "y": 2, "module": "regolith_silo" },
-			{ "type": "commit", "station": 1 }]:
+			{ "type": "commit", "station": 1 },
+			{ "type": "quick_build", "station": 1, "module": "regolith_silo" }]:
 		sim.apply_action(a)
 	var dig := o.module_at(0, 1)
 	var guard := 0
@@ -465,8 +475,7 @@ func _nea_world() -> void:
 			o.store[rid] = o.capacity_of(rid)
 		sim.step()
 		guard += 1
-	sim.apply_action({ "type": "place", "station": 1, "x": -1, "y": 1, "module": "refinery" })
-	sim.apply_action({ "type": "commit", "station": 1 })
+	sim.apply_action({ "type": "quick_build", "station": 1, "module": "refinery" })
 	for rid in ["struct", "mech", "elec"]:
 		o.store[rid] = o.capacity_of(rid)
 	sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker" })

@@ -236,6 +236,7 @@ var _comp_box: VBoxContainer
 var _comp_buy_check: CheckBox
 var _comp_sell_check: CheckBox
 var _comp_info: Label
+var _comp_wait_line: Label            ## istasyon kutusunda: Safak'ta bilesen yok uyarisi
 var _comp_rows := {}                  ## kaynak -> Label (cubuktaki serit sirasiyla)
 var _comp_bar: Control                ## LimitBar: uc bilesen seridi, ortak iki sinir
 var _comp_limits_label: Label
@@ -935,6 +936,11 @@ func _build_stats() -> Control:
 	for b in [_order_button, _water_button, _return_button]:
 		(b as Button).clip_text = false
 		(b as Button).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_comp_wait_line = _label(FONT_SMALL, C_WARN)
+	_comp_wait_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_comp_wait_line.visible = false
+	_tap_info(_comp_wait_line, "depo")
+	_station_body.add_child(_comp_wait_line)
 	# En altta, hep yer tutan satir: duran moduller gelip gidince ustteki
 	# yazilar kaymaz.
 	_stalled_line = _label(FONT_SMALL, C_WARN)
@@ -1979,8 +1985,18 @@ func _layout_entries() -> Array:
 	return out
 
 
+## Buyuk modulun alan yonune gore model donusu (yerel -Z alanin yonu).
+const FOOT_YAW := { "n": 0.0, "e": -PI / 2, "s": PI, "w": PI / 2 }
+
+
 func _entry(m: Sim.StationModule, look: int) -> Dictionary:
 	var e := { "id": m.id, "def": m.def_id, "x": m.x, "y": m.y, "look": look }
+	if m.foot_dir != "":
+		# Buyuk modul: model alani kaplar; yerel ileri (-Z) alanin yonune bakar.
+		e["yaw"] = float(FOOT_YAW.get(m.foot_dir, 0.0))
+		e["foot"] = st().foot_rect(m.x, m.y, m.foot_dir, content.get_module(m.def_id).footprint) \
+			if not design else _dst().foot_rect(m.x, m.y, m.foot_dir, content.get_module(m.def_id).footprint)
+		e["anim"] = m.def_id
 	var berths := content.get_module(m.def_id).berths
 	if berths > 0 and content.get_module(m.def_id).port_area == 0:
 		# Gemiler istasyon duzlemine dik yanasir: dokun ustunde ve altinda
@@ -2007,6 +2023,8 @@ func _on_cell_tapped(cell: Vector2i) -> void:
 		_design_tap(cell)
 		return
 	var m := st().module_at(cell.x, cell.y)
+	if m == null and st().foot_owner_at(cell.x, cell.y) != 0:
+		m = st().get_module(st().foot_owner_at(cell.x, cell.y))
 	if m == null:
 		_close_inspector()
 		return
@@ -2469,6 +2487,10 @@ func _why_not(cell: Vector2i, def_id: String) -> String:
 			return "%s için en az bir yanı boş bir hücre gerekli" % d.display_name
 		Sim.PlaceError.IN_BUILD_ZONE:
 			return "Burası bir inşaat kızağının bölgesi; üs modülü konamaz"
+		Sim.PlaceError.IN_FOOTPRINT:
+			return "Burası büyük bir tesisin (kazıcı) alanı; modül konamaz"
+		Sim.PlaceError.FOOT_BLOCKED:
+			return "%s %d×%d hücre kaplar; önündeki alan boş olmalı" % [d.display_name, d.footprint, d.footprint]
 		Sim.PlaceError.SLIPWAY_EDGE:
 			return "%s üssün ucuna, tek bir modüle bitişik konmalı" % d.display_name
 		Sim.PlaceError.ZONE_BLOCKED:
@@ -2661,6 +2683,9 @@ func _refresh_supply() -> void:
 			"" if missing <= 0 else " (eksik %d)" % missing])
 	_bill.text = "  ·  ".join(parts)
 
+	var wait := _comp_wait_text(st())
+	_comp_wait_line.visible = wait != ""
+	_comp_wait_line.text = wait
 	if outpost:
 		_return_button.visible = false
 		_orders_label.text = _outpost_line()
@@ -4184,8 +4209,12 @@ func _outpost_line() -> String:
 			coming += 1
 		elif sh.at == _focus:
 			docked += 1
-	var line := "Malzeme yalnızca gemiyle gelir · iskele %d · burada %d gemi · %d gemi yolda" % [
+	var line := "Malzeme gemiyle gelir · iskele %d · burada %d gemi · %d gemi yolda" % [
 		st().berth_total(), docked, coming]
+	if not st().orders.is_empty():
+		line += "  ·  Şafak'tan %d bileşen kapsülü" % st().orders.size()
+	if st().auto_comp_buy:
+		line += "  ·  oto bileşen ✓"
 	var awaiting := st().awaiting_count()
 	if awaiting > 0:
 		line += "  ·  %d modül malzeme bekliyor" % awaiting
@@ -7357,7 +7386,7 @@ func _build_store_page(box: VBoxContainer) -> void:
 		(cb as CheckBox).custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
 		checks.add_child(cb)
 	_comp_buy_check.toggled.connect(func(on: bool) -> void:
-		_do({ "type": "auto_comp", "mode": "buy", "on": on })
+		_do({ "type": "auto_comp", "station": st().station_id, "mode": "buy", "on": on })
 		_refresh_comp_rows())
 	_comp_sell_check.toggled.connect(func(on: bool) -> void:
 		_do({ "type": "auto_comp", "mode": "sell", "on": on })
@@ -7373,7 +7402,10 @@ func _build_store_page(box: VBoxContainer) -> void:
 		_comp_rows[rid] = l
 	_comp_bar = LimitBar.new()
 	_comp_bar.limits_changed.connect(func(b: int, s: int) -> void:
-		_do({ "type": "comp_limit", "buy": b, "sell": s })
+		var here := st()
+		if here != sim:
+			s = maxi(b, here.comp_sell_above())
+		_do({ "type": "comp_limit", "station": here.station_id, "buy": b, "sell": s })
 		_refresh_store_page())
 	_comp_box.add_child(_comp_bar)
 	_comp_limits_label = _label(FONT_SMALL)
@@ -7406,8 +7438,9 @@ func _refresh_store_page() -> void:
 				parts.append("%s %s" % [_res_name(rid), _fmt_short(int(d.storage[rid]) * n, rid)])
 		rows.append([[d.short_name, str(n), ", ".join(parts)], text])
 	_set_table(_store_grid, rows, 2)
-	# Bilesenler yalniz Safak'ta: ayri bolumde, sinir cizgileriyle.
-	var comps := here == sim
+	# Bilesenler ayri bolumde, sinir cizgileriyle (asteroit istasyonunda yalniz
+	# alis: kapsul Safak'tan gelir). Bilesen deposu olmayan istasyonda gizli.
+	var comps := here == sim or here.comp_capacity() > 0
 	_comp_box.visible = comps
 	if comps:
 		_refresh_comp_rows()
@@ -7449,28 +7482,59 @@ func _refresh_store_page() -> void:
 
 
 func _refresh_comp_rows() -> void:
-	_comp_buy_check.set_pressed_no_signal(sim.auto_comp_buy)
-	_comp_sell_check.set_pressed_no_signal(sim.auto_comp_sell)
-	_comp_buy_check.text = ("✓ " if sim.auto_comp_buy else "") + "Otomatik alış"
-	_comp_sell_check.text = ("✓ " if sim.auto_comp_sell else "") + "Otomatik satış"
+	var here := st()
+	var outpost := here != sim
+	_comp_sell_check.visible = not outpost
+	_comp_buy_check.set_pressed_no_signal(here.auto_comp_buy)
+	_comp_sell_check.set_pressed_no_signal(here.auto_comp_sell)
+	_comp_buy_check.text = ("✓ " if here.auto_comp_buy else "") + "Otomatik alış"
+	_comp_sell_check.text = ("✓ " if here.auto_comp_sell else "") + "Otomatik satış"
+	_comp_buy_check.tooltip_text = ("Biri turuncu çizginin altına düşünce Şafak'tan bir kapsül dolusu bileşen gelir; sayıları eşitleyecek biçimde. Şafak'ta yeterince yoksa sipariş bekler" \
+		if outpost else "Biri turuncu çizginin altına düşünce Dünya'dan bir kapsül dolusu bileşen ısmarlanır; sayıları eşitleyecek biçimde")
 	var rows: Array = []
 	for rid in Sim.COMPONENTS:
-		var inc := sim.incoming_of(rid)
-		rows.append([sim.capacity_of(rid), sim.amount_of(rid), inc])
-		(_comp_rows[rid] as Label).text = "%s %d/%d%s" % [_res_name(rid), sim.amount_of(rid),
-			sim.capacity_of(rid), "" if inc <= 0 else " +%d" % inc]
-	_comp_bar.set_values(rows, sim.comp_buy_below(), sim.comp_sell_above(), sim.auto_comp_buy, sim.auto_comp_sell)
-	_comp_limits_label.text = "alış sınırı %d  ·  satış sınırı %d (üçü için ortak)" % [_comp_bar.buy, _comp_bar.sell]
-	var info := "Şeritler yukarıdan aşağı: %s. Turuncu çizgi alış, yeşil çizgi satış sınırı; sürükleyerek değiştir." % \
-		", ".join(Sim.COMPONENTS.map(func(r: String) -> String: return _res_name(r)))
-	if sim.comp_supplier() == "":
-		info = "Bileşen getiren açık hat yok. " + info
-	elif sim.auto_comp_buy:
-		var plan := sim.comp_order_plan()
-		if not plan.is_empty():
-			info += " Sıradaki kapsül: %s (%s ₢)." % [_items_text(plan["items"]),
-				_thousands(sim.order_cost(String(plan["supplier"]), plan["items"]))]
+		var inc := here.incoming_of(rid)
+		rows.append([here.capacity_of(rid), here.amount_of(rid), inc])
+		(_comp_rows[rid] as Label).text = "%s %d/%d%s" % [_res_name(rid), here.amount_of(rid),
+			here.capacity_of(rid), "" if inc <= 0 else " +%d" % inc]
+	_comp_bar.show_sell = not outpost
+	_comp_bar.set_values(rows, here.comp_buy_below(), here.comp_sell_above(), here.auto_comp_buy, here.auto_comp_sell)
+	var names := ", ".join(Sim.COMPONENTS.map(func(r: String) -> String: return _res_name(r)))
+	var info := ""
+	if outpost:
+		_comp_limits_label.text = "alış sınırı %d (üçü için ortak)" % _comp_bar.buy
+		info = "Şeritler yukarıdan aşağı: %s. Turuncu çizgi alış sınırı; sürükleyerek değiştir. Kapsül Şafak'ın deposundan gelir." % names
+		var wait := _comp_wait_text(here)
+		if wait != "":
+			info = wait + " " + info
+		elif here.auto_comp_buy:
+			var plan := here.comp_order_plan()
+			if not plan.is_empty():
+				info += " Sıradaki kapsül: %s." % _items_text(plan["items"])
+	else:
+		_comp_limits_label.text = "alış sınırı %d  ·  satış sınırı %d (üçü için ortak)" % [_comp_bar.buy, _comp_bar.sell]
+		info = "Şeritler yukarıdan aşağı: %s. Turuncu çizgi alış, yeşil çizgi satış sınırı; sürükleyerek değiştir." % names
+		if here.comp_supplier() == "":
+			info = "Bileşen getiren açık hat yok. " + info
+		elif here.auto_comp_buy:
+			var plan := here.comp_order_plan()
+			if not plan.is_empty():
+				info += " Sıradaki kapsül: %s (%s ₢)." % [_items_text(plan["items"]),
+					_thousands(here.order_cost(String(plan["supplier"]), plan["items"]))]
 	_comp_info.text = info
+
+
+## Asteroit istasyonunun Safak'ta bekleyen bilesen kapsulu; yoksa "".
+func _comp_wait_text(here: Sim) -> String:
+	if here.comp_wait.is_empty():
+		return ""
+	var short: Array[String] = []
+	for rid in Sim.COMPONENTS:
+		var need := int(here.comp_wait.get(rid, 0))
+		var have := sim.amount_of(rid)
+		if need > have:
+			short.append("%s %d/%d" % [_res_name(rid), have, need])
+	return "⚠ Bileşen siparişi bekliyor: Şafak'ta yeterli bileşen yok (%s)." % ", ".join(short)
 
 
 const CASH_LABELS := {

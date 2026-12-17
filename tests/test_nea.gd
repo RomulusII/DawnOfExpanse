@@ -581,6 +581,24 @@ func _test_outpost(db: ContentDb, sim: Sim) -> void:
 		"items": { "struct": 1 } }), "asteroite Dunya'dan siparis verildi")
 	check(sim.apply_action({ "type": "place", "station": 1, "x": 0, "y": 1, "module": "regolith_digger" }),
 		"kazici asteroite konamadi")
+	# Kazici 4x4 alan kaplar: alanina modul konamaz; kayitta kalir, eski (alansiz)
+	# kazici kayittan silinir.
+	var dig := o.module_at(0, 1)
+	eq(dig.foot_dir, "s", "kazicinin alan yonu")
+	var fr := o.foot_rect(0, 1, "s", 4)
+	eq(int(fr["x1"]) - int(fr["x0"]) + 1, 4, "kazici alaninin eni")
+	eq(int(fr["y1"]) - int(fr["y0"]) + 1, 4, "kazici alaninin boyu")
+	eq(o.foot_owner_at(0, 3), dig.id, "alanin hucresi kaziciya ait degil")
+	eq(o.place_error(0, 2, "truss"), Sim.PlaceError.IN_FOOTPRINT, "kazici alanina omurga kondu")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(sim.to_dict()))
+	var back := Sim.from_dict(db, saved)
+	check(back != null and (back.outposts[0] as Sim).module_at(0, 1) != null, "kazici kayittan donmedi")
+	for e in (saved["outposts"][0] as Dictionary)["modules"]:
+		if String(e["def_id"]) == "regolith_digger":
+			e.erase("foot_dir")
+	var old := Sim.from_dict(db, saved)
+	check(old != null and (old.outposts[0] as Sim).module_at(0, 1) == null
+		and (old.outposts[0] as Sim).instance_count("regolith_digger") == 0, "eski kucuk kazici kayittan silinmedi")
 	# Rafineri bir kazici KURULUNCA acilir (docs/13): tasarida olmasi yetmez.
 	eq(o.place_error(0, 2, "refinery"), Sim.PlaceError.LOCKED, "kazicisiz dunyada rafineri konabildi")
 	check(sim.apply_action({ "type": "commit", "station": 1 }), "asteroit tasarisi onaylanamadi")
@@ -588,7 +606,13 @@ func _test_outpost(db: ContentDb, sim: Sim) -> void:
 	for rid in ["struct", "mech", "elec"]:
 		o.store[rid] = o.capacity_of(rid)
 	_run_until(sim, func() -> bool: return o.module_at(0, 1).is_built())
-	check(sim.apply_action({ "type": "place", "station": 1, "x": 0, "y": 2, "module": "refinery" }),
+	# Kazici 4x4 alan kaplar: rafineri usse bitisik ilk uygun hucreye.
+	var rc := Vector2i(99, 99)
+	for c in o._frontier():
+		if o.place_error(c.x, c.y, "refinery") == Sim.PlaceError.OK:
+			rc = c
+			break
+	check(sim.apply_action({ "type": "place", "station": 1, "x": rc.x, "y": rc.y, "module": "refinery" }),
 		"kazici kurulunca rafineri konamadi")
 	check(sim.apply_action({ "type": "commit", "station": 1 }), "rafineri tasarisi onaylanamadi")
 	var credits := sim.credits
