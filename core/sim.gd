@@ -778,6 +778,14 @@ func _cell_score(c: Vector2i, def_id: String) -> int:
 	return s
 
 
+func _root_id() -> int:
+	for m in modules:
+		var d := content.get_module(m.def_id)
+		if d.is_root or d.outpost_root:
+			return m.id
+	return 0
+
+
 func _root_cell() -> Vector2i:
 	for m in modules:
 		var d := content.get_module(m.def_id)
@@ -3983,6 +3991,10 @@ func _step_logistics() -> void:
 				continue
 		if o.state == OrderState.WAITING_BERTH:
 			var berth := _find_free_berth(occupied)
+			if berth == 0 and o.supplier_id == STATION_SUPPLY:
+				# Asteroitte Capa'nin tek agzini gemi tutabilir; Safak'in kucuk
+				# kapsulu yine de Capa'ya baglanir.
+				berth = _root_id()
 			if berth == 0:
 				continue
 			o.state = OrderState.DOCKING
@@ -4328,8 +4340,12 @@ func comp_supplier() -> String:
 func _auto_comp_order() -> bool:
 	comp_wait = {}
 	var low := false
+	# Malzeme bekleyen modullerin eksigi de siparis sebebidir: stok alis
+	# sinirinin ustunde olsa bile insaat durmasin.
+	var short := shortfall()
 	for rid in COMPONENTS:
-		if capacity_of(rid) > 0 and amount_of(rid) + incoming_of(rid) < comp_buy_below(rid):
+		if capacity_of(rid) > 0 and (amount_of(rid) + incoming_of(rid) < comp_buy_below(rid) \
+				or int(short.get(rid, 0)) > 0):
 			low = true
 			break
 	if not low:

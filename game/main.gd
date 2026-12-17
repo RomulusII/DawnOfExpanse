@@ -4212,7 +4212,13 @@ func _outpost_line() -> String:
 	var line := "Malzeme gemiyle gelir · iskele %d · burada %d gemi · %d gemi yolda" % [
 		st().berth_total(), docked, coming]
 	if not st().orders.is_empty():
+		var soon := -1
+		for o in st().orders:
+			if o.state == Sim.OrderState.TRANSIT and (soon < 0 or o.arrive_tick < soon):
+				soon = o.arrive_tick
 		line += "  ·  Şafak'tan %d bileşen kapsülü" % st().orders.size()
+		if soon > sim.tick:
+			line += " (ilki %s sonra)" % _span_words(soon - sim.tick)
 	if st().auto_comp_buy:
 		line += "  ·  oto bileşen ✓"
 	var awaiting := st().awaiting_count()
