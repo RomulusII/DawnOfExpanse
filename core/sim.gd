@@ -4385,10 +4385,11 @@ func _station_comp_order(items: Dictionary) -> bool:
 	return true
 
 
-## Safak'tan bu istasyona kapsulun yolculugu (tick).
+## Safak'tan bu istasyona kapsulun yolculugu (tick): kucuk kapsul hizli
+## rotayla gider (ekonomik yolculugun yarisi).
 func station_transit() -> int:
 	var t := content.get_target(site)
-	return maxi(t.transit_eco if t != null else _earth_transit(), 1)
+	return maxi(t.transit_fast() if t != null else _earth_transit(), 1)
 
 
 ## Bilesen kapsulunun tasima siniri: Dunya hattinin roketi (Safak'tan giden
