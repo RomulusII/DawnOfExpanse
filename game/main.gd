@@ -152,6 +152,14 @@ var _scale_saved := false
 ## oturumda bir kez kapatmayi sorar (acilistan sonraki ilk 8 sn sayilmaz).
 const AA_MIN_FPS := 30
 const AA_SLOW_SECONDS := 3.0
+## Pil ve isi (web): telefonda kare hizi tavani; oyun duraklatilmisken ya da
+## tam ekran pencere acikken 2 sn dokunulmazsa sahne seyrek cizilir.
+## Arka plandaki sekmeyi tarayici zaten cizdirmez.
+const MOBILE_FPS := 30
+const IDLE_FPS := 10
+const IDLE_AFTER := 2.0
+var _mobile_web := false
+var _idle_t := 0.0
 var antialias := true
 var _aa_check: CheckBox
 var _aa_slow := 0.0
@@ -471,6 +479,8 @@ var _ship_whole: Button               ## parca seciliyken genel bakisa doner
 
 
 func _ready() -> void:
+	_mobile_web = OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile")
+	_pwa_watch.call_deferred()
 	var loader := ContentLoader.new()
 	content = loader.load_all()
 	_content_hash = loader.content_hash
@@ -766,6 +776,42 @@ func _set_antialias(on: bool) -> void:
 
 ## Kenar yumusatma acikken kare hizi uzun sure dusukse bir kez sorar. Oyun
 ## durmusken, bir pencere acikken ya da sekme arka plandayken sayilmaz.
+## Web (PWA): oyun dosyalari telefonda saklanir, yeni surum arka planda iner.
+## Acilista yeni surum hazirsa hemen ona gecilir; oyun sirasinda gelirse sorulur.
+func _pwa_watch() -> void:
+	if not OS.has_feature("web"):
+		return
+	if JavaScriptBridge.pwa_needs_update():
+		JavaScriptBridge.pwa_update()
+		return
+	JavaScriptBridge.pwa_update_available.connect(func() -> void:
+		_ask("Yeni sürüm hazır", "Oyunun yeni sürümü indi. Şimdi yenilensin mi? Oyun kaldığı kayıttan açılır.",
+			"Yenile", func() -> void:
+				_autosave()
+				JavaScriptBridge.pwa_update()))
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton or event is InputEventMouseMotion or event is InputEventScreenTouch \
+			or event is InputEventScreenDrag or event is InputEventKey or event is InputEventMagnifyGesture \
+			or event is InputEventPanGesture:
+		_idle_t = 0.0
+
+
+## Yalniz web: gelistirme masaustunde (ve test araclarinda) tavan yok.
+func _pace_frames(delta: float) -> void:
+	if not OS.has_feature("web"):
+		return
+	_idle_t += delta
+	var covered := (_info != null and _info.visible) or (_stalled_popup != null and _stalled_popup.visible) \
+		or (_sci != null and _sci.visible) or (_logi != null and _logi.visible) or (_builds != null and _builds.visible)
+	var cap := MOBILE_FPS if _mobile_web else 0
+	if _idle_t > IDLE_AFTER and (_speed == 0 or covered):
+		cap = IDLE_FPS
+	if Engine.max_fps != cap:
+		Engine.max_fps = cap
+
+
 func _watch_frame_rate(delta: float) -> void:
 	# Acilistaki ilk saniyeler (yukleme, golgelendirici derleme) sayilmaz.
 	# Yalniz us (3B) ekranlari olculur; harita, menu ve tam ekran listeler sayilmaz.
@@ -773,7 +819,12 @@ func _watch_frame_rate(delta: float) -> void:
 			or Time.get_ticks_msec() < 8000 or not _on_base_screen():
 		_aa_slow = 0.0
 		return
-	if Engine.get_frames_per_second() < AA_MIN_FPS:
+	# Tavanli karede (telefon 30, bostayken 10) yavaslik sayilmaz.
+	if Engine.max_fps > 0 and Engine.max_fps < AA_MIN_FPS:
+		_aa_slow = 0.0
+		return
+	var min_fps := AA_MIN_FPS if Engine.max_fps == 0 else mini(AA_MIN_FPS, Engine.max_fps * 4 / 5)
+	if Engine.get_frames_per_second() < min_fps:
 		_aa_slow += delta
 	else:
 		_aa_slow = 0.0
@@ -1780,6 +1831,7 @@ func _button(text: String, cb: Callable, min_size := Vector2(0, TOUCH_HEIGHT)) -
 # ------------------------------------------------------------------ dongu ---
 
 func _process(delta: float) -> void:
+	_pace_frames(delta)
 	_watch_frame_rate(delta)
 	_map_keep_visible()
 	# Simulasyon delta ALMAZ. Gercek zaman yalnizca burada, kac tick'in
