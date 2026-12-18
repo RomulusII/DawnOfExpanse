@@ -634,42 +634,8 @@ func _check_auto_water() -> void:
 	main._show_info_tab("depo")
 	_check(_grid_has(main._store_grid, main.content.get_module("control").short_name), "depo tablosunda kontrol modulu yok")
 	_check(main._store_bar_rows.has("water"), "depo sekmesinde su cubugu yok")
-	# Bilesenler ayri bolumde; cizgi surukleyince satis siniri degisir.
-	_check(main._comp_box.visible and not main._store_bar_rows.has("struct"), "bilesenler ayri gosterilmiyor")
-	var cbar = main._comp_bar
-	cbar.size = Vector2(400, 40)
-	var sx: float = cbar._x_of(cbar.sell)
-	var press := InputEventMouseButton.new()
-	press.button_index = MOUSE_BUTTON_LEFT
-	press.pressed = true
-	press.position = Vector2(sx, 30)
-	cbar._gui_input(press)
-	var mv := InputEventMouseMotion.new()
-	mv.position = Vector2(sx - 100, 30)
-	cbar._gui_input(mv)
-	var rel := InputEventMouseButton.new()
-	rel.button_index = MOUSE_BUTTON_LEFT
-	rel.pressed = false
-	rel.position = mv.position
-	cbar._gui_input(rel)
-	_check(sim.comp_sell_pct == cbar.sell and cbar.sell < 80,
-		"surukleme ortak satis sinirini degistirmedi: %d" % sim.comp_sell_pct)
-	# Satis cizgisi alisin altina inmez; alis cizgisi istenen yere gider.
-	_check(main._fluid_box.visible and main._fluid_rows.has("propellant"), "depo sekmesinde yakit bolumu yok")
-	var fbar = main._fluid_rows["propellant"][3]
-	fbar.size = Vector2(400, 40)
-	var fx: float = fbar._x_of(fbar.sell)
-	press.position = Vector2(fx, 30)
-	fbar._gui_input(press)
-	mv.position = Vector2(0, 30)
-	fbar._gui_input(mv)
-	rel.position = mv.position
-	fbar._gui_input(rel)
-	_check(sim.fluid_sell_pct("propellant") == Sim.FLUID_SELL_MIN_PCT,
-		"yakit satis cizgisi %%10'da durmadi: %d" % sim.fluid_sell_pct("propellant"))
-	main._comp_buy_check.toggled.emit(true)
-	_check(sim.auto_comp_buy, "otomatik alis acilmadi")
-	main._comp_buy_check.toggled.emit(false)
+	# Sinirlar artik Lojistik ekraninda; depo sekmesi oraya yonlendirir.
+	_check(main._comp_box.visible and main._comp_info.text.contains("Lojistik"), "depo sekmesi Lojistik'e yonlendirmiyor")
 	# Hizli kurulum: Guc ve Isi sekmesinde "+ Panel" tasarim ekranina girmeden kuyruga ekler.
 	main._show_info_tab("enerji")
 	var solar_btn: Button = null
@@ -1127,52 +1093,75 @@ func _check_refit(main: Node, sim: Sim, slip: Sim.StationModule) -> void:
 func _check_logistics(main: Node, sim: Sim) -> void:
 	_check(main._logi_button.visible, "asteroit varken Lojistik dugmesi yok")
 	var tk := sim.spawn_ship_from_earth("tanker")
+	tk.state = Sim.ShipState.WAITING
 	main._open_logistics()
 	_check(main._logi.visible, "Lojistik acilmadi")
-	main._toggle_rule_list(1)
-	main._refresh_logistics()
-	# Yeni asteroitte yalniz Capa'nin deposu kurulu: itki yakiti.
-	_check(_all_texts(main._logi_list).has(main._res_name("propellant")), "+ Kural listesinde yakit yok")
-	_check(not _all_texts(main._logi_list).has(main._res_name("water")), "deposu olmayan su listede")
-	main._add_rule(1, "propellant")
-	var o: Sim = sim.outposts[0]
-	_check(o.rules.get("propellant", []) == [0, 0], "yeni asteroit kurali hepsini topla degil: %s" % str(o.rules))
-	main._cycle_rule(1, "propellant", false)
-	_check(o.rule_max("propellant") > 0, "en cok basamagi ilerlemedi")
-	main._cycle_rule(1, "propellant", true)
-	_check(o.rule_min("propellant") > 0 and o.rule_max("propellant") >= o.rule_min("propellant"), "en az basamagi ilerlemedi")
-	main._add_rule(0, "water")
-	_check(sim.rule_min("water") > 0, "Safak kurali en az degil")
 	main._refresh_logistics()
 	var all := "\n".join(_all_texts(main._logi_list))
-	_check(all.contains("Danışman"), "danisman satiri yok")
-	_check(all.contains("Taşıyıcılar"), "tasiyici bolumu yok")
-	_check(_all_texts(main._logi_list).has("↔ %s" % main._station_name(1)), "tasiyici tahsis dugmesi yok")
-	main._toggle_alloc(tk.id, 1)
-	_check(tk.routes == [1], "Lojistik'ten tahsis yapilmadi")
-	main._toggle_manifest(tk.id)
-	_check(tk.manifest and tk.bring == ["water"], "manifesto acilmadi")
+	_check(all.contains(main._station_name(1)) and all.contains("Taşıyıcılar"), "istasyon ya da tasiyici bolumu yok")
+	# Yeni asteroitte yalniz Capa'nin deposu: yakit grubu var, su yok.
+	var o: Sim = sim.outposts[0]
+	var fuel_row: Array = []
+	var water_row: Array = []
+	for r in main._logi_rows:
+		if int(r[0]) == 1 and String(r[1]) == "fuel":
+			fuel_row = r
+		if int(r[0]) == 1 and String(r[1]) == "water":
+			water_row = r
+	_check(not fuel_row.is_empty(), "asteroitte yakit grubu yok")
+	_check(water_row.is_empty(), "deposu olmayan su grubu asteroitte")
+	# Cubugu surukle: asteroitin yakit en azi grup siniri olur.
+	if not fuel_row.is_empty():
+		var bar = fuel_row[4]
+		bar.size = Vector2(400, 40)
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		press.position = Vector2(bar._x_of(bar.buy), 4)
+		bar._gui_input(press)
+		var mv := InputEventMouseMotion.new()
+		mv.position = Vector2(200, 4)
+		bar._gui_input(mv)
+		var rel := InputEventMouseButton.new()
+		rel.button_index = MOUSE_BUTTON_LEFT
+		rel.pressed = false
+		rel.position = mv.position
+		bar._gui_input(rel)
+		_check(o.limits.has("fuel") and int(o.limits["fuel"][0]) == 50, "surukleme asteroit yakit sinirini koymadi: %s" % str(o.limits))
+		_check(o.fluid_buy_pct("propellant") == 50, "grup siniri kapsul esigine yansimadi")
+	# Tek kaynaga ayri sinir, sonra ortak sinira donus.
+	main._logi_own(1, "propellant", true, "fuel")
+	_check(o.limits.has("r:propellant"), "ayri sinir konmadi")
+	main._logi_own(1, "propellant", false, "fuel")
+	_check(not o.limits.has("r:propellant"), "ortak sinira donulmedi")
+	# Otomatik tasiyici kutusu.
+	main._logi_key = ""
 	main._refresh_logistics()
-	_check(_all_texts(main._logi_list).has("Getir: Su"), "manifesto listesi gorunmuyor")
-	main._toggle_manifest(tk.id)
-	# Satis: limansiz Safak'ta uyari; karbon deposu ve stokla esik dongusu.
-	all = "\n".join(_all_texts(main._logi_list))
-	_check(all.contains("Satış"), "satis bolumu yok")
+	var cb: CheckBox = null
+	for c in main._logi_list.get_children():
+		if c is CheckBox and (c as CheckBox).text.begins_with("İstasyon emirlerini"):
+			cb = c
+	_check(cb != null, "otomatik uygula kutusu yok")
+	if cb != null:
+		cb.toggled.emit(true)
+		_check(tk.auto, "otomatik uygula acilmadi")
+		cb.toggled.emit(false)
+		_check(not tk.auto, "otomatik uygula kapanmadi")
+	# Karbon deposu kurulunca Safak'ta islenmis malzeme grubu cikar.
 	sim._spawn_built("carbon_silo", 12, 12)
 	sim._recalc_station()
 	sim.store["carbon"] = 100000
-	main._logi_key = ""
 	main._refresh_logistics()
-	_check(_all_texts(main._logi_list).has("Sat ▸"), "satis esigi dugmesi yok")
-	main._cycle_sell("carbon")
-	_check(sim.sell_above("carbon") == 0, "ilk basamak hepsini sat degil: %d" % sim.sell_above("carbon"))
-	main._cycle_sell("carbon")
-	_check(sim.sell_above("carbon") > 0, "esik basamagi ilerlemedi")
-	main._refresh_logistics()
-	all = "\n".join(_all_texts(main._logi_list))
-	_check(all.contains("üstü satılır"), "esik yazisi yok")
+	var made := false
+	for r in main._logi_rows:
+		if int(r[0]) == 0 and String(r[1]) == "made":
+			made = true
+	_check(made, "Safak'ta islenmis malzeme grubu yok")
+	sim.apply_action({ "type": "set_limit", "key": "made", "min": 0, "max": 50 })
+	sim.store["carbon"] = sim.capacity_of("carbon") * 3 / 4
+	_check(sim.sellable("carbon") == sim.capacity_of("carbon") / 4, "en cok ustu satilabilir sayilmadi: %d" % sim.sellable("carbon"))
+	sim.apply_action({ "type": "set_limit", "key": "made", "clear": true })
 	_check(_all_texts(main._logi_list).has("Alıcı çağır"), "alici cagir dugmesi yok")
-	sim.apply_action({ "type": "set_sell", "resource": "carbon", "above": -1 })
 	_check(main._cash_label("sale:carbon") == "Satış: " + main._res_name("carbon"), "kasa etiketi kaynak adini yazmiyor")
 	_check_buyer_ship(main, sim)
 	main._close_logistics()

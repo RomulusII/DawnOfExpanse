@@ -20,7 +20,7 @@ extends SceneTree
 ## "feni" ile Spektroskopi II acilip ilk M-tipi aday; "tersane" ile kizakta
 ## tersane (tanker); "tersane=<tur>" ya da "tersane=<tur>:<surum>" o tur ve
 ## surum, "kapali" ile govde kapaklari kapali.
-## "lojistik" ile (nea) Lojistik ekrani: kurallar, danisman, tahsisli tanker.
+## "lojistik" ile (nea) Lojistik ekrani: sinirlar, otomatik tanker.
 ## "asteroit": ayni dunyada asteroit istasyonuna gecer (kazici, rafineri, silo).
 ## "bilim" / "bilim=Y" / "bilim=G": bilim ekranini o sekmede acar ("kaydir=<px>"
 ## listeyi kaydirir). "lab" ile
@@ -567,24 +567,21 @@ func _nea_world() -> void:
 	main._refresh()
 
 
-## "lojistik": kurallar (asteroitte su ve karbonu topla, Safak'ta su en az),
-## tanker tahsisli; Lojistik ekrani acik.
+## "lojistik": sinirlar (asteroitte su ve regoliti Safak'a gonder, Safak'ta
+## su en az %25, islenmis malzeme %50 ustu satilir), tanker otomatik.
 func _logistics_shot() -> void:
 	var sim: Sim = main.sim
-	sim.apply_action({ "type": "set_rule", "station": 1, "resource": "water", "min": 0, "max": 0 })
-	sim.apply_action({ "type": "set_rule", "station": 1, "resource": "carbon", "min": 0, "max": 2000 })
-	sim.apply_action({ "type": "set_rule", "station": 1, "resource": "regolith", "min": 0, "max": 0 })
-	sim.apply_action({ "type": "set_rule", "resource": "water", "min": sim.capacity_of("water") / 4, "max": -1 })
+	sim.apply_action({ "type": "set_limit", "station": 1, "key": "water", "min": 0, "max": 0 })
+	sim.apply_action({ "type": "set_limit", "station": 1, "key": "raw", "min": 0, "max": 20 })
+	sim.apply_action({ "type": "set_limit", "key": "water", "min": 25, "max": 100 })
 	var tk: Sim.Ship = sim.ships[sim.ships.size() - 1]
-	sim.apply_action({ "type": "set_manifest", "ship": tk.id, "on": false })
-	# Satis (docs/11 §4.1): karbon ve metal deposu, esikler, gecmis satis.
+	sim.apply_action({ "type": "auto_haul", "ship": tk.id, "on": true })
 	sim._spawn_built("carbon_silo", 12, 12)
 	sim._spawn_built("metal_silo", 14, 12)
 	sim._recalc_station()
 	sim.store["carbon"] = 180000
 	sim.store["metal"] = 40000
-	sim.apply_action({ "type": "set_sell", "resource": "carbon", "above": 75000 })
-	sim.market["carbon"] = 600000
+	sim.apply_action({ "type": "set_limit", "key": "made", "min": 0, "max": 50 })
 	sim.buyer_last = { "tick": sim.tick, "credits": 4200, "items": { "carbon": 150000 } }
 	sim.step()
 	main._refresh()

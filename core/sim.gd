@@ -140,6 +140,8 @@ class Ship extends RefCounted:
 	var deliver: Dictionary = {}  ## Safak'tan her sefer goturulecek: kaynak -> miktar
 	var bring: Array = []         ## asteroitten getirilecek kaynaklar (sirali)
 	var fast: bool = false        ## rota hep hizli kalksin mi
+	## Istasyon emirlerini otomatik uygula: tasiyici en acil istasyona gider.
+	var auto: bool = false
 	var hurry: bool = false       ## siradaki kalkis hemen ve hizli
 	var from_station: int = 0
 	var depart_tick: int = 0
@@ -360,6 +362,15 @@ var auto_comp_sell: bool = false
 ## bilesen yoksa siparis bekler; bekleyen kapsulun icerigi (her tick yeniden
 ## hesaplanir).
 var comp_wait: Dictionary = {}
+## Sinirlar (Lojistik ekrani): grup ya da "r:<kaynak>" -> [en az, en cok],
+## kapasitenin yuzdesi. Safak'ta en azin alti satin alinir (once kendi
+## uslerinden), en cogun ustu satilir; yakitta en az ayni zamanda gemi ikmal
+## payidir. Asteroitte en azin alti Safak'tan istenir, en cogun ustu Safak'a
+## gonderilir. Sinir konan kaynakta eski ayarlarin (otomatik su/bilesen/yakit,
+## satis esigi, kural) yerine gecer.
+var limits: Dictionary = {}
+## Otomatik alimlar (yalniz dunyada): [[tick, kredi], ...], son 30 gun.
+var auto_log: Array = []
 ## Asteroit arama (docs/09 §4): adaylar ancak aranip bulununca haritada gorunur.
 var asteroids_found: bool = false
 var asteroid_search_end: int = 0     ## arama suruyorsa bitis tick'i
@@ -540,6 +551,11 @@ func apply_action(action: Dictionary) -> bool:
 		"set_manifest":
 			ok = _do_set_manifest(int(action.get("ship", 0)), bool(action.get("on", false)),
 				action.get("deliver", null), action.get("bring", null))
+		"set_limit":
+			ok = _do_set_limit(String(action.get("key", "")), int(action.get("min", 0)),
+				int(action.get("max", 100)), bool(action.get("clear", false)))
+		"auto_haul":
+			ok = _do_auto_haul(int(action.get("ship", 0)), bool(action.get("on", false)))
 		"set_fast":
 			ok = _do_set_fast(int(action.get("ship", 0)), bool(action.get("fast", false)))
 		"advisor_apply":
@@ -2688,10 +2704,14 @@ func _do_set_rule(rid: String, lo: int, hi: int) -> bool:
 
 
 func rule_min(rid: String) -> int:
+	if has_lim(rid):
+		return lim_lo_amt(rid)
 	return int(rules[rid][0]) if rules.has(rid) else 0
 
 
 func rule_max(rid: String) -> int:
+	if has_lim(rid):
+		return -1 if _lim_hi(rid) >= 100 else lim_hi_amt(rid)
 	return int(rules[rid][1]) if rules.has(rid) else -1
 
 
@@ -2732,6 +2752,262 @@ func _do_set_manifest(ship_id: int, on: bool, raw_deliver: Variant, raw_bring: V
 	return true
 
 
+# ------------------------------------------------------------- sinirlar ---
+
+const LIMIT_GROUPS := {
+	"water": ["water"],
+	"comp": ["struct", "mech", "elec"],
+	"raw": ["regolith", "feni"],
+	"fuel": ["propellant", "methalox", "h2", "o2"],
+	"made": ["carbon", "metal", "pgm", "ree"],
+}
+const LIMIT_GROUP_ORDER: Array[String] = ["water", "comp", "raw", "fuel", "made"]
+## Otomatik tasiyici: acil degilse en az bu kadar dolu (binde) kalkar.
+const AUTO_MIN_LOAD_PERMILLE := 500
+
+
+static func limit_group(rid: String) -> String:
+	for g in LIMIT_GROUP_ORDER:
+		if (LIMIT_GROUPS[g] as Array).has(rid):
+			return g
+	return ""
+
+
+## Kaynagin gecerli siniri: kendi siniri, yoksa grubununki; yoksa [].
+func lim(rid: String) -> Array:
+	var k := "r:" + rid
+	if limits.has(k):
+		return limits[k]
+	var g := limit_group(rid)
+	if g != "" and limits.has(g):
+		return limits[g]
+	return []
+
+
+func has_lim(rid: String) -> bool:
+	return limits.has("r:" + rid) or limits.has(limit_group(rid))
+
+
+func lim_lo_amt(rid: String) -> int:
+	var l := lim(rid)
+	return 0 if l.is_empty() else capacity_of(rid) * int(l[0]) / 100
+
+
+func lim_hi_amt(rid: String) -> int:
+	var l := lim(rid)
+	return capacity_of(rid) if l.is_empty() else capacity_of(rid) * int(l[1]) / 100
+
+
+func _lim_lo(rid: String) -> int:
+	var l := lim(rid)
+	return 0 if l.is_empty() else int(l[0])
+
+
+func _lim_hi(rid: String) -> int:
+	var l := lim(rid)
+	return 100 if l.is_empty() else int(l[1])
+
+
+## key: grup ("water", "comp", ...) ya da "r:<kaynak>". clear: o siniri kaldirir
+## (kaynak siniri kalkinca grubunki gecer).
+func _do_set_limit(key: String, lo: int, hi: int, clear: bool) -> bool:
+	if key.begins_with("r:"):
+		if limit_group(key.substr(2)) == "":
+			return false
+	elif not LIMIT_GROUPS.has(key):
+		return false
+	if clear:
+		if not limits.has(key):
+			return false
+		limits.erase(key)
+		return true
+	if lo < 0 or hi > 100 or lo > hi:
+		return false
+	limits[key] = [lo, hi]
+	return true
+
+
+## Ekranda gosterilecek sinir: konmussa o, yoksa eski ayarlardan turetilen.
+func limit_shown(rid: String) -> Array:
+	if has_lim(rid):
+		return lim(rid)
+	var cap := capacity_of(rid)
+	if FLUIDS.has(rid):
+		return [fluid_buy_pct(rid) if fluid_auto_buy(rid) else 0,
+			fluid_sell_pct(rid) if (_world == null and fluid_auto_sell(rid)) else 100]
+	if COMPONENTS.has(rid):
+		return [comp_buy_pct if auto_comp_buy else 0, comp_sell_pct if (_world == null and auto_comp_sell) else 100]
+	var lo := 0
+	var hi := 100
+	if cap > 0:
+		if rid == "water" and _world == null and auto_water:
+			lo = AUTO_WATER_PERMILLE / 10
+		elif rule_min(rid) > 0:
+			lo = mini(100, rule_min(rid) * 100 / cap)
+		if _world == null and sell_rules.has(rid):
+			hi = mini(100, int(sell_rules[rid]) * 100 / cap)
+		elif rule_max(rid) >= 0:
+			hi = mini(100, rule_max(rid) * 100 / cap)
+	return [mini(lo, hi), hi]
+
+
+## Grubun gosterilecek ortak siniri: konmussa o, yoksa depolu ilk kaynaginki.
+func group_shown(g: String) -> Array:
+	if limits.has(g):
+		return limits[g]
+	for rid in LIMIT_GROUPS.get(g, []):
+		if capacity_of(String(rid)) > 0 and not limits.has("r:" + String(rid)):
+			return limit_shown(String(rid))
+	return [0, 100]
+
+
+## Kalkista ya da sinir konunca bir kez: sinirsiz kaynaklar icin.
+func _lim_selling() -> bool:
+	for k in limits.keys():
+		if int((limits[k] as Array)[1]) < 100:
+			return true
+	return false
+
+
+## Asteroitlerin Safak'tan istedigi (dunyada): en azin altinda kalan pay,
+## yoldaki kapsul ve gemiler dahil.
+func outpost_demand(rid: String) -> int:
+	var n := 0
+	for o in world().outposts:
+		if not o.has_lim(rid) or o.capacity_of(rid) <= 0:
+			continue
+		n += maxi(0, o.lim_lo_amt(rid) - o.amount_of(rid) - o.incoming_of(rid) - incoming(o.station_id, rid))
+	return n
+
+
+## Kendi uslerinden gelebilecek (dunyada): Safak'a yoldaki gemi yukleri ve
+## asteroitlerde kendi en azinin ustundeki stok. Bu sinifi tasiyabilen
+## gorevli bir tasiyici yoksa 0: satin almadan once kendi uslerine bakilir.
+func internal_supply(rid: String) -> int:
+	var r := content.get_resource(rid)
+	if r == null or not _can_haul(r.cargo):
+		return 0
+	var n := incoming(0, rid)
+	for o in world().outposts:
+		n += maxi(0, o.amount_of(rid) - o.rule_min(rid))
+	return n
+
+
+## Bu kargo sinifini tasiyabilen, gorevli (otomatik ya da tahsisli) tasiyici var mi?
+func _can_haul(cls: String) -> bool:
+	for sh in world().ships:
+		if not is_hauler(sh) or sh.slipway != 0 or sh.state < ShipState.READY:
+			continue
+		if not sh.auto and sh.routes.is_empty():
+			continue
+		var sd := ship_def(sh)
+		if int(sd.cargo_caps.get(cls, 0)) + int(sd.cargo_caps.get("general", 0)) > 0:
+			return true
+	return false
+
+
+## Otomatik alimin kaydi (son 30 gun gosterilir).
+func _note_auto() -> void:
+	if _world == null and not orders.is_empty():
+		auto_log.append([tick, orders.back().cost])
+
+
+func auto_spent() -> int:
+	var n := 0
+	for e in world().auto_log:
+		n += int(e[1])
+	return n
+
+
+func _prune_auto_log() -> void:
+	var since := tick - Fixed.TICKS_PER_HOUR * 24 * 30
+	while not auto_log.is_empty() and int(auto_log[0][0]) < since:
+		auto_log.pop_front()
+
+
+## Bir istasyonun hattinda tasinmasi gereken ama tasiyacak gemisi olmayanlar:
+## { "need": bool (tasinacak bir sey var), "no_ship": [kaynak...] }.
+func haul_gaps(sid: int) -> Dictionary:
+	var st := get_station(sid)
+	var home := world()
+	var out := { "need": false, "no_ship": [] }
+	if st == null or sid == 0:
+		return out
+	var plan := transfer_plan(home, st)
+	var back := transfer_plan(st, home)
+	for rid in content.resource_order:
+		if not plan.has(rid) and not back.has(rid):
+			continue
+		out["need"] = true
+		if not _can_haul(content.get_resource(rid).cargo):
+			out["no_ship"].append(rid)
+	return out
+
+
+## Istasyon emirlerini otomatik uygula: tahsis ve sabit manifesto birakilir,
+## gemi her seferde en acil istasyona gider.
+func _do_auto_haul(ship_id: int, on: bool) -> bool:
+	var sh := get_ship(ship_id)
+	if _world != null or sh == null or not is_hauler(sh) or sh.auto == on:
+		return false
+	sh.auto = on
+	sh.routes = []
+	sh.next_route = 0
+	sh.manifest = false
+	if sh.state != ShipState.TRANSIT and sh.at == 0 and sh.phase != ShipPhase.UNLOAD:
+		sh.leg = 0
+	if sh.state == ShipState.READY:
+		_leave_slipway(sh)
+	return true
+
+
+## Otomatik tasiyicinin bu istasyonla seferinin degeri (0 = gitmez): gidis ve
+## donus yukunun payload'u; diger gemilerin ustlendigi duser. Acil degilse
+## (asteroitte stok en azin yarisinin altinda ya da depo %90 dolu degilse)
+## gemi en az yari dolu kalkmali.
+func _auto_leg_score(sh: Ship, sid: int) -> int:
+	var st := get_station(sid)
+	var home := world()
+	var sd := ship_def(sh)
+	var out := transfer_plan(home, st, sh)
+	var back := transfer_plan(st, home, sh)
+	var claimed := 0
+	for o in home.ships:
+		if o == sh or not is_hauler(o) or o.slipway != 0:
+			continue
+		var going: bool = (o.state == ShipState.TRANSIT and o.at == sid) or \
+			(o.at == 0 and o.leg == sid and o.state != ShipState.TRANSIT) or \
+			(o.at == sid and o.state != ShipState.TRANSIT)
+		if going:
+			claimed += ship_def(o).cargo_capacity
+	var out_p := mini(content.order_payload(out), hauler_payload(sd, out))
+	var back_p := mini(maxi(0, content.order_payload(back) - claimed), hauler_payload(sd, back))
+	if out_p + back_p <= 0:
+		return 0
+	var urgent := false
+	for rid in out.keys():
+		if st.amount_of(rid) + st.incoming_of(rid) <= st.rule_min(rid) / 2:
+			urgent = true
+	if back_p > 0:
+		for rid in back.keys():
+			if st.capacity_of(rid) > 0 and st.amount_of(rid) * 10 >= st.capacity_of(rid) * 9:
+				urgent = true
+	if not urgent and (out_p + back_p) * 1000 < sd.cargo_capacity * AUTO_MIN_LOAD_PERMILLE:
+		return 0
+	return out_p + back_p + (1 << 24 if urgent else 0)
+
+
+func _pick_auto_leg(sh: Ship) -> int:
+	var best := 0
+	var best_score := 0
+	for o in world().outposts:
+		var sc := _auto_leg_score(sh, o.station_id)
+		if sc > best_score:
+			best_score = sc
+			best = o.station_id
+	return best
+
+
 func _do_set_fast(ship_id: int, fast: bool) -> bool:
 	var sh := get_ship(ship_id)
 	if _world != null or sh == null or ship_def(sh).founds != "":
@@ -2769,6 +3045,10 @@ func transfer_plan(from: Sim, to: Sim, except: Ship = null) -> Dictionary:
 		ids[rid] = true
 	for rid in to.rules.keys():
 		ids[rid] = true
+	for k in from.limits.keys() + to.limits.keys():
+		var g := String(k)
+		for rid in ([g.substr(2)] if g.begins_with("r:") else LIMIT_GROUPS.get(g, [])):
+			ids[rid] = true
 	var keys: Array = ids.keys()
 	keys.sort()
 	var plan := {}
@@ -2776,14 +3056,21 @@ func transfer_plan(from: Sim, to: Sim, except: Ship = null) -> Dictionary:
 		var cap := to.capacity_of(rid)
 		if cap <= 0:
 			continue
+		# Sinirli Safak: en cok satis esigidir, teslim tavani ya da gonderme
+		# sebebi degildir (fazlasi satilir).
+		var to_home := to._world == null and to.has_lim(rid)
+		var from_home := from._world == null and from.has_lim(rid)
 		var have := to.amount_of(rid) + incoming(to.station_id, rid, except)
-		var top := cap if to.rule_max(rid) < 0 else mini(cap, to.rule_max(rid))
+		var top := cap if (to.rule_max(rid) < 0 or to_home) else mini(cap, to.rule_max(rid))
 		var room := maxi(0, top - have)
 		var amount := from.amount_of(rid)
 		var push := 0
-		if from.rule_max(rid) >= 0:
+		if from.rule_max(rid) >= 0 and not from_home:
 			push = mini(maxi(0, amount - from.rule_max(rid)), room)
 		var pull := mini(maxi(0, to.rule_min(rid) - have), maxi(0, amount - from.rule_min(rid)))
+		# Asteroitte yakit, gaz ve bilesen eksigini kapsul getirir.
+		if to._world != null and to.has_lim(rid) and (FLUIDS.has(rid) or COMPONENTS.has(rid)):
+			pull = 0
 		var n := mini(maxi(push, pull), room)
 		if n > 0:
 			plan[rid] = n
@@ -2869,7 +3156,7 @@ func hauler_payload(sd: ContentDb.ShipDef, items: Dictionary) -> int:
 func idle_haulers() -> Array:
 	var out: Array = []
 	for sh in world().ships:
-		if is_hauler(sh) and sh.routes.is_empty() and sh.slipway == 0 and sh.state >= ShipState.READY:
+		if is_hauler(sh) and sh.routes.is_empty() and not sh.auto and sh.slipway == 0 and sh.state >= ShipState.READY:
 			out.append(sh)
 	return out
 
@@ -2984,6 +3271,8 @@ func _do_advisor_apply() -> bool:
 
 ## Safak'ta siradaki seferi secer: tahsisler sirayla, isi olmayan atlanir.
 func _pick_leg(sh: Ship) -> int:
+	if sh.auto:
+		return _pick_auto_leg(sh)
 	var n := sh.routes.size()
 	for k in n:
 		var i := (sh.next_route + k) % n
@@ -3288,7 +3577,7 @@ func _ship_at_station(sh: Ship) -> void:
 		# Is gemisi hedefinde: yorungede kalir ve calisir. Kollu gemi de
 		# istasyonda kalir; kolu orada calisir (docs/11 G11).
 		sh.stall = ShipStall.NONE if (worker or founder) else ShipStall.NO_ROUTE
-		if hauler and not sh.routes.is_empty():
+		if hauler and (sh.auto or not sh.routes.is_empty()):
 			sh.stall = ShipStall.NO_WORK
 		if founder:
 			_ship_settle(sh, st)
@@ -3485,7 +3774,8 @@ const REFUEL_KEEP_PERMILLE := 50
 
 func _ship_refuel(sh: Ship, st: Sim) -> void:
 	var sd := ship_def(sh)
-	var keep := st.capacity_of(sd.fuel) * REFUEL_KEEP_PERMILLE / 1000
+	# Sinir konmussa en az zaten gemilerin ikmal payidir.
+	var keep := 0 if st.has_lim(sd.fuel) else st.capacity_of(sd.fuel) * REFUEL_KEEP_PERMILLE / 1000
 	var n := mini(sd.fuel_capacity - sh.fuel, st.amount_of(sd.fuel) - keep)
 	if n <= 0:
 		return
@@ -4146,14 +4436,16 @@ func _step_logistics() -> void:
 				break
 	if _world == null:
 		_step_buyer()
-	if auto_water:
+	if _world == null and tick % Fixed.TICKS_PER_HOUR == 0 and not auto_log.is_empty():
+		_prune_auto_log()
+	if auto_water or (_world == null and has_lim("water") and (_lim_lo("water") > 0 or outpost_demand("water") > 0)):
 		_auto_water_order()
-	if auto_comp_buy:
+	if auto_comp_buy or _comp_lim_buy():
 		_auto_comp_order()
 	else:
 		comp_wait = {}
 	for rid in FLUIDS:
-		if not fluid_auto_buy(rid):
+		if not fluid_auto_buy(rid) and not (_world == null and has_lim(rid) and outpost_demand(rid) > 0):
 			fluid_wait.erase(rid)
 		elif _world == null:
 			_auto_fluid_order(rid)
@@ -4179,6 +4471,12 @@ func sell_above(rid: String) -> int:
 
 ## Satisa ayrilan miktar (esik ustu stok).
 func sellable(rid: String) -> int:
+	if has_lim(rid):
+		# Madenlerin istedigi satilmaz; yakitta en az (ikmal payi) da kalir.
+		if _world != null or _lim_hi(rid) >= 100 or not content.scenario.buyer.sells(rid):
+			return 0
+		var keep := maxi(lim_hi_amt(rid), lim_lo_amt(rid)) + outpost_demand(rid)
+		return maxi(amount_of(rid) - keep, 0)
 	if COMPONENTS.has(rid):
 		if not auto_comp_sell or _world != null or not content.scenario.buyer.sells(rid):
 			return 0
@@ -4310,7 +4608,7 @@ func _step_buyer() -> void:
 				market.erase(rid)
 	match buyer_state:
 		BuyerState.NONE:
-			if (not sell_rules.is_empty() or auto_comp_sell or _fluid_selling()) and has_port():
+			if (not sell_rules.is_empty() or auto_comp_sell or _fluid_selling() or _lim_selling()) and has_port():
 				var plan := buyer_plan()
 				if not plan.is_empty() and plan_value(plan) >= b.min_value:
 					_do_call_buyer()
@@ -4375,6 +4673,18 @@ func _auto_water_order() -> bool:
 	for o in orders:
 		incoming += int(o.items.get("water", 0))
 	var have := amount_of("water") + incoming
+	if has_lim("water"):
+		# Once kendi usleri; madenlerin istedigi de alinir.
+		have += internal_supply("water")
+		var demand := outpost_demand("water")
+		if have >= lim_lo_amt("water") + demand:
+			return false
+		var top := mini(cap, lim_hi_amt("water") + demand)
+		var lp := auto_water_plan(top - have)
+		if lp.is_empty() or not _do_order(String(lp["supplier"]), { "water": int(lp["amount"]) }):
+			return false
+		_note_auto()
+		return true
 	if have >= cap:
 		return false
 	var plan := auto_water_plan(cap - have)
@@ -4419,18 +4729,26 @@ func _fluid(rid: String) -> Dictionary:
 
 
 func fluid_buy_pct(rid: String) -> int:
+	if has_lim(rid):
+		return _lim_lo(rid)
 	return int(_fluid(rid)["buy"])
 
 
 func fluid_sell_pct(rid: String) -> int:
+	if has_lim(rid):
+		return _lim_hi(rid)
 	return int(_fluid(rid)["sell"])
 
 
 func fluid_auto_buy(rid: String) -> bool:
+	if has_lim(rid):
+		return _lim_lo(rid) > 0
 	return bool(_fluid(rid)["auto_buy"])
 
 
 func fluid_auto_sell(rid: String) -> bool:
+	if has_lim(rid):
+		return _world == null and _lim_hi(rid) < 100
 	return bool(_fluid(rid)["auto_sell"])
 
 
@@ -4491,9 +4809,13 @@ func fluid_order_plan(rid: String) -> Dictionary:
 	if cap <= 0 or sid == "" or r == null:
 		return {}
 	var have := amount_of(rid) + incoming_of(rid)
-	if have * 100 >= cap * fluid_buy_pct(rid):
+	var demand := 0
+	if has_lim(rid) and _world == null:
+		have += internal_supply(rid)
+		demand = outpost_demand(rid)
+	if have * 100 >= cap * fluid_buy_pct(rid) + demand * 100:
 		return {}
-	var amount := cap * fluid_sell_pct(rid) / 100 - have
+	var amount := mini(cap, cap * fluid_sell_pct(rid) / 100 + demand) - have
 	var s := content.get_supplier(sid)
 	if s.max_payload > 0 and r.payload > 0:
 		amount = mini(amount, s.max_payload * maxi(r.scale, 1) / r.payload)
@@ -4522,7 +4844,8 @@ func _station_fluid_order(rid: String) -> bool:
 		return false
 	var want := cap - have
 	var w := world()
-	var n := mini(want, w.amount_of(rid) - w.capacity_of(rid) * REFUEL_KEEP_PERMILLE / 1000)
+	var keep := w.lim_lo_amt(rid) if w.has_lim(rid) else w.capacity_of(rid) * REFUEL_KEEP_PERMILLE / 1000
+	var n := mini(want, w.amount_of(rid) - keep)
 	if n < mini(want, cap / 50) or n <= 0:
 		fluid_wait[rid] = want
 		return false
@@ -4544,7 +4867,10 @@ func _auto_fluid_order(rid: String) -> bool:
 	var plan := fluid_order_plan(rid)
 	if plan.is_empty():
 		return false
-	return _do_order(String(plan["supplier"]), { rid: int(plan["amount"]) })
+	if not _do_order(String(plan["supplier"]), { rid: int(plan["amount"]) }):
+		return false
+	_note_auto()
+	return true
 
 
 ## Bilesen deposu olcegi: en kucuk bilesen kapasitesi (varsayilan sinirlar buna gore).
@@ -4559,11 +4885,30 @@ func comp_capacity() -> int:
 
 ## Alis siniri (adet): bilesenin kendi kapasitesinin ortak yuzdesi.
 func comp_buy_below(rid: String) -> int:
+	if has_lim(rid):
+		return lim_lo_amt(rid) + (outpost_demand(rid) if _world == null else 0)
 	return capacity_of(rid) * comp_buy_pct / 100
 
 
 func comp_sell_above(rid: String) -> int:
+	if has_lim(rid):
+		return lim_hi_amt(rid)
 	return capacity_of(rid) * comp_sell_pct / 100
+
+
+## Bilesen satisi acik mi (sinir konmussa en cok < %100).
+func comp_auto_sell(rid: String) -> bool:
+	if has_lim(rid):
+		return _world == null and _lim_hi(rid) < 100
+	return auto_comp_sell
+
+
+## Sinirla bilesen alisi gerekiyor mu (en az > 0 ya da madenler istiyor)?
+func _comp_lim_buy() -> bool:
+	for rid in COMPONENTS:
+		if has_lim(rid) and (_lim_lo(rid) > 0 or (_world == null and outpost_demand(rid) > 0)):
+			return true
+	return false
 
 
 ## Ortak bilesen sinirlari (yuzde): 0 <= alis <= satis <= 100; -1 o siniri
@@ -4613,8 +4958,11 @@ func _auto_comp_order() -> bool:
 	# sinirinin ustunde olsa bile insaat durmasin.
 	var short := shortfall()
 	for rid in COMPONENTS:
-		if capacity_of(rid) > 0 and (amount_of(rid) + incoming_of(rid) < comp_buy_below(rid) \
-				or int(short.get(rid, 0)) > 0):
+		var have := amount_of(rid) + incoming_of(rid)
+		var shorted := int(short.get(rid, 0)) > 0 and (auto_comp_buy or _lim_lo(rid) > 0)
+		if has_lim(rid) and _world == null:
+			have += internal_supply(rid)
+		if capacity_of(rid) > 0 and (have < comp_buy_below(rid) or shorted):
 			low = true
 			break
 	if not low:
@@ -4624,7 +4972,10 @@ func _auto_comp_order() -> bool:
 		return false
 	if _world != null:
 		return _station_comp_order(plan["items"])
-	return _do_order(String(plan["supplier"]), plan["items"])
+	if not _do_order(String(plan["supplier"]), plan["items"]):
+		return false
+	_note_auto()
+	return true
 
 
 ## Safak'tan asteroit istasyonuna bilesen kapsulu: Safak'ta hepsi varsa
@@ -4693,7 +5044,7 @@ func comp_order_plan() -> Dictionary:
 			continue
 		have[rid] = amount_of(rid) + incoming_of(rid)
 		var top := capacity_of(rid)
-		if auto_comp_sell and not station:
+		if comp_auto_sell(rid) and not station:
 			top = mini(top, comp_sell_above(rid))
 		room[rid] = maxi(top - int(have[rid]), 0)
 		per[rid] = maxi(Fixed.div_ceil(r.payload, maxi(r.scale, 1)), 1)
@@ -5538,6 +5889,7 @@ func to_dict() -> Dictionary:
 			"deliver": sh.deliver.duplicate(),
 			"bring": sh.bring.duplicate(),
 			"fast": sh.fast,
+			"auto": sh.auto,
 			"hurry": sh.hurry,
 			"from_station": sh.from_station,
 			"depart_tick": sh.depart_tick,
@@ -5648,6 +6000,8 @@ func to_dict() -> Dictionary:
 		"auto_comp_buy": auto_comp_buy,
 		"auto_comp_sell": auto_comp_sell,
 		"comp_wait": comp_wait.duplicate(),
+		"limits": limits.duplicate(true),
+		"auto_log": auto_log.duplicate(true),
 		"asteroids_found": asteroids_found,
 		"asteroid_search_end": asteroid_search_end,
 		"work_robots": work_robots,
@@ -5844,6 +6198,15 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 				"auto_buy": bool(f.get("auto_buy", false)), "auto_sell": bool(f.get("auto_sell", true)) }
 	s.auto_comp_buy = bool(d.get("auto_comp_buy", false))
 	s.auto_comp_sell = bool(d.get("auto_comp_sell", false))
+	var raw_lim: Dictionary = d.get("limits", {})
+	for k in raw_lim.keys():
+		var v: Array = raw_lim[k]
+		if v is Array and v.size() == 2:
+			var lo := clampi(int(v[0]), 0, 100)
+			s.limits[String(k)] = [lo, clampi(int(v[1]), lo, 100)]
+	for e in d.get("auto_log", []):
+		if e is Array and e.size() == 2:
+			s.auto_log.append([int(e[0]), int(e[1])])
 	var cw: Dictionary = d.get("comp_wait", {})
 	for k in cw.keys():
 		s.comp_wait[String(k)] = int(cw[k])
@@ -5896,6 +6259,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		for rid in e.get("bring", []):
 			sh.bring.append(String(rid))
 		sh.fast = bool(e.get("fast", false))
+		sh.auto = bool(e.get("auto", false))
 		sh.hurry = bool(e.get("hurry", false))
 		sh.from_station = int(e.get("from_station", 0))
 		sh.depart_tick = int(e.get("depart_tick", 0))

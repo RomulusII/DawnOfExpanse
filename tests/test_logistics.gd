@@ -7,7 +7,7 @@ const LIMIT := 20000
 
 
 func expected_stages() -> Array[String]:
-	return ["kural", "plan", "yoldaki", "sira", "bekleme", "sefer", "manifesto", "danisman", "kayit", "eski_kayit", "ikmal_payi", "bilesen", "bilesen_ussu"]
+	return ["kural", "plan", "yoldaki", "sira", "bekleme", "sefer", "manifesto", "danisman", "kayit", "eski_kayit", "ikmal_payi", "bilesen", "bilesen_ussu", "sinir", "sinir_safak", "otomatik_gemi"]
 
 
 func run() -> void:
@@ -27,6 +27,9 @@ func run() -> void:
 	_test_components(db)
 	_test_outpost_components(db)
 	_test_outpost_fuel(db)
+	_test_limits(db)
+	_test_home_limits(db)
+	_test_auto_haul(db)
 
 
 ## Asteroit istasyonu: bilesen kapsulu Safak'in deposundan gelir; Safak'ta
@@ -555,3 +558,127 @@ func _test_old_save(db: ContentDb) -> void:
 	eq(lsh.route, 0, "eski rota alani kaldi")
 	eq(lsh.leg, 1, "Safak'ta yuklenen eski seferin hedefi kayboldu")
 	stage_done("eski_kayit")
+
+
+## Sinirlar (Lojistik ekrani): grup ve kaynak siniri, eski kurallarin yerine.
+func _test_limits(db: ContentDb) -> void:
+	var sim := _world(db)
+	var o: Sim = sim.outposts[0]
+	check(sim.apply_action({ "type": "set_limit", "station": 1, "key": "water", "min": 0, "max": 0 }),
+		"asteroit su siniri konamadi")
+	check(not sim.limits.has("water"), "asteroit siniri Safak'a yazildi")
+	eq(o.rule_max("water"), 0, "en cok 0 kurala yansimadi")
+	check(not sim.apply_action({ "type": "set_limit", "key": "water", "min": 60, "max": 40 }), "en az > en cok kabul edildi")
+	check(not sim.apply_action({ "type": "set_limit", "key": "yok", "min": 0, "max": 50 }), "tanimsiz grup kabul edildi")
+	check(not sim.apply_action({ "type": "set_limit", "key": "r:yok", "min": 0, "max": 50 }), "tanimsiz kaynak kabul edildi")
+	o.store["water"] = 4000
+	sim.store["water"] = 0
+	eq(int(sim.transfer_plan(o, sim).get("water", 0)), mini(4000, sim.capacity_of("water")), "en cok ustu Safak'a gitmiyor")
+	# Kaynak siniri grubu ezer; kaldirinca grup doner.
+	check(sim.apply_action({ "type": "set_limit", "station": 1, "key": "r:water", "min": 0, "max": 100 }), "kaynak siniri konamadi")
+	eq(o.rule_max("water"), -1, "kaynak siniri grubu ezmedi")
+	check(sim.apply_action({ "type": "set_limit", "station": 1, "key": "r:water", "clear": true }), "kaynak siniri kalkmadi")
+	eq(o.rule_max("water"), 0, "grup siniri geri gelmedi")
+	# Asteroitte bilesen eksigini kapsul getirir: gemi plani cekmez.
+	sim.apply_action({ "type": "set_limit", "station": 1, "key": "comp", "min": 50, "max": 100 })
+	o.store["struct"] = 0
+	sim.store["struct"] = 100
+	check(not sim.transfer_plan(sim, o).has("struct"), "kapsulun isi gemi planina girdi")
+	check(o._comp_lim_buy(), "asteroit bilesen siniri kapsulu acmiyor")
+	# Kayit: sinirlar, otomatik gemi ve otomatik alim kaydi.
+	var sh := _tanker(sim)
+	sh.auto = true
+	sim.auto_log = [[sim.tick, 1234]]
+	var back := Sim.from_dict(db, sim.to_dict())
+	eq((back.outposts[0] as Sim).limits, o.limits, "sinirlar kaydedilmedi")
+	check(back.get_ship(sh.id).auto, "otomatik gemi kaydedilmedi")
+	eq(back.auto_spent(), 1234, "otomatik alim kaydi kaybolmus")
+	stage_done("sinir")
+
+
+## Safak: en azin alti satin alinir (once kendi usleri), madenin istedigi
+## satilmaz ve alinir; yakitta en az ikmal payidir.
+func _test_home_limits(db: ContentDb) -> void:
+	var sim := _world(db)
+	var o: Sim = sim.outposts[0]
+	sim.credits = 10000000
+	check(sim.capacity_of("water") > 0, "Safak'ta su deposu yok")
+	sim.store["water"] = 0
+	check(sim.apply_action({ "type": "set_limit", "key": "water", "min": 30, "max": 100 }), "Safak su siniri konamadi")
+	# Asteroitte fazla su var ama gorevli gemi yok: Dunya'dan alinir.
+	o.store["water"] = o.capacity_of("water")
+	eq(sim.internal_supply("water"), 0, "gemisiz ic kaynak sayildi")
+	sim.step()
+	var bought := 0
+	for ord in sim.orders:
+		bought += int(ord.items.get("water", 0))
+	check(bought > 0, "en azin altinda su alinmadi")
+	check(sim.auto_spent() > 0, "otomatik alim kaydedilmedi")
+	# Otomatik gemi varken once asteroit: satin alinmaz.
+	var sim2 := _world(db)
+	var o2: Sim = sim2.outposts[0]
+	sim2.credits = 10000000
+	var sh := _tanker(sim2)
+	sim2.apply_action({ "type": "auto_haul", "ship": sh.id, "on": true })
+	sim2.store["water"] = 0
+	o2.store["water"] = o2.capacity_of("water")
+	sim2.apply_action({ "type": "set_limit", "key": "water", "min": 10, "max": 100 })
+	gte(sim2.internal_supply("water"), sim2.capacity_of("water") / 10, "asteroitteki su ic kaynak sayilmadi")
+	sim2.step()
+	var w2 := 0
+	for ord in sim2.orders:
+		w2 += int(ord.items.get("water", 0))
+	eq(w2, 0, "asteroitte su varken Dunya'dan alindi")
+	check(not sim2.transfer_plan(o2, sim2, sh).is_empty(), "Safak'in eksigi asteroitten cekilmiyor")
+	# Madenin istegi satilmaz; Safak'in en azi 0 olsa da alinir.
+	var sim3 := _world(db)
+	var o3: Sim = sim3.outposts[0]
+	sim3.credits = 10000000
+	sim3.apply_action({ "type": "set_limit", "station": 1, "key": "comp", "min": 50, "max": 100 })
+	for rid in Sim.COMPONENTS:
+		o3.store[rid] = 0
+	var demand := sim3.outpost_demand("struct")
+	check(demand > 0, "asteroitin bilesen istegi sayilmadi")
+	sim3.apply_action({ "type": "set_limit", "key": "comp", "min": 0, "max": 50 })
+	sim3.store["struct"] = sim3.capacity_of("struct")
+	eq(sim3.sellable("struct"), maxi(0, sim3.capacity_of("struct") - sim3.capacity_of("struct") / 2 - demand),
+		"madenin istedigi satisa ayrildi")
+	sim3.store["struct"] = 0
+	check(sim3._comp_lim_buy(), "madenin istegi Safak alisini acmadi")
+	# Yakit en azi ikmal payidir: gemi alir, kapsul alamaz.
+	var sim4 := _world(db)
+	var f := "propellant"
+	if sim4.capacity_of(f) > 0:
+		sim4.apply_action({ "type": "set_limit", "key": "fuel", "min": 50, "max": 100 })
+		sim4.store[f] = sim4.capacity_of(f) / 2
+		var tk := _tanker(sim4)
+		var fd := sim4.ship_def(tk).fuel
+		if fd == f:
+			tk.fuel = 0
+			sim4._ship_refuel(tk, sim4)
+			check(tk.fuel > 0, "en azdaki yakit gemiye verilmedi")
+	stage_done("sinir_safak")
+
+
+## Otomatik tasiyici: en acil istasyon; acil degilse yari dolu gitmeye deger.
+func _test_auto_haul(db: ContentDb) -> void:
+	var sim := _world(db)
+	var o: Sim = sim.outposts[0]
+	var sh := _tanker(sim)
+	check(sim.apply_action({ "type": "auto_haul", "ship": sh.id, "on": true }), "otomatik acilamadi")
+	check(not sim.apply_action({ "type": "auto_haul", "ship": sh.id, "on": true }), "ayni durum yeniden kabul edildi")
+	check(sh.routes.is_empty() and not sh.manifest, "otomatikte tahsis/manifesto kaldi")
+	check(not sim.idle_haulers().has(sh), "otomatik gemi bosta sayildi")
+	sim.apply_action({ "type": "set_limit", "station": 1, "key": "water", "min": 0, "max": 0 })
+	sim.store["water"] = 0
+	var cap := o.capacity_of("water")
+	# Az su: acil degil, yari yuk yok -> gitmez.
+	o.store["water"] = 1000
+	sim.step()
+	eq(sh.leg, 0, "az yukle sefere cikildi")
+	eq(sh.stall, Sim.ShipStall.NO_WORK, "isi olmayan otomatik gemi beklemiyor")
+	# Depo %90 dolu: acil -> gider.
+	o.store["water"] = cap * 95 / 100
+	sim.step()
+	eq(sh.leg, 1, "dolmak uzere olan asteroite gidilmedi")
+	stage_done("otomatik_gemi")

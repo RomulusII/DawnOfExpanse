@@ -245,16 +245,8 @@ var _store_bar_rows := {}
 var _store_key := ""
 ## Depo sekmesinde bilesenler: otomatik alis/satis secenekleri ve sinir cubuklari.
 var _comp_box: VBoxContainer
-var _comp_buy_check: CheckBox
-var _comp_sell_check: CheckBox
 var _comp_info: Label
 var _comp_wait_line: Label            ## istasyon kutusunda: Safak'ta bilesen yok uyarisi
-var _comp_rows := {}                  ## kaynak -> Label (cubuktaki serit sirasiyla)
-var _fluid_box: VBoxContainer         ## Depo: yakit ve gazlar (Safak), her biri kendi cizgileriyle
-var _fluid_info: Label
-var _fluid_rows := {}                 ## kaynak -> [Label, CheckBox alis, CheckBox satis, LimitBar, Label sinir]
-var _comp_bar: Control                ## LimitBar: uc bilesen seridi, ortak iki sinir
-var _comp_limits_label: Label
 const LimitBar := preload("res://game/limit_bar.gd")
 var _cash_balance: Label
 var _cash_line: Label
@@ -390,7 +382,9 @@ var _logi: Control
 var _logi_key := ""
 var _logi_list: VBoxContainer
 var _logi_button: Button
-var _logi_add := -1                      ## "+ Kural" listesi acik istasyon (-1 = yok)
+var _logi_rows: Array = []               ## [istasyon, anahtar, kaynaklar, adlar, LimitBar, sinir yazisi]
+var _logi_notes: Dictionary = {}         ## istasyon -> alt satir (uyari)
+var _logi_ships: Array = []              ## [gemi id, durum yazisi]
 var _logi_warn := false
 var _logi_warn_tick := -1
 
@@ -1101,7 +1095,7 @@ func _build_view_bar() -> Control:
 	_sci_button.tooltip_text = "Araştırma: Dünya enstitüsü, yörünge laboratuvarı, araştırma gemisi."
 	r2.add_child(_sci_button)
 	_logi_button = _button("Lojistik", _open_logistics)
-	_logi_button.tooltip_text = "İstasyon kuralları, gemi tahsisi ve danışman."
+	_logi_button.tooltip_text = "İstasyon sınırları, satın alma, satış ve taşıyıcılar."
 	r2.add_child(_logi_button)
 	var menu_b := _button("☰ Ana menü", _on_main_menu_pressed)
 	_narrow_texts.append([menu_b, "☰ Ana menü", "☰ Menü"])
@@ -4187,6 +4181,13 @@ func _toggle_manifest(ship_id: int) -> void:
 	_logi_dirty()
 
 
+func _toggle_auto_haul(ship_id: int) -> void:
+	var sh := sim.get_ship(ship_id)
+	if sh != null:
+		_do({ "type": "auto_haul", "ship": ship_id, "on": not sh.auto })
+		_logi_dirty()
+
+
 func _logi_dirty() -> void:
 	_map_key = ""
 	_logi_key = ""
@@ -4194,6 +4195,11 @@ func _logi_dirty() -> void:
 
 ## Tasiyici dugmeleri (harita gemi paneli ve Lojistik ekrani ortak).
 func _hauler_acts(sh: Sim.Ship, acts: Array) -> void:
+	acts.append({ "text": "Otomatik (istasyon emirleri)", "call": _toggle_auto_haul.bind(sh.id), "toggled": sh.auto,
+		"tag": "route" })
+	if sh.auto:
+		acts.append({ "text": "Hep hızlı", "call": _toggle_fast.bind(sh.id), "toggled": sh.fast, "tag": "fuel" })
+		return
 	for o in sim.outposts:
 		acts.append({ "text": "↔ %s" % _station_name(o.station_id),
 			"call": _toggle_alloc.bind(sh.id, o.station_id), "toggled": sh.routes.has(o.station_id), "tag": "route" })
@@ -6786,7 +6792,7 @@ func _build_logistics() -> void:
 	box.add_child(title)
 	var intro := _label(FONT_SMALL, C_DIM)
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro.text = "“En az”ın altına düşeni gemiler getirir, “en çok”u aşanı götürür. Gemiler Şafak üzerinden sırayla uçar; yük yoksa bekler."
+	intro.text = "Her istasyonda her malzeme grubu için iki sınır: en az ve en çok. Çizgileri sürükle. Otomatik taşıyıcılar istekleri en acilinden başlayarak taşır; dolu gitmeye değmeyen sefere çıkmaz."
 	box.add_child(intro)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 760)
@@ -6805,7 +6811,6 @@ func _open_logistics() -> void:
 	_close_map()
 	_close_ship()
 	_close_inspector()
-	_logi_add = -1
 	_logi_key = ""
 	_logi.visible = true
 	_refresh_logistics()
@@ -6820,31 +6825,57 @@ func _close_logistics() -> void:
 		_logi.visible = false
 
 
-## Danisman bir hatta yetmezlik goruyor mu (dugmede ●)?
+## Lojistikte uyari var mi (dugmede ●): tasinacak yuk icin gemi yok ya da
+## Safak'ta bekleyen kapsul.
 func _logistics_warn() -> bool:
 	if sim.tick % 60 != 0 and _logi_warn_tick >= 0 and sim.tick - _logi_warn_tick < 60:
 		return _logi_warn
 	_logi_warn_tick = sim.tick
 	_logi_warn = false
 	for o in sim.outposts:
-		var a := sim.advice(o.station_id)
-		if int(a.get("full_ticks", -1)) >= 0 or int(a.get("empty_ticks", -1)) >= 0:
+		if not (sim.haul_gaps(o.station_id)["no_ship"] as Array).is_empty() or not o.fluid_wait.is_empty() \
+				or not o.comp_wait.is_empty():
 			_logi_warn = true
 	return _logi_warn
 
 
+## Yeni Lojistik ekrani (istasyon sinirlari): bkz. _refresh_logistics.
 func _refresh_logistics() -> void:
-	var parts: Array[String] = [str(sim.tick / 60), str(_logi_add)]
+	var parts: Array[String] = []
 	for stn in [sim] + sim.outposts:
-		parts.append(str((stn as Sim).rules))
-	parts.append("%s:%d:%s:%s" % [str(sim.sell_rules), sim.buyer_state, str(sim.buyer_last), sim.has_port()])
+		var o := stn as Sim
+		parts.append("%d:%s" % [o.station_id, str(o.limits.keys())])
+		for g in Sim.LIMIT_GROUP_ORDER:
+			parts.append(str(_logi_rids(o, g)))
+	parts.append(str(sim.buyer_state == Sim.BuyerState.NONE))
 	for sh in sim.ships:
-		parts.append("%d:%s:%s:%s:%s:%d:%d" % [sh.id, str(sh.routes), sh.manifest, str(sh.bring), sh.fast, sh.state, sh.stall])
+		if sim.is_hauler(sh) and sh.state >= Sim.ShipState.READY:
+			parts.append("%d:%s" % [sh.id, sh.auto])
 	var key := "|".join(parts)
-	if key == _logi_key:
-		return
-	_logi_key = key
+	if key != _logi_key:
+		_logi_key = key
+		_build_logi_list()
+	_update_logi_list()
+
+
+## Istasyonda deposu olan grup kaynaklari.
+func _logi_rids(stn: Sim, g: String) -> Array[String]:
+	var out: Array[String] = []
+	for rid in Sim.LIMIT_GROUPS[g]:
+		if stn.capacity_of(String(rid)) > 0:
+			out.append(String(rid))
+	return out
+
+
+const LOGI_GROUP_NAMES := { "water": "Su", "comp": "Bileşenler", "raw": "Regolit", "fuel": "Yakıtlar ve gazlar",
+	"made": "İşlenmiş malzemeler" }
+
+
+func _build_logi_list() -> void:
 	_clear(_logi_list)
+	_logi_rows = []
+	_logi_notes = {}
+	_logi_ships = []
 	for stn in [sim] + sim.outposts:
 		_logi_station(stn as Sim)
 	var head := _label(FONT_BASE)
@@ -6857,16 +6888,72 @@ func _refresh_logistics() -> void:
 		any = true
 		var l := _label(FONT_SMALL)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		l.text = "%s #%d — %s\n%s" % [sim.ship_def(sh).display_name, sh.id, _ship_status(sh), _route_text(sh)]
 		_logi_list.add_child(l)
-		var acts: Array = []
-		_hauler_acts(sh, acts)
-		_logi_list.add_child(_logi_flow(acts))
+		var cb := CheckBox.new()
+		cb.text = "İstasyon emirlerini otomatik uygula"
+		cb.add_theme_font_size_override("font_size", FONT_SMALL)
+		cb.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+		cb.set_pressed_no_signal(sh.auto)
+		var id: int = sh.id
+		cb.toggled.connect(func(on: bool) -> void:
+			_do({ "type": "auto_haul", "ship": id, "on": on })
+			_logi_dirty())
+		_logi_list.add_child(cb)
+		_logi_ships.append([id, l])
 	if not any:
 		var l := _label(FONT_SMALL, C_DIM)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.text = "Taşıyıcı yok: kızakta bir tanker inşa et (Hazır tasarımlar: Tanker, Metan Tankeri)."
 		_logi_list.add_child(l)
+
+
+func _logi_station(stn: Sim) -> void:
+	var sid := stn.station_id
+	var home := sid == 0
+	var head := _label(FONT_BASE)
+	head.text = _station_name(sid)
+	_logi_list.add_child(head)
+	var help := _label(FONT_SMALL - 2, C_DIM)
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	help.text = ("Turuncu çizgi en az: altına inince önce kendi üslerinden getirilir, yoksa Dünya'dan satın alınır. Yeşil çizgi en çok: üstü alıcı gemiye satılır. Yakıtta en az, gemilere ikmal payıdır." if home
+		else "Turuncu çizgi en az: altına inince Şafak'tan istenir (yakıt ve bileşen kapsülle gelir). Yeşil çizgi en çok: üstü Şafak'a gönderilir.")
+	_logi_list.add_child(help)
+	var shown := false
+	for g in Sim.LIMIT_GROUP_ORDER:
+		var rids := _logi_rids(stn, g)
+		if rids.is_empty():
+			continue
+		shown = true
+		var title := _label(FONT_SMALL, C_ACCENT)
+		title.text = LOGI_GROUP_NAMES[g]
+		_logi_list.add_child(title)
+		var common: Array[String] = []
+		for rid in rids:
+			if not stn.limits.has("r:" + rid):
+				common.append(rid)
+		if not common.is_empty():
+			_logi_bar(stn, g, common)
+		for rid in rids:
+			if stn.limits.has("r:" + rid):
+				_logi_bar(stn, "r:" + rid, [rid])
+		# Grupta birden cok kaynak varsa: tek kaynaga ayri sinir.
+		if rids.size() > 1:
+			var acts: Array = []
+			for rid in rids:
+				var own := stn.limits.has("r:" + rid)
+				acts.append({ "text": ("%s: ortak sınıra dön" if own else "%s: ayrı sınır") % _res_abbr(rid),
+					"call": _logi_own.bind(sid, rid, not own, g) })
+			_logi_list.add_child(_logi_flow(acts))
+	if not shown:
+		var none := _label(FONT_SMALL, C_DIM)
+		none.text = "Deposu yok."
+		_logi_list.add_child(none)
+	var note := _label(FONT_SMALL)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_logi_list.add_child(note)
+	_logi_notes[sid] = note
+	if home and sim.buyer_state == Sim.BuyerState.NONE:
+		_logi_list.add_child(_logi_flow([{ "text": "Alıcı çağır", "call": _call_buyer }]))
 
 
 func _logi_flow(acts: Array) -> HFlowContainer:
@@ -6889,162 +6976,105 @@ func _logi_flow(acts: Array) -> HFlowContainer:
 	return flow
 
 
-## Istasyonun kurallari, "+ Kural" listesi ve (asteroitte) hattin danismani.
-func _logi_station(stn: Sim) -> void:
+## Bir grubun (ya da tek kaynagin) cubugu, adlari ve sinir yazisi.
+func _logi_bar(stn: Sim, key: String, rids: Array[String]) -> void:
+	var names := _label(FONT_SMALL)
+	names.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_logi_list.add_child(names)
+	var bar = LimitBar.new()
 	var sid := stn.station_id
-	var head := _label(FONT_BASE)
-	head.text = _station_name(sid)
-	_logi_list.add_child(head)
-	var keys: Array = stn.rules.keys()
-	keys.sort()
-	for rid in keys:
-		var l := _label(FONT_SMALL)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var lo := stn.rule_min(rid)
-		var hi := stn.rule_max(rid)
-		l.text = "%s — en az %s · en çok %s · stok %s / %s" % [_res_name(rid),
-			"—" if lo == 0 else _fmt(lo, rid), "—" if hi < 0 else ("0 (hepsini taşı)" if hi == 0 else _fmt(hi, rid)),
-			_fmt(stn.amount_of(rid), rid), _fmt(stn.capacity_of(rid), rid)]
-		_logi_list.add_child(l)
-		_logi_list.add_child(_logi_flow([
-			{ "text": "En az ▸", "call": _cycle_rule.bind(sid, rid, true) },
-			{ "text": "En çok ▸", "call": _cycle_rule.bind(sid, rid, false) },
-			{ "text": "Kuralı sil ✕", "call": _set_rule.bind(sid, rid, 0, -1) }]))
-	if _logi_add == sid:
-		var acts: Array = []
-		for rid in content.resource_order:
-			if stn.capacity_of(rid) > 0 and not stn.rules.has(rid):
-				acts.append({ "text": _res_name(rid), "call": _add_rule.bind(sid, rid) })
-		acts.append({ "text": "Vazgeç", "call": _toggle_rule_list.bind(sid) })
-		_logi_list.add_child(_logi_flow(acts))
-	else:
-		_logi_list.add_child(_logi_flow([{ "text": "+ Kural", "call": _toggle_rule_list.bind(sid) }]))
-	if sid == 0:
-		_logi_sales()
+	bar.limits_changed.connect(func(lo: int, hi: int) -> void:
+		_do({ "type": "set_limit", "station": sid, "key": key, "min": lo, "max": hi })
+		_update_logi_list())
+	_logi_list.add_child(bar)
+	var lim := _label(FONT_SMALL - 2, C_DIM)
+	_logi_list.add_child(lim)
+	_logi_rows.append([sid, key, rids, names, bar, lim])
+
+
+func _logi_own(sid: int, rid: String, on: bool, g: String) -> void:
+	var stn := sim.get_station(sid)
+	if stn == null:
 		return
-	var a := sim.advice(sid)
-	var l := _label(FONT_SMALL, C_WARN if int(a["full_ticks"]) >= 0 or int(a["empty_ticks"]) >= 0 else C_DIM)
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.text = "\n".join(_advice_lines(a))
-	_logi_list.add_child(l)
-	var apply: Array = a["apply"]
-	if not apply.is_empty():
-		_logi_list.add_child(_logi_flow([{ "text": "Uygula: %d gemi tahsis et" % apply.size(),
-			"call": _advisor_apply.bind(sid), "primary": true }]))
-
-
-## Danismanin satirlari (docs/11 L6).
-func _advice_lines(a: Dictionary) -> Array[String]:
-	var lines: Array[String] = []
-	var back: Dictionary = a["back"]
-	var out: Dictionary = a["out"]
-	var day := Fixed.TICKS_PER_HOUR * 24
-	if back.is_empty() and out.is_empty():
-		lines.append("Danışman: bu hatta kurala bağlı üretim yok. Toplamak için “en çok”, getirmek için “en az” kuralı koy.")
+	if on:
+		var v := stn.group_shown(g)
+		_do({ "type": "set_limit", "station": sid, "key": "r:" + rid, "min": int(v[0]), "max": int(v[1]) })
 	else:
-		var ships: Array = a["ships"]
-		lines.append("Danışman · gidiş-dönüş %s · tahsisli %d gemi" % [_span_text(int(a["round_trip"])), ships.size()])
-		if not back.is_empty():
-			lines.append("Toplanacak: günde %s — filo günde %d / gereken %d yük birimi" % [
-				_items_text(back), int(a["cap_back"]), int(a["need_back"])])
-		if not out.is_empty():
-			lines.append("Götürülecek: günde %s — filo günde %d / gereken %d yük birimi" % [
-				_items_text(out), int(a["cap_out"]), int(a["need_out"])])
-		var ok: bool = int(a["cap_back"]) >= int(a["need_back"]) and int(a["cap_out"]) >= int(a["need_out"])
-		if ok:
-			lines.append("✓ Tahsis yetiyor.")
-		var full := int(a["full_ticks"])
-		if full == 0:
-			lines.append("● Tahsis yetmiyor: %s deposu dolu, üretim duruyor." % _res_name(String(a["full_rid"])))
-		elif full > 0:
-			lines.append("● Tahsis yetmiyor: %s deposu %s içinde dolar, üretim durur." % [
-				_res_name(String(a["full_rid"])), _span_text(full)])
-		var empty := int(a["empty_ticks"])
-		if empty == 0:
-			lines.append("● Tahsis yetmiyor: %s stoku bitti." % _res_name(String(a["empty_rid"])))
-		elif empty > 0:
-			lines.append("● Tahsis yetmiyor: %s stoku %s içinde biter." % [
-				_res_name(String(a["empty_rid"])), _span_text(empty)])
-		var apply: Array = a["apply"]
-		if not apply.is_empty():
-			var names: Array[String] = []
-			for id in apply:
-				var sh := sim.get_ship(int(id))
-				names.append("%s #%d" % [sim.ship_def(sh).short_name, sh.id])
-			lines.append("Öneri: boştaki %s bu hatta tahsis edilsin." % ", ".join(names))
-		if int(a["extra"]) > 0:
-			lines.append("Öneri: %d tanker daha gerekli. Kızakta inşa et; yük için %s ekle." % [
-				int(a["extra"]), _class_parts_text(a["classes"])])
-	for u in a["unruled"]:
-		if int(u[1]) < day * 30:
-			# Kuralsiz ve dolmak uzere: tasiyici bunu gormez.
-			lines.append("Kuralsız: %s deposu %s içinde dolar." % [_res_name(String(u[0])), _span_text(int(u[1]))])
-	return lines
+		_do({ "type": "set_limit", "station": sid, "key": "r:" + rid, "clear": true })
+	_logi_key = ""
 
 
-## Kargo siniflari icin tasarimcidaki parca adlari ("sivi tanki, kati yuk ambari").
-func _class_parts_text(classes: Array) -> String:
-	var names: Array[String] = []
-	for c in classes:
-		for pid in content.ship_part_order:
-			var part := content.get_ship_part(pid)
-			if part.cargo.has(c) and not names.has(part.name):
-				names.append(part.name)
-				break
-	return "genel ambar" if names.is_empty() else ", ".join(names)
-
-
-## Safak'in satisi (docs/11 F3): alici gemi, satis esikleri ve egriyle fiyatlar.
-func _logi_sales() -> void:
-	var b := content.scenario.buyer
-	var head := _label(FONT_BASE)
-	head.text = "Satış (Şafak)"
-	_logi_list.add_child(head)
-	var intro := _label(FONT_SMALL, C_DIM)
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro.text = "Dünya'dan bir alıcı gemi Gemi Limanı'na yanaşır, satış eşiğinin üstünü alır. Aynı üründen çok satınca fiyat düşer, günler içinde toparlanır."
-	_logi_list.add_child(intro)
-	var warn := sim.buyer_state == Sim.BuyerState.WAITING or (sim.buyer_state == Sim.BuyerState.NONE
-		and not sim.has_port() and not sim.sell_rules.is_empty())
-	var st := _label(FONT_SMALL, C_WARN if warn else C_DIM)
-	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	st.text = _buyer_text()
-	_logi_list.add_child(st)
-	for rid in b.order:
-		if Sim.COMPONENTS.has(rid) or Sim.FLUIDS.has(rid):
-			continue    # bilesen, yakit ve gazlarin satis siniri Depo sekmesinde
-		if sim.capacity_of(rid) <= 0 and sim.amount_of(rid) <= 0 and not sim.sell_rules.has(rid):
+func _update_logi_list() -> void:
+	for r in _logi_rows:
+		var stn := sim.get_station(int(r[0]))
+		if stn == null:
 			continue
-		var r := content.get_resource(rid)
-		var pm := sim.price_permille(rid)
-		var above := sim.sell_above(rid)
-		var l := _label(FONT_SMALL)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		l.text = "%s — %s ₢/%s%s · stok %s / %s · %s" % [_res_name(rid),
-			_thousands(int(b.prices[rid]) * pm / 1000), r.unit,
-			"" if pm >= 995 else " (taban fiyatın %%%d'i)" % ((pm + 5) / 10),
-			_fmt(sim.amount_of(rid), rid), _fmt(sim.capacity_of(rid), rid),
-			"satılmıyor" if above < 0 else ("hepsi satılır" if above == 0 else "%s üstü satılır" % _fmt(above, rid))]
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		row.add_child(l)
-		var sell := _flow_button("Sat ▸", _cycle_sell.bind(rid))
-		sell.add_theme_font_size_override("font_size", FONT_SMALL)
-		sell.size_flags_horizontal = Control.SIZE_SHRINK_END
-		sell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		sell.custom_minimum_size.x = 160
-		row.add_child(sell)
-		_logi_list.add_child(row)
-	if sim.buyer_state == Sim.BuyerState.NONE:
-		_logi_list.add_child(_logi_flow([{ "text": "Alıcı çağır", "call": _call_buyer,
-			"disabled": sim.buyer_blocker() != "" }]))
-	if not sim.buyer_last.is_empty():
-		var last := _label(FONT_SMALL, C_DIM)
-		last.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		last.text = "Son satış: %s → %s ₢" % [_items_text(sim.buyer_last["items"]),
-			_thousands(int(sim.buyer_last["credits"]))]
-		_logi_list.add_child(last)
+		var key: String = r[1]
+		var rids: Array[String] = r[2]
+		var bar = r[4]
+		var rows: Array = []
+		var parts: Array[String] = []
+		for rid in rids:
+			var cap := stn.capacity_of(rid)
+			var inc := stn.incoming_of(rid) + sim.incoming(stn.station_id, rid)
+			rows.append([cap, stn.amount_of(rid), inc])
+			parts.append("%s %s / %s%s" % [_res_abbr(rid), _fmt_short(stn.amount_of(rid), rid), _fmt_short(cap, rid),
+				"" if inc <= 0 else " +%s" % _fmt_short(inc, rid)])
+		(r[3] as Label).text = "  ·  ".join(parts)
+		var v: Array = stn.limit_shown(rids[0]) if key.begins_with("r:") else stn.group_shown(key)
+		bar.show_sell = true
+		bar.set_values(rows, int(v[0]), int(v[1]), int(v[0]) > 0, int(v[1]) < 100)
+		var home := stn.station_id == 0
+		var lo: int = bar.buy
+		var hi: int = bar.sell
+		(r[5] as Label).text = "en az %s  ·  en çok %s" % [
+			"yok" if lo <= 0 else "%%%d (%s)" % [lo, "satın al" if home else "Şafak'tan iste"],
+			"yok" if hi >= 100 else "%%%d (%s)" % [hi, "sat" if home else "Şafak'a gönder"]]
+	for sid in _logi_notes.keys():
+		var note: Label = _logi_notes[sid]
+		var stn := sim.get_station(int(sid))
+		if stn == null:
+			continue
+		var lines := _logi_note_lines(stn)
+		note.text = "\n".join(lines)
+		note.visible = not lines.is_empty()
+		var warn := false
+		for l in lines:
+			if l.begins_with("●"):
+				warn = true
+		note.add_theme_color_override("font_color", C_WARN if warn else C_DIM)
+	for e in _logi_ships:
+		var sh := sim.get_ship(int(e[0]))
+		if sh == null:
+			continue
+		(e[1] as Label).text = "%s #%d — %s\n%s" % [sim.ship_def(sh).display_name, sh.id, _ship_status(sh),
+			"otomatik: en acil istasyona gider" if sh.auto else _route_text(sh)]
+
+
+## Istasyonun alt satirlari: tasiyici eksigi, bekleyen kapsuller; Safak'ta
+## otomatik alimlar ve alici gemi.
+func _logi_note_lines(stn: Sim) -> Array[String]:
+	var lines: Array[String] = []
+	if stn.station_id == 0:
+		var spent := sim.auto_spent()
+		if spent > 0:
+			lines.append("Son 30 günde otomatik alımlar: %s ₢" % _thousands(spent))
+		lines.append(_buyer_text())
+		return lines
+	var gaps := sim.haul_gaps(stn.station_id)
+	var no_ship: Array = gaps["no_ship"]
+	if not no_ship.is_empty():
+		var names: Array[String] = []
+		for rid in no_ship:
+			names.append(_res_abbr(String(rid)))
+		lines.append("● Taşınacak yük var ama uygun otomatik gemi yok: %s. Bir tankerde “otomatik uygula”yı aç ya da kızakta uygun ambarlı tanker yap." % ", ".join(names))
+	var wait := _fluid_wait_text(stn)
+	if wait != "":
+		lines.append("● " + wait)
+	var cw := _comp_wait_text(stn)
+	if cw != "":
+		lines.append("● " + cw)
+	return lines
 
 
 func _buyer_text() -> String:
@@ -7068,86 +7098,10 @@ func _buyer_text() -> String:
 		_thousands(sim.plan_value(plan)), _thousands(b.min_value)]
 
 
-const SELL_STEPS := [0, 250, 500, 750]    ## kapasitenin binde kaci (satis esigi)
-
-
-## Satis esigini sonraki basamaga gecirir: satilmiyor → hepsi → %25/50/75 ustu.
-func _cycle_sell(rid: String) -> void:
-	var cap := sim.capacity_of(rid)
-	var vals: Array = [-1]
-	for pm in SELL_STEPS:
-		var v := cap * int(pm) / 1000
-		if not vals.has(v):
-			vals.append(v)
-	var i := vals.find(sim.sell_above(rid))
-	_do({ "type": "set_sell", "resource": rid, "above": int(vals[(i + 1) % vals.size()]) })
-	_logi_key = ""
-
-
 func _call_buyer() -> void:
 	if _do({ "type": "call_buyer" }):
 		_toast_msg("Alıcı gemi Dünya'dan yola çıktı")
 	_logi_key = ""
-
-
-func _toggle_rule_list(sid: int) -> void:
-	_logi_add = -1 if _logi_add == sid else sid
-	_logi_key = ""
-
-
-## Yeni kural: asteroitte hepsini topla (en cok 0), Safak'ta kapasitenin
-## dortte biri en az.
-func _add_rule(sid: int, rid: String) -> void:
-	var stn := sim.get_station(sid)
-	_logi_add = -1
-	if sid == 0:
-		_set_rule(sid, rid, maxi(1, stn.capacity_of(rid) / 4), -1)
-	else:
-		_set_rule(sid, rid, 0, 0)
-
-
-const RULE_STEPS := [0, 100, 250, 500, 750, 1000]    ## kapasitenin binde kaci
-
-
-## Kural degerini sonraki basamaga gecirir (kapasitenin %0/10/25/50/75/100'u;
-## en cokta once "yok", sonra 0). En cok en azin altina inemez.
-func _cycle_rule(sid: int, rid: String, low: bool) -> void:
-	var stn := sim.get_station(sid)
-	if stn == null:
-		return
-	var cap := stn.capacity_of(rid)
-	var lo := stn.rule_min(rid)
-	var hi := stn.rule_max(rid)
-	var vals: Array = []
-	if not low:
-		vals.append(-1)
-	for pm in RULE_STEPS:
-		vals.append(cap * int(pm) / 1000)
-	var cur := lo if low else hi
-	var i := vals.find(cur)
-	for k in vals.size():
-		var v: int = vals[(i + 1 + k) % vals.size()]
-		if low:
-			if v == 0 and hi < 0:
-				continue    # iki sinir da bos kalirsa kural silinir; ✕ bunun icin
-			_set_rule(sid, rid, v, hi if (hi < 0 or hi >= v) else -1)
-			return
-		if v < 0 and lo == 0:
-			continue
-		if v < 0 or v >= lo:
-			_set_rule(sid, rid, lo, v)
-			return
-
-
-func _set_rule(sid: int, rid: String, lo: int, hi: int) -> void:
-	_do({ "type": "set_rule", "station": sid, "resource": rid, "min": lo, "max": hi })
-	_logi_key = ""
-
-
-func _advisor_apply(sid: int) -> void:
-	if _do({ "type": "advisor_apply", "station": sid }):
-		_toast_msg("Danışmanın önerisi uygulandı")
-	_logi_dirty()
 
 
 ## Duran moduller penceresi: bilgi kutusunun alt satirina dokununca acilir.
@@ -7701,142 +7655,25 @@ func _duration_text(ticks: int) -> String:
 # --- Depo sekmesi
 
 func _build_store_page(box: VBoxContainer) -> void:
+	# Alis, satis ve tasima sinirlari Lojistik ekraninda (istasyon basina).
 	_comp_box = _vbox(6)
 	box.add_child(_comp_box)
 	var head := _label(FONT_SMALL, C_ACCENT)
-	head.text = "Bileşenler"
+	head.text = "Sınırlar"
 	_comp_box.add_child(head)
-	var checks := _hbox(24)
-	_comp_box.add_child(checks)
-	_comp_buy_check = CheckBox.new()
-	_comp_buy_check.text = "Otomatik alış"
-	_comp_buy_check.tooltip_text = "Biri turuncu çizginin altına düşünce Dünya'dan bir kapsül dolusu bileşen ısmarlanır; sayıları eşitleyecek biçimde"
-	_comp_sell_check = CheckBox.new()
-	_comp_sell_check.text = "Otomatik satış"
-	_comp_sell_check.tooltip_text = "Yeşil çizginin üstü alıcı gemiye satılır"
-	for cb in [_comp_buy_check, _comp_sell_check]:
-		(cb as CheckBox).add_theme_font_size_override("font_size", FONT_SMALL)
-		(cb as CheckBox).custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
-		checks.add_child(cb)
-	_comp_buy_check.toggled.connect(func(on: bool) -> void:
-		_do({ "type": "auto_comp", "station": st().station_id, "mode": "buy", "on": on })
-		_refresh_comp_rows())
-	_comp_sell_check.toggled.connect(func(on: bool) -> void:
-		_do({ "type": "auto_comp", "mode": "sell", "on": on })
-		_refresh_comp_rows())
 	_comp_info = _label(FONT_SMALL - 2, C_DIM)
 	_comp_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_comp_box.add_child(_comp_info)
-	var names := _hbox(18)
-	_comp_box.add_child(names)
-	for rid in Sim.COMPONENTS:
-		var l := _label(FONT_SMALL)
-		names.add_child(l)
-		_comp_rows[rid] = l
-	_comp_bar = LimitBar.new()
-	_comp_bar.limits_changed.connect(func(b: int, s: int) -> void:
-		var here := st()
-		if here != sim:
-			s = maxi(b, here.comp_sell_pct)
-		_do({ "type": "comp_limit", "station": here.station_id, "buy": b, "sell": s })
-		_refresh_store_page())
-	_comp_box.add_child(_comp_bar)
-	_comp_limits_label = _label(FONT_SMALL)
-	_comp_box.add_child(_comp_limits_label)
+	_comp_box.add_child(_logi_flow([{ "text": "Lojistik ›", "call": func() -> void:
+		_close_info()
+		_open_logistics() }]))
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 10)
 	_comp_box.add_child(gap)
-	_build_fluid_box(box)
 	_store_grid = _info_grid(3)
 	box.add_child(_store_grid)
 	_store_bars = _vbox(8)
 	box.add_child(_store_bars)
-
-
-## Yakit ve gazlar: her biri icin oto alis/satis ve kendi iki cizgisi (yuzde).
-func _build_fluid_box(box: VBoxContainer) -> void:
-	_fluid_box = _vbox(6)
-	box.add_child(_fluid_box)
-	var head := _label(FONT_SMALL, C_ACCENT)
-	head.text = "Yakıt ve gazlar"
-	_fluid_box.add_child(head)
-	_fluid_info = _label(FONT_SMALL - 2, C_DIM)
-	_fluid_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_fluid_box.add_child(_fluid_info)
-	for rid in Sim.FLUIDS:
-		var name_l := _label(FONT_SMALL)
-		_fluid_box.add_child(name_l)
-		var checks := _hbox(24)
-		_fluid_box.add_child(checks)
-		var cbs: Array = []
-		for mode in ["buy", "sell"]:
-			var cb := CheckBox.new()
-			cb.add_theme_font_size_override("font_size", FONT_SMALL)
-			cb.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
-			cb.toggled.connect(func(on: bool) -> void:
-				_do({ "type": "auto_fluid", "station": st().station_id, "resource": rid, "mode": mode, "on": on })
-				_refresh_fluid_rows())
-			checks.add_child(cb)
-			cbs.append(cb)
-		var bar = LimitBar.new()
-		bar.min_sell = Sim.FLUID_SELL_MIN_PCT
-		bar.limits_changed.connect(func(b: int, s: int) -> void:
-			_do({ "type": "fluid_limit", "station": st().station_id, "resource": rid, "buy": b, "sell": s })
-			_refresh_fluid_rows())
-		_fluid_box.add_child(bar)
-		var lim := _label(FONT_SMALL - 2, C_DIM)
-		_fluid_box.add_child(lim)
-		_fluid_rows[rid] = [name_l, cbs[0], cbs[1], bar, lim]
-
-
-func _refresh_fluid_rows() -> void:
-	var here := st()
-	var outpost := here != sim
-	var any := false
-	_fluid_info.text = ("Turuncu çizgi alış sınırı (deponun yüzdesi); sürükleyerek değiştir. Altına inince Şafak'tan kapsülle gelir; Şafak kendi deposunun %%%d'ini ikmal payı olarak tutar." % [
-		Sim.REFUEL_KEEP_PERMILLE / 10]) if outpost else \
-		("Turuncu çizgi alış, yeşil çizgi satış sınırı (deponun yüzdesi); sürükleyerek değiştir. Satış sınırı %%%d'un altına inmez; gemilere ikmalde %%%d pay ayrıca kalır." % [
-		Sim.FLUID_SELL_MIN_PCT, Sim.REFUEL_KEEP_PERMILLE / 10])
-	var wait := _fluid_wait_text(here) if outpost else ""
-	if wait != "":
-		_fluid_info.text = wait + " " + _fluid_info.text
-	for rid in Sim.FLUIDS:
-		var r: Array = _fluid_rows[rid]
-		var cap := here.capacity_of(rid)
-		var shown := cap > 0
-		for c in r:
-			(c as Control).visible = shown
-		if not shown:
-			continue
-		any = true
-		var inc := here.incoming_of(rid)
-		var amount := here.amount_of(rid)
-		(r[0] as Label).text = "%s  %s / %s · %%%d%s" % [_res_name(rid), _fmt_short(amount, rid),
-			_fmt_short(cap, rid), amount * 100 / cap, "" if inc <= 0 else " +%s" % _fmt_short(inc, rid)]
-		var buy_cb: CheckBox = r[1]
-		var sell_cb: CheckBox = r[2]
-		var can_buy := here.fluid_supplier(rid) != ""
-		var can_sell := not outpost and content.scenario.buyer.sells(rid)
-		sell_cb.visible = not outpost
-		buy_cb.set_pressed_no_signal(here.fluid_auto_buy(rid))
-		sell_cb.set_pressed_no_signal(here.fluid_auto_sell(rid))
-		buy_cb.text = ("✓ " if here.fluid_auto_buy(rid) else "") + "Otomatik alış"
-		sell_cb.text = ("✓ " if here.fluid_auto_sell(rid) else "") + "Otomatik satış"
-		buy_cb.disabled = not can_buy and not here.fluid_auto_buy(rid)
-		sell_cb.disabled = not can_sell
-		buy_cb.tooltip_text = ("Turuncu çizginin altına düşünce Şafak'tan depoyu dolduracak kadar kapsülle gelir" if outpost
-			else "Turuncu çizginin altına düşünce satış çizgisine kadar ısmarlanır") if can_buy else "Bunu satan açık hat yok"
-		sell_cb.tooltip_text = "Yeşil çizginin üstü alıcı gemiye satılır"
-		var bar = r[3]
-		bar.show_sell = not outpost
-		bar.set_values([[cap, amount, inc]], here.fluid_buy_pct(rid), here.fluid_sell_pct(rid),
-			here.fluid_auto_buy(rid), here.fluid_auto_sell(rid))
-		if outpost:
-			(r[4] as Label).text = "alış sınırı %%%d (%s)" % [bar.buy, _fmt_short(cap * bar.buy / 100, rid)]
-		else:
-			(r[4] as Label).text = "alış sınırı %%%d (%s)  ·  satış sınırı %%%d (%s)" % [bar.buy,
-				_fmt_short(cap * bar.buy / 100, rid), bar.sell, _fmt_short(cap * bar.sell / 100, rid)]
-	_fluid_box.visible = any
 
 
 func _refresh_store_page() -> void:
@@ -7858,23 +7695,14 @@ func _refresh_store_page() -> void:
 				parts.append("%s %s" % [_res_name(rid), _fmt_short(int(d.storage[rid]) * n, rid)])
 		rows.append([[d.short_name, str(n), ", ".join(parts)], text])
 	_set_table(_store_grid, rows, 2)
-	# Bilesenler ayri bolumde, sinir cizgileriyle (asteroit istasyonunda yalniz
-	# alis: kapsul Safak'tan gelir). Bilesen deposu olmayan istasyonda gizli.
-	var comps := here == sim or here.comp_capacity() > 0
-	_comp_box.visible = comps
-	if comps:
-		_refresh_comp_rows()
-	var fluids := true
-	_fluid_box.visible = fluids
-	if fluids:
-		_refresh_fluid_rows()
+	var waits: Array[String] = []
+	for t in [_comp_wait_text(here) if here != sim else "", _fluid_wait_text(here) if here != sim else ""]:
+		if t != "":
+			waits.append(t)
+	_comp_info.text = " ".join(waits + ["Alış, satış ve taşıma sınırları (en az / en çok) Lojistik ekranında."])
 	# Doluluk cubuklari: ana ekrandaki gibi; yapi degisince kurulur.
 	var shown: Array = []
 	for rid in content.resource_order:
-		if comps and Sim.COMPONENTS.has(rid):
-			continue
-		if fluids and Sim.FLUIDS.has(rid) and here.capacity_of(rid) > 0:
-			continue
 		if here.capacity_of(rid) > 0 or here.amount_of(rid) > 0:
 			shown.append(rid)
 	var key := str(shown)
@@ -7905,49 +7733,6 @@ func _refresh_store_page() -> void:
 		var pb: ProgressBar = r[1]
 		pb.max_value = maxi(capv, 1)
 		pb.value = amount
-
-
-func _refresh_comp_rows() -> void:
-	var here := st()
-	var outpost := here != sim
-	_comp_sell_check.visible = not outpost
-	_comp_buy_check.set_pressed_no_signal(here.auto_comp_buy)
-	_comp_sell_check.set_pressed_no_signal(here.auto_comp_sell)
-	_comp_buy_check.text = ("✓ " if here.auto_comp_buy else "") + "Otomatik alış"
-	_comp_sell_check.text = ("✓ " if here.auto_comp_sell else "") + "Otomatik satış"
-	_comp_buy_check.tooltip_text = ("Biri turuncu çizginin altına düşünce Şafak'tan bir kapsül dolusu bileşen gelir; sayıları eşitleyecek biçimde. Şafak'ta yeterince yoksa sipariş bekler" \
-		if outpost else "Biri turuncu çizginin altına düşünce Dünya'dan bir kapsül dolusu bileşen ısmarlanır; sayıları eşitleyecek biçimde")
-	var rows: Array = []
-	for rid in Sim.COMPONENTS:
-		var inc := here.incoming_of(rid)
-		rows.append([here.capacity_of(rid), here.amount_of(rid), inc])
-		(_comp_rows[rid] as Label).text = "%s %d/%d%s" % [_res_name(rid), here.amount_of(rid),
-			here.capacity_of(rid), "" if inc <= 0 else " +%d" % inc]
-	_comp_bar.show_sell = not outpost
-	_comp_bar.set_values(rows, here.comp_buy_pct, here.comp_sell_pct, here.auto_comp_buy, here.auto_comp_sell)
-	var names := ", ".join(Sim.COMPONENTS.map(func(r: String) -> String: return _res_name(r)))
-	var info := ""
-	if outpost:
-		_comp_limits_label.text = "alış sınırı %%%d (her biri kendi deposunun; üçü için ortak)" % _comp_bar.buy
-		info = "Şeritler yukarıdan aşağı: %s. Turuncu çizgi alış sınırı; sürükleyerek değiştir. Kapsül Şafak'ın deposundan gelir." % names
-		var wait := _comp_wait_text(here)
-		if wait != "":
-			info = wait + " " + info
-		elif here.auto_comp_buy:
-			var plan := here.comp_order_plan()
-			if not plan.is_empty():
-				info += " Sıradaki kapsül: %s." % _items_text(plan["items"])
-	else:
-		_comp_limits_label.text = "alış sınırı %%%d  ·  satış sınırı %%%d (her biri kendi deposunun; üçü için ortak)" % [_comp_bar.buy, _comp_bar.sell]
-		info = "Şeritler yukarıdan aşağı: %s. Turuncu çizgi alış, yeşil çizgi satış sınırı; sürükleyerek değiştir." % names
-		if here.comp_supplier() == "":
-			info = "Bileşen getiren açık hat yok. " + info
-		elif here.auto_comp_buy:
-			var plan := here.comp_order_plan()
-			if not plan.is_empty():
-				info += " Sıradaki kapsül: %s (%s ₢)." % [_items_text(plan["items"]),
-					_thousands(here.order_cost(String(plan["supplier"]), plan["items"]))]
-	_comp_info.text = info
 
 
 ## Asteroit istasyonunun Safak'ta bekleyen bilesen kapsulu; yoksa "".

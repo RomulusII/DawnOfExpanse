@@ -292,6 +292,18 @@ manifesto, hep hızlı). Haritadaki gemi paneli aynı düğmeleri gösterir.
   filonun kapasitesiyle karşılaştırır: yeterli / "X günde depo dolar" / önerilen gemi
   ve parça karışımı. "Uygula" öneriyi tahsise çevirir.
 
+### 3.2 Lojistik v2: istasyon sınırları (uygulandı 2026-12-18)
+
+Kural / tahsis / manifesto / danışman ekranı oyuncu için zordu; yerine:
+
+- **L7** Her istasyon ayrı listede. Malzemeler gruplu: Su, Bileşenler, Regolit (regolit, Fe-Ni tanesi), Yakıtlar ve gazlar (itki yakıtı, metan yakıtı, H₂, O₂), İşlenmiş malzemeler (karbon, metal, PGM, NTE). Grup başına iki çizgi: **en az** ve **en çok** (kapasitenin yüzdesi). Gruptaki tek bir malzemeye "ayrı sınır" konabilir; kaldırılınca grup sınırı geçer.
+- **L8** Şafak: en azın altı **satın alınır**, en çoğun üstü alıcı gemiye **satılır**. Yakıtta en az aynı zamanda gemi **ikmal payıdır** (kapsül, satış ve sevkiyat bunun altına inmez; gemiler alabilir).
+- **L9** Asteroit: en azın altı **Şafak'tan istenir** (yakıt, gaz ve bileşen kapsülle gelir, diğerleri tankerle), en çoğun üstü **Şafak'a gönderilir**.
+- **L10** Öncelik: Şafak'ın eksiği önce kendi üslerinden (asteroitte kendi en azının üstündeki stok, yoldaki yük) karşılanır; bunu taşıyabilecek görevli gemi yoksa ya da yetmezse satın alınır. Asteroitlerin istediği Şafak'ta satılmaz; Şafak'ta yoksa (Şafak'ın en azı 0 olsa da) satın alınır. Otomatik alımlar son 30 gün için Şafak'ın satırında gösterilir.
+- **L11** Tankerde "İstasyon emirlerini otomatik uygula": tahsis ve manifesto bırakılır; Şafak'ta her seferde en acil istasyon seçilir (asteroitte stok en azının yarısının altında ya da depo %90 dolu = acil). Acil değilse gemi en az yarı dolu (gidiş + dönüş yükü) kalkar. Başka gemilerin üstlendiği dönüş yükü düşülür.
+- **L12** Taşınacak yük olup uygun otomatik gemi yoksa (kargo sınıfı) istasyonun altında ● uyarı; Lojistik düğmesinde ●.
+- Sınır konmamış malzemede eski ayarlar (kural, otomatik su/bileşen/yakıt, satış eşiği) çalışmaya devam eder; ekran onları çizgi olarak gösterir. Sınırlar Depo sekmesinden kalktı (oradan Lojistik'e gidilir).
+
 ## 4. Adım 3 — M-tipi adaylar ve Fe-Ni (çerçeve)
 
 - `scenario.json` → M-tipi aday aralıkları: Fe-Ni oranı, daha yüksek Δv, daha uzun yol;
