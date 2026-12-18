@@ -63,7 +63,7 @@
   "credit_line": {
     "_aciklama": "Esnek hesap: bakiye bu limite kadar eksiye iner. Faiz yillik oran (binde), her dakikanin borcundan birikir, gun sonunda odenir.",
     "limit": 1000000,
-    "annual_rate_permille": 500
+    "annual_rate_permille": 1000
   },
   "workforce": {
     "_aciklama": [

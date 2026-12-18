@@ -8225,8 +8225,9 @@ func _fluid_wait_text(here: Sim) -> String:
 
 
 const CASH_LABELS := {
-	"order": "Siparişler", "invest": "Yatırım", "license": "Lisans", "institute": "Enstitü",
-	"research": "Araştırma bütçesi", "refund": "Kargo iadesi", "contract": "Gemi kiralama",
+	"order": "Diğer siparişler", "order_water": "Su siparişi", "order_comp": "Bileşen siparişi",
+	"order_fuel": "Yakıt siparişi", "invest": "Yatırım", "license": "Lisans",
+	"institute": "Enstitü ve araştırma", "research": "Enstitü ve araştırma", "refund": "Kargo iadesi", "contract": "Gemi kiralama",
 	"hire": "İşe alım", "interest": "Faiz", "wages": "Maaşlar",
 }
 
@@ -8241,11 +8242,19 @@ func _cash_label(cat: String) -> String:
 	return String(CASH_LABELS.get(cat, cat))
 
 
+## Eski kayitlarin "research" kalemi enstituyle tek kalemde.
+func _fold_ledger(t: Dictionary) -> Dictionary:
+	if t.has("research"):
+		t["institute"] = int(t.get("institute", 0)) + int(t["research"])
+		t.erase("research")
+	return t
+
+
 ## Kasa penceresinin icerigi; yalnizca bakiye ya da defter degisince kurulur.
 func _refresh_cash() -> void:
 	var w := sim
-	var today := w.ledger_totals(1)
-	var week := w.ledger_totals()
+	var today := _fold_ledger(w.ledger_totals(1))
+	var week := _fold_ledger(w.ledger_totals())
 	var key := "%d|%d|%s|%s" % [w.credits, w.ledger_day, str(week), str(today)]
 	if key == _cash_key:
 		return

@@ -304,7 +304,7 @@ func _test_credit_line() -> void:
 	var db := ContentLoader.new().load_all()
 	var limit := db.scenario.credit_limit
 	eq(limit, 1000000, "kredi limiti 1 milyon degil")
-	eq(db.scenario.credit_annual_permille, 500, "yillik faiz %50 degil")
+	eq(db.scenario.credit_annual_permille, 1000, "yillik faiz %100 degil")
 	var sim := Sim.new(db)
 	sim.credits = 0
 	eq(sim.spendable(), limit, "bos kasada kredi hatti kullanilamiyor")
@@ -314,8 +314,8 @@ func _test_credit_line() -> void:
 	sim.credits = -limit + 100
 	check(not sim.apply_action({ "type": "order", "supplier": "earth", "items": { "struct": 10 } }),
 		"kredi limiti asildi")
-	# Faiz: gun boyu 365.000 borc -> gunluk 365.000 * 0,5 / 365 = 500.
-	eq(sim.daily_interest(365000 * Fixed.TICKS_PER_DAY), 500, "gunluk faiz hesabi")
+	# Faiz: gun boyu 365.000 borc -> gunluk 365.000 * 1,0 / 365 = 1000.
+	eq(sim.daily_interest(365000 * Fixed.TICKS_PER_DAY), 1000, "gunluk faiz hesabi")
 	eq(sim.daily_interest(0), 0, "borcsuz faiz")
 	var day := Sim.new(db)
 	day.credits = -365000
@@ -325,17 +325,17 @@ func _test_credit_line() -> void:
 	day.debt_minutes = 365000 * (Fixed.TICKS_PER_DAY - 1)
 	var before := day.credits
 	day.step()
-	eq(day.interest_last, 500, "gun sonunda faiz tahsil edilmedi")
-	eq(day.credits, before - 500, "faiz bakiyeden dusmedi")
+	eq(day.interest_last, 1000, "gun sonunda faiz tahsil edilmedi")
+	eq(day.credits, before - 1000, "faiz bakiyeden dusmedi")
 	eq(day.debt_minutes, 0, "faiz sayaci sifirlanmadi")
-	eq(day.interest_per_day(), sim.daily_interest(365500 * Fixed.TICKS_PER_DAY), "gunluk faiz tahmini")
+	eq(day.interest_per_day(), sim.daily_interest(366000 * Fixed.TICKS_PER_DAY), "gunluk faiz tahmini")
 	# Arti bakiyede faiz yok.
 	var rich := Sim.new(db)
 	for _i in Fixed.TICKS_PER_DAY:
 		rich.step()
 	eq(rich.interest_total, 0, "arti bakiyeye faiz islendi")
 	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(day.to_dict())))
-	check(loaded != null and loaded.interest_total == 500, "faiz kaydi kayboldu")
+	check(loaded != null and loaded.interest_total == 1000, "faiz kaydi kayboldu")
 	stage_done("kredi_hatti")
 
 
@@ -519,14 +519,14 @@ func _test_ledger() -> void:
 	var items := { "struct": 5 }
 	var cost := sim.order_cost("earth", items)
 	check(sim.apply_action({ "type": "order", "supplier": "earth", "items": items }), "siparis verilemedi")
-	eq(int(sim.ledger_totals(1).get("order", 0)), -cost, "siparis deftere yazilmadi")
+	eq(int(sim.ledger_totals(1).get("order_comp", 0)), -cost, "bilesen siparisi kendi kalemine yazilmadi")
 	sim.credits = -500000
 	sim.run_ticks(Fixed.TICKS_PER_DAY)
 	var interest := int(sim.ledger_totals().get("interest", 0))
 	check(interest < 0, "faiz deftere yazilmadi")
 	eq(-interest, sim.interest_total, "defterdeki faiz odenene esit degil")
 	gte(sim.ledger.size(), 2, "gun donunce yeni gun acilmadi")
-	eq(int(sim.ledger_totals(1).get("order", 0)), 0, "dunku siparis bugune yazili")
+	eq(int(sim.ledger_totals(1).get("order_comp", 0)), 0, "dunku siparis bugune yazili")
 	# Satis geliri modul adiyla yazilir.
 	sim._book("sale:fuel_depot", 1140)
 	eq(int(sim.ledger_totals(1).get("sale:fuel_depot", 0)), 1140, "satis deftere yazilmadi")
@@ -534,7 +534,7 @@ func _test_ledger() -> void:
 	eq(loaded.ledger_totals(), sim.ledger_totals(), "defter kayitta bozuldu")
 	sim.run_ticks(Fixed.TICKS_PER_DAY * 8)
 	lte(sim.ledger.size(), Sim.LEDGER_DAYS, "defter 7 gunden uzun")
-	eq(int(sim.ledger_totals().get("order", 0)), 0, "8 gun onceki siparis dusmedi")
+	eq(int(sim.ledger_totals().get("order_comp", 0)), 0, "8 gun onceki siparis dusmedi")
 	stage_done("kasa_defteri")
 
 

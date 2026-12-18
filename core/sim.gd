@@ -1454,7 +1454,7 @@ func _do_order(supplier_id: String, raw_items: Variant) -> bool:
 		return false
 
 	credits -= cost
-	_book("order", -cost)
+	_book(order_category(items), -cost)
 	var o := Order.new()
 	o.id = _next_order_id
 	_next_order_id += 1
@@ -1842,7 +1842,7 @@ func _step_research() -> void:
 		var budget := mini(institute_budget, institute_max_budget())
 		if spendable() >= budget:
 			credits -= budget
-			_book("research", -budget)
+			_book("institute", -budget)
 			research_rate["D"] = _spend_points("D", budget / sc.credits_per_point)
 		else:
 			institute_unpaid = true
@@ -2148,7 +2148,7 @@ func _do_order_ship_fuel(ship_id: int) -> bool:
 	if cost < 0 or cost > spendable():
 		return false
 	credits -= cost
-	_book("order", -cost)
+	_book("order_fuel", -cost)
 	sh.fuel_order = ship_fuel_order_amount(sh)
 	sh.fuel_order_tick = tick + ship_fuel_order_ticks(sh)
 	return true
@@ -4249,6 +4249,25 @@ func interest_per_day() -> int:
 
 
 const LEDGER_DAYS := 7
+
+
+## Siparisin kasa defterindeki kalemi: yalniz su, yalniz bilesen (yapi
+## elemani, mekanizma, elektronik), yalniz yakit/gaz; karisik ise genel.
+func order_category(items: Dictionary) -> String:
+	var water := true
+	var comp := true
+	var fluid := true
+	for rid in items.keys():
+		water = water and rid == "water"
+		comp = comp and COMPONENTS.has(rid)
+		fluid = fluid and FLUIDS.has(rid)
+	if water:
+		return "order_water"
+	if comp:
+		return "order_comp"
+	if fluid:
+		return "order_fuel"
+	return "order"
 
 
 ## Kasa defterine yazar (her zaman dunya kokune). amount: + gelir, - gider.

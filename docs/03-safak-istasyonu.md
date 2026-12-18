@@ -211,8 +211,8 @@ Alt panel "n yanaşıyor" gösterir.
 Üç tavan birden vardır:
 
 - **Para** — bütçe artı **kredi hattı** (2026-12-10): bakiye 1.000.000 ₢'ye kadar
-  eksiye iner, esnek hesap gibi; ayrı bir işlem gerekmez. Borcun faizi yıllık %50:
-  her dakikanın borcu birikir, gün sonunda günlük faiz (ortalama borç × %50 / 365)
+  eksiye iner, esnek hesap gibi; ayrı bir işlem gerekmez. Borcun faizi yıllık %100:
+  her dakikanın borcu birikir, gün sonunda günlük faiz (ortalama borç × %100 / 365)
   tahsil edilir. Limiti aşan harcama yapılmaz; maaş ve faiz limiti aşabilir.
   Ayarlar `scenario.json` `credit_line`.
   **Kasa sekmesi** (bilgi penceresi, docs/05): üst kutudaki Kredi satırına dokununca açılır: bakiye ve
