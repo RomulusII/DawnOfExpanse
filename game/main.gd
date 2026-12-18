@@ -241,7 +241,8 @@ var _orbit_up: Button
 var _store_grid: GridContainer
 var _store_bars: VBoxContainer
 var _store_bar_rows := {}
-var _store_tier_tabs := {}            ## Depo sayfasinda boy -> sekme dugmesi
+var _store_tier_tabs := {}
+var _store_counts := {}               ## modul id -> [kurulu Label, insaatta Label, satir]            ## Depo sayfasinda boy -> sekme dugmesi
 var _store_key := ""
 ## Depo sekmesinde bilesenler: otomatik alis/satis secenekleri ve sinir cubuklari.
 var _comp_box: VBoxContainer
@@ -7653,6 +7654,8 @@ func _refresh_quick() -> void:
 		var why := here.quick_block(mid)
 		b.visible = why != Sim.PlaceError.SITE and why != Sim.PlaceError.UNKNOWN \
 			and d.tier == _info_tier and _tier_shown(mid)
+		if b.has_meta("cell"):
+			(b.get_meta("cell") as Control).visible = b.visible
 		b.disabled = why != Sim.PlaceError.OK
 		var tip := "%s · fatura %s" % [d.display_name, _cost_text(d)]
 		if why != Sim.PlaceError.OK:
@@ -8035,6 +8038,7 @@ func _refresh_store_page() -> void:
 			c.queue_free()
 		_store_bar_rows.clear()
 		_store_tier_tabs.clear()
+		_store_counts.clear()
 		var top := _hbox(12)
 		_store_bars.add_child(top)
 		var head := _label(FONT_SMALL, C_ACCENT)
@@ -8075,7 +8079,34 @@ func _refresh_store_page() -> void:
 					b.size_flags_horizontal = Control.SIZE_FILL
 					b.custom_minimum_size.x = STORE_BUTTON_W
 					b.add_theme_font_size_override("font_size", FONT_SMALL - 6)
-					btns.add_child(b)
+					# Dugme ve altinda adet: "3 +1" (kurulu, yesil insaatta).
+					var cell := _vbox(2)
+					btns.add_child(cell)
+					cell.add_child(b)
+					b.set_meta("cell", cell)
+					var cnt := _hbox(6)
+					cnt.alignment = BoxContainer.ALIGNMENT_CENTER
+					cell.add_child(cnt)
+					var nl := _label(FONT_SMALL - 6, C_DIM)
+					var pl := _label(FONT_SMALL - 6, C_OK)
+					cnt.add_child(nl)
+					cnt.add_child(pl)
+					_store_counts[String(vid)] = [nl, pl, cnt]
+	var built := {}
+	var pending := {}
+	for m in here.modules:
+		if m.state == Sim.ModuleState.PLANNED:
+			continue
+		var into := built if m.is_built() else pending
+		into[m.def_id] = int(into.get(m.def_id, 0)) + 1
+	for mid in _store_counts.keys():
+		var c: Array = _store_counts[mid]
+		var n := int(built.get(mid, 0))
+		var p := int(pending.get(mid, 0))
+		(c[0] as Label).text = str(n)
+		(c[1] as Label).text = "+%d" % p
+		(c[1] as Label).visible = p > 0
+		(c[2] as Control).visible = n + p > 0
 	for rid in _store_bar_rows.keys():
 		var r: Array = _store_bar_rows[rid]
 		var capv := here.capacity_of(rid)

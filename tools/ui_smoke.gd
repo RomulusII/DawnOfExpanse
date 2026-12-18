@@ -674,6 +674,16 @@ func _check_auto_water() -> void:
 		if (g["rids"] as Array).has("h2"):
 			gas = (g["rids"] as Array).has("o2") and (g["mods"] as Array) == ["tank_gas"]
 	_check(gas, "H2 ve O2 tek dugmeli grup degil")
+	# Dugmenin altinda adet: kurulu ve yesil "+N" insaatta.
+	var have_wh := 0
+	for m in sim.modules:
+		if m.def_id == "warehouse" and m.is_built():
+			have_wh += 1
+	main._quick_build("warehouse")
+	main._refresh_info()
+	var wc: Array = main._store_counts["warehouse"]
+	_check((wc[0] as Label).text == str(have_wh) and (wc[1] as Label).visible and (wc[1] as Label).text == "+1",
+		"depo dugmesinin altinda adet yok: %s %s" % [(wc[0] as Label).text, (wc[1] as Label).text])
 	_check((tq["warehouse"] as Control).visible and not (tq["warehouse_2"] as Control).visible,
 		"kucuk sekmede buyuk ambar gorunuyor")
 	_check(not (tq["warehouse_3"] as Control).visible, "acilmamis dev ambar gorunuyor")
