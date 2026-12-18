@@ -287,6 +287,9 @@ func _process(_delta: float) -> bool:
 		main.sim.run_ticks(Fixed.TICKS_PER_DAY * 2 + 300)
 		main._refresh()
 		main._open_stalled()
+	# "durdu": duran moduller penceresi acik.
+	if frame == 40 and OS.get_cmdline_user_args().has("durdu"):
+		main._open_stalled()
 	# "modul=electrolyzer": o modulun bilgi paneli acik.
 	for a in OS.get_cmdline_user_args():
 		if frame == 30 and String(a).begins_with("modul="):

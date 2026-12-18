@@ -4728,10 +4728,11 @@ func _shake_strength() -> float:
 ## yer tutar.
 func _refresh_stalled_line(here: Sim) -> void:
 	var names: Array[String] = []
-	for m in here.modules:
-		if _really_stalled(m):
-			names.append("%s: %s" % [content.get_module(m.def_id).short_name, _stall_text_of(here, m)])
-	_stalled_line.text = " " if names.is_empty() else "%d modül durdu ›" % names.size()
+	var count := 0
+	for g in _stalled_groups(here, true):
+		names.append(String(g[2]))
+		count += int(g[1])
+	_stalled_line.text = " " if names.is_empty() else "%d modül durdu ›" % count
 	_stalled_line.tooltip_text = "\n".join(names)
 	if _stalled_popup.visible:
 		_refresh_stalled()
@@ -4847,8 +4848,40 @@ func _stall_text_of(here: Sim, m: Sim.StationModule) -> String:
 	var t := _stall_text(m.stall_reason)
 	var names: Array[String] = []
 	for rid in here.stall_items(m):
-		names.append(_res_name(rid))
+		names.append(_res_abbr(rid))
 	return t if names.is_empty() else "%s – %s" % [t, ", ".join(names)]
+
+
+const RES_ABBR := { "water": "H₂O", "h2": "H₂", "o2": "O₂", "propellant": "LOX/LH₂", "methalox": "CH₄/LOX",
+	"carbon": "C", "feni": "Fe-Ni", "metal": "Metal", "pgm": "PGM", "ree": "NTE" }
+
+
+## Kisa malzeme adi (durma sebeplerinde): H₂O, O₂, H₂...; yoksa tam ad.
+func _res_abbr(rid: String) -> String:
+	return String(RES_ABBR.get(rid, _res_name(rid)))
+
+
+## Duran moduller ayni tur, sebep ve malzemeyle tek satirda toplanir:
+## [[ilk modul id, sayi, metin, sebep], ...] ("3× Su Elektrolizörü — girdi yok – H₂O").
+func _stalled_groups(here: Sim, short: bool) -> Array:
+	var groups: Array = []
+	var index := {}
+	for m in here.modules:
+		if not _really_stalled(m):
+			continue
+		var d := content.get_module(m.def_id)
+		var why := _stall_text_of(here, m)
+		var k: String = m.def_id + "|" + why
+		if index.has(k):
+			(groups[int(index[k])] as Array)[1] += 1
+			continue
+		index[k] = groups.size()
+		groups.append([m.id, 1, (d.short_name if short else d.display_name), why, m.stall_reason])
+	var out: Array = []
+	for g in groups:
+		var n: int = g[1]
+		out.append([g[0], n, "%s%s%s %s" % ["%d× " % n if n > 1 else "", g[2], ":" if short else " —", g[3]], g[4]])
+	return out
 
 
 ## Durma sebebinin kisa karsiligi. Oyuncunun ekranda okuyup ne yapacagini
@@ -7095,10 +7128,7 @@ func _really_stalled(m: Sim.StationModule) -> bool:
 ## Liste yalnizca duran moduller ya da sebepleri degisince kurulur.
 func _refresh_stalled() -> void:
 	var here := st()
-	var rows: Array = []
-	for m in here.modules:
-		if _really_stalled(m):
-			rows.append([m.id, m.stall_reason, here.stall_items(m)])
+	var rows := _stalled_groups(here, false)
 	var key := str(rows)
 	if key == _stalled_key:
 		return
@@ -7112,13 +7142,11 @@ func _refresh_stalled() -> void:
 		_stalled_list.add_child(none)
 		return
 	for r in rows:
-		var m := here.get_module(int(r[0]))
-		var b := _button("%s — %s" % [content.get_module(m.def_id).display_name, _stall_text_of(here, m)],
-			_on_stalled_row.bind(m.id))
+		var b := _button(String(r[2]), _on_stalled_row.bind(int(r[0])))
 		b.clip_text = false
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.add_theme_color_override("font_color", C_WARN if int(r[1]) == Sim.StallReason.BROKEN else Color(0.91, 0.93, 0.96))
+		b.add_theme_color_override("font_color", C_WARN if int(r[3]) == Sim.StallReason.BROKEN else Color(0.91, 0.93, 0.96))
 		_stalled_list.add_child(b)
 
 
