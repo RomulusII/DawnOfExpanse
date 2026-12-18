@@ -2193,6 +2193,7 @@ func _work_job(here: Sim, ref: Array) -> Dictionary:
 func _sync_ships() -> void:
 	var now := {}
 	var busy := {}
+	var busy_orders := {}
 	for o in st().orders:
 		var w: Dictionary = _ship_watch.get(o.id, {})
 		if w.is_empty():
@@ -2200,6 +2201,7 @@ func _sync_ships() -> void:
 				"info": { "order": o.id, "supplier": o.supplier_id, "items": o.items.duplicate(), "station": _focus } }
 		if o.state == Sim.OrderState.BERTHED or o.state == Sim.OrderState.DOCKING:
 			busy[o.berth_module] = int(busy.get(o.berth_module, 0)) + 1
+			busy_orders[o.id] = true
 			if not w["shown"]:
 				# Yanasma oyun saatine bagli: kayittan acilista da gemi yolun
 				# kaldigi yerinden (ya da kenetli) baslar.
@@ -2213,7 +2215,7 @@ func _sync_ships() -> void:
 				view.ship_arrive(0, gone["kind"], gone["earth"], -1.0, gone["info"])
 	_ship_watch = now
 	_ship_watch_ready = true
-	view.set_busy_berths(busy)
+	view.set_busy_berths(busy, busy_orders)
 	# Gemiler oyun hizina gore hizlanir ama asiri degil; duraklatinca durur.
 	var rate: int = TICK_RATES[_speed]
 	view.set_ship_time_scale(0.0 if rate == 0 else minf(sqrt(float(rate) / TICK_RATES[1]), 4.0))

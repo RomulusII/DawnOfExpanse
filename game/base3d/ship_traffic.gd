@@ -65,6 +65,7 @@ var dock_ticks := 40.0
 
 var _ports: Dictionary = {}           ## agiz anahtari -> { "xf": Transform3D, "face": float, "dock": id }
 var _busy: Dictionary = {}            ## dok id -> dokta bekleyen kargo sayisi
+var _busy_orders: Dictionary = {}     ## dokta (yanasan/bosaltan) siparis id'leri
 var _active: Dictionary = {}          ## agiz anahtari -> Ship (gelen, kenetli, geri cekilen)
 var _queues: Dictionary = {}          ## agiz anahtari -> Array[{ kind, start }]
 var _ships: Array[Ship] = []
@@ -110,8 +111,9 @@ static func slot_frame(slot: int) -> Transform3D:
 
 ## Kargosu dokta bekleyen (bosaltilamamis) doklar: dok id -> kargo sayisi.
 ## O kadar gemi kalkmaz.
-func set_busy(ids: Dictionary) -> void:
+func set_busy(ids: Dictionary, orders := {}) -> void:
 	_busy = ids
+	_busy_orders = orders
 
 
 ## Bir siparis indi: gemi gelip kenetlenir. dock 0 ise en bos agiz secilir.
@@ -177,6 +179,10 @@ func _pick_port(dock: int, prefer := 0) -> int:
 
 ## Dokta bekleyen kargo kadar kenetli gemi kalkmaz (once ust agizdaki).
 func _must_stay(s: Ship) -> bool:
+	# Siparisi belli gemi: siparisi dokta oldukca kalir, teslim edince kalkar
+	# (ayni dokun oteki agzindaki kargo onu tutmaz).
+	if s.info.has("order"):
+		return _busy_orders.has(int(s.info["order"]))
 	var n := int(_busy.get(s.dock, 0))
 	if n <= 0:
 		return false

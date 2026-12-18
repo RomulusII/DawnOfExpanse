@@ -964,6 +964,27 @@ func _drive() -> void:
 	main._toggle_auto_comp()
 	_check(sim.auto_comp_buy and not main._hud_order_row.visible, "oto bilesen geri acilmadi")
 	_check(_station_surfaces() > 0, "3D sahnede baslangic modulleri yok")
+	# Ayni dokun iki agzinda iki siparis kapsulu: teslim eden kalkar, bosaltan
+	# kalir (agiz sirasi degil, siparis belirler).
+	var tr = main.view._traffic
+	var by_dock := {}
+	for key in tr._ports.keys():
+		var dk := int(tr._ports[key]["dock"])
+		by_dock[dk] = (by_dock.get(dk, []) as Array) + [key]
+	for dk in by_dock.keys():
+		var ports: Array = by_dock[dk]
+		if ports.size() < 2:
+			continue
+		ports.sort()
+		tr.clear()
+		tr._spawn(ports[0], "tanker", 3, -1.0, { "order": 9001 })
+		tr._spawn(ports[1], "cargo", 3, -1.0, { "order": 9002 })
+		tr.set_busy({ dk: 1 }, { 9002: true })
+		_check(not tr._must_stay(tr._active[ports[0]]), "teslim eden kapsul dokta kaldi")
+		_check(tr._must_stay(tr._active[ports[1]]), "bosaltan kapsul doktan kalkti")
+		tr.clear()
+		tr.set_busy({}, {})
+		break
 	# Ekranin ortasi sahnedir (arayuz ogesi degil); bilgi kutusu arayuzdur.
 	# (Testte pencere kucuk, bilgi kutusu ortayi kaplayabilir: kutunun sagi.)
 	var vr: Vector2 = main.get_viewport().get_visible_rect().size

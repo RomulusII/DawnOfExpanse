@@ -601,8 +601,8 @@ func ship_docked(berth: int, kind: String, from_earth := true) -> void:
 
 ## Kargosu hala dokta (bosaltilamamis) olan doklar: dok id -> kargo sayisi.
 ## O kadar gemi ayrilmaz.
-func set_busy_berths(ids: Dictionary) -> void:
-	_traffic.set_busy(ids)
+func set_busy_berths(ids: Dictionary, orders := {}) -> void:
+	_traffic.set_busy(ids, orders)
 
 
 ## Gemi animasyonunun hizi (oyun hizina bagli). 0 = durur.
