@@ -319,6 +319,8 @@ func _process(_delta: float) -> bool:
 			main._open_info(String(a).substr(6))
 	# "kaydir=N": bilgi penceresi N piksel asagi kaydirilir.
 	for a in OS.get_cmdline_user_args():
+		if frame == 7 and asteroid and String(a).begins_with("bilgi="):
+			main._open_info(String(a).substr(6))
 		if frame == 8 and String(a).begins_with("kaydir="):
 			main._info_scroll.scroll_vertical = int(String(a).substr(7))
 	if frame == 5 and OS.get_cmdline_user_args().has("dusus"):

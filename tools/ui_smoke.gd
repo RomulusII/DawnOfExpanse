@@ -843,6 +843,10 @@ func _check_builds() -> void:
 	_check(main._builds_summary.text.begins_with("Yapı taşları tamam"), "siparisten sonra nokta yesile donmedi")
 	# x: insaati siradan kaldirir; ustune baska modul bagliysa kaldirmaz.
 	_check(_button_with(main._builds_list, "×") != null, "insaat satirinda x dugmesi yok")
+	var outer0 := sim.module_at(2, 0)
+	main._ask_cancel_build(outer0.id)
+	_check(main._confirm.visible and sim.get_module(outer0.id) != null, "x onay sormadan kaldirdi")
+	main._close_confirm()
 	var inner := sim.module_at(1, 0)
 	var outer := sim.module_at(2, 0)
 	main._cancel_build(inner.id)

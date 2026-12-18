@@ -820,7 +820,7 @@ func _input(event: InputEvent) -> void:
 func _popup_open() -> bool:
 	return (_info != null and _info.visible) or (_stalled_popup != null and _stalled_popup.visible) \
 		or (_sci != null and _sci.visible) or (_logi != null and _logi.visible) or (_builds != null and _builds.visible) \
-		or (_menu_shade != null and _menu_shade.visible)
+		or (_menu_shade != null and _menu_shade.visible) or (_confirm != null and _confirm.visible)
 
 
 ## Yalniz web: gelistirme masaustunde (ve test araclarinda) tavan yok.
@@ -1797,6 +1797,8 @@ func _ask(title: String, text: String, ok_text: String, action: Callable) -> voi
 	_confirm_ok.text = ok_text
 	_confirm_action = action
 	_confirm.visible = true
+	# Acik pencerelerin (insaat sirasi gibi) ustunde gorunsun.
+	_confirm.get_parent().move_child(_confirm, -1)
 
 
 func _on_confirm_ok() -> void:
@@ -8397,7 +8399,7 @@ func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> 
 	down.tooltip_text = "Aşağı"
 	down.disabled = i == total - 1
 	moves.add_child(down)
-	var cancel := _button("×", _cancel_build.bind(m.id), small)
+	var cancel := _button("×", _ask_cancel_build.bind(m.id), small)
 	cancel.tooltip_text = "İnşaatı kaldır (yapı taşları depoya döner)"
 	cancel.add_theme_color_override("font_color", Color(1.0, 0.62, 0.56))
 	cancel.add_theme_font_size_override("font_size", FONT_TITLE)
@@ -8409,6 +8411,18 @@ func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> 
 			"\nYolda: %s" % _items_text(coming) if not coming.is_empty() else "")
 		row.add_child(detail)
 	return row
+
+
+## x'e basilinca onay sorar; yapi taslarinin depoya donecegini soyler.
+func _ask_cancel_build(module_id: int) -> void:
+	var m := st().get_module(module_id)
+	if m == null:
+		return
+	var d := content.get_module(m.def_id)
+	var back := "Ödenmiş yapı taşları depoya döner." if m.is_paid() else \
+		("Alana taşınmış yapı taşları (%s) depoya döner." % _items_text(m.staged) if not m.staged.is_empty() else "Henüz yapı taşı harcanmadı.")
+	_ask("İnşaatı kaldır", "%s inşaat sırasından kaldırılsın mı? %s Depoda yer yoksa sığmayan kısım kaybolur." % [d.display_name, back],
+		"Kaldır", _cancel_build.bind(module_id))
 
 
 ## Insaat sirasindan modulu kaldirir: alana tasinmis ya da odenmis yapi
