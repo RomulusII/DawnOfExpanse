@@ -7526,8 +7526,10 @@ func _add_quick(box: VBoxContainer, title: String, ids: Array) -> void:
 	flow.add_theme_constant_override("v_separation", 8)
 	box.add_child(flow)
 	box.move_child(flow, 1)
-	for mid in ids:
-		flow.add_child(_quick_button(String(mid), "+ " + content.get_module(String(mid)).short_name))
+	# Boy basamaklari (docs/15) tabanin ardinda; boy sekmesi suzer.
+	for base in ids:
+		for mid in content.size_variants.get(String(base), [base]):
+			flow.add_child(_quick_button(String(mid), "+ " + content.get_module(String(mid)).short_name))
 
 
 func _quick_button(mid: String, text: String) -> Button:
@@ -8395,6 +8397,11 @@ func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> 
 	down.tooltip_text = "Aşağı"
 	down.disabled = i == total - 1
 	moves.add_child(down)
+	var cancel := _button("×", _cancel_build.bind(m.id), small)
+	cancel.tooltip_text = "İnşaatı kaldır (yapı taşları depoya döner)"
+	cancel.add_theme_color_override("font_color", Color(1.0, 0.62, 0.56))
+	cancel.add_theme_font_size_override("font_size", FONT_TITLE)
+	moves.add_child(cancel)
 	if _builds_open_row == m.id and not missing.is_empty():
 		var detail := _label(FONT_SMALL, C_WARN)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -8402,6 +8409,28 @@ func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> 
 			"\nYolda: %s" % _items_text(coming) if not coming.is_empty() else "")
 		row.add_child(detail)
 	return row
+
+
+## Insaat sirasindan modulu kaldirir: alana tasinmis ya da odenmis yapi
+## taslari depoya doner. Usu bolecekse (ustune baska modul bagli) kaldirilmaz.
+func _cancel_build(module_id: int) -> void:
+	var m := st().get_module(module_id)
+	if m == null:
+		return
+	var name := content.get_module(m.def_id).display_name
+	if _do(_at({ "type": "remove", "module": module_id })):
+		_toast_msg("%s inşaat sırasından kaldırıldı" % name)
+		_builds_key = ""
+		_layout_key = ""
+		_refresh_builds()
+		return
+	var why := st().remove_error(module_id)
+	if why == Sim.RemoveError.SHIP_ON_SLIPWAY:
+		_toast_msg("Kaldırılamaz: kızakta gemi var")
+	elif why == Sim.RemoveError.SPLITS_PRESSURE:
+		_toast_msg("Kaldırılamaz: basınçlı gövde ikiye bölünür, önce uçtakini kaldır")
+	else:
+		_toast_msg("Kaldırılamaz: üs ikiye bölünür, önce ona bağlı modülü kaldır")
 
 
 # ------------------------------------------------------------ baslik listesi ---

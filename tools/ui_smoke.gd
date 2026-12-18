@@ -841,6 +841,14 @@ func _check_builds() -> void:
 	main._order_from_builds()
 	main._refresh_builds()
 	_check(main._builds_summary.text.begins_with("Yapı taşları tamam"), "siparisten sonra nokta yesile donmedi")
+	# x: insaati siradan kaldirir; ustune baska modul bagliysa kaldirmaz.
+	_check(_button_with(main._builds_list, "×") != null, "insaat satirinda x dugmesi yok")
+	var inner := sim.module_at(1, 0)
+	var outer := sim.module_at(2, 0)
+	main._cancel_build(inner.id)
+	_check(sim.get_module(inner.id) != null, "ustune modul bagli insaat kaldirildi")
+	main._cancel_build(outer.id)
+	_check(sim.get_module(outer.id) == null, "x insaati kaldirmadi")
 	main._close_builds()
 	_check(not main._builds.visible, "insaat listesi kapanmadi")
 
