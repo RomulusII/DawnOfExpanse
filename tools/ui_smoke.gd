@@ -1194,6 +1194,17 @@ func _check_logistics(main: Node, sim: Sim) -> void:
 	_check(main._cash_label("sale:carbon") == "Satış: " + main._res_name("carbon"), "kasa etiketi kaynak adini yazmiyor")
 	_check_buyer_ship(main, sim)
 	main._close_logistics()
+	# Istasyon degisince isciler sifirlanir: robotlar yeni ussun besiklerinde
+	# baslar (onceki ussun iscileri buraya ucmaz).
+	var wk = main.view._workers
+	main._set_focus(1)
+	var homed := true
+	for a in wk._robots:
+		if (a["pos"] as Vector3).distance_to(a["home"]) > 0.01 and a["job"] == "":
+			homed = false
+	_check(homed, "asteroite gecince robotlar besiklerinden baslamadi")
+	_check(wk._robots.size() <= maxi(o.robot_count(), 0), "asteroitte Safak'in robotlari var: %d > %d" % [wk._robots.size(), o.robot_count()])
+	main._set_focus(0)
 	_check(not main._logi.visible, "Lojistik kapanmadi")
 
 

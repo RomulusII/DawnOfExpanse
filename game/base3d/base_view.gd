@@ -601,6 +601,13 @@ func set_ship_time_scale(s: float) -> void:
 	_traffic.time_scale = s
 
 
+## Isciler bastan: robotlar yeni yerlesimin besiklerinde, insanlar iceride.
+## Istasyon degisince cagrilir (yoksa onceki ussun iscileri buraya ucar).
+func reset_workers() -> void:
+	_workers.reset()
+	_robot_total = 0
+
+
 func clear_ships() -> void:
 	_traffic.clear()
 

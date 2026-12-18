@@ -2116,6 +2116,8 @@ func _reset_ship_watch() -> void:
 	_port_watch_ready = false
 	if view != null:
 		view.clear_ships()
+		# Isciler ekrandaki istasyonundur: baska usse gecince oraya ucmasinlar.
+		view.reset_workers()
 
 
 # ------------------------------------------------------ dokunulan gemiler ---

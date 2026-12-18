@@ -53,6 +53,17 @@ func set_homes(robot_homes: Array, crew_homes: Array, robots: int) -> void:
 		a["home"] = _nearest(crew_homes, a["pos"])
 
 
+func reset() -> void:
+	for a in _robots + _crew:
+		(a["node"] as Node3D).queue_free()
+	_robots = []
+	_crew = []
+	_robot_homes = []
+	_crew_homes = []
+	_robot_total = 0
+	_jobs = { "robot": {}, "crew": {} }
+
+
 ## Isler: kind -> { kind: "build"|"maint", center: Vector3, r: float } ya da {}.
 ## robot ve crew ayri; n: o iste calisan sayisi.
 func set_jobs(robot_job: Dictionary, robot_n: int, crew_job: Dictionary, crew_n: int) -> void:
