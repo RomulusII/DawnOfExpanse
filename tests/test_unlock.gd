@@ -78,6 +78,25 @@ func _test_quick_build() -> void:
 						if Sim._rect_has(pr, o.x, o.y):
 							inside += 1
 					check(inside * 2 <= a.modules.size(), "liman govdenin ortasinda: alaninda %d/%d modul" % [inside, a.modules.size()])
+	# Buyume payi: iki turdan sonra govde hala buyuyebilmeli; basincli
+	# moduller bir tur daha omurgasiz ya da az omurgayla kurulabilmeli.
+	gte(a.pressure_growth(), Sim.GROWTH_MIN, "basincli govdenin buyume payi tukendi")
+	for mid in order:
+		var md := db.get_module(mid)
+		if not md.pressurized or md.max_instances >= 0 or a.quick_block(mid) != Sim.PlaceError.OK:
+			continue
+		var n := a.modules.size()
+		var ok := a.apply_action({ "type": "quick_build", "module": mid })
+		b.apply_action({ "type": "quick_build", "module": mid })
+		check(ok, "%s ucuncu turda kurulamadi: govde sikisti" % mid)
+		if ok:
+			var m: Sim.StationModule = a.modules[a.modules.size() - 1]
+			var hull := false
+			for nid in a.neighbors_of(m.x, m.y):
+				if db.get_module(a.get_module(nid).def_id).pressurized:
+					hull = true
+			check(hull, "%s govdeye bitismiyor" % mid)
+			check(a.modules.size() - n <= 3, "%s icin ikiden cok omurga (tur 3)" % mid)
 	eq(a.modules.size(), b.modules.size(), "hizli kurulum deterministik degil")
 	for i in mini(a.modules.size(), b.modules.size()):
 		var ma: Sim.StationModule = a.modules[i]

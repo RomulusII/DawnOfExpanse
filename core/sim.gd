@@ -702,12 +702,48 @@ func quick_block(def_id: String) -> int:
 
 const QUICK_TRUSS_PENALTY := 60       ## her eklenen omurga puandan duser
 const QUICK_GOOD_SCORE := -150        ## bundan iyi dogrudan yer varsa omurga aranmaz
+const GROWTH_LOSS_PENALTY := 150      ## basincli govdenin kaybettigi her buyume hucresi
+const GROWTH_MIN := 6                 ## govdenin bundan az buyume hucresi kalmasin
+const GROWTH_SQUEEZE_PENALTY := 1000  ## payi alt sinirin altina indiren yer
+const GROWTH_GAIN_BONUS := 40         ## basincli modulun govdeye kattigi her buyume hucresi
+
+
+## Basincli govdenin buyume payi: basincli bir module bitisik, bos ve hicbir
+## kizak bolgesine, buyuk modul alanina ya da liman gemi alanina dusmeyen
+## hucreler. skip: dolu sayilacak hucre; extra: ayrica kapanacak alanlar.
+func pressure_growth(skip := Vector2i(1 << 30, 0), extra: Array = []) -> int:
+	var rects: Array = build_zones()
+	rects.append_array(footprints())
+	rects.append_array(port_areas())
+	rects.append_array(extra)
+	var seen := {}
+	var n := 0
+	for m in modules:
+		if not content.get_module(m.def_id).pressurized:
+			continue
+		for c in _cells_around(Vector2i(m.x, m.y)):
+			var k := _key(c.x, c.y)
+			if seen.has(k):
+				continue
+			seen[k] = true
+			if c == skip:
+				continue
+			var blocked := false
+			for r in rects:
+				if _rect_has(r, c.x, c.y):
+					blocked = true
+					break
+			if not blocked:
+				n += 1
+	return n
 
 
 ## En iyi yer: { at: Vector2i, truss: [Vector2i...] } ya da {}. Once omurgasiz
 ## yerler; hicbiri yoksa bir, sonra iki omurgali yollar denenir.
 func quick_spot(def_id: String) -> Dictionary:
-	var best := _best_cell(def_id, _frontier())
+	# Buyume payi bir kez, omurgasiz olculur; gecici omurgalarin yedigi de kayba yazilir.
+	var base := pressure_growth() if _has_pressurized() else -1
+	var best := _best_cell(def_id, _frontier(), base)
 	if not best.is_empty() and (int(best["score"]) > QUICK_GOOD_SCORE or def_id == "truss"):
 		return { "at": best["at"], "truss": [] }
 	if def_id == "truss":
@@ -722,7 +758,7 @@ func quick_spot(def_id: String) -> Dictionary:
 		if not can_place(t1.x, t1.y, "truss"):
 			continue
 		_temp_add(t1.x, t1.y, "truss")
-		var b := _best_cell(def_id, _cells_around(t1))
+		var b := _best_cell(def_id, _cells_around(t1), base)
 		if not b.is_empty() and (pick.is_empty() or int(b["score"]) - QUICK_TRUSS_PENALTY > pick_score):
 			pick = { "at": b["at"], "truss": [t1] }
 			pick_score = int(b["score"]) - QUICK_TRUSS_PENALTY
@@ -737,7 +773,7 @@ func quick_spot(def_id: String) -> Dictionary:
 			if not can_place(t2.x, t2.y, "truss"):
 				continue
 			_temp_add(t2.x, t2.y, "truss")
-			var b := _best_cell(def_id, _cells_around(t2))
+			var b := _best_cell(def_id, _cells_around(t2), base)
 			if not b.is_empty() and (pick.is_empty() or int(b["score"]) - 2 * QUICK_TRUSS_PENALTY > pick_score):
 				pick = { "at": b["at"], "truss": [t1, t2] }
 				pick_score = int(b["score"]) - 2 * QUICK_TRUSS_PENALTY
@@ -770,12 +806,13 @@ func _cells_around(c: Vector2i) -> Array[Vector2i]:
 
 
 ## Adaylardan kurallara uyan en yuksek puanli hucre: { at, score } ya da {}.
-func _best_cell(def_id: String, cells: Array[Vector2i]) -> Dictionary:
+## base: govdenin buyume payi (-1: basincli govde yok, olculmez).
+func _best_cell(def_id: String, cells: Array[Vector2i], base := -1) -> Dictionary:
 	var best := {}
 	for c in cells:
 		if not can_place(c.x, c.y, def_id):
 			continue
-		var s := _cell_score(c, def_id)
+		var s := _cell_score(c, def_id, base)
 		if best.is_empty() or s > int(best["score"]):
 			best = { "at": c, "score": s }
 	return best
@@ -784,7 +821,7 @@ func _best_cell(def_id: String, cells: Array[Vector2i]) -> Dictionary:
 ## Yer puani: ayni tur ve ayni kategori komsulari, laboratuvarin ARGE
 ## cekirdegine bitisikligi, limanin gemi alaninin bos kalmasi, bos yan isteyenin
 ## acik kalmasi; ussun merkezine yakinlik (derli toplu kalsin).
-func _cell_score(c: Vector2i, def_id: String) -> int:
+func _cell_score(c: Vector2i, def_id: String, base := -1) -> int:
 	var d := content.get_module(def_id)
 	var s := 0
 	for nid in linked_neighbors(c.x, c.y, def_id):
@@ -802,10 +839,33 @@ func _cell_score(c: Vector2i, def_id: String) -> int:
 	# cekirdege bitisebilsin).
 	for nid in neighbors_of(c.x, c.y):
 		var nd := content.get_module(get_module(nid).def_id)
-		if nd.pressurized and not d.pressurized:
-			s -= 70
 		if nd.rd_core and d.rd_addon.is_empty():
 			s -= 250
+	# Basincli govdenin buyume payi: basincsiz modul (ve kizak bolgesi, buyuk
+	# modul alani, liman gemi alani) govdenin buyuyecegi hucreleri yemesin.
+	# Gecici omurgalar modullerde oldugundan onlarin yedigi de sayilir.
+	if base >= 0 and d.pressurized:
+		# Basincli modul govdeyi disari dogru buyutsun: payi artiran yer iyi.
+		_temp_add(c.x, c.y, def_id)
+		var grown := pressure_growth()
+		_temp_pop()
+		s += (grown - base) * GROWTH_GAIN_BONUS
+		if grown < GROWTH_MIN and grown < base:
+			s -= GROWTH_SQUEEZE_PENALTY
+	if base >= 0 and not d.pressurized:
+		var extra: Array = []
+		if d.has_zone():
+			extra.append(zone_rect(c.x, c.y, slipway_dir(c.x, c.y), d))
+		if d.footprint > 0:
+			extra.append(foot_rect(c.x, c.y, slipway_dir(c.x, c.y), d.footprint))
+		if d.port_area > 0:
+			extra.append(port_rect(c.x, c.y, d))
+		var after := pressure_growth(c, extra)
+		var lost := base - after
+		if lost > 0:
+			s -= lost * GROWTH_LOSS_PENALTY
+			if after < GROWTH_MIN:
+				s -= GROWTH_SQUEEZE_PENALTY
 	var free := Fixed.DIRS.size() - neighbors_of(c.x, c.y).size()
 	if d.needs_free_side:
 		s += free * 20
