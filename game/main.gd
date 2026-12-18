@@ -7421,6 +7421,15 @@ func _build_info() -> void:
 		b.toggle_mode = true
 		tabs.add_child(b)
 		_info_tab_buttons[t] = b
+	# Boy sekmeleri (docs/15): sayfadaki "+ Kur" dugmelerini boya gore suzer.
+	_info_tier_row = _grid_row(TIER_TABS.size(), 3)
+	box.add_child(_info_tier_row)
+	for t in range(1, TIER_TABS.size() + 1):
+		var tb := _button(TIER_TABS[t - 1], _set_info_tier.bind(t))
+		tb.add_theme_font_size_override("font_size", FONT_SMALL)
+		tb.toggle_mode = true
+		_info_tier_row.add_child(tb)
+		_info_tier_tabs[t] = tb
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 1100)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -7480,6 +7489,7 @@ func _close_info() -> void:
 func _refresh_info() -> void:
 	if _info == null or not _info.visible:
 		return
+	_refresh_info_tiers()
 	match _info_tab:
 		"kasa": _refresh_cash()
 		"enerji": _refresh_energy_page()
@@ -7492,6 +7502,9 @@ func _refresh_info() -> void:
 # --- Hizli kurulum: "+ Modul" dugmeleri (tasarim ekranina girmeden)
 
 var _quick_buttons: Array = []        ## [Button, modul id]
+var _info_tier := 1                   ## bilgi penceresinde secili boy (docs/15)
+var _info_tier_row: Control
+var _info_tier_tabs: Dictionary = {}  ## boy -> sekme dugmesi
 var _prod_rows: Array = []            ## [Label, modul id] (Uretim sekmesi)
 var _prod_heads: Array = []           ## [Label, [modul id...]]
 
@@ -7520,7 +7533,55 @@ func _quick_button(mid: String, text: String) -> Button:
 	return b
 
 
-## Dugmeler: bu istasyonda olmayan gizli; kilitli ya da sinirdaki soluk, sebebi ipucunda.
+func _set_info_tier(tier: int) -> void:
+	_info_tier = tier
+	_info_scroll.scroll_vertical = 0
+	_refresh_info()
+
+
+## Sayfadaki dugme ya da satir bu boyda gosterilebilir mi: istasyonda
+## kurulabilir olmali; buyuk boy acilmadiysa (ve ussde yoksa) gizli.
+func _tier_shown(mid: String) -> bool:
+	var here := st()
+	var d := content.get_module(mid)
+	if not d.allowed_at(here.site_kind()):
+		return false
+	if d.tier > 1 and not here.module_unlocked(mid):
+		for m in here.modules:
+			if m.def_id == mid:
+				return true
+		return false
+	return true
+
+
+## Bilgi penceresinin acik sayfasindaki dugmenin sayfasi mi?
+func _on_info_page(c: Control) -> bool:
+	var page: Control = _info_pages.get(_info_tab)
+	return page != null and page.is_ancestor_of(c)
+
+
+## Boy sekmeleri: acik sayfada gosterilecek modulu olan boylar gorunur; tek
+## boy varsa satir gizli. Secili boy bosaldiysa en kucuk dolu boya donulur.
+func _refresh_info_tiers() -> void:
+	var filled := {}
+	for e in _quick_buttons:
+		if _on_info_page(e[0]) and _tier_shown(String(e[1])):
+			filled[content.get_module(String(e[1])).tier] = true
+	if not filled.has(_info_tier):
+		_info_tier = 1
+		for t in range(1, TIER_TABS.size() + 1):
+			if filled.has(t):
+				_info_tier = t
+				break
+	_info_tier_row.visible = filled.size() > 1
+	for t in _info_tier_tabs.keys():
+		var tb := _info_tier_tabs[t] as Button
+		tb.visible = filled.has(t)
+		tb.set_pressed_no_signal(t == _info_tier)
+
+
+## Dugmeler: bu istasyonda olmayan ya da secili boyda olmayan gizli; kilitli
+## ya da sinirdaki soluk, sebebi ipucunda.
 func _refresh_quick() -> void:
 	var here := st()
 	for e in _quick_buttons:
@@ -7528,7 +7589,8 @@ func _refresh_quick() -> void:
 		var mid: String = e[1]
 		var d := content.get_module(mid)
 		var why := here.quick_block(mid)
-		b.visible = why != Sim.PlaceError.SITE and why != Sim.PlaceError.UNKNOWN
+		b.visible = why != Sim.PlaceError.SITE and why != Sim.PlaceError.UNKNOWN \
+			and d.tier == _info_tier and _tier_shown(mid)
 		b.disabled = why != Sim.PlaceError.OK
 		var tip := "%s · fatura %s" % [d.display_name, _cost_text(d)]
 		if why != Sim.PlaceError.OK:
@@ -7537,7 +7599,7 @@ func _refresh_quick() -> void:
 	for h in _prod_heads:
 		var any := false
 		for mid in h[1]:
-			if content.get_module(String(mid)).allowed_at(here.site_kind()):
+			if content.get_module(String(mid)).tier == _info_tier and _tier_shown(String(mid)):
 				any = true
 		(h[0] as Label).visible = any
 
@@ -7601,7 +7663,7 @@ func _refresh_production_page() -> void:
 	for e in _prod_rows:
 		var mid: String = e[1]
 		var d := content.get_module(mid)
-		(e[2] as Control).visible = d.allowed_at(here.site_kind())
+		(e[2] as Control).visible = d.tier == _info_tier and _tier_shown(mid)
 		var built := 0
 		var pending := 0
 		for m in here.modules:

@@ -653,6 +653,27 @@ func _check_auto_water() -> void:
 	main._show_info_tab("depo")
 	_check(_grid_has(main._store_grid, main.content.get_module("control").short_name), "depo tablosunda kontrol modulu yok")
 	_check(main._store_bar_rows.has("water"), "depo sekmesinde su cubugu yok")
+	# Boy sekmeleri (docs/15): Depo sayfasi secili boyun "+ Kur" dugmelerini gosterir.
+	sim.world().research["rob_truss"] = 1
+	var had_wh: bool = sim.world().ever_built.has("warehouse")
+	sim.world().ever_built["warehouse"] = true
+	main._set_info_tier(1)
+	var tq := {}
+	for e in main._quick_buttons:
+		if main._on_info_page(e[0]):
+			tq[String(e[1])] = e[0]
+	_check(main._info_tier_row.visible, "depo sayfasinda boy sekmeleri yok")
+	_check((tq["warehouse"] as Control).visible and not (tq["warehouse_2"] as Control).visible,
+		"kucuk sekmede buyuk ambar gorunuyor")
+	_check(not (tq["warehouse_3"] as Control).visible, "acilmamis dev ambar gorunuyor")
+	_check(not (main._info_tier_tabs[3] as Control).visible, "acilmamis dev boy sekmesi gorunuyor")
+	main._set_info_tier(2)
+	_check((tq["warehouse_2"] as Control).visible and not (tq["warehouse"] as Control).visible,
+		"buyuk sekmede ambarlar yanlis")
+	sim.world().research.erase("rob_truss")
+	if not had_wh:
+		sim.world().ever_built.erase("warehouse")
+	main._set_info_tier(1)
 	# Karartmaya tekerlek/kaydirma pencereyi kapatmaz.
 	var wheel := InputEventMouseButton.new()
 	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
