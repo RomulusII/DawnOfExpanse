@@ -448,19 +448,48 @@ func show_layout(entries: Array) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_links_root.add_child(mi)
 	# Birlesik ag yalniz kalici parcalar degisince yeniden kurulur: tasarimda
-	# arac secmek ya da taslak modul koymak onu degistirmez (eski telefonda
-	# birlestirme + GPU'ya yukleme dugme basisini saniyelerce geciktiriyordu).
-	var parts_key: Array[String] = []
+	# arac secmek ya da taslak modul koymak onu degistirmez. Degisince (insaat
+	# bitti, modul sokuldu) birlestirme birkac kareye bolunur; o arada eski ag
+	# ve yeni parcalar ayri ayri cizilir. Eski telefonda tek karede birlestirme
+	# oyunu 1-2 sn donduruyordu.
+	var keys: Array[String] = []
 	for p in solid:
-		parts_key.append("%d:%s" % [(p[0] as Object).get_instance_id(), str(p[1])])
-	var mkey := "|".join(parts_key)
-	if mkey != _merged_key or _merged_mesh == null:
+		keys.append("%d:%s" % [(p[0] as Object).get_instance_id(), str(p[1])])
+	var mkey := "|".join(keys)
+	_merged_node = null
+	_loose_nodes = []
+	if _merged_mesh == null:
 		_merged_key = mkey
+		_merged_parts = _part_set(keys)
 		_merged_mesh = _merge(solid)
-	var merged := MeshInstance3D.new()
-	merged.name = "Istasyon"
-	merged.mesh = _merged_mesh
-	_modules_root.add_child(merged)
+		_merge_job = {}
+	if mkey == _merged_key:
+		_merge_job = {}
+		_show_merged()
+	else:
+		# Eski ag yeni yerlesimin alt kumesiyse (yalniz ekleme) o cizilir,
+		# eklenenler ayri; parca kalktiysa hepsi ayri cizilir.
+		var additive := true
+		var now := _part_set(keys)
+		for k in _merged_parts.keys():
+			if int(now.get(k, 0)) < int(_merged_parts[k]):
+				additive = false
+				break
+		var left := _merged_parts.duplicate() if additive else {}
+		if additive:
+			_show_merged()
+		for i in solid.size():
+			var n := int(left.get(keys[i], 0))
+			if n > 0:
+				left[keys[i]] = n - 1
+				continue
+			var mi := MeshInstance3D.new()
+			mi.mesh = solid[i][0]
+			mi.transform = solid[i][1]
+			_modules_root.add_child(mi)
+			_loose_nodes.append(mi)
+		if _merge_job.get("key", "") != mkey:
+			_merge_job = { "key": mkey, "parts": solid, "set": now, "i": 0, "tools": {}, "order": [] }
 	_rebuild_grid()
 	_traffic.set_ports(ports)
 
@@ -586,23 +615,85 @@ func set_low_gfx(on: bool) -> void:
 
 var _merged_key := ""
 var _merged_mesh: ArrayMesh
+var _merged_parts: Dictionary = {}     ## parca anahtari -> adet (_merged_mesh'tekiler)
+var _merged_node: MeshInstance3D
+var _loose_nodes: Array = []           ## birlestirme bitene kadar ayri cizilen parcalar
+var _merge_job: Dictionary = {}
+const MERGE_BUDGET_MS := 4
+
+
+static func _part_set(keys: Array[String]) -> Dictionary:
+	var out := {}
+	for k in keys:
+		out[k] = int(out.get(k, 0)) + 1
+	return out
+
+
+func _show_merged() -> void:
+	_merged_node = MeshInstance3D.new()
+	_merged_node.name = "Istasyon"
+	_merged_node.mesh = _merged_mesh
+	_modules_root.add_child(_merged_node)
+
+
+## Bekleyen birlestirmeyi kare basina MERGE_BUDGET_MS kadar ilerletir; bitince
+## ayri cizilen parcalarin yerine tek ag konur.
+func _step_merge() -> void:
+	if _merge_job.is_empty():
+		return
+	var t0 := Time.get_ticks_msec()
+	var parts: Array = _merge_job["parts"]
+	var tools: Dictionary = _merge_job["tools"]
+	var order: Array = _merge_job["order"]
+	var i: int = _merge_job["i"]
+	while i < parts.size() and Time.get_ticks_msec() - t0 < MERGE_BUDGET_MS:
+		_merge_into(tools, order, parts[i])
+		i += 1
+	_merge_job["i"] = i
+	if i < parts.size():
+		return
+	# Yuzeyler de kareye bolunur (malzeme basina bir commit).
+	var out: ArrayMesh = _merge_job.get("out", ArrayMesh.new())
+	_merge_job["out"] = out
+	while out.get_surface_count() < order.size():
+		if out.get_surface_count() > 0 and Time.get_ticks_msec() - t0 >= MERGE_BUDGET_MS:
+			return
+		var m: Material = order[out.get_surface_count()]
+		(tools[m] as SurfaceTool).commit(out)
+		out.surface_set_material(out.get_surface_count() - 1, m)
+	_merged_mesh = out
+	_merged_key = _merge_job["key"]
+	_merged_parts = _merge_job["set"]
+	_merge_job = {}
+	for n in _loose_nodes:
+		if is_instance_valid(n):
+			n.queue_free()
+	_loose_nodes = []
+	if _merged_node != null and is_instance_valid(_merged_node):
+		_merged_node.mesh = out
+	else:
+		_show_merged()
+
+
+static func _merge_into(tools: Dictionary, order: Array, p: Array) -> void:
+	var mesh: ArrayMesh = p[0]
+	var xf: Transform3D = p[1]
+	for i in mesh.get_surface_count():
+		var m := mesh.surface_get_material(i)
+		var st: SurfaceTool = tools.get(m)
+		if st == null:
+			st = SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			tools[m] = st
+			order.append(m)
+		st.append_from(mesh, i, xf)
 
 
 static func _merge(parts: Array) -> ArrayMesh:
 	var tools: Dictionary = {}           ## Material -> SurfaceTool
 	var order: Array = []
 	for p in parts:
-		var mesh: ArrayMesh = p[0]
-		var xf: Transform3D = p[1]
-		for i in mesh.get_surface_count():
-			var m := mesh.surface_get_material(i)
-			var st: SurfaceTool = tools.get(m)
-			if st == null:
-				st = SurfaceTool.new()
-				st.begin(Mesh.PRIMITIVE_TRIANGLES)
-				tools[m] = st
-				order.append(m)
-			st.append_from(mesh, i, xf)
+		_merge_into(tools, order, p)
 	var out := ArrayMesh.new()
 	for m in order:
 		(tools[m] as SurfaceTool).commit(out)
@@ -1359,6 +1450,7 @@ func reset_north() -> void:
 
 
 func _process(delta: float) -> void:
+	_step_merge()
 	# Kamera egimi moda gore yumusakca gecer.
 	var goal := PITCH_TOP if (design or top_down) else PITCH_VIEW
 	if ship_mode:
