@@ -951,6 +951,9 @@ func _drive() -> void:
 	# Yeni oyunda bilesen ve su otomatik ismarlanir; bilgi kutusunda siparis
 	# dugmeleri yalniz biri kapaliyken gorunur.
 	_check(sim.auto_comp_buy and sim.auto_water, "yeni oyunda otomatik siparis kapali")
+	# Isi satiri izlemede radyatorlerin bugunku atimini gosterir (bakim, bilim dahil).
+	main._refresh()
+	_check(main._heat.text.contains(" / " + main._kw(sim.heat_capacity)), "isi satiri gercek atimi gostermiyor: %s" % main._heat.text)
 	main._refresh()
 	_check(not main._hud_order_row.visible, "ikisi otomatikken bilgi kutusunda siparis dugmeleri var")
 	main._toggle_auto_water()

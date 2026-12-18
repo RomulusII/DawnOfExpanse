@@ -2999,8 +2999,18 @@ func _refresh() -> void:
 	_refresh_info()
 
 	# Tasarim modunda taslagin, izleme modunda kurulu usun tam kapasite dengesi.
-	var shown: Array = _dst().modules if design else here.modules
+	# Izlemede yalniz kurulu ve acik moduller; atim radyatorlerin bugunku
+	# hali (yipranmis yarim, arizali hic atmaz; bilim etkisi dahil).
+	var shown: Array = _dst().modules if design else here.modules.filter(
+		func(m: Sim.StationModule) -> bool: return m.is_built() and m.enabled)
 	var cap := _capacity_stats(shown)
+	var worn_rad := 0
+	if not design:
+		cap["reject"] = here.heat_capacity
+		for m in here.modules:
+			if m.is_built() and content.get_module(m.def_id).heat_reject > 0 \
+					and here.condition(m) >= Sim.Condition.DEGRADED:
+				worn_rad += 1
 	var battery_pct := 0
 	if here.battery_capacity > 0:
 		battery_pct = here.battery_charge * 100 / here.battery_capacity
@@ -3016,7 +3026,8 @@ func _refresh() -> void:
 	_power.add_theme_color_override("font_color", C_WARN if power_short else text)
 	var heat_ok: bool = cap["heat"] <= cap["reject"]
 	_heat.text = "%s / %s %s" % [_kw(cap["heat"]), _kw(cap["reject"]), "✓" if heat_ok else "✗"]
-	_heat.tooltip_text = "tam kapasitede üretim / atım"
+	_heat.tooltip_text = "tam kapasitede üretim / atım" if design else \
+		"kurulu modüller tam kapasitede ısı üretimi / radyatörlerin bugünkü atımı"
 	_heat.add_theme_color_override("font_color", C_OK if heat_ok else C_WARN)
 
 	_work.text = _work_line(here)
@@ -3028,6 +3039,7 @@ func _refresh() -> void:
 	if here.heat_limited: flags.append("RADYATÖR YETERSİZ")
 	if power_short and not here.power_limited: flags.append("tam kapasitede enerji yetmez")
 	if not heat_ok and not here.heat_limited: flags.append("tam kapasitede ısı atılamaz")
+	if worn_rad > 0: flags.append("%d radyatör bakımsız: yarım ya da hiç atmıyor" % worn_rad)
 	var stalled := 0
 	for m in here.modules:
 		if m.state == Sim.ModuleState.STALLED:
