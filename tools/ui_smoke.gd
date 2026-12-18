@@ -611,6 +611,8 @@ func _check_auto_water() -> void:
 	for m in sim.modules:
 		if m.def_id == "docking":
 			dock = m
+	# Yeni oyunda acik gelir; dugmeyi denemek icin once kapatilir.
+	main._toggle_auto_water()
 	main._open_inspector(dock.id)
 	var b := _button_with(main._inspect_actions, "Otomatik su")
 	_check(b != null and b.text.ends_with("Kapalı"), "dokta otomatik su dugmesi yok")
@@ -936,10 +938,23 @@ func _drive() -> void:
 	_check(sim.modules.size() == 2, "kontrol + dok ile baslanmadi")
 	_check(sim.berth_total() >= 1, "baslangicta iskele yok")
 	_check(sim.credits == main.content.scenario.start_credits, "baslangic butcesi konmadi")
+	# Yeni oyunda bilesen ve su otomatik ismarlanir; bilgi kutusunda siparis
+	# dugmeleri yalniz biri kapaliyken gorunur.
+	_check(sim.auto_comp_buy and sim.auto_water, "yeni oyunda otomatik siparis kapali")
+	main._refresh()
+	_check(not main._hud_order_row.visible, "ikisi otomatikken bilgi kutusunda siparis dugmeleri var")
+	main._toggle_auto_water()
+	_check(not sim.auto_water and main._hud_order_row.visible, "oto su kapaninca siparis dugmeleri gorunmedi")
+	main._toggle_auto_water()
+	main._toggle_auto_comp()
+	_check(not sim.auto_comp_buy and main._hud_order_row.visible, "oto bilesen kapaninca siparis dugmeleri gorunmedi")
+	main._toggle_auto_comp()
+	_check(sim.auto_comp_buy and not main._hud_order_row.visible, "oto bilesen geri acilmadi")
 	_check(_station_surfaces() > 0, "3D sahnede baslangic modulleri yok")
 	_check_glyphs()
 
 	# 2) Tasarim modu: taslak yalnizca kopyada, gercek kosu degismez.
+	var base_actions: int = main.replay.actions.size()    # yeni oyunun otomatik siparis anahtarlari
 	main._enter_design()
 	_check(main.design, "tasarim moduna girilmedi")
 	_check_palette()
@@ -996,7 +1011,7 @@ func _drive() -> void:
 	_check(not main.design, "iptal tasarim modundan cikarmadi")
 	_check(not main._confirm.visible, "cikinca onay acik kaldi")
 	_check(sim.modules.size() == 2, "iptal edilen taslak kosuya yazildi")
-	_check(main.replay.actions.size() == 0, "iptal replay'e yazdi")
+	_check(main.replay.actions.size() == base_actions, "iptal replay'e yazdi")
 	# Degisiklik yoksa ✗ sormadan cikar.
 	main._enter_design()
 	main._cancel_design()
@@ -1021,7 +1036,7 @@ func _drive() -> void:
 	_check(not main.design, "kabul tasarim modundan cikarmadi")
 	_check(sim.modules.size() == 3, "kabul taslagi uygulamadi")
 	_check(sim.get_module(3).state == Sim.ModuleState.AWAITING, "kabulden sonra malzeme kuyruguna girmedi")
-	_check(main.replay.actions.size() == 2, "kabul replay'e attach + commit yazmadi: %d" % main.replay.actions.size())
+	_check(main.replay.actions.size() == base_actions + 2, "kabul replay'e attach + commit yazmadi: %d" % main.replay.actions.size())
 
 	# 8) Malzeme varsa insaat baslar ve fatura stoktan duser.
 	sim.step()

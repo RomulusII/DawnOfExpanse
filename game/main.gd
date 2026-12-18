@@ -432,6 +432,12 @@ var _top_ui: Control                 ## ust serit (istasyon paneli, hiz); gemi t
 var _strip: Control                  ## secili adayin takvim seridi
 var _strip_target := ""
 var _order_row: Control
+var _auto_row: Control                  ## Depo sayfasinda otomatik siparis anahtarlari
+var _auto_comp_button: Button
+var _auto_water_button: Button
+var _hud_order_row: Control              ## bilgi kutusunda: otomatik kapaliysa siparis dugmeleri
+var _hud_order_button: Button
+var _hud_water_button: Button
 var _supply_box: VBoxContainer         ## Depo sayfasinda siparis dugmeleri ve durumu
 
 ## Ekrandaki istasyon (0 = Safak, docs/10 §2.1). Dunya eylemleri (gemi,
@@ -1029,6 +1035,15 @@ func _build_stats() -> Control:
 	r1.add_child(_order_button)
 	_water_button = _button("Su Siparişi", _on_water_pressed)
 	r1.add_child(_water_button)
+	# Otomatik siparis anahtarlari (yeni oyunda ikisi de acik).
+	_auto_row = _grid_row(2, 2)
+	_supply_box.add_child(_auto_row)
+	_auto_comp_button = _button("", _toggle_auto_comp)
+	_auto_comp_button.tooltip_text = "Bileşen %20'nin altına inince ya da inşaata eksik kalınca Dünya'dan kendiliğinden ısmarlanır."
+	_auto_row.add_child(_auto_comp_button)
+	_auto_water_button = _button("", _toggle_auto_water)
+	_auto_water_button.tooltip_text = "Su kapasitenin %20'sine inince en ucuz hattan kendiliğinden ısmarlanır."
+	_auto_row.add_child(_auto_water_button)
 	var supply_text := _vbox(4)
 	supply_text.custom_minimum_size = Vector2(0, FONT_SMALL * 6)
 	_supply_box.add_child(supply_text)
@@ -1050,6 +1065,17 @@ func _build_stats() -> Control:
 	_comp_wait_line.visible = false
 	_tap_info(_comp_wait_line, "depo")
 	_station_body.add_child(_comp_wait_line)
+	# Bilesen ya da su otomatik ismarlanmiyorsa siparis dugmeleri burada da.
+	_hud_order_row = _grid_row(2, 2)
+	_hud_order_row.visible = false
+	_station_body.add_child(_hud_order_row)
+	_hud_order_button = _button("Sipariş Ver", _on_order_pressed)
+	_hud_water_button = _button("Su Siparişi", _on_water_pressed)
+	for b in [_hud_order_button, _hud_water_button]:
+		(b as Button).add_theme_font_size_override("font_size", FONT_SMALL)
+		(b as Button).clip_text = false
+		(b as Button).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_hud_order_row.add_child(b)
 	# En altta, hep yer tutan satir: duran moduller gelip gidince ustteki
 	# yazilar kaymaz.
 	_stalled_line = _label(FONT_SMALL, C_WARN)
@@ -2479,6 +2505,16 @@ func _auto_water_module(def_id: String) -> bool:
 		and def_id != "control"
 
 
+func _toggle_auto_comp() -> void:
+	_do(_at({ "type": "auto_comp", "mode": "buy", "on": not st().auto_comp_buy }))
+	_refresh()
+
+
+func _toggle_auto_water() -> void:
+	_do(_at({ "type": "auto_water", "on": not st().auto_water }))
+	_refresh()
+
+
 func _on_auto_water(module_id: int) -> void:
 	_do(_at({ "type": "auto_water", "on": not st().auto_water }))
 	_open_inspector(module_id)
@@ -3048,6 +3084,10 @@ func _refresh_supply() -> void:
 	# gormek icin baska bir ekrana gitmesi gerekmez.
 	var outpost := _focus != 0
 	_order_row.visible = not outpost
+	_auto_row.visible = not outpost
+	_auto_comp_button.text = "Oto bileşen: " + ("Açık ✓" if st().auto_comp_buy else "Kapalı")
+	_auto_water_button.text = "Oto su: " + ("Açık ✓" if st().auto_water else "Kapalı")
+	_hud_order_row.visible = not outpost and not (st().auto_comp_buy and st().auto_water)
 	var bill := st().pending_bill()
 	var short := st().shortfall()
 	var parts: Array[String] = []
@@ -3095,6 +3135,12 @@ func _refresh_supply() -> void:
 		_water_button.tooltip_text = _order_tooltip(water, water_cost, water_from)
 
 	_refresh_fuel_button()
+	for pair in [[_order_button, _hud_order_button], [_water_button, _hud_water_button]]:
+		var src: Button = pair[0]
+		var dst: Button = pair[1]
+		dst.text = src.text
+		dst.disabled = src.disabled
+		dst.tooltip_text = src.tooltip_text
 
 	var in_transit := 0
 	var docking := 0
@@ -4746,6 +4792,9 @@ func _on_start_chosen(start_id: String) -> void:
 ## start_id bos: senaryonun base_start'i (testler).
 func _start_new_game(start_id := "") -> void:
 	_new_run(start_id)
+	# Yeni oyunda bilesen ve su kendiliginden ismarlanir (Depo'dan kapatilir).
+	_do(_at({ "type": "auto_comp", "mode": "buy", "on": true }))
+	_do(_at({ "type": "auto_water", "on": true }))
 	_has_run = true
 	_close_inspector()
 	_sync_view(true)
