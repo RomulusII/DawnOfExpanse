@@ -301,6 +301,7 @@ Kural / tahsis / manifesto / danışman ekranı oyuncu için zordu; yerine:
 - **L9** Asteroit: en azın altı **Şafak'tan istenir** (yakıt, gaz ve bileşen kapsülle gelir, diğerleri tankerle), en çoğun üstü **Şafak'a gönderilir**.
 - **L10** Öncelik: Şafak'ın eksiği önce kendi üslerinden (asteroitte kendi en azının üstündeki stok, yoldaki yük) karşılanır; bunu taşıyabilecek görevli gemi yoksa ya da yetmezse satın alınır. Asteroitlerin istediği Şafak'ta satılmaz; Şafak'ta yoksa (Şafak'ın en azı 0 olsa da) satın alınır. Otomatik alımlar son 30 gün için Şafak'ın satırında gösterilir.
 - **L11** Tankerde "İstasyon emirlerini otomatik uygula": tahsis ve manifesto bırakılır; Şafak'ta her seferde en acil istasyon seçilir (asteroitte stok en azının yarısının altında ya da depo %90 dolu = acil). Acil değilse gemi en az yarı dolu (gidiş + dönüş yükü) kalkar. Başka gemilerin üstlendiği dönüş yükü düşülür.
+- **L13** Maden istasyonlarının sınırları ortaktır ("Maden istasyonları (hepsi)", şeritler onların toplamı). Bir istasyonda "Bu istasyona ayrı sınır" açılınca ortak sınırlar kopyalanır ve oradan ayrı değiştirilir; kapatınca ortak sınıra döner.
 - **L12** Taşınacak yük olup uygun otomatik gemi yoksa (kargo sınıfı) istasyonun altında ● uyarı; Lojistik düğmesinde ●.
 - Sınır konmamış malzemede eski ayarlar (kural, otomatik su/bileşen/yakıt, satış eşiği) çalışmaya devam eder; ekran onları çizgi olarak gösterir. Sınırlar Depo sekmesinden kalktı (oradan Lojistik'e gidilir).
 

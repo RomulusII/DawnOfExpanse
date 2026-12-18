@@ -564,6 +564,25 @@ func _test_old_save(db: ContentDb) -> void:
 func _test_limits(db: ContentDb) -> void:
 	var sim := _world(db)
 	var o: Sim = sim.outposts[0]
+	# Ortak maden siniri: ayri ayari olmayan tum asteroitler kullanir.
+	var sim_s := _world(db, 2)
+	check(sim_s.apply_action({ "type": "set_limit", "shared": true, "key": "water", "min": 0, "max": 0 }),
+		"ortak siniri konamadi")
+	for os in sim_s.outposts:
+		eq((os as Sim).rule_max("water"), 0, "ortak sinir asteroite yansimadi")
+	check(not sim_s.apply_action({ "type": "set_limit", "station": 1, "shared": true, "key": "water", "min": 0, "max": 0 }),
+		"asteroitten ortak sinir kondu")
+	var o1: Sim = sim_s.outposts[0]
+	check(sim_s.apply_action({ "type": "own_limits", "station": o1.station_id, "on": true }), "ayri ayar acilmadi")
+	sim_s.apply_action({ "type": "set_limit", "station": o1.station_id, "key": "water", "min": 0, "max": 100 })
+	eq(o1.rule_max("water"), -1, "ayri ayar ortaktan ayrilmadi")
+	eq((sim_s.outposts[1] as Sim).rule_max("water"), 0, "diger asteroit ortaktan cikti")
+	var back_s := Sim.from_dict(db, sim_s.to_dict())
+	check((back_s.outposts[0] as Sim).limits_own and back_s.outpost_limits.has("water"), "ortak/ayri ayar kaydedilmedi")
+	check(sim_s.apply_action({ "type": "own_limits", "station": o1.station_id, "on": false }), "ortak ayara donulmedi")
+	eq(o1.rule_max("water"), 0, "ortak ayar geri gelmedi")
+	# Ayri ayarli asteroit.
+	sim.apply_action({ "type": "own_limits", "station": 1, "on": true })
 	check(sim.apply_action({ "type": "set_limit", "station": 1, "key": "water", "min": 0, "max": 0 }),
 		"asteroit su siniri konamadi")
 	check(not sim.limits.has("water"), "asteroit siniri Safak'a yazildi")
@@ -634,7 +653,7 @@ func _test_home_limits(db: ContentDb) -> void:
 	var sim3 := _world(db)
 	var o3: Sim = sim3.outposts[0]
 	sim3.credits = 10000000
-	sim3.apply_action({ "type": "set_limit", "station": 1, "key": "comp", "min": 50, "max": 100 })
+	sim3.apply_action({ "type": "set_limit", "shared": true, "key": "comp", "min": 50, "max": 100 })
 	for rid in Sim.COMPONENTS:
 		o3.store[rid] = 0
 	var demand := sim3.outpost_demand("struct")
@@ -669,7 +688,7 @@ func _test_auto_haul(db: ContentDb) -> void:
 	check(not sim.apply_action({ "type": "auto_haul", "ship": sh.id, "on": true }), "ayni durum yeniden kabul edildi")
 	check(sh.routes.is_empty() and not sh.manifest, "otomatikte tahsis/manifesto kaldi")
 	check(not sim.idle_haulers().has(sh), "otomatik gemi bosta sayildi")
-	sim.apply_action({ "type": "set_limit", "station": 1, "key": "water", "min": 0, "max": 0 })
+	sim.apply_action({ "type": "set_limit", "shared": true, "key": "water", "min": 0, "max": 0 })
 	sim.store["water"] = 0
 	var cap := o.capacity_of("water")
 	# Az su: acil degil, yari yuk yok -> gitmez.

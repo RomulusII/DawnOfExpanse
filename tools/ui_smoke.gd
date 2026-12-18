@@ -1104,9 +1104,9 @@ func _check_logistics(main: Node, sim: Sim) -> void:
 	var fuel_row: Array = []
 	var water_row: Array = []
 	for r in main._logi_rows:
-		if int(r[0]) == 1 and String(r[1]) == "fuel":
+		if int(r[0]) == -1 and String(r[1]) == "fuel":
 			fuel_row = r
-		if int(r[0]) == 1 and String(r[1]) == "water":
+		if int(r[0]) == -1 and String(r[1]) == "water":
 			water_row = r
 	_check(not fuel_row.is_empty(), "asteroitte yakit grubu yok")
 	_check(water_row.is_empty(), "deposu olmayan su grubu asteroitte")
@@ -1119,21 +1119,44 @@ func _check_logistics(main: Node, sim: Sim) -> void:
 		press.pressed = true
 		press.position = Vector2(bar._x_of(bar.buy), 4)
 		bar._gui_input(press)
+		# Surukleme cubugun disinda (cok asagida) da birakilana kadar surer.
+		var to_global: Transform2D = bar.get_global_transform_with_canvas()
 		var mv := InputEventMouseMotion.new()
-		mv.position = Vector2(200, 4)
-		bar._gui_input(mv)
+		for x in [120.0, 160.0, 200.0]:
+			mv.position = to_global * Vector2(x, 300)
+			bar._input(mv)
+		_check(bar.dragging == "buy" and bar.buy == 50, "surukleme cubuk disinda devam etmedi: %d" % bar.buy)
 		var rel := InputEventMouseButton.new()
 		rel.button_index = MOUSE_BUTTON_LEFT
 		rel.pressed = false
 		rel.position = mv.position
-		bar._gui_input(rel)
-		_check(o.limits.has("fuel") and int(o.limits["fuel"][0]) == 50, "surukleme asteroit yakit sinirini koymadi: %s" % str(o.limits))
+		bar._input(rel)
+		_check(bar.dragging == "", "birakinca surukleme bitmedi")
+		_check(sim.outpost_limits.has("fuel") and int(sim.outpost_limits["fuel"][0]) == 50 and o.limits.is_empty(),
+			"surukleme ortak maden yakit sinirini koymadi: %s" % str(sim.outpost_limits))
 		_check(o.fluid_buy_pct("propellant") == 50, "grup siniri kapsul esigine yansimadi")
+		# Cizgiden uzak dokunus: en yakin cizgi oraya atlar ve surukleme baslar.
+		press.position = Vector2(20, 4)
+		bar._gui_input(press)
+		_check(bar.dragging == "buy" and bar.buy == 5, "uzak dokunusta cizgi atlamadi: %d" % bar.buy)
+		rel.position = to_global * Vector2(20, 4)
+		bar._input(rel)
 	# Tek kaynaga ayri sinir, sonra ortak sinira donus.
-	main._logi_own(1, "propellant", true, "fuel")
-	_check(o.limits.has("r:propellant"), "ayri sinir konmadi")
-	main._logi_own(1, "propellant", false, "fuel")
-	_check(not o.limits.has("r:propellant"), "ortak sinira donulmedi")
+	main._logi_own(-1, "propellant", true, "fuel")
+	_check(sim.outpost_limits.has("r:propellant"), "ayri sinir konmadi")
+	main._logi_own(-1, "propellant", false, "fuel")
+	_check(not sim.outpost_limits.has("r:propellant"), "ortak sinira donulmedi")
+	# Istasyona ayri ayar: ortak sinirlar kopyalanir, istasyonun kendi cubuklari cikar.
+	sim.apply_action({ "type": "own_limits", "station": 1, "on": true })
+	_check(o.limits_own and o.limits.has("fuel"), "ayri ayar ortak sinirlari kopyalamadi")
+	main._refresh_logistics()
+	var own_row := false
+	for r in main._logi_rows:
+		if int(r[0]) == 1 and String(r[1]) == "fuel":
+			own_row = true
+	_check(own_row, "ayri ayarli istasyonun cubugu yok")
+	sim.apply_action({ "type": "own_limits", "station": 1, "on": false })
+	_check(not o.limits_own and o.limits.is_empty(), "ortak ayara donulmedi")
 	# Otomatik tasiyici kutusu.
 	main._logi_key = ""
 	main._refresh_logistics()

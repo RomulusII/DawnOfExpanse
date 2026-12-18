@@ -571,8 +571,8 @@ func _nea_world() -> void:
 ## su en az %25, islenmis malzeme %50 ustu satilir), tanker otomatik.
 func _logistics_shot() -> void:
 	var sim: Sim = main.sim
-	sim.apply_action({ "type": "set_limit", "station": 1, "key": "water", "min": 0, "max": 0 })
-	sim.apply_action({ "type": "set_limit", "station": 1, "key": "raw", "min": 0, "max": 20 })
+	sim.apply_action({ "type": "set_limit", "shared": true, "key": "water", "min": 0, "max": 0 })
+	sim.apply_action({ "type": "set_limit", "shared": true, "key": "raw", "min": 0, "max": 20 })
 	sim.apply_action({ "type": "set_limit", "key": "water", "min": 25, "max": 100 })
 	var tk: Sim.Ship = sim.ships[sim.ships.size() - 1]
 	sim.apply_action({ "type": "auto_haul", "ship": tk.id, "on": true })

@@ -6844,9 +6844,10 @@ func _refresh_logistics() -> void:
 	var parts: Array[String] = []
 	for stn in [sim] + sim.outposts:
 		var o := stn as Sim
-		parts.append("%d:%s" % [o.station_id, str(o.limits.keys())])
+		parts.append("%d:%s:%s" % [o.station_id, str(o.limits.keys()), o.limits_own])
 		for g in Sim.LIMIT_GROUP_ORDER:
 			parts.append(str(_logi_rids(o, g)))
+	parts.append(str(sim.outpost_limits.keys()))
 	parts.append(str(sim.buyer_state == Sim.BuyerState.NONE))
 	for sh in sim.ships:
 		if sim.is_hauler(sh) and sh.state >= Sim.ShipState.READY:
@@ -6861,9 +6862,12 @@ func _refresh_logistics() -> void:
 ## Istasyonda deposu olan grup kaynaklari.
 func _logi_rids(stn: Sim, g: String) -> Array[String]:
 	var out: Array[String] = []
+	var list: Array = [stn] if stn != null else _logi_shared_outposts()
 	for rid in Sim.LIMIT_GROUPS[g]:
-		if stn.capacity_of(String(rid)) > 0:
-			out.append(String(rid))
+		for o in list:
+			if (o as Sim).capacity_of(String(rid)) > 0:
+				out.append(String(rid))
+				break
 	return out
 
 
@@ -6876,8 +6880,11 @@ func _build_logi_list() -> void:
 	_logi_rows = []
 	_logi_notes = {}
 	_logi_ships = []
-	for stn in [sim] + sim.outposts:
-		_logi_station(stn as Sim)
+	_logi_station(sim)
+	if not sim.outposts.is_empty():
+		_logi_shared()
+	for o in sim.outposts:
+		_logi_station(o)
 	var head := _label(FONT_BASE)
 	head.text = "Taşıyıcılar"
 	_logi_list.add_child(head)
@@ -6913,11 +6920,64 @@ func _logi_station(stn: Sim) -> void:
 	var head := _label(FONT_BASE)
 	head.text = _station_name(sid)
 	_logi_list.add_child(head)
+	if not home:
+		var own := CheckBox.new()
+		own.text = "Bu istasyona ayrı sınır"
+		own.add_theme_font_size_override("font_size", FONT_SMALL)
+		own.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+		own.set_pressed_no_signal(stn.limits_own)
+		own.toggled.connect(func(on: bool) -> void:
+			_do({ "type": "own_limits", "station": sid, "on": on })
+			_logi_key = "")
+		_logi_list.add_child(own)
+	if home or stn.limits_own:
+		var help := _label(FONT_SMALL - 2, C_DIM)
+		help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		help.text = "Turuncu çizgi en az: altına inince önce kendi üslerinden getirilir, yoksa Dünya'dan satın alınır. Yeşil çizgi en çok: üstü alıcı gemiye satılır. Yakıtta en az, gemilere ikmal payıdır." if home \
+			else LOGI_OUTPOST_HELP
+		_logi_list.add_child(help)
+		_logi_groups(stn, sid)
+	var note := _label(FONT_SMALL)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_logi_list.add_child(note)
+	_logi_notes[sid] = note
+	if home and sim.buyer_state == Sim.BuyerState.NONE:
+		_logi_list.add_child(_logi_flow([{ "text": "Alıcı çağır", "call": _call_buyer }]))
+
+
+const LOGI_OUTPOST_HELP := "Turuncu çizgi en az: altına inince Şafak'tan istenir (yakıt ve bileşen kapsülle gelir). Yeşil çizgi en çok: üstü Şafak'a gönderilir."
+
+
+## Ortak sinirli maden istasyonlari (ayri ayari olmayanlar).
+func _logi_shared_outposts() -> Array:
+	var out: Array = []
+	for o in sim.outposts:
+		if not o.limits_own:
+			out.append(o)
+	return out
+
+
+## "Maden istasyonlari (hepsi)": ortak sinirlar; seritler ortak ayarli
+## istasyonlarin toplami.
+func _logi_shared() -> void:
+	var head := _label(FONT_BASE)
+	head.text = "Maden istasyonları (hepsi)"
+	_logi_list.add_child(head)
 	var help := _label(FONT_SMALL - 2, C_DIM)
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help.text = ("Turuncu çizgi en az: altına inince önce kendi üslerinden getirilir, yoksa Dünya'dan satın alınır. Yeşil çizgi en çok: üstü alıcı gemiye satılır. Yakıtta en az, gemilere ikmal payıdır." if home
-		else "Turuncu çizgi en az: altına inince Şafak'tan istenir (yakıt ve bileşen kapsülle gelir). Yeşil çizgi en çok: üstü Şafak'a gönderilir.")
+	help.text = LOGI_OUTPOST_HELP + " Ayrı sınırı olmayan tüm maden istasyonları bu ayarı kullanır; şeritler onların toplamıdır."
 	_logi_list.add_child(help)
+	if _logi_shared_outposts().is_empty():
+		var none := _label(FONT_SMALL, C_DIM)
+		none.text = "Tüm maden istasyonlarının ayrı sınırı var."
+		_logi_list.add_child(none)
+		return
+	_logi_groups(null, -1)
+
+
+## Istasyonun (ya da stn null ise ortak ayarin) gruplari.
+func _logi_groups(stn: Sim, sid: int) -> void:
+	var L: Dictionary = sim.outpost_limits if stn == null else stn.limits
 	var shown := false
 	for g in Sim.LIMIT_GROUP_ORDER:
 		var rids := _logi_rids(stn, g)
@@ -6929,18 +6989,18 @@ func _logi_station(stn: Sim) -> void:
 		_logi_list.add_child(title)
 		var common: Array[String] = []
 		for rid in rids:
-			if not stn.limits.has("r:" + rid):
+			if not L.has("r:" + rid):
 				common.append(rid)
 		if not common.is_empty():
-			_logi_bar(stn, g, common)
+			_logi_bar(sid, g, common)
 		for rid in rids:
-			if stn.limits.has("r:" + rid):
-				_logi_bar(stn, "r:" + rid, [rid])
+			if L.has("r:" + rid):
+				_logi_bar(sid, "r:" + rid, [rid])
 		# Grupta birden cok kaynak varsa: tek kaynaga ayri sinir.
 		if rids.size() > 1:
 			var acts: Array = []
 			for rid in rids:
-				var own := stn.limits.has("r:" + rid)
+				var own := L.has("r:" + rid)
 				acts.append({ "text": ("%s: ortak sınıra dön" if own else "%s: ayrı sınır") % _res_abbr(rid),
 					"call": _logi_own.bind(sid, rid, not own, g) })
 			_logi_list.add_child(_logi_flow(acts))
@@ -6948,12 +7008,6 @@ func _logi_station(stn: Sim) -> void:
 		var none := _label(FONT_SMALL, C_DIM)
 		none.text = "Deposu yok."
 		_logi_list.add_child(none)
-	var note := _label(FONT_SMALL)
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_logi_list.add_child(note)
-	_logi_notes[sid] = note
-	if home and sim.buyer_state == Sim.BuyerState.NONE:
-		_logi_list.add_child(_logi_flow([{ "text": "Alıcı çağır", "call": _call_buyer }]))
 
 
 func _logi_flow(acts: Array) -> HFlowContainer:
@@ -6977,14 +7031,13 @@ func _logi_flow(acts: Array) -> HFlowContainer:
 
 
 ## Bir grubun (ya da tek kaynagin) cubugu, adlari ve sinir yazisi.
-func _logi_bar(stn: Sim, key: String, rids: Array[String]) -> void:
+func _logi_bar(sid: int, key: String, rids: Array[String]) -> void:
 	var names := _label(FONT_SMALL)
 	names.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_logi_list.add_child(names)
 	var bar = LimitBar.new()
-	var sid := stn.station_id
 	bar.limits_changed.connect(func(lo: int, hi: int) -> void:
-		_do({ "type": "set_limit", "station": sid, "key": key, "min": lo, "max": hi })
+		_do(_logi_limit_action(sid, { "key": key, "min": lo, "max": hi }))
 		_update_logi_list())
 	_logi_list.add_child(bar)
 	var lim := _label(FONT_SMALL - 2, C_DIM)
@@ -6992,22 +7045,44 @@ func _logi_bar(stn: Sim, key: String, rids: Array[String]) -> void:
 	_logi_rows.append([sid, key, rids, names, bar, lim])
 
 
-func _logi_own(sid: int, rid: String, on: bool, g: String) -> void:
-	var stn := sim.get_station(sid)
-	if stn == null:
-		return
-	if on:
-		var v := stn.group_shown(g)
-		_do({ "type": "set_limit", "station": sid, "key": "r:" + rid, "min": int(v[0]), "max": int(v[1]) })
+## sid -1: ortak maden sinirlari (Safak'ta "shared" ile).
+func _logi_limit_action(sid: int, a: Dictionary) -> Dictionary:
+	a["type"] = "set_limit"
+	if sid < 0:
+		a["shared"] = true
 	else:
-		_do({ "type": "set_limit", "station": sid, "key": "r:" + rid, "clear": true })
+		a["station"] = sid
+	return a
+
+
+## Sinirin gosterilen degeri; sid -1: ortak ayarli ilk istasyonunki.
+func _logi_shown(sid: int, key: String, rid: String) -> Array:
+	var stn: Sim = null
+	if sid >= 0:
+		stn = sim.get_station(sid)
+	else:
+		var list := _logi_shared_outposts()
+		if not list.is_empty():
+			stn = list[0]
+	if stn == null:
+		return [0, 100]
+	return stn.limit_shown(rid) if key.begins_with("r:") else stn.group_shown(key)
+
+
+func _logi_own(sid: int, rid: String, on: bool, g: String) -> void:
+	if on:
+		var v := _logi_shown(sid, g, rid)
+		_do(_logi_limit_action(sid, { "key": "r:" + rid, "min": int(v[0]), "max": int(v[1]) }))
+	else:
+		_do(_logi_limit_action(sid, { "key": "r:" + rid, "clear": true }))
 	_logi_key = ""
 
 
 func _update_logi_list() -> void:
 	for r in _logi_rows:
-		var stn := sim.get_station(int(r[0]))
-		if stn == null:
+		var sid := int(r[0])
+		var list: Array = _logi_shared_outposts() if sid < 0 else [sim.get_station(sid)]
+		if list.is_empty() or list[0] == null:
 			continue
 		var key: String = r[1]
 		var rids: Array[String] = r[2]
@@ -7015,16 +7090,22 @@ func _update_logi_list() -> void:
 		var rows: Array = []
 		var parts: Array[String] = []
 		for rid in rids:
-			var cap := stn.capacity_of(rid)
-			var inc := stn.incoming_of(rid) + sim.incoming(stn.station_id, rid)
-			rows.append([cap, stn.amount_of(rid), inc])
-			parts.append("%s %s / %s%s" % [_res_abbr(rid), _fmt_short(stn.amount_of(rid), rid), _fmt_short(cap, rid),
+			var cap := 0
+			var amt := 0
+			var inc := 0
+			for o in list:
+				var stn := o as Sim
+				cap += stn.capacity_of(rid)
+				amt += stn.amount_of(rid)
+				inc += stn.incoming_of(rid) + sim.incoming(stn.station_id, rid)
+			rows.append([cap, amt, inc])
+			parts.append("%s %s / %s%s" % [_res_abbr(rid), _fmt_short(amt, rid), _fmt_short(cap, rid),
 				"" if inc <= 0 else " +%s" % _fmt_short(inc, rid)])
 		(r[3] as Label).text = "  ·  ".join(parts)
-		var v: Array = stn.limit_shown(rids[0]) if key.begins_with("r:") else stn.group_shown(key)
+		var v := _logi_shown(sid, key, rids[0])
 		bar.show_sell = true
 		bar.set_values(rows, int(v[0]), int(v[1]), int(v[0]) > 0, int(v[1]) < 100)
-		var home := stn.station_id == 0
+		var home := sid == 0
 		var lo: int = bar.buy
 		var hi: int = bar.sell
 		(r[5] as Label).text = "en az %s  ·  en çok %s" % [

@@ -12,10 +12,10 @@ const C_FILL := Color(0.55, 0.62, 0.72)
 const C_INCOMING := Color(0.55, 0.62, 0.72, 0.35)
 const C_BUY := Color(1.0, 0.62, 0.25)
 const C_SELL := Color(0.35, 0.85, 0.5)
-const GRAB := 28.0                    ## dokunusun cizgiyi yakaladigi yaricap (px)
+const GRAB := 44.0                    ## bu yaricaptaki cizgi atlamadan tutulur (px)
 const ROW_H := 12.0
 const ROW_GAP := 5.0
-const PAD := 12.0                     ## ust ve altta tutamak payi
+const PAD := 16.0                     ## ust ve altta tutamak payi (dokunma alani)
 
 var rows: Array = []                  ## [[cap, amount, incoming], ...]
 var buy := 0                          ## yuzde
@@ -29,6 +29,7 @@ var dragging := ""                    ## "", "buy", "sell"
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_default_cursor_shape = Control.CURSOR_HSIZE
 	_fit()
 
 
@@ -88,29 +89,45 @@ func _draw_line_at(x: float, c: Color, top: bool) -> void:
 	draw_colored_polygon(PackedVector2Array([Vector2(x - 9, y), Vector2(x + 9, y), Vector2(x, y + d)]), c)
 
 
+## Basis cubugun herhangi bir yerinde olabilir: en yakin cizgi tutulur (uzaksa
+## oraya atlar). Surukleme _input ile izlenir: parmak/fare cubuktan cikinca ya
+## da kaydirma kutusu hareketi kapmaya calisinca da birakilana kadar surer.
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed:
-			var p: Vector2 = event.position
-			var db := absf(p.x - _x_of(buy))
-			var ds := absf(p.x - _x_of(sell)) if show_sell else INF
-			if minf(db, ds) > GRAB:
-				return
-			# Ust uste binmisse: ust yari alis, alt yari satis.
-			if absf(db - ds) < 2.0:
-				dragging = "buy" if p.y < size.y * 0.5 else "sell"
-			else:
-				dragging = "buy" if db < ds else "sell"
-			accept_event()
-		elif dragging != "":
-			dragging = ""
-			limits_changed.emit(buy, sell)
-			accept_event()
-	elif event is InputEventMouseMotion and dragging != "":
-		var v := _value_at(event.position.x)
-		if dragging == "buy":
-			buy = mini(v, sell) if show_sell else v
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		var p: Vector2 = event.position
+		var db := absf(p.x - _x_of(buy))
+		var ds := absf(p.x - _x_of(sell)) if show_sell else INF
+		# Ust uste binmisse: ust yari alis, alt yari satis.
+		if absf(db - ds) < 2.0:
+			dragging = "buy" if p.y < size.y * 0.5 else "sell"
 		else:
-			sell = maxi(maxi(v, buy), min_sell)
-		queue_redraw()
+			dragging = "buy" if db < ds else "sell"
+		if minf(db, ds) > GRAB:
+			_move_to(p.x)
 		accept_event()
+
+
+func _input(event: InputEvent) -> void:
+	if dragging == "":
+		return
+	if event is InputEventMouseMotion:
+		_move_to((make_input_local(event) as InputEventMouseMotion).position.x)
+		get_viewport().set_input_as_handled()
+	elif (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed) \
+			or (event is InputEventScreenTouch and not event.pressed):
+		dragging = ""
+		queue_redraw()
+		limits_changed.emit(buy, sell)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag or event is InputEventScreenTouch:
+		# Kaydirma kutusu surukleme sirasinda listeyi kaydirmasin.
+		get_viewport().set_input_as_handled()
+
+
+func _move_to(x: float) -> void:
+	var v := _value_at(x)
+	if dragging == "buy":
+		buy = mini(v, sell) if show_sell else v
+	else:
+		sell = maxi(maxi(v, buy), min_sell)
+	queue_redraw()

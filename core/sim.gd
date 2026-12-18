@@ -369,6 +369,10 @@ var comp_wait: Dictionary = {}
 ## gonderilir. Sinir konan kaynakta eski ayarlarin (otomatik su/bilesen/yakit,
 ## satis esigi, kural) yerine gecer.
 var limits: Dictionary = {}
+## Tum maden istasyonlarinin ortak sinirlari (yalniz dunyada tutulur). Asteroit
+## limits_own acik degilse bunlari kullanir; aciksa kendi limits'ini.
+var outpost_limits: Dictionary = {}
+var limits_own: bool = false
 ## Otomatik alimlar (yalniz dunyada): [[tick, kredi], ...], son 30 gun.
 var auto_log: Array = []
 ## Asteroit arama (docs/09 §4): adaylar ancak aranip bulununca haritada gorunur.
@@ -553,7 +557,9 @@ func apply_action(action: Dictionary) -> bool:
 				action.get("deliver", null), action.get("bring", null))
 		"set_limit":
 			ok = _do_set_limit(String(action.get("key", "")), int(action.get("min", 0)),
-				int(action.get("max", 100)), bool(action.get("clear", false)))
+				int(action.get("max", 100)), bool(action.get("clear", false)), bool(action.get("shared", false)))
+		"own_limits":
+			ok = _do_own_limits(bool(action.get("on", false)))
 		"auto_haul":
 			ok = _do_auto_haul(int(action.get("ship", 0)), bool(action.get("on", false)))
 		"set_fast":
@@ -2775,17 +2781,26 @@ static func limit_group(rid: String) -> String:
 
 ## Kaynagin gecerli siniri: kendi siniri, yoksa grubununki; yoksa [].
 func lim(rid: String) -> Array:
+	var L := lims()
 	var k := "r:" + rid
-	if limits.has(k):
-		return limits[k]
+	if L.has(k):
+		return L[k]
 	var g := limit_group(rid)
-	if g != "" and limits.has(g):
-		return limits[g]
+	if g != "" and L.has(g):
+		return L[g]
 	return []
 
 
 func has_lim(rid: String) -> bool:
-	return limits.has("r:" + rid) or limits.has(limit_group(rid))
+	var L := lims()
+	return L.has("r:" + rid) or L.has(limit_group(rid))
+
+
+## Gecerli sinir sozlugu: Safak ve ayri ayarli asteroit kendi, digerleri ortak.
+func lims() -> Dictionary:
+	if _world == null or limits_own:
+		return limits
+	return world().outpost_limits
 
 
 func lim_lo_amt(rid: String) -> int:
@@ -2810,20 +2825,33 @@ func _lim_hi(rid: String) -> int:
 
 ## key: grup ("water", "comp", ...) ya da "r:<kaynak>". clear: o siniri kaldirir
 ## (kaynak siniri kalkinca grubunki gecer).
-func _do_set_limit(key: String, lo: int, hi: int, clear: bool) -> bool:
+func _do_set_limit(key: String, lo: int, hi: int, clear: bool, shared := false) -> bool:
+	if shared and _world != null:
+		return false
+	var L := outpost_limits if shared else limits
 	if key.begins_with("r:"):
 		if limit_group(key.substr(2)) == "":
 			return false
 	elif not LIMIT_GROUPS.has(key):
 		return false
 	if clear:
-		if not limits.has(key):
+		if not L.has(key):
 			return false
-		limits.erase(key)
+		L.erase(key)
 		return true
 	if lo < 0 or hi > 100 or lo > hi:
 		return false
-	limits[key] = [lo, hi]
+	L[key] = [lo, hi]
+	return true
+
+
+## Asteroite ayri sinir: acilinca ortak sinirlar kopyalanir (oradan
+## degistirilir); kapaninca kendi sinirlari silinir, ortaklar gecer.
+func _do_own_limits(on: bool) -> bool:
+	if _world == null or limits_own == on:
+		return false
+	limits_own = on
+	limits = world().outpost_limits.duplicate(true) if on else {}
 	return true
 
 
@@ -2853,10 +2881,11 @@ func limit_shown(rid: String) -> Array:
 
 ## Grubun gosterilecek ortak siniri: konmussa o, yoksa depolu ilk kaynaginki.
 func group_shown(g: String) -> Array:
-	if limits.has(g):
-		return limits[g]
+	var L := lims()
+	if L.has(g):
+		return L[g]
 	for rid in LIMIT_GROUPS.get(g, []):
-		if capacity_of(String(rid)) > 0 and not limits.has("r:" + String(rid)):
+		if capacity_of(String(rid)) > 0 and not L.has("r:" + String(rid)):
 			return limit_shown(String(rid))
 	return [0, 100]
 
@@ -3045,7 +3074,7 @@ func transfer_plan(from: Sim, to: Sim, except: Ship = null) -> Dictionary:
 		ids[rid] = true
 	for rid in to.rules.keys():
 		ids[rid] = true
-	for k in from.limits.keys() + to.limits.keys():
+	for k in from.lims().keys() + to.lims().keys():
 		var g := String(k)
 		for rid in ([g.substr(2)] if g.begins_with("r:") else LIMIT_GROUPS.get(g, [])):
 			ids[rid] = true
@@ -6001,6 +6030,8 @@ func to_dict() -> Dictionary:
 		"auto_comp_sell": auto_comp_sell,
 		"comp_wait": comp_wait.duplicate(),
 		"limits": limits.duplicate(true),
+		"outpost_limits": outpost_limits.duplicate(true),
+		"limits_own": limits_own,
 		"auto_log": auto_log.duplicate(true),
 		"asteroids_found": asteroids_found,
 		"asteroid_search_end": asteroid_search_end,
@@ -6198,12 +6229,16 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 				"auto_buy": bool(f.get("auto_buy", false)), "auto_sell": bool(f.get("auto_sell", true)) }
 	s.auto_comp_buy = bool(d.get("auto_comp_buy", false))
 	s.auto_comp_sell = bool(d.get("auto_comp_sell", false))
-	var raw_lim: Dictionary = d.get("limits", {})
-	for k in raw_lim.keys():
-		var v: Array = raw_lim[k]
-		if v is Array and v.size() == 2:
-			var lo := clampi(int(v[0]), 0, 100)
-			s.limits[String(k)] = [lo, clampi(int(v[1]), lo, 100)]
+	for pair in [["limits", s.limits], ["outpost_limits", s.outpost_limits]]:
+		var raw_lim: Dictionary = d.get(String(pair[0]), {})
+		var dst: Dictionary = pair[1]
+		for k in raw_lim.keys():
+			var v: Array = raw_lim[k]
+			if v is Array and v.size() == 2:
+				var lo := clampi(int(v[0]), 0, 100)
+				dst[String(k)] = [lo, clampi(int(v[1]), lo, 100)]
+	# Ortak sinirdan once kendi siniri olan asteroit ayri ayarli sayilir.
+	s.limits_own = bool(d.get("limits_own", not s.limits.is_empty() and d.get("site", "") != ""))
 	for e in d.get("auto_log", []):
 		if e is Array and e.size() == 2:
 			s.auto_log.append([int(e[0]), int(e[1])])
