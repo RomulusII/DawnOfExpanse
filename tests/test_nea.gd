@@ -511,11 +511,13 @@ func _test_core_flight(db: ContentDb, sim: Sim) -> void:
 		"cekirdek gemisinin deposu donus payina yetmiyor")
 	sh.fuel = db.get_ship("core_ship").fuel_capacity
 	sim.step()
-	# Ayni tick'te limana yanasir, yukler, yakit alir; pencereyi limanda
-	# bekler (G9: gemi yalniz limana yanasir, isi bitince orada kalir).
+	# Ayni tick'te limana yanasir, yukler, yakit alir; sonra limandan cikip
+	# yakinda park eder ve pencereyi orada bekler.
 	eq(int(sh.cargo.get("mech", 0)), 20, "kit yuklenmedi")
-	check(sh.state == Sim.ShipState.BERTHED or sh.state == Sim.ShipState.TRANSIT,
-		"yuklenen gemi limanda beklemiyor")
+	check(sh.state == Sim.ShipState.WAITING or sh.state == Sim.ShipState.TRANSIT,
+		"yuklenen gemi limandan cikip park etmiyor")
+	eq(sh.berth, 0, "park eden gemi limani tutuyor")
+	check(sh.fuel > 0, "gemi yakit almadan park etti")
 	check(sh.berth == 0 or sim.content.get_module(sim.get_module(sh.berth).def_id).port_area > 0,
 		"gemi limandan baska yere yanasti")
 	sim.step()

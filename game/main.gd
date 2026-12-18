@@ -287,6 +287,12 @@ var _group_members: Dictionary = {}       ## grup id -> Array[modul id], veri si
 var _group_choice: Dictionary = {}        ## grup id -> o grupta en son secilen modul
 var _menu_shade: Control                  ## acik menunun disina dokunusu yakalar
 var _open_group := ""
+## Palet menusunun boy sekmeleri (docs/15): grup id -> secili boy (1..4),
+## grup id -> { boy: sekme dugmesi }, modul id -> bu istasyonda gosterilebilir mi.
+const TIER_TABS := ["Küçük", "Büyük", "Dev", "Devasa"]
+var _group_tier: Dictionary = {}
+var _group_tier_tabs: Dictionary = {}
+var _palette_ok: Dictionary = {}
 var _menu_counts: Dictionary = {}         ## modul id -> menu satirindaki sayi etiketi
 var _menu_costs: Dictionary = {}   ## modul id -> menu satirinin fatura etiketi
 var _speed_before_design := 0        ## tasarimdan cikinca geri gelen hiz
@@ -1352,6 +1358,24 @@ func _build_group_menus() -> void:
 		var head := _label(FONT_SMALL, C_DIM)
 		head.text = "%s  %s" % [g["symbol"], g["title"]]
 		box.add_child(head)
+		# Boy sekmeleri: grupta buyuk boylu modul varsa gorunur (docs/15).
+		var tiers := {}
+		for mid in _group_members[gid]:
+			tiers[content.get_module(mid).tier] = true
+		_group_tier[gid] = 1
+		_group_tier_tabs[gid] = {}
+		if tiers.size() > 1:
+			var tabs := _hbox(6)
+			tabs.name = "TierTabs"
+			box.add_child(tabs)
+			for t in range(1, TIER_TABS.size() + 1):
+				if not tiers.has(t):
+					continue
+				var tb := _button(TIER_TABS[t - 1], _set_group_tier.bind(gid, t))
+				tb.toggle_mode = true
+				tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				tabs.add_child(tb)
+				_group_tier_tabs[gid][t] = tb
 		for mid in _group_members[gid]:
 			box.add_child(_menu_item(mid))
 
@@ -1491,6 +1515,42 @@ func _menu_item(mid: String) -> Button:
 	_menu_costs[mid] = cost
 	_palette_buttons[mid] = b
 	return b
+
+
+## Boy sekmesi secildi: menu yalniz o boydaki modulleri gosterir.
+func _set_group_tier(gid: String, tier: int) -> void:
+	_group_tier[gid] = tier
+	_apply_group_tier(gid)
+	if _open_group == gid:
+		_place_menu(_group_menus[gid], _group_buttons[gid])
+
+
+## Grubun menusunde secili boydaki gosterilebilir moduller gorunur. Bir boyun
+## gosterilecek modulu yoksa sekmesi gizlenir; tek boy kaldiysa sekmeler hic
+## gorunmez. Secili boy bosaldiysa en kucuk dolu boya donulur.
+func _apply_group_tier(gid: String) -> void:
+	var tabs: Dictionary = _group_tier_tabs.get(gid, {})
+	var filled := {}
+	for mid in _group_members[gid]:
+		if bool(_palette_ok.get(mid, false)):
+			filled[content.get_module(mid).tier] = true
+	var tier: int = _group_tier.get(gid, 1)
+	if not filled.has(tier):
+		tier = 1
+		for t in range(1, TIER_TABS.size() + 1):
+			if filled.has(t):
+				tier = t
+				break
+		_group_tier[gid] = tier
+	for t in tabs.keys():
+		var tb := tabs[t] as Button
+		tb.visible = filled.has(t)
+		tb.set_pressed_no_signal(t == tier)
+	if not tabs.is_empty():
+		((tabs.values()[0] as Control).get_parent() as Control).visible = filled.size() > 1
+	for mid in _group_members[gid]:
+		(_palette_buttons[mid] as Button).visible = bool(_palette_ok.get(mid, false)) \
+			and content.get_module(mid).tier == tier
 
 
 func _module_symbol(mid: String) -> String:
@@ -3956,6 +4016,11 @@ func _filter_palette() -> void:
 		for mid in _group_members[gid]:
 			var open := st().module_unlocked(mid)
 			var ok := content.get_module(mid).allowed_at(kind) and (open or st().unlock_near(mid))
+			# Buyuk boylar (docs/15) acilmadan gorunmez: soluk on izleme yalniz
+			# kucuk boyda.
+			if content.get_module(mid).tier > 1 and not open:
+				ok = false
+			_palette_ok[mid] = ok
 			var b := _palette_buttons[mid] as Button
 			b.visible = ok
 			# Tek adim uzaktaki kilitli modul soluk gorunur (docs/13); yalniz
@@ -3973,6 +4038,7 @@ func _filter_palette() -> void:
 				first = mid
 			if ok and shown == "":
 				shown = mid
+		_apply_group_tier(gid)
 		if _group_buttons.has(gid):
 			# Yalnizca soluk uyeleri olan grup da gorunur: oyuncu sonraki adimi gorsun.
 			(_group_buttons[gid] as Control).visible = shown != ""

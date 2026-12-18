@@ -279,6 +279,25 @@ func _check_unlocks() -> void:
 		"lisansli kizak normal gorunmuyor ya da bedeli yazmiyor")
 	_check(not (main._palette_buttons["refinery"] as Control).visible, "iki adim uzaktaki rafineri gorunuyor")
 	_check((main._palette_buttons["electrolyzer"] as Button).modulate.a > 0.9, "acik elektrolizor soluk")
+	# Boy sekmeleri (docs/15): acilmamis buyuk boy gorunmez, sekmesi de yok.
+	_check(not (main._palette_buttons["warehouse_2"] as Control).visible, "acilmamis buyuk ambar palette")
+	var gid: String = main._group_of("warehouse")
+	_check(int(main._group_tier[gid]) == 1, "depo menusu kucuk boyda acilmiyor")
+	_check(not (main._group_tier_tabs[gid][2] as Control).visible, "bos buyuk boy sekmesi gorunuyor")
+	sim.world().research["rob_truss"] = 1
+	var had_built: bool = sim.world().ever_built.has("warehouse")
+	sim.world().ever_built["warehouse"] = true
+	main._filter_palette()
+	_check((main._group_tier_tabs[gid][2] as Control).visible, "acilan buyuk boy sekmesi gorunmuyor")
+	_check(not (main._palette_buttons["warehouse_2"] as Control).visible, "kucuk sekmede buyuk ambar gorunuyor")
+	main._set_group_tier(gid, 2)
+	_check((main._palette_buttons["warehouse_2"] as Control).visible, "buyuk sekmede buyuk ambar yok")
+	_check(not (main._palette_buttons["warehouse"] as Control).visible, "buyuk sekmede kucuk ambar gorunuyor")
+	sim.world().research.erase("rob_truss")
+	if not had_built:
+		sim.world().ever_built.erase("warehouse")
+	main._set_group_tier(gid, 1)
+	main._filter_palette()
 	var credits := sim.credits
 	main._pick_module("slipway")
 	_check(main._tool != "slipway", "kilitli kizak secilebildi")

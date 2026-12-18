@@ -3694,15 +3694,32 @@ func _ship_at_station(sh: Ship) -> void:
 						_ship_settle(sh, st)
 					_ship_release(sh, st)
 				return
-		_ship_load(sh, st, dest)
+		var loaded := _ship_load(sh, st, dest)
 		_ship_refuel(sh, st)
 		if home:
 			if sh.fuel < ship_reserve(sh) and sh.fuel < sd.fuel_capacity:
 				sh.stall = ShipStall.NO_FUEL
 				return
+			loaded = true
+		# Yuku ve yakiti tamam olan gemi limani birakir, istasyonun yakininda
+		# park eder; pencereyi orada bekler. Asteroitte yuk tamamlanana kadar
+		# (ambar dolana ya da istenen kalmayana kadar) limanda yuklemeye devam eder.
+		if loaded:
 			sh.phase = ShipPhase.READY
-			_ship_release(sh, st)
+			if not _ship_leaves_now(sh):
+				_ship_undock(sh)
 	_ship_try_depart(sh, dest)
+
+
+## Gemi bu tick kalkacak mi (pencere acik ya da hizli rota): kalkacaksa
+## park etmeye gerek yok, dogrudan limandan cikar.
+func _ship_leaves_now(sh: Ship) -> bool:
+	var t := ship_leg_target(sh)
+	if t == null:
+		return false
+	if sh.hurry or (sh.fast and sh.fuel >= ship_leg_fuel(sh, true)):
+		return true
+	return t.is_green(ship_leg_tick(sh))
 
 
 func _ship_try_depart(sh: Ship, dest: int) -> void:
@@ -3787,7 +3804,9 @@ func _ship_unload(sh: Ship, st: Sim) -> bool:
 
 ## Yukleme: disari giderken "goturulecekler" (sefer basina tavan), eve donerken
 ## "getirilecekler" (yer oldukca). Kargo hacmi payload birimiyle sinirlidir.
-func _ship_load(sh: Ship, st: Sim, dest: int) -> void:
+## Yukleme tamamsa (istenen hepsi alindi ya da ambar dolu) true.
+func _ship_load(sh: Ship, st: Sim, dest: int) -> bool:
+	var done := true
 	var sd := ship_def(sh)
 	var plan := {}
 	if is_hauler(sh) and not sh.manifest:
@@ -3814,6 +3833,8 @@ func _ship_load(sh: Ship, st: Sim, dest: int) -> void:
 		elif dest != 0:
 			want = int(sh.deliver[rid]) - int(sh.cargo.get(rid, 0))
 		var n := mini(mini(want, st.amount_of(rid)), by_space)
+		if mini(want, by_space) > n:
+			done = false
 		if n <= 0:
 			continue
 		if rid == "regolith":
@@ -3825,6 +3846,7 @@ func _ship_load(sh: Ship, st: Sim, dest: int) -> void:
 			sh.grade_ree = (have * sh.grade_ree + n * st.grade_ree) / (have + n)
 		st.store[rid] = st.amount_of(rid) - n
 		sh.cargo[rid] = int(sh.cargo.get(rid, 0)) + n
+	return done
 
 
 ## Bu kargo sinifina kalan yer (payload birimi): sinifin kendi tankinda bos
