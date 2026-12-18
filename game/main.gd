@@ -506,6 +506,7 @@ func _ready() -> void:
 		return content.can_link(content.get_module(a), content.get_module(b)))
 	add_child(view)
 	view.input_blocked = _popup_open
+	view.ui_at = _ui_hit
 	view.cell_tapped.connect(_on_cell_tapped)
 	view.ground_tapped.connect(_on_ground_tapped)
 	view.camera_turned.connect(_on_camera_turned)
@@ -820,6 +821,23 @@ func _input(event: InputEvent) -> void:
 			or event is InputEventScreenDrag or event is InputEventKey or event is InputEventMagnifyGesture \
 			or event is InputEventPanGesture:
 		_idle_t = 0.0
+
+
+## Ekran noktasinda fareyi/dokunusu tutan gorunur bir arayuz ogesi var mi.
+func _ui_hit(p: Vector2) -> bool:
+	return _ui != null and _ui_hit_in(_ui, p)
+
+
+func _ui_hit_in(n: Node, p: Vector2) -> bool:
+	for c in n.get_children():
+		var ctl := c as Control
+		if ctl == null or not ctl.visible:
+			continue
+		if ctl.mouse_filter != Control.MOUSE_FILTER_IGNORE and ctl.get_global_rect().has_point(p):
+			return true
+		if _ui_hit_in(ctl, p):
+			return true
+	return false
 
 
 ## Sahneyi ortan bir pencere ya da menu acik mi (sahne girdisi almaz).

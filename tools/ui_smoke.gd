@@ -961,6 +961,14 @@ func _drive() -> void:
 	main._toggle_auto_comp()
 	_check(sim.auto_comp_buy and not main._hud_order_row.visible, "oto bilesen geri acilmadi")
 	_check(_station_surfaces() > 0, "3D sahnede baslangic modulleri yok")
+	# Ekranin ortasi sahnedir (arayuz ogesi degil); bilgi kutusu arayuzdur.
+	# (Testte pencere kucuk, bilgi kutusu ortayi kaplayabilir: kutunun sagi.)
+	var vr: Vector2 = main.get_viewport().get_visible_rect().size
+	var mid := Vector2((main._station_body.get_global_rect().end.x + vr.x) * 0.5, vr.y * 0.4)
+	if main._ui_hit(mid):
+		_dump_hits(main._ui, mid, 0)
+	_check(not main._ui_hit(mid), "ekranin ortasi arayuz sayiliyor: sahneye dokunulamaz")
+	_check(main._ui_hit(main._station_body.get_global_rect().get_center()), "bilgi kutusu arayuz sayilmiyor")
 	_check_glyphs()
 
 	# 2) Tasarim modu: taslak yalnizca kopyada, gercek kosu degismez.
@@ -1674,3 +1682,13 @@ func _all_texts(n: Node) -> Array[String]:
 		elif c is Button:
 			out.append((c as Button).text)
 	return out
+
+
+func _dump_hits(n: Node, p: Vector2, depth: int) -> void:
+	for c in n.get_children():
+		var ctl := c as Control
+		if ctl == null or not ctl.visible:
+			continue
+		if ctl.get_global_rect().has_point(p):
+			print("  ".repeat(depth), ctl.get_class(), " ", ctl.name, " filter=", ctl.mouse_filter, " ", ctl.get_global_rect())
+			_dump_hits(ctl, p, depth + 1)

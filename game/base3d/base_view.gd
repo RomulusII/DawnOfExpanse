@@ -44,6 +44,10 @@ var design := false
 ## Ustte acik pencere varsa true doner: sahne kaydirma/zoom/dokunus almaz
 ## (pencerede kaydirma listenin sonunda sahneye tasmasin).
 var input_blocked: Callable
+## Ekran noktasi bir arayuz ogesinin (dugme, kutu) ustunde mi? Oradan baslayan
+## dokunus sahneye dokunus sayilmaz (dugmeye basmak secimi kaldirmasin).
+var ui_at: Callable
+var _press_on_ui := false
 var top_down := false                ## gemi tasarimi: tasarim izgarasi olmadan tepeden bakis
 var yaw := 0.0
 var pitch := PITCH_VIEW
@@ -1665,6 +1669,7 @@ func _pinch_info() -> Dictionary:
 
 
 func _begin_press(p: Vector2) -> void:
+	_press_on_ui = ui_at.is_valid() and bool(ui_at.call(p))
 	_press_pos = p
 	_last_drag = p
 	_moved = false
@@ -1692,7 +1697,8 @@ func _drag_to(p: Vector2) -> void:
 
 
 func _end_press(p: Vector2) -> void:
-	var tapped := not _moved
+	var tapped := not _moved and not _press_on_ui
+	_press_on_ui = false
 	_grab = null
 	_moved = false
 	if not tapped:
