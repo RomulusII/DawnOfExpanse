@@ -91,9 +91,9 @@ func _test_outpost_components(db: ContentDb) -> void:
 		sim.store[rid] = sim.capacity_of(rid)
 	check(sim.apply_action({ "type": "comp_limit", "station": o.station_id, "buy": 1, "sell": o.comp_sell_pct }),
 		"alis siniri dusurulemedi")
-	var spot := o.quick_spot("tank_water_large")
+	var spot := o.quick_spot("tank_water")
 	check(not spot.is_empty() and sim.apply_action({ "type": "quick_build", "station": o.station_id,
-		"module": "tank_water_large" }), "bekleyen modul kurulamadi")
+		"module": "tank_water" }), "bekleyen modul kurulamadi")
 	var bill := o.pending_bill()
 	for rid in Sim.COMPONENTS:
 		o.store[rid] = mini(o.store[rid], maxi(int(bill.get(rid, 0)) - 1, 0))

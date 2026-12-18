@@ -98,8 +98,8 @@ static func run(db: ContentDb, target_id: String, fast: bool, pairs: int) -> Dic
 	for i in pairs:
 		acts.append({ "x": 1 + i, "y": 0, "module": "regolith_digger" })
 		acts.append({ "x": 1 + i, "y": 1, "module": "refinery" })
-	acts.append({ "x": -1, "y": 0, "module": "tank_water_large" })
-	acts.append({ "x": -2, "y": 0, "module": "tank_water_large" })
+	acts.append({ "x": -1, "y": 0, "module": "tank_water" })
+	acts.append({ "x": -2, "y": 0, "module": "tank_water" })
 	acts.append({ "x": 0, "y": 1, "module": "carbon_silo" })
 	if pairs > 1:
 		acts.append({ "x": 0, "y": -1, "module": "truss" })
@@ -128,8 +128,8 @@ static func run(db: ContentDb, target_id: String, fast: bool, pairs: int) -> Dic
 	# karbon depolari tankeri tek tick'te bosaltir (her tick sifirlanir).
 	var x := 10
 	for def_id in ["tank_cryo", "tank_cryo", "tank_cryo", "tank_cryo", "tank_cryo", "tank_cryo",
-			"tank_cryo", "tank_cryo", "tank_water_large", "tank_water_large", "tank_water_large",
-			"tank_water_large", "carbon_silo"]:
+			"tank_cryo", "tank_cryo", "tank_water", "tank_water", "tank_water",
+			"tank_water", "carbon_silo"]:
 		sim._spawn_built(def_id, x, 10)
 		x += 1
 	sim._recalc_station()

@@ -91,7 +91,6 @@ const MODULE_SYMBOLS := {
 	"o2_transfer": "⇄",
 	"fuel_depot": "⇶",
 	"tug": "☄",
-	"tank_water_large": "≋",
 	"anchor": "◈",
 	"outpost_control": "⌂",
 	"general_store": "▧",

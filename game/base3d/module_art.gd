@@ -337,7 +337,6 @@ static func mesh_for(def_id: String) -> ArrayMesh:
 			"anchor": _anchor(k)
 			"outpost_control": _control(k)
 			"general_store": _warehouse(k)
-			"tank_water_large": _water_tank(k)
 			"regolith_silo", "carbon_silo", "metal_silo": _warehouse(k)
 			"methalox_tank": _cryo_tank(k)
 			"refinery": _electrolyzer(k)

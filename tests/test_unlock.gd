@@ -39,6 +39,18 @@ func _test_quick_build() -> void:
 			continue  # boy basamaklari test_sizes'ta (alanlari izgarayi doldurur)
 		if a.quick_block(mid) == Sim.PlaceError.OK or db.get_module(mid).requires_module != "":
 			order.append(mid)
+	# ARGE (cekirdek + laboratuvarlar) sirada once: yer ihtiyaci en secici. Sona kalinca govde her yandan gemi yollariyla cevrili
+	# olabilir; sonuc listedeki modul sayisina gore sansa kalir.
+	var first: Array[String] = []
+	for mid in order:
+		var d := db.get_module(mid)
+		if d.rd_core or not d.rd_addon.is_empty():
+			first.append(mid)
+	for mid in first:
+		order.erase(mid)
+	var rest := order.duplicate()
+	order = first
+	order.append_array(rest)
 	# Her biri iki kez: ayni turler yan yana toplanmali.
 	for round in 2:
 		for mid in order:
@@ -96,7 +108,7 @@ func _test_start(db: ContentDb) -> void:
 			"fuel_depot", "robot_station", "habitat"]:
 		check(sim.module_unlocked(mid), "%s baslangicta kilitli" % mid)
 	for mid in ["slipway", "assembler", "tug", "regolith_digger", "refinery", "methane_plant",
-			"carbon_silo", "methalox_tank", "composite_shop", "tank_water_large",
+			"carbon_silo", "methalox_tank", "composite_shop",
 			"shelter", "regolith_silo"]:
 		check(not sim.module_unlocked(mid), "%s baslangicta acik" % mid)
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })

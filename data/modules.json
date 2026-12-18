@@ -189,22 +189,6 @@
       "cost": { "struct": 6, "mech": 1 }
     },
     {
-      "id": "tank_water_large",
-      "requires_anywhere": "anchor",
-      "class": "agir",
-      "display_name": "Geniş Su Tankı",
-      "short_name": "Büyük Su",
-      "category": "storage",
-      "description": "Tankerin getirdiği tonlarca suyu karşılar. Ağır ve geniş: LEO'da sürüklemeyi artırır.",
-      "build_work": 4000,
-      "maint_interval": 14400,
-      "maint_work": 1000,
-      "mass": 8000000,
-      "drag_area": 4,
-      "storage": { "water": 1000000 },
-      "cost": { "struct": 14, "mech": 3 }
-    },
-    {
       "id": "tank_gas",
       "sizes": "tank",
       "class": "agir",
