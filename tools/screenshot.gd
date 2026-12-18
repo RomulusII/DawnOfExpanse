@@ -327,6 +327,18 @@ func _process(_delta: float) -> bool:
 		main.sim.deorbited = true
 	if frame == 5 and builds:
 		_queue_builds()
+	if frame == 5 and OS.get_cmdline_user_args().has("bakim"):
+		# Uc modul asinmis: biri yarida, biri verim %50, biri yakinda.
+		var n := 0
+		for m in main.sim.modules:
+			var iv: int = main.sim.maint_interval_of(m.def_id)
+			if not m.is_built() or iv <= 0:
+				continue
+			m.wear = [iv * 2 + 5, iv + 10, iv - 30, iv * 9 / 10][mini(n, 3)]
+			n += 1
+		main.sim.run_ticks(3)
+	if frame == 8 and OS.get_cmdline_user_args().has("bakim"):
+		main._open_builds()
 	if frame == 8 and builds_list:
 		main._open_builds()
 		main._toggle_builds_total()

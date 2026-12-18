@@ -406,6 +406,9 @@ var _builds_order: Button
 var _builds_list: VBoxContainer
 var _builds_show_total := false
 var _builds_open_row := 0                ## eksik listesi acik satirin modul id'si
+var _builds_tab := 0                     ## 0 insaat, 1 bakim
+var _builds_tabs: Array[Button] = []
+var _builds_supply: Control
 ## Arastirma gemisinin kizakta secilen aletleri.
 ## Gemi tasarimi penceresi (kizak): model + ek parcalar + aletler.
 ## Gemi tasarimcisi (docs/11 §2.4)
@@ -6946,8 +6949,18 @@ func _build_builds() -> void:
 	_builds_title = _label(FONT_TITLE)
 	_builds_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_builds_title)
+	var tabs := _hbox(8)
+	box.add_child(tabs)
+	_builds_tabs = []
+	for i in 2:
+		var tb := _button("İnşaat" if i == 0 else "Bakım", _set_builds_tab.bind(i))
+		tb.toggle_mode = true
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tabs.add_child(tb)
+		_builds_tabs.append(tb)
 	var supply := _hbox(12)
 	box.add_child(supply)
+	_builds_supply = supply
 	_builds_dot = _dot_button(_toggle_builds_total)
 	supply.add_child(_builds_dot)
 	_builds_summary = _label(FONT_SMALL)
@@ -8371,8 +8384,12 @@ func _set_dot(b: Button, ok: bool) -> void:
 func _refresh_build_box() -> void:
 	var q := st().build_queue()
 	var robots := st().robots_queued
-	_build_box.visible = (not q.is_empty() or robots > 0) and not design
+	var due := st().maint_queue().size()
+	_build_box.visible = (not q.is_empty() or robots > 0 or due > 0) and not design
 	if q.is_empty():
+		if robots == 0 and due > 0:
+			_build_box.text = "⚒ Bakım · %d modül" % due
+			_build_box.add_theme_color_override("font_color", Color(0.91, 0.93, 0.96))
 		if robots > 0:
 			var rwarn := "" if st().shortfall().is_empty() else "  ●"
 			_build_box.text = "⚒ Robot × %d malzeme bekliyor%s" % [robots, rwarn]
@@ -8389,6 +8406,8 @@ func _refresh_build_box() -> void:
 	var what := "%%%d" % _pct(cur.build_progress, d.build_work) if cur.state == Sim.ModuleState.BUILDING \
 		else "malzeme bekliyor"
 	var more := "" if q.size() < 2 else "  · +%d sırada" % (q.size() - 1)
+	if due > 0:
+		more += "  · bakım %d" % due
 	var warn := "" if st().shortfall().is_empty() else "  ●"
 	_build_box.text = "⚒ %s %s%s%s" % [d.short_name, what, more, warn]
 	_build_box.add_theme_color_override("font_color", C_WARN if warn != "" else Color(0.91, 0.93, 0.96))
@@ -8402,6 +8421,9 @@ func _open_builds() -> void:
 	_builds_key = ""
 	_builds_show_total = false
 	_builds_open_row = 0
+	# Yalniz bakim varsa bakim sekmesiyle acilir.
+	_builds_tab = 1 if st().build_queue().is_empty() and st().robots_queued == 0 \
+		and not st().maint_queue().is_empty() else 0
 	_builds.visible = true
 	_refresh_builds()
 
@@ -8409,6 +8431,12 @@ func _open_builds() -> void:
 func _close_builds() -> void:
 	if _builds != null:
 		_builds.visible = false
+
+
+func _set_builds_tab(i: int) -> void:
+	_builds_tab = i
+	_builds_key = ""
+	_refresh_builds()
 
 
 func _toggle_builds_total() -> void:
@@ -8437,13 +8465,22 @@ func _order_from_builds() -> void:
 
 func _refresh_builds() -> void:
 	var here := st()
+	var due := here.maint_queue()
+	for i in _builds_tabs.size():
+		_builds_tabs[i].set_pressed_no_signal(i == _builds_tab)
+	_builds_tabs[1].text = "Bakım (%d)" % due.size() if not due.is_empty() else "Bakım"
+	_builds_supply.visible = _builds_tab == 0
+	if _builds_tab == 1:
+		_builds_detail.visible = false
+		_refresh_maint(here, due)
+		return
 	var q := here.build_queue()
 	var needs := here.build_needs()
 	var short := here.shortfall()
 	var rows: Array[String] = []
 	for m in q:
 		rows.append("%d:%d:%d" % [m.id, m.state, _pct(m.build_progress, content.get_module(m.def_id).build_work)])
-	var key := "%s|%s|%s|%s|%d|%s|%d|%d" % [",".join(rows) + "|r%d" % here.robots_queued, str(needs), str(short), _builds_show_total,
+	var key := "b|%s|%s|%s|%s|%d|%s|%d|%d" % [",".join(rows) + "|r%d" % here.robots_queued, str(needs), str(short), _builds_show_total,
 		_builds_open_row, here.site_kind(), here.orders.size(), sim.credits / 1000]
 	if key == _builds_key:
 		return
@@ -8486,6 +8523,93 @@ func _refresh_builds() -> void:
 		_builds_list.add_child(l)
 	for i in q.size():
 		_builds_list.add_child(_build_row(q[i], i, q.size(), needs))
+
+
+## Bakim sekmesi: zamani gelen moduller sim'in calistigi sirada (en cok
+## gecikmis once), sonra yaklasanlar. Robotlar ilk basit, ekip ilk karmasik
+## ise calisir; ayni anda en cok iki bakim ilerler.
+const MAINT_SOON_PERMILLE := 800   ## araligin bu kadari dolunca "yaklasan"
+
+
+func _refresh_maint(here: Sim, due: Array) -> void:
+	var now := here.work_now()
+	var soon: Array = []
+	for m in here.modules:
+		var iv := here.maint_interval_of(m.def_id)
+		if iv > 0 and m.is_built() and m.enabled and here.condition(m) == Sim.Condition.OK \
+				and m.wear * 1000 >= iv * MAINT_SOON_PERMILLE:
+			soon.append(m)
+	soon.sort_custom(func(a, b): return a.wear * 1000 / here.maint_interval_of(a.def_id) \
+		> b.wear * 1000 / here.maint_interval_of(b.def_id) or a.id < b.id)
+	var parts: Array[String] = [str(now), str(here.build_first), str(here.work_robots), str(here.work_crew)]
+	for m in due:
+		parts.append("%d:%d:%d" % [m.id, here.condition(m), _pct(m.maint_progress, here.maint_need(m))])
+	for m in soon:
+		parts.append("s%d:%d" % [m.id, (here.maint_interval_of(m.def_id) - m.wear) / 60])
+	var key := "m|" + "|".join(parts)
+	if key == _builds_key:
+		return
+	_builds_key = key
+	_builds_title.text = "Bakım · %s" % _station_name(_focus)
+	_clear(_builds_list)
+	var intro := _label(FONT_SMALL - 2, C_DIM)
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro.text = "Sırayla yapılır, en çok gecikmiş önce. Robotlar ilk basit işe, ekip ilk karmaşık işe çalışır: aynı anda en çok iki iş.\nÇalışanlar: %d robot · %d kişi. %s" % [
+		here.work_robots, here.work_crew,
+		"Öncelik kurulumda: bakım, inşaat bitince yapılır." if here.build_first else "Öncelik bakımda: inşaat bekler."]
+	_builds_list.add_child(intro)
+	var pri := _button("Öncelik: kurulum" if here.build_first else "Öncelik: bakım", _toggle_priority_maint)
+	_builds_list.add_child(pri)
+	if due.is_empty():
+		var l := _label(FONT_SMALL, C_DIM)
+		l.text = "Bakım zamanı gelmiş modül yok."
+		_builds_list.add_child(l)
+	var robot_on: Array = now.get("robot", [])
+	var crew_on: Array = now.get("crew", [])
+	for i in due.size():
+		var m: Sim.StationModule = due[i]
+		var d := content.get_module(m.def_id)
+		var need := here.maint_need(m)
+		var who: Array[String] = []
+		if robot_on == ["maint", m.id]:
+			who.append("robotlar")
+		if crew_on == ["maint", m.id]:
+			who.append("ekip")
+		var cond := here.condition(m)
+		var l := _label(FONT_SMALL, C_WARN if cond == Sim.Condition.BROKEN else (C_ACCENT if cond == Sim.Condition.DEGRADED else C_TEXT))
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var head := "%d. %s · %s" % [i + 1, d.display_name,
+			"ARIZA · onarım" if cond == Sim.Condition.BROKEN else ("VERİM %50" if cond == Sim.Condition.DEGRADED else "bakım gerekli")]
+		var info := "%s · iş %d · %%%d bitti · %s" % [
+			"karmaşık (ekip işi)" if d.complex else "basit (robot işi)", need,
+			_pct(m.maint_progress, need), _eta_text(need - m.maint_progress, d.complex)]
+		var work := ("çalışan: " + " ve ".join(who)) if not who.is_empty() else "sırada bekliyor"
+		l.text = "%s\n%s\n%s" % [head, info, work]
+		_builds_list.add_child(l)
+		var bar := ProgressBar.new()
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(0, 10)
+		bar.max_value = maxi(need, 1)
+		bar.value = m.maint_progress
+		_builds_list.add_child(bar)
+	if not soon.is_empty():
+		var h := _label(FONT_BASE)
+		h.text = "Yaklaşan bakımlar"
+		_builds_list.add_child(h)
+		for m in soon:
+			var d := content.get_module(m.def_id)
+			var l := _label(FONT_SMALL, C_DIM)
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.text = "%s · %s sonra · iş %d · %s" % [d.display_name,
+				_span_text(here.maint_interval_of(m.def_id) - m.wear), d.maint_work,
+				"karmaşık" if d.complex else "basit"]
+			_builds_list.add_child(l)
+
+
+func _toggle_priority_maint() -> void:
+	_toggle_priority()
+	_builds_key = ""
+	_refresh_builds()
 
 
 func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> Control:

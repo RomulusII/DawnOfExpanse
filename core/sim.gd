@@ -4457,16 +4457,21 @@ func _task_ref(t: Dictionary) -> Array:
 	return ["build", (t["ref"] as Ship).slipway]
 
 
-## Siradaki isler: { kind: "maint"|"build"|"ship", ref, complex }.
-func _work_tasks() -> Array:
-	var maint: Array = []
+## Bakim sirasi: zamani gelmis moduller, en cok gecikmis once; esitlikte id
+## sirasi (deterministik).
+func maint_queue() -> Array:
 	var due: Array = []
 	for m in modules:
 		if condition(m) != Condition.OK:
 			due.append(m)
-	# En cok gecikmis once; esitlikte id sirasi (deterministik).
 	due.sort_custom(func(a, b): return a.wear > b.wear or (a.wear == b.wear and a.id < b.id))
-	for m in due:
+	return due
+
+
+## Siradaki isler: { kind: "maint"|"build"|"ship", ref, complex }.
+func _work_tasks() -> Array:
+	var maint: Array = []
+	for m in maint_queue():
 		maint.append({ "kind": "maint", "ref": m, "complex": content.get_module(m.def_id).complex })
 	var build: Array = []
 	for m in build_queue():
