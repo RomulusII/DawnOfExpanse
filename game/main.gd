@@ -7748,11 +7748,19 @@ func _build_production_page(box: VBoxContainer) -> void:
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			row.add_child(l)
+			# Yalniz lisansi eksikse "+ Kur"un onunde lisans alma dugmesi.
+			var lic := _button("", _offer_unlock.bind(content.get_module(mid)))
+			lic.add_theme_font_size_override("font_size", FONT_SMALL - 6)
+			lic.theme_type_variation = "PrimaryButton"
+			lic.clip_text = false
+			lic.custom_minimum_size.x = 150
+			lic.visible = false
+			row.add_child(lic)
 			var b := _quick_button(mid, "+ Kur")
 			b.custom_minimum_size.x = 120
 			row.add_child(b)
 			box.add_child(row)
-			_prod_rows.append([l, mid, row])
+			_prod_rows.append([l, mid, row, lic])
 
 
 func _refresh_production_page() -> void:
@@ -7772,6 +7780,12 @@ func _refresh_production_page() -> void:
 		(e[0] as Label).text = "%s  ×%d%s  ·  %s" % [d.display_name, built,
 			"" if pending == 0 else " (+%d inşada)" % pending, _cost_text(d)]
 		(e[0] as Label).add_theme_color_override("font_color", C_TEXT if built + pending > 0 else C_DIM)
+		var lic: Button = e[3]
+		lic.visible = _license_only(d)
+		if lic.visible:
+			var price := content.get_license(d.requires_license).credits
+			lic.text = "Lisans al\n%s ₢" % _thousands(price)
+			lic.disabled = sim.spendable() < price
 
 
 func _build_cash_page(box: VBoxContainer) -> void:

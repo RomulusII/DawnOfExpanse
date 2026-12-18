@@ -272,6 +272,18 @@ func _check_return() -> void:
 ## gizli; soluk kizaga dokunmak lisansi sorar, onay lisansi alir ve acar.
 func _check_unlocks() -> void:
 	var sim: Sim = main.sim
+	# Uretim sayfasinda: lisansi eksik kizagin "+ Kur"unun onunde lisans dugmesi.
+	main._open_info("uretim")
+	var lic_b: Button = null
+	for e in main._prod_rows:
+		if String(e[1]) == "slipway":
+			lic_b = e[3]
+	_check(lic_b != null and lic_b.visible and lic_b.text.begins_with("Lisans al"), "uretim sayfasinda kizak lisans dugmesi yok")
+	if lic_b != null:
+		lic_b.pressed.emit()
+		_check(main._confirm.visible, "lisans dugmesi onay sormadi")
+		main._close_confirm()
+	main._close_info()
 	main._enter_design()
 	var slip := main._palette_buttons["slipway"] as Button
 	# Yalniz lisansi eksik kizak normal gorunur, faturasi yerine lisans bedeli yazar.
