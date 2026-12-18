@@ -479,6 +479,7 @@ var _ship_info_sig := ""
 
 # Gemi ekrani: kamera gemiye kilitli, parcalara dokunulur (docs/11 §2.7).
 var _ship_open := 0                   ## ekrandaki gemi (0 = kapali)
+var telemetry: Telemetry               ## teknik olcum (kare, CPU bolumleri, bellek, hatalar)
 var _ship_part := -1                  ## secili parca (tasarim sirasi), -1 = genel bakis
 var _ship_fit := 0                    ## >0: bu kadar esitleme sonra kamera gemiye sigdirilir (panel yerlessin)
 var _ship_was_space := false          ## onceki karede gemi bos uzaydaydi (yoldaydi)
@@ -495,6 +496,11 @@ var _ship_whole: Button               ## parca seciliyken genel bakisa doner
 func _ready() -> void:
 	_mobile_web = OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile")
 	_pwa_watch.call_deferred()
+	# Telemetri ilk: yukleme sirasindaki hatalar da yakalansin.
+	telemetry = Telemetry.new()
+	telemetry.screen_name = _telemetry_screen
+	telemetry.context = _telemetry_context
+	add_child(telemetry)
 	var loader := ContentLoader.new()
 	content = loader.load_all()
 	_content_hash = loader.content_hash
@@ -2000,6 +2006,8 @@ func _process(delta: float) -> void:
 	_map_keep_visible()
 	# Simulasyon delta ALMAZ. Gercek zaman yalnizca burada, kac tick'in
 	# isletilecegine karar vermek icin kullanilir (docs/02, §3.3).
+	var t0 := Time.get_ticks_usec()
+	var steps := 0
 	var rate: int = TICK_RATES[_speed]
 	if rate > 0:
 		_flow_clock += delta
@@ -2012,11 +2020,18 @@ func _process(delta: float) -> void:
 			_last_tick_usec += interval
 			guard += 1
 			sim.step()
+		steps = guard
+	var t1 := Time.get_ticks_usec()
 	_sync_view()
+	var t2 := Time.get_ticks_usec()
 	_refresh()
+	var t3 := Time.get_ticks_usec()
 	_autosave_left -= delta
 	if _autosave_left <= 0.0:
 		_autosave()
+	if telemetry.enabled:
+		telemetry.frame((t1 - t0) / 1000.0, (t2 - t1) / 1000.0, (t3 - t2) / 1000.0,
+			(Time.get_ticks_usec() - t3) / 1000.0, steps)
 	if _news_left > 0.0:
 		# Sarilan yazinin boyu ancak genislik oturunca belli olur: kutu
 		# kendi kendine kuculmez, her karede yaziya uydurulur.
@@ -2033,6 +2048,37 @@ func _process(delta: float) -> void:
 			_toast.visible = false
 			if _sci_msg != null:
 				_sci_msg.visible = false
+
+
+## Telemetri: o anki ekranin adi (kare basina; ucuz kalmali).
+func _telemetry_screen() -> String:
+	if _main_menu != null and _main_menu.visible:
+		return "menu"
+	if design:
+		return "design"
+	if map_open:
+		return "map"
+	if _ship_open != 0:
+		return "ship"
+	if _sci != null and _sci.visible:
+		return "science"
+	if _logi != null and _logi.visible:
+		return "logistics"
+	if _builds != null and _builds.visible:
+		return "builds:" + ("maint" if _builds_tab == 1 else "queue")
+	if _info != null and _info.visible:
+		return "info:" + _info_tab
+	return "base" if _focus == 0 else "asteroid"
+
+
+## Telemetri: olcumun hangi yukte alindigi (pencere basina bir kez).
+func _telemetry_context() -> Dictionary:
+	var mods := 0
+	for stn in [sim] + sim.outposts:
+		mods += (stn as Sim).modules.size()
+	return { "speed": TICK_RATES[_speed], "tick": sim.tick, "modules": mods, "here": st().modules.size(),
+		"ships": sim.ships.size(), "outposts": sim.outposts.size(), "dist": snappedf(view.dist, 0.1),
+		"low_gfx": low_gfx, "mobile": _mobile_web }
 
 
 func _unhandled_key_input(event: InputEvent) -> void:

@@ -16,3 +16,9 @@ dist/
 .idea/
 Thumbs.db
 desktop.ini
+
+# Telemetri: token'lar ve indirilen kayitlar (tools/telemetry/install.ps1 yazar)
+telemetry.json
+tools/telemetry/tokens.local.json
+tools/telemetry/pull.config.json
+tools/telemetry/logs/
