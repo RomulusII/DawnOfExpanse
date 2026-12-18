@@ -5749,7 +5749,9 @@ const C_SCI_FILL := Color(0.14, 0.33, 0.56, 0.95)   ## arastirma ilerlemesi: koy
 ## Kart zemini soldan saga arastirma yuzdesiyle dolar; biten dugum tam dolu.
 ## Dugmenin kendi zemini saydamlasir, zemini ve dolguyu arkadaki cizer.
 func _sci_add_fill(b: Button, nid: String) -> void:
-	for k in ["normal", "hover"]:
+	# Secili (basili) kartin turuncu zemini dolguyu griye bogardi: secim
+	# yalniz kenarlikla belli olur.
+	for k in ["normal", "hover", "pressed", "hover_pressed"]:
 		var sb := _ui.get_theme_stylebox(k, "Button").duplicate() as StyleBoxFlat
 		if sb == null:
 			return
@@ -5786,15 +5788,14 @@ func _sci_base_style() -> StyleBoxFlat:
 	return _sci_base_box
 
 
-## Dugumun arastirma orani 0..1: biten 1; surende asama ve asamanin puani.
+## Dugumun arastirma orani 0..1: biten 1; surende SUREN ASAMANIN puani
+## (yazidaki "0 / 600 puan" ile ayni; bitmis Dunya asamasi yorungede dolgu
+## olarak sayilmaz).
 func _sci_fill_frac(nid: String) -> float:
 	if sim.research_done(nid):
 		return 1.0
-	var n := content.get_science(nid)
 	var cost := sim.research_cost(nid)
-	var part := 0.0 if cost <= 0 else clampf(float(_sci_points_now(nid)) / cost, 0.0, 1.0)
-	var stages := maxi(n.stages.size(), 1)
-	return clampf((sim.research_stage_index(nid) + part) / stages, 0.0, 1.0)
+	return 0.0 if cost <= 0 else clampf(float(_sci_points_now(nid)) / cost, 0.0, 1.0)
 
 
 ## Agacin sigacagi genislik (mantiksal piksel).
