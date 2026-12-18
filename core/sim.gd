@@ -71,11 +71,23 @@ class StationModule extends RefCounted:
 	## Boy basamagi (docs/15): kurulunca istasyondaki ayni ailenin kucuk
 	## boylarini sok (bedelleri iade edilir).
 	var replaces: bool = false
+	## Insaat alanina tasinmis yapi taslari (AWAITING): depodan cikar, yer
+	## acar; fatura tamamlaninca insaat baslar. Sokulurse depoya doner.
+	var staged: Dictionary = {}
 
 	func is_built() -> bool:
 		return state >= ModuleState.IDLE
 
 	## Malzemesi odenmis mi? Odenmemis modul sokulurse iade de olmaz.
+	## Faturanin insaat alanina henuz gelmemis kismi.
+	func bill_left(cost: Dictionary) -> Dictionary:
+		var out := {}
+		for rid in cost.keys():
+			var n := int(cost[rid]) - int(staged.get(rid, 0))
+			if n > 0:
+				out[rid] = n
+		return out
+
 	func is_paid() -> bool:
 		return state >= ModuleState.BUILDING
 
@@ -132,6 +144,7 @@ class Ship extends RefCounted:
 	var at: int = 0
 	var slipway: int = 0          ## kizaktaysa kizagin modul id'si
 	var progress: int = 0         ## yapilan insaat isi
+	var staged: Dictionary = {}   ## kizaga tasinmis yapi taslari (AWAITING)
 	var target: String = ""       ## cekirdek gemisinin adayi
 	var route: int = 0            ## is gemisinin gorev yeri (0 = Safak)
 	## Tasiyicinin tahsisi (docs/11 L2): hizmet ettigi asteroit istasyonlari, sirayla.
@@ -1375,6 +1388,9 @@ func _do_remove(module_id: int) -> bool:
 		var d := content.get_module(m.def_id)
 		for rid in d.cost.keys():
 			store[rid] = int(store.get(rid, 0)) + int(d.cost[rid])
+	else:
+		for rid in m.staged.keys():
+			store[rid] = int(store.get(rid, 0)) + int(m.staged[rid])
 	return true
 
 
@@ -2563,6 +2579,11 @@ func _do_cancel_ship(ship_id: int) -> bool:
 		var cost := ship_bill(sh)
 		for rid in cost.keys():
 			st.store[rid] = st.amount_of(rid) + int(cost[rid])
+	else:
+		var st := get_station(sh.at)
+		for rid in sh.staged.keys():
+			st.store[rid] = st.amount_of(rid) + int(sh.staged[rid])
+		sh.staged = {}
 	if sh.refit.is_empty():
 		ships.erase(sh)
 		return true
@@ -3538,12 +3559,25 @@ func _step_ships() -> void:
 func _ship_build(sh: Ship) -> void:
 	var st := get_station(sh.at)
 	if sh.state == ShipState.AWAITING:
+		# Yapi taslari elde oldukca kizaga tasinir (depoda yer acilir).
 		var cost := ship_bill(sh)
+		var ok := true
 		for rid in cost.keys():
-			if st.amount_of(rid) < int(cost[rid]):
-				return
-		for rid in cost.keys():
-			st.store[rid] = st.amount_of(rid) - int(cost[rid])
+			var need := int(cost[rid]) - int(sh.staged.get(rid, 0))
+			var n := mini(need, st.amount_of(rid))
+			if n > 0:
+				st.store[rid] = st.amount_of(rid) - n
+				sh.staged[rid] = int(sh.staged.get(rid, 0)) + n
+			if need - n > 0:
+				ok = false
+		if not ok:
+			return
+		# Bedel kuculduyse (tasarim degisti) fazlasi depoya doner.
+		for rid in sh.staged.keys():
+			var extra := int(sh.staged[rid]) - int(cost.get(rid, 0))
+			if extra > 0:
+				st.store[rid] = st.amount_of(rid) + extra
+		sh.staged = {}
 		sh.state = ShipState.BUILDING
 	# Insaatin kendisi kizagin istasyonunun is havuzundan ilerler (_step_work).
 	if sh.state == ShipState.BUILDING and sh.progress >= ship_work(sh):
@@ -4038,21 +4072,25 @@ func _step_builds() -> void:
 			store[rid] = int(store.get(rid, 0)) - int(bill[rid])
 		robots_built += 1
 		robots_queued -= 1
+	# Modullere yapi taslari depoda biriktirilmez: elde oldukca sira onundeki
+	# modulun insaat alanina tasinir (depoda yer acilir, faturasi depo
+	# kapasitesinden buyuk modul de tamamlanabilir). Fatura tamamlaninca baslar.
 	for m in build_queue():
 		if m.state != ModuleState.AWAITING:
 			continue
 		var d := content.get_module(m.def_id)
 		var ok := true
 		for rid in d.cost.keys():
-			if int(store.get(rid, 0)) - int(reserved.get(rid, 0)) < int(d.cost[rid]):
+			var need := int(d.cost[rid]) - int(m.staged.get(rid, 0))
+			var n := mini(need, maxi(int(store.get(rid, 0)) - int(reserved.get(rid, 0)), 0))
+			if n > 0:
+				store[rid] = int(store.get(rid, 0)) - n
+				m.staged[rid] = int(m.staged.get(rid, 0)) + n
+			if need - n > 0:
 				ok = false
-		if not ok:
-			for rid in d.cost.keys():
-				reserved[rid] = int(reserved.get(rid, 0)) + int(d.cost[rid])
-			continue
-		for rid in d.cost.keys():
-			store[rid] = int(store.get(rid, 0)) - int(d.cost[rid])
-		m.state = ModuleState.BUILDING if d.build_work > 0 else ModuleState.IDLE
+		if ok:
+			m.staged.clear()
+			m.state = ModuleState.BUILDING if d.build_work > 0 else ModuleState.IDLE
 	# 2) Insaatin kendisi is havuzundan ilerler (_step_work, docs/12).
 
 
@@ -4444,7 +4482,7 @@ func build_needs() -> Dictionary:
 		entries.append(["robot", robot_bill()])
 	for m in build_queue():
 		if m.state == ModuleState.AWAITING:
-			entries.append([m.id, content.get_module(m.def_id).cost])
+			entries.append([m.id, m.bill_left(content.get_module(m.def_id).cost)])
 	for e in entries:
 		var cost: Dictionary = e[1]
 		var missing := {}
@@ -5843,15 +5881,15 @@ func pending_bill() -> Dictionary:
 	for m in modules:
 		if m.state != ModuleState.AWAITING:
 			continue
-		var d := content.get_module(m.def_id)
-		for rid in d.cost.keys():
-			bill[rid] = int(bill.get(rid, 0)) + int(d.cost[rid])
+		var left: Dictionary = m.bill_left(content.get_module(m.def_id).cost)
+		for rid in left.keys():
+			bill[rid] = int(bill.get(rid, 0)) + int(left[rid])
 	for sh in world().ships:
 		if sh.state == ShipState.AWAITING and sh.at == station_id:
 			# Yeni gemide butun bedel, yukseltmede surumlerin farki (_ship_build gibi).
 			var cost := ship_bill(sh)
 			for rid in cost.keys():
-				bill[rid] = int(bill.get(rid, 0)) + int(cost[rid])
+				bill[rid] = int(bill.get(rid, 0)) + maxi(int(cost[rid]) - int(sh.staged.get(rid, 0)), 0)
 	var rb := robot_bill()
 	for rid in rb.keys():
 		bill[rid] = int(bill.get(rid, 0)) + int(rb[rid])
@@ -5952,6 +5990,7 @@ func to_dict() -> Dictionary:
 			"zone_dir": m.zone_dir,
 			"foot_dir": m.foot_dir,
 			"replaces": m.replaces,
+			"staged": m.staged.duplicate(),
 		})
 	var ords: Array = []
 	for o in orders:
@@ -5980,6 +6019,7 @@ func to_dict() -> Dictionary:
 			"at": sh.at,
 			"slipway": sh.slipway,
 			"progress": sh.progress,
+			"staged": sh.staged.duplicate(),
 			"target": sh.target,
 			"route": sh.route,
 			"routes": sh.routes.duplicate(),
@@ -6151,6 +6191,9 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			m.zone_dir = String(e.get("zone_dir", ""))
 			m.foot_dir = String(e.get("foot_dir", ""))
 			m.replaces = bool(e.get("replaces", false))
+			var stg: Dictionary = e.get("staged", {})
+			for rid in stg.keys():
+				m.staged[String(rid)] = int(stg[rid])
 			s.modules.append(m)
 	if d.has("_grid"):
 		s._grid = _int_map(d["_grid"])
@@ -6355,6 +6398,9 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		sh.at = int(e.get("at", 0))
 		sh.slipway = int(e.get("slipway", 0))
 		sh.progress = int(e.get("progress", 0))
+		var sstg: Dictionary = e.get("staged", {})
+		for rid in sstg.keys():
+			sh.staged[String(rid)] = int(sstg[rid])
 		sh.target = String(e.get("target", ""))
 		sh.route = int(e.get("route", 0))
 		for sid in e.get("routes", []):

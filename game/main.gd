@@ -498,6 +498,7 @@ func _ready() -> void:
 	view.setup(pressurized, func(a: String, b: String) -> bool:
 		return content.can_link(content.get_module(a), content.get_module(b)))
 	add_child(view)
+	view.input_blocked = _popup_open
 	view.cell_tapped.connect(_on_cell_tapped)
 	view.ground_tapped.connect(_on_ground_tapped)
 	view.camera_turned.connect(_on_camera_turned)
@@ -812,6 +813,13 @@ func _input(event: InputEvent) -> void:
 			or event is InputEventScreenDrag or event is InputEventKey or event is InputEventMagnifyGesture \
 			or event is InputEventPanGesture:
 		_idle_t = 0.0
+
+
+## Sahneyi ortan bir pencere ya da menu acik mi (sahne girdisi almaz).
+func _popup_open() -> bool:
+	return (_info != null and _info.visible) or (_stalled_popup != null and _stalled_popup.visible) \
+		or (_sci != null and _sci.visible) or (_logi != null and _logi.visible) or (_builds != null and _builds.visible) \
+		or (_menu_shade != null and _menu_shade.visible)
 
 
 ## Yalniz web: gelistirme masaustunde (ve test araclarinda) tavan yok.

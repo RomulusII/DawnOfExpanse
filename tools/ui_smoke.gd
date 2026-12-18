@@ -680,6 +680,13 @@ func _check_auto_water() -> void:
 	wheel.pressed = true
 	main._info.gui_input.emit(wheel)
 	_check(main._info.visible, "tekerlek bilgi penceresini kapatti")
+	# Pencere acikken tekerlek ve parmak surukleme sahneyi yakinlastirmaz.
+	var d0: float = main.view.dist
+	main.view._unhandled_input(wheel)
+	var pinch := InputEventMagnifyGesture.new()
+	pinch.factor = 2.0
+	main.view._unhandled_input(pinch)
+	_check(is_equal_approx(main.view.dist, d0), "pencere acikken sahne zoom yapti")
 	# Sinirlar artik Lojistik ekraninda; depo sekmesi oraya yonlendirir.
 	_check(main._comp_box.visible and main._comp_info.text.contains("Lojistik"), "depo sekmesi Lojistik'e yonlendirmiyor")
 	# Hizli kurulum: Guc ve Isi sekmesinde "+ Panel" tasarim ekranina girmeden kuyruga ekler.

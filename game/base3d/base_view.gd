@@ -41,6 +41,9 @@ enum Look { OK, ADD, REMOVE, BUILD }
 var _shake := 0.0
 var _shake_t := 0.0
 var design := false
+## Ustte acik pencere varsa true doner: sahne kaydirma/zoom/dokunus almaz
+## (pencerede kaydirma listenin sonunda sahneye tasmasin).
+var input_blocked: Callable
 var top_down := false                ## gemi tasarimi: tasarim izgarasi olmadan tepeden bakis
 var yaw := 0.0
 var pitch := PITCH_VIEW
@@ -1579,6 +1582,12 @@ func _ground_at(screen: Vector2) -> Variant:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if input_blocked.is_valid() and bool(input_blocked.call()):
+		_touches.clear()
+		_pinch = {}
+		_grab = null
+		_rotating = false
+		return
 	if event is InputEventScreenTouch:
 		_on_touch(event)
 	elif event is InputEventScreenDrag:

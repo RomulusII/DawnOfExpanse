@@ -6,7 +6,7 @@ extends TestCase
 
 
 func expected_stages() -> Array[String]:
-	return ["turetme", "kilit", "yerlesim", "kapasite", "etki", "sokum", "kayit"]
+	return ["turetme", "kilit", "yerlesim", "kapasite", "etki", "sokum", "kayit", "alan"]
 
 
 func run() -> void:
@@ -18,6 +18,7 @@ func run() -> void:
 	_test_effects(db)
 	_test_replace()
 	_test_save()
+	_test_staging()
 
 
 func _test_derive(db: ContentDb) -> void:
@@ -176,3 +177,53 @@ func _test_save() -> void:
 	check(m != null and m.replaces, "isaret kaydedilmedi")
 	eq(m.foot_dir, big.foot_dir, "alan yonu")
 	stage_done("kayit")
+
+
+## Yapi taslari elde oldukca insaat alanina tasinir: depoda yer acilir,
+## faturasi depo kapasitesinden buyuk modul de tamamlanir; sokulurse taslar
+## depoya doner.
+func _test_staging() -> void:
+	var sim := Sim.new(_open_db())
+	check(sim.apply_action({ "type": "quick_build", "module": "warehouse_4" }), "devasa ambar kuyruga girmedi")
+	var m: Sim.StationModule = sim.modules[sim.modules.size() - 1]
+	_only_awaiting(sim, m)
+	var cost: Dictionary = sim.content.get_module("warehouse_4").cost
+	check(int(cost["struct"]) > sim.capacity_of("struct"), "fatura depodan buyuk degil (test anlamsiz)")
+	var guard := 0
+	while m.state == Sim.ModuleState.AWAITING and guard < 500:
+		guard += 1
+		for rid in cost.keys():
+			sim.store[rid] = maxi(sim.capacity_of(rid), 1)
+		var before := sim.amount_of("struct")
+		sim._step_builds()
+		if guard == 1:
+			check(sim.amount_of("struct") < before, "yapi tasi depodan cikmadi")
+			eq(int(m.staged.get("struct", 0)), before, "yapi tasi alana tasinmadi")
+			eq(int(sim.pending_bill().get("struct", 0)), int(cost["struct"]) - before, "fatura alandakini dusmuyor")
+	check(m.state != Sim.ModuleState.AWAITING, "depodan buyuk faturali modul hic baslamadi")
+	check(m.staged.is_empty(), "baslayan modulde alan bos degil")
+	# Sokum: alandaki taslar depoya doner.
+	var sim2 := Sim.new(_open_db())
+	check(sim2.apply_action({ "type": "quick_build", "module": "warehouse" }), "ambar kuyruga girmedi")
+	var w: Sim.StationModule = sim2.modules[sim2.modules.size() - 1]
+	_only_awaiting(sim2, w)
+	for rid in sim2.store.keys():
+		if sim2.content.get_module("warehouse").cost.has(rid):
+			sim2.store[rid] = 0
+	sim2.store["struct"] = 3
+	sim2._step_builds()
+	eq(int(w.staged.get("struct", 0)), 3, "kismi tas alana gitmedi")
+	eq(sim2.amount_of("struct"), 0, "kismi tas depoda kaldi")
+	var back := Sim.from_dict(sim2.content, sim2.to_dict())
+	eq(int(back.get_module(w.id).staged.get("struct", 0)), 3, "alandaki taslar kayitta yok")
+	check(sim2.apply_action({ "type": "remove", "module": w.id }), "bekleyen ambar sokulemedi")
+	eq(sim2.amount_of("struct"), 3, "alandaki taslar depoya donmedi")
+	stage_done("alan")
+
+
+## Kuyrukta yalniz bu modul beklesin (hizli kurulumun omurgalari kurulu sayilir).
+func _only_awaiting(sim: Sim, keep: Sim.StationModule) -> void:
+	for x in sim.modules:
+		if x != keep and not x.is_built():
+			x.state = Sim.ModuleState.IDLE
+	sim._recalc_station()

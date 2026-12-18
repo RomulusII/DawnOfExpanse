@@ -384,13 +384,16 @@ func _test_ship(db: ContentDb) -> Sim:
 	sim.step()
 	eq(sh.state, Sim.ShipState.AWAITING, "bedel eksikken insaat basladi")
 	eq(int(sim.shortfall().get("elec", 0)), 1, "eksik bedeli gostermiyor")
+	# Eldeki taslar beklerken kizaga tasinir (depoda yer acilir).
+	eq(int(sh.staged.get("elec", 0)), int(full["elec"]) - 1, "taslar kizaga tasinmadi")
 	for rid in ["struct", "mech", "elec"]:
 		sim.store[rid] = sim.capacity_of(rid)
 	var elec := sim.amount_of("elec")
 	sim.step()
 	sim.step()
 	eq(sh.state, Sim.ShipState.BUILDING, "insaat baslamadi")
-	eq(elec - sim.amount_of("elec"), int(full["elec"]), "bedel odenmedi")
+	eq(elec - sim.amount_of("elec"), 1, "bedelin kalani odenmedi")
+	check(sh.staged.is_empty(), "baslayan gemide kizak bos degil")
 	sh.progress = sim.ship_def(sh).build_work
 	sim.step()
 	eq(sh.state, Sim.ShipState.READY, "gemi bitmedi")
