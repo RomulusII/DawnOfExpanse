@@ -570,6 +570,32 @@ func _check_science() -> void:
 		"bilim ilerlemesi saat icinde artmiyor")
 	_check(row != null and row.text.contains("%s / " % main._thousands(main._sci_points_now("mal_simulant"))),
 		"sira satiri canli ilerlemeyi yazmiyor")
+	# Bitmek uzere olan arastirma saat dolmadan dolar; taşan puan siradakinde
+	# canli birikir, saat basinda sim de ayni yere koyar (gosterim sicramaz).
+	var second := ""
+	for nid in main.content.science_order:
+		if nid != "mal_simulant" and sim.queue_blocker(nid) == "" and sim.research_stage_of(nid) != null \
+				and sim.research_stage_of(nid).place == "D":
+			second = nid
+			break
+	_check(second != "", "ikinci Dunya arastirmasi bulunamadi")
+	if second != "":
+		sim.apply_action({ "type": "queue_research", "node": second })
+		while sim.tick % Fixed.TICKS_PER_HOUR != 1:
+			sim.step()
+		var cost: int = sim.research_cost("mal_simulant")
+		sim.world().research_progress["mal_simulant"] = cost - 1
+		while sim.tick % Fixed.TICKS_PER_HOUR != Fixed.TICKS_PER_HOUR / 2:
+			sim.step()
+		_check(main._sci_points_now("mal_simulant") == cost, "bitmek uzere olan arastirma dolu gorunmuyor")
+		var spill: int = main._sci_points_now(second)
+		_check(spill > 0, "taşan puan siradakinde gorunmuyor")
+		_check(main._sci_receiving(second), "siradaki arastirma canli guncellenmiyor")
+		while sim.tick % Fixed.TICKS_PER_HOUR != 0:
+			sim.step()
+		_check(sim.research_done("mal_simulant"), "arastirma saat basinda bitmedi")
+		_check(sim.research_points(second) >= spill, "saat basinda siradaki gosterilenden geri dustu: %d < %d" % [
+			sim.research_points(second), spill])
 	main._set_sci_tab("Y")
 	_check(main._sci_selected == "", "yorunge sekmesinde Dunya dugumu secili kaldi")
 	# Agac yatayda kaydirilmaz: her kart govdenin genisligine sigar.

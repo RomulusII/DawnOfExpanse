@@ -6071,21 +6071,50 @@ func _sci_queue_text(i: int, nid: String, active: bool, why: String) -> String:
 	return "%d. %s\n%s" % [i + 1, content.get_science(nid).name, status]
 
 
-## Bu dugum su an puan aliyor mu (yerinin kuyrugunda ilk arastirilabilir)?
+## Ekranda canli ilerleyen dugum: siradaki ilk arastirma ya da ilki bu saat
+## bitecekse taşan puani alacak olan ikincisi.
 func _sci_receiving(nid: String) -> bool:
 	var stg := sim.research_stage_of(nid)
-	return stg != null and sim.world()._first_researchable(stg.place) == nid
+	if stg == null:
+		return false
+	var first := sim.world()._first_researchable(stg.place)
+	return first == nid or _sci_next_researchable(stg.place, first) == nid
 
 
-## Ekrandaki ilerleme: puan saat basinda dagitilir; arada son saatin hizina
-## gore dakika dakika ilerletilerek gosterilir (yalniz sunum, sim degismez).
+## Ilkinden sonra puan alacak arastirma: sirada, simdi puan alabilen ve bu
+## yerde araştırilan ilk dugum.
+func _sci_next_researchable(place: String, first: String) -> String:
+	if first == "":
+		return ""
+	for q in sim.research_queue[place]:
+		var nid := String(q)
+		if nid == first:
+			continue
+		var stg := sim.research_stage_of(nid)
+		if stg != null and stg.place == place and sim.research_blocker(nid) == "":
+			return nid
+	return ""
+
+
+## Ekrandaki ilerleme: puan saat basinda dagitilir (sim); arada son saatin
+## hizina gore dakika dakika ilerletilerek gosterilir (yalniz sunum). Ilk
+## arastirma saat dolmadan biterse dolu kalir, taşan puan siradakinde birikir:
+## saat basinda sim de tam bunu yapar (_spend_points), gosterim sicramaz.
 func _sci_points_now(nid: String) -> int:
 	var pts := sim.research_points(nid)
-	if not _sci_receiving(nid):
+	var stg := sim.research_stage_of(nid)
+	if stg == null:
 		return pts
-	var rate := int(sim.research_rate.get(sim.research_stage_of(nid).place, 0))
-	var part := sim.tick % Fixed.TICKS_PER_HOUR
-	return mini(pts + rate * part / Fixed.TICKS_PER_HOUR, maxi(pts, sim.research_cost(nid) - 1))
+	var w := sim.world()
+	var first := w._first_researchable(stg.place)
+	var gain := int(sim.research_rate.get(stg.place, 0)) * (sim.tick % Fixed.TICKS_PER_HOUR) / Fixed.TICKS_PER_HOUR
+	var cost := sim.research_cost(nid)
+	if first == nid:
+		return mini(pts + gain, cost)
+	if _sci_next_researchable(stg.place, first) == nid:
+		var spill := sim.research_points(first) + gain - sim.research_cost(first)
+		return pts + clampi(spill, 0, maxi(cost - pts, 0))
+	return pts
 
 
 func _sci_queue_box() -> void:
@@ -6108,11 +6137,12 @@ func _sci_queue_box() -> void:
 		var b := _button(_sci_queue_text(i, nid, nid == active, why), _select_sci.bind(nid),
 			Vector2(0, TOUCH_HEIGHT + 30))
 		_sci_add_fill(b, nid)
-		if nid == active:
+		if _sci_receiving(nid):
 			var at := i
+			var live_active := nid == active
 			var fill: Control = b.get_node("SciFill")
 			_sci_live.append(func() -> void:
-				b.text = _sci_queue_text(at, nid, true, "")
+				b.text = _sci_queue_text(at, nid, live_active, "")
 				fill.queue_redraw())
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
