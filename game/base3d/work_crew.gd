@@ -29,6 +29,8 @@ var _crew: Array = []
 var _robot_total := 0
 var _jobs := { "robot": {}, "crew": {} }
 var _clock := 0.0
+## Dusuk grafik: kaynak isigi ve puskurtme bulutlari cizilmez.
+var low := false
 
 
 ## Yuvalar: yerlesim degisince. robots: istasyondaki robot sayisi.
@@ -262,19 +264,21 @@ func _step(a: Dictionary, delta: float) -> void:
 	var weld: MeshInstance3D = a["weld"]
 	weld.visible = welding
 	weld.position = a["tool"]
+	var light: OmniLight3D = a["light"]
+	light.visible = welding and not low
 	if welding:
 		var f := 0.6 + 0.4 * sin(_clock * 53.0 + float(a["seed"]) * 7.0)
 		weld.scale = Vector3.ONE * (0.6 + f)
-		(a["light"] as OmniLight3D).light_energy = 1.6 * f
+		light.light_energy = 1.6 * f
 	else:
-		(a["light"] as OmniLight3D).light_energy = 0.0
+		light.light_energy = 0.0
 	# Manevra puskurtmeleri: kisa beyaz bulut, hareketin tersine.
 	var puffs: Array = a["puffs"]
 	var pt: Array = a["puff_t"]
 	for k in 2:
 		var left := float(pt[k])
 		var pf: MeshInstance3D = puffs[k]
-		pf.visible = left > 0.0
+		pf.visible = left > 0.0 and not low
 		if left > 0.0:
 			pt[k] = left - delta
 			var age := 1.0 - left / 0.45

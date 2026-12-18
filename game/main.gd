@@ -148,8 +148,8 @@ var persist := true
 var ui_scale := UI_SCALE_DEFAULT
 var _scale_saved := false
 ## Kenar yumusatma (MSAA 2x): ana menuden acilip kapanir, varsayilan acik.
-## Acikken kare hizi AA_SLOW_SECONDS boyunca AA_MIN_FPS'in altinda kalirsa
-## oturumda bir kez kapatmayi sorar (acilistan sonraki ilk 8 sn sayilmaz).
+## Kare hizi AA_SLOW_SECONDS boyunca AA_MIN_FPS'in altinda kalirsa oturumda
+## bir kez dusuk grafik kendiliginden acilir (acilistan sonraki ilk 8 sn sayilmaz).
 const AA_MIN_FPS := 30
 const AA_SLOW_SECONDS := 3.0
 ## Pil ve isi (web): telefonda kare hizi tavani; oyun duraklatilmisken ya da
@@ -162,6 +162,10 @@ var _mobile_web := false
 var _idle_t := 0.0
 var antialias := true
 var _aa_check: CheckBox
+## Dusuk grafik: golge, kaynak isigi, puskurtme ve kenar yumusatma kapali.
+## Us ekraninda kare hizi uzun sure dusuk kalirsa kendiliginden acilir.
+var low_gfx := false
+var _low_check: CheckBox
 var _aa_slow := 0.0
 var _aa_asked := false
 ## Dar ekranda kisilan paneller: [panel, tasarim genisligi, kenar payi].
@@ -750,6 +754,7 @@ func _load_settings() -> void:
 	var v := float(cfg.get_value("arayuz", "olcek", UI_SCALE_DEFAULT))
 	ui_scale = v if UI_SCALES.has(v) else UI_SCALE_DEFAULT
 	antialias = bool(cfg.get_value("grafik", "kenar_yumusatma", true))
+	low_gfx = bool(cfg.get_value("grafik", "dusuk", false))
 
 
 func _save_settings() -> void:
@@ -757,13 +762,26 @@ func _save_settings() -> void:
 	cfg.load(SETTINGS_PATH)
 	cfg.set_value("arayuz", "olcek", ui_scale)
 	cfg.set_value("grafik", "kenar_yumusatma", antialias)
+	cfg.set_value("grafik", "dusuk", low_gfx)
 	cfg.save(SETTINGS_PATH)
 
 
 func _apply_antialias() -> void:
-	get_viewport().msaa_3d = Viewport.MSAA_2X if antialias else Viewport.MSAA_DISABLED
+	get_viewport().msaa_3d = Viewport.MSAA_2X if antialias and not low_gfx else Viewport.MSAA_DISABLED
 	if _aa_check != null:
 		_aa_check.set_pressed_no_signal(antialias)
+		_aa_check.disabled = low_gfx
+	if _low_check != null:
+		_low_check.set_pressed_no_signal(low_gfx)
+	view.set_low_gfx(low_gfx)
+
+
+func _set_low_gfx(on: bool) -> void:
+	low_gfx = on
+	_aa_slow = 0.0
+	_apply_antialias()
+	if persist:
+		_save_settings()
 
 
 func _set_antialias(on: bool) -> void:
@@ -774,8 +792,6 @@ func _set_antialias(on: bool) -> void:
 		_save_settings()
 
 
-## Kenar yumusatma acikken kare hizi uzun sure dusukse bir kez sorar. Oyun
-## durmusken, bir pencere acikken ya da sekme arka plandayken sayilmaz.
 ## Web (PWA): oyun dosyalari telefonda saklanir, yeni surum arka planda iner.
 ## Acilista yeni surum hazirsa hemen ona gecilir; oyun sirasinda gelirse sorulur.
 func _pwa_watch() -> void:
@@ -812,10 +828,12 @@ func _pace_frames(delta: float) -> void:
 		Engine.max_fps = cap
 
 
+## Kare hizi uzun sure dusukse dusuk grafigi oturumda bir kez kendiliginden
+## acar. Oyun durmusken, bir pencere acikken ya da sekme arka plandayken sayilmaz.
 func _watch_frame_rate(delta: float) -> void:
 	# Acilistaki ilk saniyeler (yukleme, golgelendirici derleme) sayilmaz.
 	# Yalniz us (3B) ekranlari olculur; harita, menu ve tam ekran listeler sayilmaz.
-	if not antialias or _aa_asked or _confirm == null or _confirm.visible or not get_window().has_focus() \
+	if low_gfx or _aa_asked or _confirm == null or _confirm.visible or not get_window().has_focus() \
 			or Time.get_ticks_msec() < 8000 or not _on_base_screen():
 		_aa_slow = 0.0
 		return
@@ -829,10 +847,11 @@ func _watch_frame_rate(delta: float) -> void:
 	else:
 		_aa_slow = 0.0
 	if _aa_slow >= AA_SLOW_SECONDS:
+		# Sormadan acilir: oyun akmaya devam etsin, suslemeler azalsin.
 		_aa_asked = true
-		_aa_slow = 0.0
-		_ask("Görüntü yavaş", "Kare hızı %d fps. Kenar yumuşatma kapatılsın mı? Ana menüden yeniden açılabilir."
-			% roundi(Engine.get_frames_per_second()), "Kapat", _set_antialias.bind(false))
+		var fps := roundi(Engine.get_frames_per_second())
+		_set_low_gfx(true)
+		_toast_msg("Kare hızı düşük (%d fps): düşük grafik açıldı.\nAna menüden kapatılabilir." % fps)
 
 
 ## Us sahnesi ekranda mi: harita, ana menu, arastirma/lojistik/insa listeleri degil.
@@ -1164,6 +1183,17 @@ func _build_main_menu() -> void:
 	_aa_check.button_pressed = antialias
 	_aa_check.toggled.connect(_set_antialias)
 	aa_row.add_child(_aa_check)
+	var low_row := _hbox(0)
+	low_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(low_row)
+	_low_check = CheckBox.new()
+	_low_check.text = "Düşük grafik"
+	_low_check.tooltip_text = "Gölge, kaynak ışığı ve püskürtmeler kapanır; zayıf cihazlarda oyun akıcı kalır."
+	_low_check.add_theme_font_size_override("font_size", FONT_BASE)
+	_low_check.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+	_low_check.button_pressed = low_gfx
+	_low_check.toggled.connect(_set_low_gfx)
+	low_row.add_child(_low_check)
 	var gap2 := Control.new()
 	gap2.custom_minimum_size = Vector2(0, 12)
 	box.add_child(gap2)

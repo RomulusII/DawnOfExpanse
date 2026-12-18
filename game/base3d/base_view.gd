@@ -447,9 +447,19 @@ func show_layout(entries: Array) -> void:
 			mi.material_override = _ghost_mats[look]
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_links_root.add_child(mi)
+	# Birlesik ag yalniz kalici parcalar degisince yeniden kurulur: tasarimda
+	# arac secmek ya da taslak modul koymak onu degistirmez (eski telefonda
+	# birlestirme + GPU'ya yukleme dugme basisini saniyelerce geciktiriyordu).
+	var parts_key: Array[String] = []
+	for p in solid:
+		parts_key.append("%d:%s" % [(p[0] as Object).get_instance_id(), str(p[1])])
+	var mkey := "|".join(parts_key)
+	if mkey != _merged_key or _merged_mesh == null:
+		_merged_key = mkey
+		_merged_mesh = _merge(solid)
 	var merged := MeshInstance3D.new()
 	merged.name = "Istasyon"
-	merged.mesh = _merge(solid)
+	merged.mesh = _merged_mesh
 	_modules_root.add_child(merged)
 	_rebuild_grid()
 	_traffic.set_ports(ports)
@@ -567,6 +577,17 @@ func clear_ships() -> void:
 
 
 ## [mesh, transform] ciftlerini malzeme basina birlestirir.
+## Dusuk grafik (zayif telefon): gunes golgesi, kaynak isiklari ve
+## puskurtmeler kapanir; sahne ve animasyonlar ayni kalir.
+func set_low_gfx(on: bool) -> void:
+	_sun.shadow_enabled = not on
+	_workers.low = on
+
+
+var _merged_key := ""
+var _merged_mesh: ArrayMesh
+
+
 static func _merge(parts: Array) -> ArrayMesh:
 	var tools: Dictionary = {}           ## Material -> SurfaceTool
 	var order: Array = []

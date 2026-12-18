@@ -372,6 +372,13 @@ func _check_nea() -> void:
 	_check(not main.antialias and main.get_viewport().msaa_3d == Viewport.MSAA_DISABLED, "kutu kenar yumusatmayi kapatmadi")
 	main._aa_check.button_pressed = true
 	_check(main.get_viewport().msaa_3d == Viewport.MSAA_2X, "kutu kenar yumusatmayi acmadi")
+	# Dusuk grafik: golge ve kenar yumusatma kapanir, kutu geri acar.
+	main._low_check.button_pressed = true
+	_check(main.low_gfx and not main.view._sun.shadow_enabled and main.view._workers.low
+		and main.get_viewport().msaa_3d == Viewport.MSAA_DISABLED and main._aa_check.disabled, "dusuk grafik uygulanmadi")
+	main._low_check.button_pressed = false
+	_check(not main.low_gfx and main.view._sun.shadow_enabled and not main.view._workers.low
+		and main.get_viewport().msaa_3d == Viewport.MSAA_2X, "dusuk grafik geri alinmadi")
 	_check(main._on_base_screen(), "tersane us ekrani sayilmadi")
 	main.map_open = true
 	_check(not main._on_base_screen(), "harita us ekrani sayildi (fps olculmemeli)")
