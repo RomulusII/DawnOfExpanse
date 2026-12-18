@@ -53,7 +53,7 @@ func _check_palette() -> void:
 		for mid in main._group_members[gid]:
 			_check(not seen.has(mid), "%s birden fazla grupta" % mid)
 			seen[mid] = true
-			_check(main.MODULE_SYMBOLS.has(mid), "%s icin sembol yok" % mid)
+			_check(main.MODULE_SYMBOLS.has(main.content.base_of(mid)), "%s icin sembol yok" % mid)
 	for mid in main.content.module_order:
 		if not main.content.get_module(mid).is_root and not main.content.get_module(mid).outpost_root:
 			_check(seen.has(mid), "%s hicbir grupta degil" % mid)

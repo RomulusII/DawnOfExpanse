@@ -123,6 +123,8 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 			continue
 		db.modules[m.id] = m
 		db.module_order.append(m.id)
+		if entry.has("sizes"):
+			_add_size_tiers(db, m, String(entry["sizes"]), mod_doc.get("size_tiers", {}))
 
 	var s := ContentDb.Scenario.new()
 	s.id = String(scen_doc.get("id", ""))
@@ -348,6 +350,98 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 
 ## JSON sayilari kayan nokta olarak gelir; ic temsile girmeden once tamsayiya
 ## cevrilir. Bu donusum tek noktada tutulur (docs/02, §3.1).
+## Boy basamaklari (docs/15): taban modulden Buyuk/Dev/Devasa surumleri turetir.
+## Basamak k (2..): kapasite, guc, isi, surec x cap^(k-1); bedel, kutle, kurulum
+## ve bakim isi x cost^(k-1); surukleme alani alanla (size^2) buyur. Kilit:
+## basamagin bilim dugumu + bir alt basamagin bir kez kurulmus olmasi.
+func _add_size_tiers(db: ContentDb, base: ContentDb.ModuleDef, family: String, cfg: Dictionary) -> void:
+	var fams: Dictionary = cfg.get("families", {})
+	if not fams.has(family):
+		errors.append("modules.json: %s tanimsiz boy ailesi '%s'" % [base.id, family])
+		return
+	var names: Array = cfg.get("names", ["", "Büyük", "Dev", "Devasa"])
+	var cap_x := int(cfg.get("capacity_x", 10))
+	var cost_x := int(cfg.get("cost_x", 7))
+	var fam: Array = [base.id]
+	var prev := base.id
+	var k := 1
+	for t in fams[family]:
+		k += 1
+		var size := int(t.get("size", k))
+		var f := int(pow(cap_x, k - 1))
+		var c := int(pow(cost_x, k - 1))
+		var m := ContentDb.ModuleDef.new()
+		m.id = "%s_%d" % [base.id, k]
+		m.tier = k
+		m.size_base = base.id
+		var pre: String = names[mini(k - 1, names.size() - 1)]
+		m.display_name = "%s %s" % [pre, base.display_name]
+		m.short_name = "%s %s" % [pre, base.short_name]
+		m.description = "%s\n%s boy: %d×%d hücre · kapasite ×%d · bedel ×%d." % [base.description, pre, size, size, f, c]
+		m.category = base.category
+		m.placement_class = base.placement_class
+		m.pressurized = base.pressurized
+		m.needs_free_side = base.needs_free_side
+		m.footprint = size
+		m.build_work = base.build_work * c
+		m.complex = base.complex
+		m.maint_interval = base.maint_interval
+		m.maint_work = base.maint_work * c
+		m.robots = base.robots * f
+		m.robot_slots = base.robot_slots * f
+		m.crew_capacity = base.crew_capacity * f
+		m.site_requires = base.site_requires.duplicate()
+		m.max_instances = base.max_instances
+		m.cost = _scaled(base.cost, c)
+		m.berths = base.berths
+		m.needs_berth = base.needs_berth
+		m.requires_module = base.requires_module
+		m.requires_anywhere = prev
+		m.requires_license = base.requires_license
+		m.requires_research = String(t.get("research", ""))
+		m.sites = base.sites.duplicate()
+		m.power_use = base.power_use * f
+		m.power_solar = base.power_solar * f
+		m.battery_capacity = base.battery_capacity * f
+		m.battery_rate = base.battery_rate * f
+		m.heat_out = base.heat_out * f
+		m.heat_reject = base.heat_reject * f
+		m.storage = _scaled(base.storage, f)
+		var side := maxi(base.footprint, 1)
+		m.drag_area = base.drag_area * size * size / (side * side)
+		m.mass = base.mass * c
+		m.thrust_propellant = base.thrust_propellant * f
+		m.thrust_altitude = base.thrust_altitude * f
+		if base.process != null:
+			var bp := base.process
+			var p := ContentDb.ProcessDef.new()
+			p.inputs = _scaled(bp.inputs, f)
+			p.outputs = _scaled(bp.outputs, f)
+			p.cycle_ticks = bp.cycle_ticks
+			p.energy_per_cycle = bp.energy_per_cycle * f
+			p.heat_per_tick = bp.heat_per_tick * f
+			p.credits_per_cycle = bp.credits_per_cycle * f
+			p.reserve_permille = bp.reserve_permille
+			p.refines = bp.refines
+			p.grade_outputs = bp.grade_outputs.duplicate()
+			p.vent_outputs = bp.vent_outputs.duplicate()
+			m.process = p
+		if m.requires_research != "" and not db.science_nodes.has(m.requires_research):
+			errors.append("modules.json: %s tanimsiz bilim dugumu '%s'" % [m.id, m.requires_research])
+		db.modules[m.id] = m
+		db.module_order.append(m.id)
+		fam.append(m.id)
+		prev = m.id
+	db.size_variants[base.id] = fam
+
+
+func _scaled(src: Dictionary, x: int) -> Dictionary:
+	var out := {}
+	for key in src.keys():
+		out[key] = int(src[key]) * x
+	return out
+
+
 func _int_map(raw: Variant) -> Dictionary:
 	var out := {}
 	if raw is Dictionary:

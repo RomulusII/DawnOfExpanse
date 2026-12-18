@@ -371,10 +371,12 @@ func show_layout(entries: Array) -> void:
 			var fr := Rect2i(int(f["x0"]), int(f["y0"]), int(f["x1"]) - int(f["x0"]) + 1, int(f["y1"]) - int(f["y0"]) + 1)
 			b = fr if first else b.merge(fr)
 			first = false
-		var mesh := ModuleArt.mesh_for(String(e["def"]))
+		var art := String(e.get("art", e["def"]))
+		var mesh := ModuleArt.mesh_for(art)
 		var look: int = e["look"]
+		var mxf := _module_xf(e, cell, turn)
 		if e.get("anim", "") == "regolith_digger" and look == Look.OK:
-			_add_digger_fx(Transform3D(turn, cell_to_world(cell)), int(e["id"]))
+			_add_digger_fx(mxf, int(e["id"]))
 		# Insaattaki ya da taslaktaki dok henuz gemi alamaz; sokulecek olan alir.
 		if e.get("port", false) and (look == Look.OK or look == Look.REMOVE):
 			ports[int(e["id"])] = {
@@ -383,8 +385,8 @@ func show_layout(entries: Array) -> void:
 				"face": float(e.get("port_face", ModuleArt.DOCK_FACE)),
 			}
 		if look == Look.OK:
-			var at_xf := Transform3D(turn, cell_to_world(cell))
-			match String(e["def"]):
+			var at_xf := mxf
+			match art:
 				"robot_station":
 					for pad in ModuleArt.ROBOT_PADS:
 						robot_homes.append(at_xf * pad)
@@ -396,7 +398,7 @@ func show_layout(entries: Array) -> void:
 			continue
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
-		mi.transform = Transform3D(turn, cell_to_world(cell))
+		mi.transform = mxf
 		mi.material_override = _ghost_mats[look]
 		if look == Look.BUILD:
 			# Insaat ilerledikce koyulasir (set_build_progress).
@@ -599,6 +601,22 @@ func set_busy_berths(ids: Dictionary) -> void:
 ## Gemi animasyonunun hizi (oyun hizina bagli). 0 = durur.
 func set_ship_time_scale(s: float) -> void:
 	_traffic.time_scale = s
+
+
+## Modulun dunya donusumu. Boy basamaklari (docs/15) tabanin modelini
+## olcekler: tek hucreli tabaninki alanin ortasina oturur.
+func _module_xf(e: Dictionary, cell: Vector2i, turn: Basis) -> Transform3D:
+	if not e.has("scale"):
+		return Transform3D(turn, cell_to_world(cell))
+	var pos := cell_to_world(cell)
+	var s := float(e["scale"])
+	if not e.get("center", false):
+		# Alanli taban (kazici) yere oturur: yalniz yatayda buyur.
+		return Transform3D(turn.scaled(Vector3(s, 1.0, s)), pos)
+	if e.has("foot"):
+		var f: Dictionary = e["foot"]
+		pos = (cell_to_world(Vector2i(int(f["x0"]), int(f["y0"]))) + cell_to_world(Vector2i(int(f["x1"]), int(f["y1"])))) * 0.5
+	return Transform3D(turn.scaled(Vector3.ONE * s), pos)
 
 
 ## Isciler bastan: robotlar yeni yerlesimin besiklerinde, insanlar iceride.

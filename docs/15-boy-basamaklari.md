@@ -1,0 +1,64 @@
+# 15 — Boy basamakları (Büyük, Dev, Devasa)
+
+Oyun sonunun astronomik ölçeğine milyonlarca küçük modülle ulaşılamaz. Modüllerin
+büyük boyları bilimle açılır.
+
+## 1. Kurallar
+
+- **S1** Boylar veriden türetilir: `modules.json` içinde bir modülün `"sizes"`
+  alanı onu bir aileye bağlar. `size_tiers.families` her basamağın kapladığı
+  kareyi (`size`) ve kilidini açan bilim düğümünü (`research`) verir. Yükleyici
+  `<id>_2`, `<id>_3`, `<id>_4` modüllerini üretir. Adları "Büyük", "Dev" ve
+  "Devasa"dır.
+- **S2** Her basamakta:
+  - kapasite ×10 (depo, güç, ısı, süreç girdi ve çıktısı, kredi, ekip ve robot yeri);
+  - bedel, kütle, kurulum işi ve bakım işi ×7;
+  - sürüklenme alanı kaplanan alanla (size²) büyür;
+  - çevrim süresi ve bakım aralığı aynı kalır.
+- **S3** Basamakların kapladığı alan: 1×1, 2×2, 3×3, 5×5. Kazıcı 4×4'ten
+  başlar ve 6×6, 8×8 olur. Büyük modül kazıcı gibi yerleşir: üsse tek komşuyla
+  bağlanır, alan komşunun tersine uzar ve alana başka modül konamaz.
+- **S4** Bir basamağın kilidi iki şeye bağlıdır: kendi bilim düğümü ve bir alt
+  basamağın bir kez kurulmuş olması.
+- **S5** Büyük boy, tabanının bilim etkilerini alır. Örneğin elektroliz verimi
+  Dev elektrolizörü de etkiler.
+- **S6** "Küçükleri sök": bir büyük modül kurulunca istasyondaki aynı ailenin
+  küçük boyları sökülür ve bedelleri iade edilir. Üssü ikiye bölecek olanlar
+  kalır. Kurulu büyük modülde düğme sökümü hemen yapar. Kurulmamış büyük
+  modülde açılıp kapanan bir işarettir ve söküm modül bitince yapılır.
+- **S7** Basamak sayıları:
+
+  | Tür | Basamak |
+  |---|---|
+  | Depo ve tank | 4 |
+  | Üretici, arıtma, kazıcı, radyatör, batarya, yaşam, robot istasyonu, itici | 3 |
+  | Güneş paneli | 2 |
+
+  Güneş panelinin üçüncü basamağı ayrı bir üretim biçimidir: Dyson sürüsü,
+  sonra eklenecek.
+
+## 2. Bilim ağacı
+
+| Düğüm | Açtığı basamaklar | Gerçek dünyadaki engel |
+|---|---|---|
+| Modüler kafes montajı (rob, T2) | Büyük: depo, üretim, robot istasyonu, itici | Fırlatıcının çapı; uzayda kiriş birleştirme |
+| Kompozit basınç kabı (mal, T2) | Büyük tank | Tank kütlesi |
+| Şişirilebilir gövde (mal, T2) | Büyük yaşam birimi, Büyük elektronik fabrikası | Basınçlı hacmin fırlatıcıyla sınırlı olması |
+| İnce film güneş hücresi (enj, T2) | Büyük güneş paneli | Panelin metrekare başına kütlesi |
+| Sabitleme ve kapalı kazı (mad, T2) | Büyük kazıcı | Sıfır çekimde tepki ve toz |
+| Kaynamalı soğutma (mevcut) | Büyük radyatör | Radyatör alanı |
+| Güç dağıtımı (mevcut) | Büyük batarya | Uzun hatlarda kayıp |
+| Otonom montaj sürüsü (rob, T3) | Dev: depo, robot istasyonu, itici, kazıcı (8×8) | İnsan onayı ve çakışma |
+| Süreç yoğunlaştırma (kim, T3) | Dev üretim ve arıtma | Büyük ölçekte ısı ve kütle aktarımı |
+| Sıfır buharlaşmalı depo (isi, T3) | Dev tank | Kriyojenik kaynama |
+| Damlacık radyatör (isi, T3) | Dev radyatör | Panel kütlesi |
+| Süperiletken güç hattı (enj, T3) | Dev batarya | Akım kaybı |
+| Regolit zırh (yas, T3) | Dev yaşam birimi | Radyasyon kalkanının kütlesi |
+| Yerinde kiriş üretimi (mal, T4) | Devasa depo ve tank (5×5) | İskeleti Dünya'dan taşımak |
+
+## 3. Açık konular
+
+- Gemiler de ölçekle büyüyecek (tanker ve kargo kapasitesi).
+- Alıcı gemi ve fiyatlar büyük üretimi kaldıracak biçimde ölçeklenmeli.
+- Büyük boyların her biri için ayrı model. Şimdilik tabanın modeli alana
+  ölçeklenir.

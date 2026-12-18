@@ -293,6 +293,78 @@
       "requires_anomaly": "an_radiation",
       "effects": [{ "kind": "ship_crew_wage", "target": "*", "per_level": -200 }],
       "description": "Dünya'nın manyetik kalkanının dışındaki doz ölçülür: iş gemisi mürettebatının maaşı düşer."
+    },
+    {
+      "id": "rob_truss", "name": "Modüler kafes montajı", "field": "rob", "kind": "K", "tier": 2,
+      "stages": [{ "place": "D" }, { "place": "Y" }],
+      "requires": [{ "node": "rob_autonomy", "level": 1 }],
+      "description": "Robotlar standart kafes kirişlerini yörüngede birleştirir; tek parça fırlatılamayan gövdeler parça parça kurulur. Depo, üretim ve sanayi modüllerinin Büyük (2×2) boyu açılır."
+    },
+    {
+      "id": "mal_cpv", "name": "Kompozit basınç kabı", "field": "mal", "kind": "K", "tier": 2,
+      "stages": [{ "place": "D" }, { "place": "Y", "addon": "lab_materials" }],
+      "requires": [{ "node": "mal_composite", "level": 1 }],
+      "description": "Karbon elyaf sarılmış hafif basınç kapları: aynı kütleyle çok daha büyük tank. Su, gaz ve yakıt tanklarının Büyük (2×2) boyu açılır."
+    },
+    {
+      "id": "mal_inflatable", "name": "Şişirilebilir gövde", "field": "mal", "kind": "K", "tier": 2,
+      "stages": [{ "place": "D" }, { "place": "Y", "addon": "lab_materials" }],
+      "requires": [{ "node": "mal_simulant", "level": 1 }],
+      "description": "Katlanmış çok katmanlı kumaş gövde yörüngede şişirilir; hacim artık roketin çapıyla sınırlı değil. Basınçlı modüllerin (yaşam birimi, elektronik fabrikası) Büyük boyu açılır."
+    },
+    {
+      "id": "enj_thinfilm", "name": "İnce film güneş hücresi", "field": "enj", "kind": "K", "tier": 2,
+      "stages": [{ "place": "D" }, { "place": "Y", "addon": "lab_power" }],
+      "requires": [{ "node": "enj_pv_rad", "level": 1 }],
+      "description": "Rulo halinde açılan, kâğıt inceliğinde hücreler: metrekare başına kütle onda birine iner. Büyük güneş paneli dizisi (2×2) açılır."
+    },
+    {
+      "id": "mad_anchor", "name": "Sabitleme ve kapalı kazı", "field": "mad", "kind": "K", "tier": 2,
+      "stages": [{ "place": "Y", "addon": "observatory" }],
+      "requires": [{ "node": "mad_dig", "level": 1 }],
+      "description": "Neredeyse sıfır çekimde büyük kazıcı kayayı iterek kendini uzaklaştırır. Kayaya çakılan çapalar ve kapalı kazı kubbesi tozu ve tepkiyi tutar. Büyük kazıcı (6×6) açılır."
+    },
+    {
+      "id": "rob_swarm", "name": "Otonom montaj sürüsü", "field": "rob", "kind": "K", "tier": 3,
+      "stages": [{ "place": "D" }, { "place": "Y", "addon": "exposure_platform" }],
+      "requires": [{ "node": "rob_truss", "level": 1 }, { "node": "rob_autonomy", "level": 2 }],
+      "description": "Yüzlerce robot birbirine çarpmadan, insan onayı beklemeden aynı yapıda çalışır. Depo, sanayi ve kazıcıların Dev boyu açılır."
+    },
+    {
+      "id": "kim_intensify", "name": "Süreç yoğunlaştırma", "field": "kim", "kind": "K", "tier": 3,
+      "stages": [{ "place": "D" }, { "place": "Y", "addon": "lab_process" }],
+      "requires": [{ "node": "rob_truss", "level": 1 }],
+      "description": "Mikro kanallı reaktörler ve sürekli akış: büyük ölçekte ısı ve kütle aktarımı denetim altında kalır. Üretim ve arıtma modüllerinin Dev (3×3) boyu açılır."
+    },
+    {
+      "id": "isi_zbo", "name": "Sıfır buharlaşmalı depo", "field": "isi", "kind": "K", "tier": 3,
+      "stages": [{ "place": "Y", "addon": "lab_fluids" }],
+      "requires": [{ "node": "mal_cpv", "level": 1 }],
+      "description": "Kriyosoğutucu ve çok katmanlı yalıtımla büyük tanklar kaynayıp boşalmaz. Tankların Dev (3×3) boyu açılır."
+    },
+    {
+      "id": "isi_droplet", "name": "Damlacık radyatör", "field": "isi", "kind": "K", "tier": 3,
+      "stages": [{ "place": "Y", "addon": "lab_fluids" }],
+      "requires": [{ "node": "isi_twophase", "level": 1 }],
+      "description": "Sıcak sıvı boşluğa damlacık perdesi olarak püskürtülür ve karşıda toplanır: panel kütlesi olmadan dev yüzey. Dev radyatör (3×3) açılır."
+    },
+    {
+      "id": "enj_supercond", "name": "Süperiletken güç hattı", "field": "enj", "kind": "K", "tier": 3,
+      "stages": [{ "place": "Y", "addon": "lab_power" }],
+      "requires": [{ "node": "enj_bus", "level": 1 }],
+      "description": "Gölgede soğuyan süperiletken hatlar büyük akımı kayıpsız taşır. Dev batarya (3×3) açılır."
+    },
+    {
+      "id": "yas_regolith_shield", "name": "Regolit zırh", "field": "yas", "kind": "K", "tier": 3,
+      "stages": [{ "place": "Y", "addon": "lab_bio" }],
+      "requires": [{ "node": "mal_inflatable", "level": 1 }],
+      "description": "Gövdenin dış katmanı sıkıştırılmış asteroit toprağıyla doldurulur: radyasyon ve göktaşına karşı Dünya'dan kütle getirmeden kalkan. Basınçlı modüllerin Dev (3×3) boyu açılır."
+    },
+    {
+      "id": "mal_beam_fab", "name": "Yerinde kiriş üretimi", "field": "mal", "kind": "K", "tier": 4,
+      "stages": [{ "place": "Y", "addon": "lab_materials" }],
+      "requires": [{ "node": "rob_swarm", "level": 1 }, { "node": "mal_casting", "level": 1 }],
+      "description": "Asteroit metali yörüngede haddelenip kilometrelerce kirişe dönüşür; yapının iskeleti artık fırlatılmaz. Depo ve tankların Devasa (5×5) boyu açılır."
     }
   ]
 }

@@ -1494,7 +1494,7 @@ func _menu_item(mid: String) -> Button:
 
 
 func _module_symbol(mid: String) -> String:
-	return MODULE_SYMBOLS.get(mid, "■")
+	return MODULE_SYMBOLS.get(content.base_of(mid), "■")
 
 
 func _group_of(tool: String) -> String:
@@ -2257,13 +2257,21 @@ const FOOT_YAW := { "n": 0.0, "e": -PI / 2, "s": PI, "w": PI / 2 }
 
 
 func _entry(m: Sim.StationModule, look: int) -> Dictionary:
-	var e := { "id": m.id, "def": m.def_id, "x": m.x, "y": m.y, "look": look }
+	var md := content.get_module(m.def_id)
+	var e := { "id": m.id, "def": m.def_id, "art": md.base_id(), "x": m.x, "y": m.y, "look": look }
 	if m.foot_dir != "":
 		# Buyuk modul: model alani kaplar; yerel ileri (-Z) alanin yonune bakar.
 		e["yaw"] = float(FOOT_YAW.get(m.foot_dir, 0.0))
-		e["foot"] = st().foot_rect(m.x, m.y, m.foot_dir, content.get_module(m.def_id).footprint) \
-			if not design else _dst().foot_rect(m.x, m.y, m.foot_dir, content.get_module(m.def_id).footprint)
-		e["anim"] = m.def_id
+		e["foot"] = st().foot_rect(m.x, m.y, m.foot_dir, md.footprint) \
+			if not design else _dst().foot_rect(m.x, m.y, m.foot_dir, md.footprint)
+		e["anim"] = md.base_id()
+		if md.tier > 1:
+			# Boy basamagi (docs/15): tabanin modeli alana olceklenir. Tek
+			# hucreli tabanin modeli alanin ortasina, alanli tabaninki (kazici)
+			# kendi hucresine gore buyur.
+			var bfoot := content.get_module(md.base_id()).footprint
+			e["scale"] = float(md.footprint) / float(maxi(bfoot, 1))
+			e["center"] = bfoot <= 0
 	var berths := content.get_module(m.def_id).berths
 	var nea := (st() if not design else _dst()).site != ""
 	if berths > 0 and content.get_module(m.def_id).port_area == 0 \
@@ -2329,6 +2337,18 @@ func _open_inspector(module_id: int) -> void:
 		vb.set_pressed_no_signal(st().vent_excess)
 		vb.tooltip_text = "İstasyondaki bütün elektrolizörler için. Açıkken H₂ deposu dolunca yer kalmayan H₂ uzaya atılır, süreç durmaz; kapalıyken durur."
 		_inspect_actions.add_child(vb)
+	if m != null and d.tier > 1:
+		# Boy basamagi (docs/15): ayni ailenin kucuklerini sok (bedel iade).
+		var small := st().smaller_of(module_id).size()
+		if m.is_built() and small > 0:
+			_inspect_actions.add_child(_flow_button("Küçükleri sök (%d)" % small, _on_replace_small.bind(module_id, true)))
+		elif not m.is_built():
+			var rb := _flow_button("Bitince küçükleri sök: " + ("açık" if m.replaces else "kapalı"),
+				_on_replace_small.bind(module_id, not m.replaces))
+			rb.toggle_mode = true
+			rb.set_pressed_no_signal(m.replaces)
+			rb.tooltip_text = "Bu modül kurulunca istasyondaki aynı türden küçük modüller sökülür; bileşenleri depoya döner. Üssü ikiye bölecek olanlar kalır."
+			_inspect_actions.add_child(rb)
 	if m != null and d.is_root and st().site_kind() == "leo":
 		_altitude_actions(module_id)
 	# Asteroit ara: kontrol ve gozlemevinden (Spektroskopi I'den sonra).
@@ -2399,6 +2419,17 @@ func _on_purge(module_id: int) -> void:
 
 func _on_vent(module_id: int) -> void:
 	_do(_at({ "type": "set_vent", "vent": not st().vent_excess }))
+	_open_inspector(module_id)
+
+
+func _on_replace_small(module_id: int, on: bool) -> void:
+	var before := st().smaller_of(module_id).size()
+	_do(_at({ "type": "replace_small", "module": module_id, "on": on }))
+	var m := st().get_module(module_id)
+	if m != null and m.is_built():
+		var gone := before - st().smaller_of(module_id).size()
+		var left := before - gone
+		_toast_msg("%d küçük modül söküldü%s" % [gone, "" if left == 0 else "; %d tanesi üssü böleceği için kaldı" % left])
 	_open_inspector(module_id)
 
 

@@ -68,6 +68,9 @@ class StationModule extends RefCounted:
 	var zone_dir: String = ""
 	## Buyuk modulse (footprint) alaninin baktigi yon: tek komsunun tersi.
 	var foot_dir: String = ""
+	## Boy basamagi (docs/15): kurulunca istasyondaki ayni ailenin kucuk
+	## boylarini sok (bedelleri iade edilir).
+	var replaces: bool = false
 
 	func is_built() -> bool:
 		return state >= ModuleState.IDLE
@@ -497,6 +500,8 @@ func apply_action(action: Dictionary) -> bool:
 					String(action.get("module", "")))
 		"remove":
 			ok = _do_remove(int(action.get("module", 0)))
+		"replace_small":
+			ok = _do_replace_small(int(action.get("module", 0)), bool(action.get("on", true)))
 		"toggle":
 			ok = _do_toggle(int(action.get("module", 0)), bool(action.get("enabled", true)))
 		"set_vent":
@@ -1309,6 +1314,47 @@ func _stays_connected_without(gone: StationModule, pressurized_only: bool) -> bo
 	return seen.size() == expected
 
 
+## Boy basamagi (docs/15): bu buyuk modulden KUCUK, ayni ailedeki kurulu
+## moduller (sokulmeye uygunlar; bagi koparanlar haric).
+func smaller_of(module_id: int) -> Array:
+	var big := get_module(module_id)
+	if big == null:
+		return []
+	var bd := content.get_module(big.def_id)
+	var out: Array = []
+	for m in modules:
+		var d := content.get_module(m.def_id)
+		if m != big and m.is_built() and d.base_id() == bd.base_id() and d.tier < bd.tier:
+			out.append(m)
+	return out
+
+
+## "Kurulunca kucukleri sok": modul kuruluysa hemen soker, degilse bitince.
+func _do_replace_small(module_id: int, on: bool) -> bool:
+	var m := get_module(module_id)
+	if m == null or content.get_module(m.def_id).tier < 2:
+		return false
+	m.replaces = on
+	if on and m.is_built():
+		_run_replacements()
+	return true
+
+
+## Kurulmus ve "kucukleri sok" isaretli buyuk modullerin kucuklerini soker.
+## Bir sokum baskasinin bagini acabilir: ilerleme kalmayana kadar tekrar.
+func _run_replacements() -> void:
+	for big in modules.duplicate():
+		if not big.replaces or not big.is_built():
+			continue
+		var progress := true
+		while progress:
+			progress = false
+			for m: StationModule in smaller_of(big.id):
+				if can_remove(m.id) and _do_remove(m.id):
+					progress = true
+		big.replaces = false
+
+
 func _do_remove(module_id: int) -> bool:
 	if not can_remove(module_id):
 		return false
@@ -1871,7 +1917,8 @@ func effect(kind: String, target: String, cls: String = "") -> int:
 	var by_kind: Dictionary = w._effects.get(kind, {})
 	if by_kind.is_empty():
 		return 0
-	var e: Dictionary = by_kind.get(target, {})
+	# Buyuk boylar (docs/15) tabanlarinin arastirma etkilerini alir.
+	var e: Dictionary = by_kind.get(content.base_of(target), {})
 	if e.is_empty():
 		return 0
 	var v := int(e.get("", 0))
@@ -4214,6 +4261,7 @@ func wages_per_day() -> int:
 ## Robotlar ilk BASIT ise, insanlar ilk KARMASIK ise yonelir; kendi turlerinde
 ## is yoksa digerine. Robot karmasik iste cok yavastir.
 func _step_work() -> void:
+	_run_replacements()
 	for m in modules:
 		var iv := maint_interval_of(m.def_id)
 		if m.is_built() and m.enabled and iv > 0:
@@ -5881,6 +5929,7 @@ func to_dict() -> Dictionary:
 			"berth_id": m.berth_id,
 			"zone_dir": m.zone_dir,
 			"foot_dir": m.foot_dir,
+			"replaces": m.replaces,
 		})
 	var ords: Array = []
 	for o in orders:
@@ -6079,6 +6128,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			m.berth_id = int(e.get("berth_id", 0))
 			m.zone_dir = String(e.get("zone_dir", ""))
 			m.foot_dir = String(e.get("foot_dir", ""))
+			m.replaces = bool(e.get("replaces", false))
 			s.modules.append(m)
 	if d.has("_grid"):
 		s._grid = _int_map(d["_grid"])

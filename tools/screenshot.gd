@@ -110,6 +110,20 @@ func _process(_delta: float) -> bool:
 					{ "type": "commit" }]:
 				if not main.sim.apply_action(a):
 					print("kizak eylemi reddedildi: %s" % str(a))
+		# "boylar": boy basamaklarindan (docs/15) birer tane kurulu gelir.
+		if OS.get_cmdline_user_args().has("boylar"):
+			for mid in main.content.module_order:
+				var d: ContentDb.ModuleDef = main.content.get_module(mid)
+				d.requires_research = ""
+				d.requires_anywhere = ""
+				d.requires_license = ""
+			for mid in ["warehouse_2", "tank_water_3", "solar_2", "radiator_3", "warehouse_4", "electrolyzer_3", "habitat_2"]:
+				if not main.sim.apply_action({ "type": "quick_build", "module": mid }):
+					print("boy kurulamadi: %s" % mid)
+			for m in main.sim.modules:
+				m.state = Sim.ModuleState.IDLE
+			main.view.dist = 260.0
+			main.view._update_camera()
 		# 120. tick gunesli evre, 150. tick golge evresi.
 		main.sim.run_ticks(150 if args_golge else 120)
 	if frame == 4 and turn:

@@ -38,6 +38,24 @@
     "tasi), requires_research (bilim dugumu). rd_core: ARGE cekirdegi; rd_addon:",
     "cekirdege bitisik eklentinin bonus verdigi alanlar."
   ],
+  "size_tiers": {
+    "_aciklama": "Boy basamaklari (docs/15): her modul 'sizes' ile bir aileye baglanir; yukleyici Buyuk/Dev/Devasa surumlerini <id>_2/_3/_4 olarak turetir. Basamak basina kapasite x capacity_x, bedel/kutle/is x cost_x. size: kapladigi kare (footprint).",
+    "names": ["", "Büyük", "Dev", "Devasa"],
+    "capacity_x": 10,
+    "cost_x": 7,
+    "families": {
+      "depo": [{ "size": 2, "research": "rob_truss" }, { "size": 3, "research": "rob_swarm" }, { "size": 5, "research": "mal_beam_fab" }],
+      "tank": [{ "size": 2, "research": "mal_cpv" }, { "size": 3, "research": "isi_zbo" }, { "size": 5, "research": "mal_beam_fab" }],
+      "uretim": [{ "size": 2, "research": "rob_truss" }, { "size": 3, "research": "kim_intensify" }],
+      "temiz_oda": [{ "size": 2, "research": "mal_inflatable" }, { "size": 3, "research": "kim_intensify" }],
+      "yasam": [{ "size": 2, "research": "mal_inflatable" }, { "size": 3, "research": "yas_regolith_shield" }],
+      "gunes": [{ "size": 2, "research": "enj_thinfilm" }],
+      "radyator": [{ "size": 2, "research": "isi_twophase" }, { "size": 3, "research": "isi_droplet" }],
+      "batarya": [{ "size": 2, "research": "enj_bus" }, { "size": 3, "research": "enj_supercond" }],
+      "kazi": [{ "size": 6, "research": "mad_anchor" }, { "size": 8, "research": "rob_swarm" }],
+      "sanayi": [{ "size": 2, "research": "rob_truss" }, { "size": 3, "research": "rob_swarm" }]
+    }
+  },
   "modules": [
     {
       "id": "control",
@@ -91,6 +109,7 @@
     },
     {
       "id": "warehouse",
+      "sizes": "depo",
       "class": "agir",
       "display_name": "Yük Ambarı",
       "short_name": "Ambar",
@@ -106,6 +125,7 @@
     },
     {
       "id": "solar",
+      "sizes": "gunes",
       "class": "kanat",
       "display_name": "Güneş Paneli Dizisi",
       "short_name": "Panel",
@@ -121,6 +141,7 @@
     },
     {
       "id": "battery",
+      "sizes": "batarya",
       "class": "kucuk",
       "display_name": "Batarya Modülü",
       "short_name": "Batarya",
@@ -138,6 +159,7 @@
     },
     {
       "id": "radiator",
+      "sizes": "radyator",
       "class": "kanat",
       "display_name": "Radyatör Paneli",
       "short_name": "Radyatör",
@@ -153,6 +175,7 @@
     },
     {
       "id": "tank_water",
+      "sizes": "tank",
       "class": "agir",
       "display_name": "Su Tankı",
       "short_name": "Su Tankı",
@@ -169,7 +192,7 @@
       "id": "tank_water_large",
       "requires_anywhere": "anchor",
       "class": "agir",
-      "display_name": "Büyük Su Tankı",
+      "display_name": "Geniş Su Tankı",
       "short_name": "Büyük Su",
       "category": "storage",
       "description": "Tankerin getirdiği tonlarca suyu karşılar. Ağır ve geniş: LEO'da sürüklemeyi artırır.",
@@ -183,6 +206,7 @@
     },
     {
       "id": "tank_gas",
+      "sizes": "tank",
       "class": "agir",
       "display_name": "Gaz Tankı",
       "short_name": "Gaz Tankı",
@@ -198,6 +222,7 @@
     },
     {
       "id": "tank_cryo",
+      "sizes": "tank",
       "class": "agir",
       "display_name": "Kriyojenik Tank",
       "short_name": "Kriyo Tank",
@@ -215,6 +240,7 @@
     },
     {
       "id": "electrolyzer",
+      "sizes": "uretim",
       "class": "agir",
       "display_name": "Su Elektrolizörü",
       "short_name": "Elektroliz",
@@ -238,6 +264,7 @@
     },
     {
       "id": "propellant_plant",
+      "sizes": "uretim",
       "class": "agir",
       "display_name": "Yakıt İşleme Ünitesi",
       "short_name": "Yakıt İşleme",
@@ -260,6 +287,7 @@
     },
     {
       "id": "o2_vent",
+      "sizes": "uretim",
       "class": "kucuk",
       "needs_free_side": true,
       "display_name": "Oksijen Tahliyesi",
@@ -283,6 +311,7 @@
     },
     {
       "id": "o2_transfer",
+      "sizes": "uretim",
       "sites": ["leo"],
       "class": "kucuk",
       "display_name": "Oksijen Transfer Modülü",
@@ -308,6 +337,7 @@
     },
     {
       "id": "thruster",
+      "sizes": "sanayi",
       "sites": ["leo"],
       "class": "kucuk",
       "needs_free_side": true,
@@ -485,6 +515,7 @@
     },
     {
       "id": "general_store",
+      "sizes": "depo",
       "requires_anywhere": "anchor",
       "class": "agir",
       "sites": ["nea"],
@@ -502,6 +533,7 @@
     },
     {
       "id": "regolith_digger",
+      "sizes": "kazi",
       "requires_anywhere": "anchor",
       "class": "agir",
       "sites": ["nea"],
@@ -529,6 +561,7 @@
     },
     {
       "id": "refinery",
+      "sizes": "uretim",
       "requires_anywhere": "regolith_digger",
       "class": "agir",
       "display_name": "Regolit Rafinerisi",
@@ -555,6 +588,7 @@
     },
     {
       "id": "regolith_silo",
+      "sizes": "depo",
       "requires_anywhere": "anchor",
       "class": "agir",
       "display_name": "Regolit Silosu",
@@ -570,6 +604,7 @@
     },
     {
       "id": "carbon_silo",
+      "sizes": "depo",
       "requires_anywhere": "refinery",
       "class": "agir",
       "display_name": "Karbon Silosu",
@@ -585,6 +620,7 @@
     },
     {
       "id": "methane_plant",
+      "sizes": "uretim",
       "requires_research": "itk_methane",
       "requires_anywhere": "refinery",
       "class": "agir",
@@ -610,6 +646,7 @@
     },
     {
       "id": "methalox_tank",
+      "sizes": "tank",
       "requires_anywhere": "methane_plant",
       "class": "agir",
       "display_name": "Metan Yakıt Tankı",
@@ -628,6 +665,7 @@
     },
     {
       "id": "composite_shop",
+      "sizes": "uretim",
       "requires_research": "mal_composite",
       "class": "agir",
       "requires_anywhere": "refinery",
@@ -654,6 +692,7 @@
     },
     {
       "id": "mag_separator",
+      "sizes": "uretim",
       "requires_research": "mad_magsep",
       "requires_anywhere": "regolith_digger",
       "class": "agir",
@@ -683,6 +722,7 @@
     },
     {
       "id": "carbonyl_refinery",
+      "sizes": "uretim",
       "requires_research": "kim_mond",
       "requires_anywhere": "mag_separator",
       "class": "agir",
@@ -710,6 +750,7 @@
     },
     {
       "id": "metal_silo",
+      "sizes": "depo",
       "requires_anywhere": "mag_separator",
       "class": "agir",
       "display_name": "Metal Silosu",
@@ -725,6 +766,7 @@
     },
     {
       "id": "foundry",
+      "sizes": "uretim",
       "requires_research": "mal_casting",
       "requires_anywhere": "carbonyl_refinery",
       "class": "agir",
@@ -752,6 +794,7 @@
     },
     {
       "id": "machine_shop",
+      "sizes": "uretim",
       "requires_research": "rob_machining",
       "requires_anywhere": "carbonyl_refinery",
       "class": "agir",
@@ -779,6 +822,7 @@
     },
     {
       "id": "pgm_refinery",
+      "sizes": "uretim",
       "requires_research": "kim_pgm",
       "requires_anywhere": "carbonyl_refinery",
       "class": "agir",
@@ -808,6 +852,7 @@
     },
     {
       "id": "ree_refinery",
+      "sizes": "uretim",
       "requires_research": "kim_ree",
       "requires_anywhere": "mag_separator",
       "class": "agir",
@@ -837,6 +882,7 @@
     },
     {
       "id": "electronics_fab",
+      "sizes": "temiz_oda",
       "requires_research": "enj_circuits",
       "requires_anywhere": "pgm_refinery",
       "class": "basincli",
@@ -864,6 +910,7 @@
     },
     {
       "id": "robot_station",
+      "sizes": "sanayi",
       "class": "agir",
       "display_name": "Robot İstasyonu",
       "short_name": "Robotlar",
@@ -881,6 +928,7 @@
     },
     {
       "id": "habitat",
+      "sizes": "yasam",
       "class": "basincli",
       "display_name": "Yaşam Birimi",
       "short_name": "Yaşam",

@@ -35,6 +35,8 @@ func _test_quick_build() -> void:
 	var b := Sim.new(db)
 	var order: Array[String] = []
 	for mid in db.module_order:
+		if db.get_module(mid).tier > 1:
+			continue  # boy basamaklari test_sizes'ta (alanlari izgarayi doldurur)
 		if a.quick_block(mid) == Sim.PlaceError.OK or db.get_module(mid).requires_module != "":
 			order.append(mid)
 	# Her biri iki kez: ayni turler yan yana toplanmali.

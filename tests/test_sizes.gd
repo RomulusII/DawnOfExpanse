@@ -1,0 +1,178 @@
+extends TestCase
+## Boy basamaklari (docs/15): Buyuk/Dev/Devasa surumler tabandan turetilir
+## (kapasite x10, bedel ve bakim x7 her basamakta), bilim dugumu + bir alt
+## basamagin kurulmus olmasiyla acilir, n x n alan kaplar, tabaninin bilim
+## etkilerini alir ve kurulunca ayni ailenin kucuklerini sokebilir.
+
+
+func expected_stages() -> Array[String]:
+	return ["turetme", "kilit", "yerlesim", "kapasite", "etki", "sokum", "kayit"]
+
+
+func run() -> void:
+	var db := ContentLoader.new().load_all()
+	_test_derive(db)
+	_test_unlock(db)
+	_test_place()
+	_test_capacity()
+	_test_effects(db)
+	_test_replace()
+	_test_save()
+
+
+func _test_derive(db: ContentDb) -> void:
+	var w := db.get_module("warehouse")
+	var sizes := [0, 1, 2, 3, 5]
+	for k in [2, 3, 4]:
+		var v := db.get_module("warehouse_%d" % k)
+		check(v != null, "warehouse_%d yok" % k)
+		if v == null:
+			continue
+		var f := int(pow(10, k - 1))
+		var c := int(pow(7, k - 1))
+		eq(v.tier, k, "basamak")
+		eq(v.size_base, "warehouse", "taban")
+		eq(v.footprint, sizes[k], "alan")
+		eq(int(v.storage["struct"]), int(w.storage["struct"]) * f, "kapasite x10^%d" % (k - 1))
+		eq(int(v.cost["struct"]), int(w.cost["struct"]) * c, "bedel x7^%d" % (k - 1))
+		eq(v.maint_work, w.maint_work * c, "bakim x7^%d" % (k - 1))
+		eq(v.requires_anywhere, "warehouse" if k == 2 else "warehouse_%d" % (k - 1), "bir alt basamak sart")
+		check(v.requires_research != "" and db.get_science(v.requires_research) != null, "bilim dugumu")
+	eq(db.get_module("warehouse_2").display_name, "Büyük Yük Ambarı", "ad")
+	eq(db.get_module("warehouse_4").display_name, "Devasa Yük Ambarı", "ad")
+	# Gunes paneli iki basamak (ucuncusu Dyson surusu olacak), uretici uc, depo dort.
+	check(db.get_module("solar_2") != null and db.get_module("solar_3") == null, "gunes 2 basamak")
+	check(db.get_module("electrolyzer_3") != null and db.get_module("electrolyzer_4") == null, "uretici 3 basamak")
+	check(db.get_module("tank_cryo_4") != null, "tank 4 basamak")
+	eq(db.get_module("regolith_digger_3").footprint, 8, "kazici alani")
+	var e2 := db.get_module("electrolyzer_2")
+	eq(int(e2.process.inputs["water"]), int(db.get_module("electrolyzer").process.inputs["water"]) * 10, "surec x10")
+	eq(e2.process.cycle_ticks, db.get_module("electrolyzer").process.cycle_ticks, "cevrim suresi ayni")
+	eq(db.get_module("solar_2").power_solar, db.get_module("solar").power_solar * 10, "panel x10")
+	eq(db.base_of("tank_gas_3"), "tank_gas", "base_of")
+	eq(db.base_of("tank_gas"), "tank_gas", "base_of taban")
+	eq((db.size_variants["warehouse"] as Array).size(), 4, "aile")
+	# Sirada tabanin hemen ardindan gelirler (palette yan yana).
+	var i := db.module_order.find("warehouse")
+	eq(db.module_order[i + 1], "warehouse_2", "sira")
+	stage_done("turetme")
+
+
+func _test_unlock(db: ContentDb) -> void:
+	var sim := Sim.new(db)
+	check(not sim.module_unlocked("warehouse_2"), "bilimsiz acik")
+	sim.research["rob_truss"] = 1
+	sim._effects_valid = false
+	sim.ever_built["warehouse"] = true
+	check(sim.module_unlocked("warehouse_2"), "bilim + taban ile acilmadi")
+	check(not sim.module_unlocked("warehouse_3"), "Dev, Buyuk kurulmadan acik")
+	sim.research["rob_swarm"] = 1
+	check(not sim.module_unlocked("warehouse_3"), "Dev, Buyuk kurulmadan acik")
+	sim.ever_built["warehouse_2"] = true
+	check(sim.module_unlocked("warehouse_3"), "Dev acilmadi")
+	stage_done("kilit")
+
+
+func _open_db() -> ContentDb:
+	var db := ContentLoader.new().load_all()
+	for mid in db.module_order:
+		var d := db.get_module(mid)
+		d.requires_license = ""
+		d.requires_research = ""
+		d.requires_anywhere = ""
+	return db
+
+
+func _built(sim: Sim, mid: String) -> Sim.StationModule:
+	check(sim.apply_action({ "type": "quick_build", "module": mid }), "%s kurulamadi" % mid)
+	var m: Sim.StationModule = sim.modules[sim.modules.size() - 1]
+	for x in sim.modules:
+		if not x.is_built():
+			x.state = Sim.ModuleState.IDLE
+	sim._recalc_station()
+	return m
+
+
+## Yalniz bu modul kurulu (digerleri oldugu gibi kalir).
+func _placed(sim: Sim, mid: String) -> Sim.StationModule:
+	check(sim.apply_action({ "type": "quick_build", "module": mid }), "%s kurulamadi" % mid)
+	var m: Sim.StationModule = sim.modules[sim.modules.size() - 1]
+	m.state = Sim.ModuleState.IDLE
+	sim._recalc_station()
+	return m
+
+
+func _test_place() -> void:
+	var sim := Sim.new(_open_db())
+	var m := _built(sim, "warehouse_3")
+	eq(m.def_id, "warehouse_3", "Dev ambar")
+	check(m.foot_dir != "", "alan yonu yok")
+	var r := sim.foot_rect(m.x, m.y, m.foot_dir, 3)
+	eq(int(r["x1"]) - int(r["x0"]) + 1, 3, "alan eni")
+	eq(int(r["y1"]) - int(r["y0"]) + 1, 3, "alan boyu")
+	var blocked := 0
+	for x in range(int(r["x0"]), int(r["x1"]) + 1):
+		for y in range(int(r["y0"]), int(r["y1"]) + 1):
+			if x == m.x and y == m.y:
+				continue
+			check(sim.foot_owner_at(x, y) == m.id, "alan sahibi")
+			if not sim.can_place(x, y, "truss"):
+				blocked += 1
+	eq(blocked, 8, "alanin hucrelerine modul kondu")
+	stage_done("yerlesim")
+
+
+func _test_capacity() -> void:
+	var sim := Sim.new(_open_db())
+	var before := sim.capacity_of("struct")
+	_built(sim, "warehouse")
+	var one := sim.capacity_of("struct") - before
+	_built(sim, "warehouse_2")
+	eq(sim.capacity_of("struct") - before - one, one * 10, "Buyuk ambar 10 kat")
+	stage_done("kapasite")
+
+
+func _test_effects(db: ContentDb) -> void:
+	var sim := Sim.new(db)
+	sim.research["kim_electro"] = 2
+	sim._effects_valid = false
+	check(sim.energy_pm("electrolyzer") < 1000, "taban etkilenmedi")
+	eq(sim.energy_pm("electrolyzer_3"), sim.energy_pm("electrolyzer"), "Dev elektrolizor tabanin etkisini almadi")
+	stage_done("etki")
+
+
+func _test_replace() -> void:
+	# Buyuk once konur (kucuklere asili olmasin: asili olsa sokum ussu boler).
+	var sim := Sim.new(_open_db())
+	check(sim.apply_action({ "type": "quick_build", "module": "warehouse_2" }), "Buyuk ambar konamadi")
+	var big: Sim.StationModule = sim.modules[sim.modules.size() - 1]
+	var a := _placed(sim, "warehouse")
+	var b := _placed(sim, "warehouse")
+	eq(sim.smaller_of(big.id).size(), 2, "kucukler")
+	check(sim.apply_action({ "type": "replace_small", "module": big.id, "on": true }), "isaret")
+	check(sim.get_module(a.id) != null, "kurulmadan sokuldu")
+	var s0 := int(sim.store.get("struct", 0))
+	big.state = Sim.ModuleState.IDLE
+	sim._recalc_station()
+	sim._run_replacements()
+	check(sim.get_module(a.id) == null and sim.get_module(b.id) == null, "kucukler sokulmedi")
+	check(not big.replaces, "isaret kalkmadi")
+	check(int(sim.store.get("struct", 0)) > s0, "bedel iade edilmedi")
+	# Kurulu buyukte hemen soker; kucuk yoksa bir sey yapmaz.
+	var c := _placed(sim, "warehouse")
+	check(sim.apply_action({ "type": "replace_small", "module": big.id, "on": true }), "isaret 2")
+	check(sim.get_module(c.id) == null, "kurulu buyuk hemen sokmedi")
+	check(not sim.apply_action({ "type": "replace_small", "module": c.id, "on": true }), "taban modulde kabul edildi")
+	stage_done("sokum")
+
+
+func _test_save() -> void:
+	var sim := Sim.new(_open_db())
+	check(sim.apply_action({ "type": "quick_build", "module": "tank_water_2" }), "Buyuk tank konamadi")
+	var big: Sim.StationModule = sim.modules[sim.modules.size() - 1]
+	sim.apply_action({ "type": "replace_small", "module": big.id, "on": true })
+	var back := Sim.from_dict(sim.content, sim.to_dict())
+	var m := back.get_module(big.id)
+	check(m != null and m.replaces, "isaret kaydedilmedi")
+	eq(m.foot_dir, big.foot_dir, "alan yonu")
+	stage_done("kayit")

@@ -84,6 +84,15 @@ class ModuleDef extends RefCounted:
 	## dahil, komsunun tersi yonunde footprint x footprint hucre kaplar. Bu
 	## alana baska modul konamaz. 0 = tek hucre.
 	var footprint: int = 0
+	## Boy basamagi (docs/15): 1 = taban modul. Buyuk boylar yukleyicide
+	## tabandan turetilir (size_base = taban id); her basamak kapasiteyi x10,
+	## bedeli ve bakimi x7 buyutur, footprint ile size x size hucre kaplar.
+	var tier: int = 1
+	var size_base: String = ""
+
+	## Tabanin id'si (taban modulse kendisi).
+	func base_id() -> String:
+		return id if size_base == "" else size_base
 
 	## Isgucu ve bakim (docs/12). Kurulum ve bakim IS ister; istasyonun is
 	## havuzu (robotlar + insan) onu tick tick oder.
@@ -1095,6 +1104,16 @@ const THRUST_RESOURCE := "propellant"
 
 func get_module(id: String) -> ModuleDef:
 	return modules.get(id, null)
+
+
+## Boy ailesi (docs/15): taban id -> [taban, Buyuk, Dev, ...] (yukleyici doldurur).
+var size_variants: Dictionary = {}
+
+
+## Modulun taban id'si (boy basamagi degilse kendisi).
+func base_of(id: String) -> String:
+	var d: ModuleDef = modules.get(id, null)
+	return id if d == null else d.base_id()
 
 
 ## Yerlesim siniflari (docs/08 §1). Siralama yalnizca belge ve hata mesaji icin.
