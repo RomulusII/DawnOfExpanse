@@ -33,6 +33,11 @@ const MAX_PENDING := 1 << 20      ## gonderilemeyen bayt siniri (asilirsa perf s
 const DEVICE_PATH := "user://telemetry_device"
 const OPEN_KEY := "doe_telemetry_open"    ## web: localStorage; native: user:// dosyasi
 const OPEN_PATH := "user://telemetry_open.json"
+const NAME_PATH := "user://telemetry_name"   ## testcinin verdigi cihaz adi
+
+## Testcinin verdigi ad ("Ali – Pixel 7"); kimlik rastgele oldugu icin
+## hangi kaydin kimin oldugunu en kesin bu soyler. Bos olabilir.
+var device_name := ""
 
 var enabled := false
 ## Ana sahne verir: () -> Dictionary (ekran, hiz, modul/gemi sayisi, kamera ...).
@@ -74,6 +79,7 @@ var _spikes_cut := 0
 var _errors := {}                ## anahtar -> { msg, n }
 var _catcher: _Catcher
 var _vp_rid: RID
+var _ua_done := false            ## web: modelli cihaz satiri yazildi mi
 
 
 ## Motor ve betik hatalari. Logger her is parcaciginda cagrilabilir: kilitli.
@@ -113,6 +119,8 @@ class _Catcher extends Logger:
 
 func _ready() -> void:
 	_web = OS.has_feature("web")
+	if FileAccess.file_exists(NAME_PATH):
+		device_name = FileAccess.get_file_as_string(NAME_PATH).strip_edges().substr(0, 40)
 	# Editor ikilisiyle yalniz DOE_TELEMETRY=1 iken (deneme); DOE_TELEMETRY_FAST=1
 	# pencereyi 2 sn'ye, gonderimi 3 sn'ye indirir.
 	var forced := OS.get_environment("DOE_TELEMETRY") == "1"
@@ -152,6 +160,19 @@ func _ready() -> void:
 	_last_usec = Time.get_ticks_usec()
 	_window_left = _window_sec
 	_upload_left = _upload_sec
+
+
+## Ana menudeki "Cihaz adi" alani. Degisince kayda bir "device" satiri dusulur.
+func set_device_name(n: String) -> void:
+	n = n.strip_edges().substr(0, 40)
+	if n == device_name:
+		return
+	device_name = n
+	var f := FileAccess.open(NAME_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(n)
+	if enabled:
+		_write({ "ev": "device", "name": n })
 
 
 func _exit_tree() -> void:
@@ -235,6 +256,8 @@ func _add(k: String, v: float) -> void:
 func _flush_window() -> void:
 	_window_left = _window_sec
 	_collect_errors()
+	if _web and not _ua_done:
+		_write_ua()
 	var n := _ms.size()
 	if n == 0:
 		_reset_window()
@@ -315,7 +338,7 @@ func _ctx() -> Dictionary:
 func _session_line() -> Dictionary:
 	var info := BuildInfo.info()
 	var line := {
-		"ev": "session", "unix": int(Time.get_unix_time_from_system()),
+		"ev": "session", "unix": int(Time.get_unix_time_from_system()), "device": _device, "name": device_name,
 		"version": info.get("version", ""), "build": info.get("build", 0), "commit": info.get("commit", ""),
 		"os": OS.get_name(), "model": OS.get_model_name(), "cpu": OS.get_processor_name(),
 		"cores": OS.get_processor_count(), "locale": OS.get_locale(),
@@ -331,6 +354,13 @@ func _session_line() -> Dictionary:
 		line["ua"] = String(ua) if ua != null else ""
 		var dm: Variant = JavaScriptBridge.eval("navigator.deviceMemory || 0", true)
 		line["device_mem_gb"] = dm if dm != null else 0
+		# Tarayicinin gizlemedigi gercek GPU adi (Adreno, Mali, Apple GPU ...).
+		var gl: Variant = JavaScriptBridge.eval("""(function(){try{
+			var g=document.createElement('canvas').getContext('webgl');
+			var e=g&&g.getExtension('WEBGL_debug_renderer_info');
+			return e?(g.getParameter(e.UNMASKED_VENDOR_WEBGL)+' | '+g.getParameter(e.UNMASKED_RENDERER_WEBGL)):'';
+		}catch(x){return '';}})()""", true)
+		line["webgl"] = String(gl) if gl != null else ""
 	return line
 
 
@@ -349,7 +379,31 @@ func _install_js_hooks() -> void:
 			c.addEventListener('webglcontextrestored', function(){ add('webglcontextrestored'); });
 		}
 		window.addEventListener('pagehide', function(){ try { localStorage.removeItem('%s'); } catch(e) {} });
+		// Chrome: tarayici kimlik metni modeli gizler ("Android 10; K"); model
+		// ayrica, izin istemeyen bu arabirimden sorulur (asenkron).
+		if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+			navigator.userAgentData.getHighEntropyValues(['model', 'platformVersion', 'architecture', 'fullVersionList'])
+				.then(function(v){ window.__doeUA = JSON.stringify({ model: v.model || '', platform: v.platform || '',
+					platform_version: v.platformVersion || '', arch: v.architecture || '', mobile: !!v.mobile,
+					browser: (v.fullVersionList || []).map(function(b){ return b.brand + ' ' + b.version; }).join(', ') }); })
+				.catch(function(){ window.__doeUA = '{}'; });
+		} else {
+			window.__doeUA = '{}';
+		}
 	})()""" % OPEN_KEY, true)
+
+
+## Web: modeli iceren cihaz satiri (sorunun cevabi gelince, bir kez).
+func _write_ua() -> void:
+	var js: Variant = JavaScriptBridge.eval("window.__doeUA || ''", true)
+	if not js is String or js == "":
+		return
+	_ua_done = true
+	var d: Variant = JSON.parse_string(js)
+	var line: Dictionary = d if d is Dictionary else {}
+	line["ev"] = "device"
+	line["name"] = device_name
+	_write(line)
 
 
 func _collect_errors() -> void:

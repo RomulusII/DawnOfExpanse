@@ -480,6 +480,7 @@ var _ship_info_sig := ""
 # Gemi ekrani: kamera gemiye kilitli, parcalara dokunulur (docs/11 §2.7).
 var _ship_open := 0                   ## ekrandaki gemi (0 = kapali)
 var telemetry: Telemetry               ## teknik olcum (kare, CPU bolumleri, bellek, hatalar)
+var _device_name_edit: LineEdit        ## ana menude test kaydi icin cihaz adi
 var _ship_part := -1                  ## secili parca (tasarim sirasi), -1 = genel bakis
 var _ship_fit := 0                    ## >0: bu kadar esitleme sonra kamera gemiye sigdirilir (panel yerlessin)
 var _ship_was_space := false          ## onceki karede gemi bos uzaydaydi (yoldaydi)
@@ -1256,6 +1257,24 @@ func _build_main_menu() -> void:
 	_low_check.button_pressed = low_gfx
 	_low_check.toggled.connect(_set_low_gfx)
 	low_row.add_child(_low_check)
+	if telemetry != null and telemetry.enabled:
+		# Test kaydi icin cihaz adi: kayitlar rastgele bir kimlikle gelir;
+		# hangisinin kimin cihazi oldugunu bu ad soyler.
+		_device_name_edit = LineEdit.new()
+		_device_name_edit.placeholder_text = "Cihaz adı (ör. Ali – Pixel 7)"
+		_device_name_edit.tooltip_text = "Test kaydında bu cihazı tanımak için. Boş bırakılabilir."
+		_device_name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_device_name_edit.add_theme_stylebox_override("normal", _box(Color(0.06, 0.09, 0.15, 0.86), Color(1, 1, 1, 0.22), 16))
+		_device_name_edit.add_theme_stylebox_override("focus", _box(Color(0.06, 0.09, 0.15, 0.86), C_ACCENT, 16))
+		_device_name_edit.text = telemetry.device_name
+		_device_name_edit.max_length = 40
+		_device_name_edit.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+		_device_name_edit.add_theme_font_size_override("font_size", FONT_SMALL)
+		_device_name_edit.text_submitted.connect(func(t: String) -> void:
+			telemetry.set_device_name(t)
+			_device_name_edit.release_focus())
+		_device_name_edit.focus_exited.connect(func() -> void: telemetry.set_device_name(_device_name_edit.text))
+		box.add_child(_device_name_edit)
 	var gap2 := Control.new()
 	gap2.custom_minimum_size = Vector2(0, 12)
 	box.add_child(gap2)

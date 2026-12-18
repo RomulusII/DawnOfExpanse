@@ -3,6 +3,8 @@
 //   node tools/telemetry/perf_report.js                 tools/telemetry/logs/ altındaki her şey
 //   node tools/telemetry/perf_report.js dosya.jsonl …   yalnız verilenler
 //   node tools/telemetry/perf_report.js --son 5         en yeni 5 oturum
+//   node tools/telemetry/perf_report.js --cihaz pixel   yalnız bu cihaz (kimlik ya da adın parçası)
+//   node tools/telemetry/perf_report.js --ozet          yalnız cihaz özeti
 //
 // Oturum başına: cihaz/GPU, ekran ekran kare süresi ve nereye gittiği (sim,
 // 3B sahne, arayüz, kayıt, çizim CPU/GPU), en kötü pencereler, takılmalar ve
@@ -14,9 +16,13 @@ const path = require("path");
 
 const args = process.argv.slice(2);
 let last = 0;
+let only = "";
+let summaryOnly = false;
 const files = [];
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--son") last = parseInt(args[++i], 10) || 1;
+  else if (args[i] === "--cihaz") only = (args[++i] || "").toLowerCase();
+  else if (args[i] === "--ozet") summaryOnly = true;
   else files.push(args[i]);
 }
 if (!files.length) {
@@ -27,7 +33,6 @@ if (!files.length) {
   }
   let all = fs.readdirSync(dir).filter(f => f.endsWith(".jsonl"))
     .map(f => path.join(dir, f)).sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs);
-  if (last) all = all.slice(-last);
   files.push(...all);
 }
 
@@ -57,9 +62,32 @@ function mainScreen(p) {
   return best;
 }
 
+// Sunucu dosya adının başına cihaz kimliğini koyar: "<kimlik>-<tarih>-b<build>.jsonl".
+const deviceOf = file => path.basename(file).split("-")[0];
+
+// Cihaz bilgisi: ad (testçinin verdiği, en son), model (web'de userAgentData),
+// GPU (web'de WebGL'in gizlemediği adı, yoksa motorun verdiği).
+function deviceInfo(ev) {
+  const ses = ev.find(e => e.ev === "session") || {};
+  const info = { name: ses.name || "", model: ses.model && ses.model !== "GenericDevice" ? ses.model : "",
+    gpu: (ses.webgl || "").split(" | ").pop() || ses.gpu || "", os: ses.os || "", mobile: !!ses.mobile };
+  for (const e of ev.filter(e => e.ev === "device")) {
+    if (e.name) info.name = e.name;
+    if (e.model) info.model = e.model;
+    if (e.platform) info.os = `${e.platform} ${e.platform_version || ""}`.trim();
+  }
+  return info;
+}
+
+const devices = {};
+
 function report(file) {
   const ev = read(file);
   const ses = ev.find(e => e.ev === "session") || {};
+  const dev = deviceInfo(ev);
+  const id = deviceOf(file);
+  collect(id, dev, ev);
+  if (summaryOnly) return;
   const perf = ev.filter(e => e.ev === "perf");
   const spikes = ev.filter(e => e.ev === "spike");
   const errors = ev.filter(e => e.ev === "error");
@@ -67,7 +95,8 @@ function report(file) {
   const ended = ev.some(e => e.ev === "end");
   const dur = ev.length ? ev[ev.length - 1].t : 0;
 
-  console.log("\n" + B(path.basename(file)));
+  console.log("\n" + B(path.basename(file)) + `  ${B(dev.name || "(adsız)")}` +
+    (dev.model ? ` · ${dev.model}` : "") + (dev.gpu ? ` · ${dev.gpu}` : ""));
   console.log(`  build ${ses.build} (${ses.commit}) · ${ses.os}${ses.mobile ? " · MOBİL" : ""} · ${ses.model || ""}`);
   console.log(`  GPU ${ses.gpu} (${ses.gpu_vendor}, ${ses.gpu_api}) · CPU ${ses.cpu} ×${ses.cores}` +
     (ses.device_mem_gb ? ` · RAM ~${ses.device_mem_gb} GB` : ""));
@@ -177,4 +206,60 @@ function report(file) {
   }
 }
 
-for (const f of files) report(f);
+// Cihaz başına toplam: oturum, süre, ortalama fps, en kötü ekran, takılma, çökme, hata.
+function collect(id, dev, ev) {
+  const d = devices[id] || (devices[id] = { info: dev, ses: 0, secs: 0, frames: 0, ms: 0, spikes: 0,
+    abrupt: 0, errors: 0, gl_lost: 0, screens: {}, build: 0, mem: 0 });
+  d.info = dev.name || dev.model ? dev : d.info;
+  d.ses++;
+  const perf = ev.filter(e => e.ev === "perf");
+  d.secs += ev.length ? ev[ev.length - 1].t : 0;
+  for (const p of perf) {
+    d.frames += p.frames; d.ms += p.ms_avg * p.frames;
+    const s = mainScreen(p);
+    const g = d.screens[s] || (d.screens[s] = { frames: 0, ms: 0 });
+    g.frames += p.frames; g.ms += p.ms_avg * p.frames;
+    d.mem = Math.max(d.mem, (p.mem || {}).static || 0);
+  }
+  d.spikes += ev.filter(e => e.ev === "spike" && !e.startup).length;
+  d.abrupt += ev.filter(e => e.ev === "prev_open").length;
+  const errs = ev.filter(e => e.ev === "error");
+  d.errors += errs.reduce((a, e) => a + (e.n || 1), 0);
+  d.gl_lost += errs.filter(e => String(e.msg).includes("webglcontextlost")).length;
+  const ses = ev.find(e => e.ev === "session") || {};
+  d.build = Math.max(d.build, ses.build || 0);
+}
+
+// --cihaz: kimlik, ad ya da modelin parçası. --son N süzgeçten SONRA en yeni N oturum.
+function matches(f) {
+  if (!only) return true;
+  const dev = deviceInfo(read(f));
+  return [deviceOf(f), dev.name, dev.model].some(v => v.toLowerCase().includes(only));
+}
+let list = files.filter(matches);
+if (last) list = list.slice(-last);
+for (const f of list) report(f);
+
+const ids = Object.keys(devices);
+if (ids.length) {
+  console.log("\n" + B("Cihazlar"));
+  console.log(`  ${pad("kimlik", 14)}${pad("ad", 22)}${pad("model / GPU", 44)}${padl("oturum", 7)}${padl("dk", 6)}` +
+    `${padl("fps", 7)}  ${pad("en yavaş ekran", 22)}${padl("takılma", 8)}${padl("çökme", 6)}${padl("hata", 6)}${padl("MB", 6)}${padl("build", 6)}`);
+  for (const id of ids.sort((a, b) => devices[b].ses - devices[a].ses)) {
+    const d = devices[id];
+    const fps = d.frames ? 1000 / (d.ms / d.frames) : 0;
+    let slow = "-", slowFps = Infinity;
+    for (const [k, g] of Object.entries(d.screens)) {
+      if (g.frames < 300) continue;    // birkaç kare: anlamlı değil
+      const f = 1000 / (g.ms / g.frames);
+      if (f < slowFps) { slowFps = f; slow = `${k} ${f1(f)}`; }
+    }
+    const what = [d.info.model, d.info.gpu].filter(Boolean).join(" / ").slice(0, 42) || d.info.os;
+    const row = `  ${pad(id, 14)}${pad((d.info.name || "(adsız)").slice(0, 21), 22)}${pad(what, 44)}${padl(d.ses, 7)}` +
+      `${padl(f1(d.secs / 60), 6)}${padl(f1(fps), 7)}  ${pad(slow, 22)}${padl(d.spikes, 8)}${padl(d.abrupt, 6)}` +
+      `${padl(d.errors, 6)}${padl(f1(d.mem), 6)}${padl(d.build, 6)}`;
+    console.log(d.abrupt || d.gl_lost || fps && fps < 30 ? Y(row) : row);
+    if (d.gl_lost) console.log(R(`      WebGL bağlamı ${d.gl_lost} kez kayboldu (GPU çöktü ya da sürücü sıfırlandı)`));
+  }
+  console.log(D("  çökme: kapanmadan biten önceki oturum (sekmeyi kapatmak da sayılabilir; sık ise bak)"));
+}
