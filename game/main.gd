@@ -5656,8 +5656,13 @@ func _sci_card(nid: String, ghost := false) -> Button:
 	b.add_theme_font_size_override("font_size", FONT_SMALL)
 	if ghost:
 		b.modulate = Color(1, 1, 1, 0.55)
-	elif _sci_receiving(nid):
-		_sci_live.append(func() -> void: b.text = _sci_card_text(nid))
+	else:
+		_sci_add_fill(b, nid)
+	if not ghost and _sci_receiving(nid):
+		var fill: Control = b.get_node("SciFill")
+		_sci_live.append(func() -> void:
+			b.text = _sci_card_text(nid)
+			fill.queue_redraw())
 	if sim.research_done(nid):
 		b.add_theme_color_override("font_color", C_OK)
 	elif sim.is_queued(nid) and sim.research_blocker(nid) != "":
@@ -5673,6 +5678,58 @@ func _sci_card(nid: String, ghost := false) -> Button:
 
 
 const C_SCI_QUEUED := Color(1.0, 0.74, 0.45)
+const C_SCI_FILL := Color(0.14, 0.33, 0.56, 0.95)   ## arastirma ilerlemesi: koyu bilim mavisi
+
+
+## Kart zemini soldan saga arastirma yuzdesiyle dolar; biten dugum tam dolu.
+## Dugmenin kendi zemini saydamlasir, zemini ve dolguyu arkadaki cizer.
+func _sci_add_fill(b: Button, nid: String) -> void:
+	for k in ["normal", "hover"]:
+		var sb := b.get_theme_stylebox(k).duplicate() as StyleBoxFlat
+		if sb == null:
+			return
+		sb.bg_color.a = 0.0
+		b.add_theme_stylebox_override(k, sb)
+	var base := _sci_base_style()
+	var fill_box := base.duplicate() as StyleBoxFlat
+	fill_box.bg_color = C_SCI_FILL
+	fill_box.border_width_left = 0
+	fill_box.border_width_right = 0
+	fill_box.border_width_top = 0
+	fill_box.border_width_bottom = 0
+	var under := Control.new()
+	under.name = "SciFill"
+	under.show_behind_parent = true
+	under.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	under.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	b.add_child(under)
+	under.draw.connect(func() -> void:
+		var r := Rect2(Vector2.ZERO, under.size)
+		under.draw_style_box(base, r)
+		var f := _sci_fill_frac(nid)
+		if f > 0.0:
+			under.draw_style_box(fill_box, Rect2(r.position, Vector2(maxf(r.size.x * f, 12.0), r.size.y))))
+
+
+## Temanin dugme zemini (bilim karti dolgusunun altligi).
+var _sci_base_box: StyleBoxFlat
+
+
+func _sci_base_style() -> StyleBoxFlat:
+	if _sci_base_box == null:
+		_sci_base_box = (_ui.get_theme_stylebox("normal", "Button") as StyleBoxFlat).duplicate()
+	return _sci_base_box
+
+
+## Dugumun arastirma orani 0..1: biten 1; surende asama ve asamanin puani.
+func _sci_fill_frac(nid: String) -> float:
+	if sim.research_done(nid):
+		return 1.0
+	var n := content.get_science(nid)
+	var cost := sim.research_cost(nid)
+	var part := 0.0 if cost <= 0 else clampf(float(_sci_points_now(nid)) / cost, 0.0, 1.0)
+	var stages := maxi(n.stages.size(), 1)
+	return clampf((sim.research_stage_index(nid) + part) / stages, 0.0, 1.0)
 
 
 ## Agacin sigacagi genislik (mantiksal piksel).

@@ -361,6 +361,10 @@ func _process(_delta: float) -> bool:
 				var sc := main._sci_body.get_parent() as ScrollContainer
 				var px := int(String(a).substr(7))
 				main.get_tree().create_timer(0.3).timeout.connect(func() -> void: sc.scroll_vertical = px)
+	if frame == 6 and science != "" and OS.get_cmdline_user_args().has("secimyok"):
+		main._sci_selected = ""
+		main._sci_key = ""
+		main._refresh_science()
 	if frame == 5 and design:
 		main._enter_design()
 		_draft_some()
@@ -639,6 +643,9 @@ func _science_world() -> void:
 	sim._effects_valid = false
 	for nid in ["kim_bubble", "mal_vacweld"]:
 		sim.apply_action({ "type": "queue_research", "node": nid })
+	# Kart zemini dolgusu: biri %40, biri %75 ilerlemis.
+	sim.research_progress["enj_battery"] = sim.research_cost("enj_battery") * 2 / 5
+	sim.research_progress["kes_survey"] = sim.research_cost("kes_survey") * 3 / 4
 	# Eski kayittan kalan, simdi puan alamayan dugum: sirada kirmizi gorunur.
 	sim.research_queue["Y"].append("kes_range")
 	# Ilk adaydaki anomaliyi cozen bir arastirma gemisi; ikinci anomali cozulmus.
