@@ -662,7 +662,16 @@ func _check_auto_water() -> void:
 	for e in main._quick_buttons:
 		if main._on_info_page(e[0]):
 			tq[String(e[1])] = e[0]
-	_check(main._info_tier_row.visible, "depo sayfasinda boy sekmeleri yok")
+	_check(not main._info_tier_row.visible and (main._store_tier_tabs[2] as Control).visible,
+		"depo sayfasinda boy sekmeleri dugmelerin ustunde degil")
+	# Bilesenler tek grup ve tek "+" dugmesi (Ambar); H2 ve O2 tek grup.
+	var grs: Array = main._store_groups(sim)
+	_check(str(grs[0]["rids"]) == str(["struct", "mech", "elec"]) and (grs[0]["mods"] as Array) == ["warehouse"], "bilesen grubu: %s" % str(grs[0]))
+	var gas := false
+	for g in grs:
+		if (g["rids"] as Array).has("h2"):
+			gas = (g["rids"] as Array).has("o2") and (g["mods"] as Array) == ["tank_gas"]
+	_check(gas, "H2 ve O2 tek dugmeli grup degil")
 	_check((tq["warehouse"] as Control).visible and not (tq["warehouse_2"] as Control).visible,
 		"kucuk sekmede buyuk ambar gorunuyor")
 	_check(not (tq["warehouse_3"] as Control).visible, "acilmamis dev ambar gorunuyor")

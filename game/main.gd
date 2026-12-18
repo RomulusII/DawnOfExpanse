@@ -242,6 +242,7 @@ var _orbit_up: Button
 var _store_grid: GridContainer
 var _store_bars: VBoxContainer
 var _store_bar_rows := {}
+var _store_tier_tabs := {}            ## Depo sayfasinda boy -> sekme dugmesi
 var _store_key := ""
 ## Depo sekmesinde bilesenler: otomatik alis/satis secenekleri ve sinir cubuklari.
 var _comp_box: VBoxContainer
@@ -7460,13 +7461,9 @@ func _build_info() -> void:
 	_add_quick(_info_pages["kasa"], "Ticaret ve lojistik modülü kur", QUICK_KASA)
 	_add_quick(_info_pages["enerji"], "Güç ve ısı modülü kur", QUICK_ENERGY)
 	_add_quick(_info_pages["yorunge"], "İtici kur", QUICK_ORBIT)
-	var stores: Array = []
-	for mid in content.module_order:
-		if content.get_module(mid).category == "storage":
-			stores.append(mid)
-	_add_quick(_info_pages["depo"], "Depo kur", stores)
+	# Depo kurma dugmeleri doluluk cubuklarinin saginda (_refresh_store_page).
 	_info_pages["depo"].add_child(_supply_box)
-	_info_pages["depo"].move_child(_supply_box, 2)
+	_info_pages["depo"].move_child(_supply_box, 0)
 	_build_production_page(_info_pages["uretim"])
 	box.add_child(_button("Kapat ×", _close_info))
 
@@ -7504,6 +7501,7 @@ func _refresh_info() -> void:
 		"yorunge": _refresh_orbit_page()
 		"depo": _refresh_store_page()
 		"uretim": _refresh_production_page()
+	_refresh_info_tiers()
 	_refresh_quick()
 
 
@@ -7581,11 +7579,15 @@ func _refresh_info_tiers() -> void:
 			if filled.has(t):
 				_info_tier = t
 				break
-	_info_tier_row.visible = filled.size() > 1
-	for t in _info_tier_tabs.keys():
-		var tb := _info_tier_tabs[t] as Button
-		tb.visible = filled.has(t)
-		tb.set_pressed_no_signal(t == _info_tier)
+	# Depo sayfasinda boy sekmeleri kurma dugmelerinin ustunde durur.
+	_info_tier_row.visible = filled.size() > 1 and _info_tab != "depo"
+	for tabs in [_info_tier_tabs, _store_tier_tabs]:
+		for t in tabs.keys():
+			var tb := tabs[t] as Button
+			if not is_instance_valid(tb):
+				continue
+			tb.visible = filled.has(t) and filled.size() > 1
+			tb.set_pressed_no_signal(t == _info_tier)
 
 
 ## Dugmeler: bu istasyonda olmayan ya da secili boyda olmayan gizli; kilitli
@@ -7968,30 +7970,60 @@ func _refresh_store_page() -> void:
 		if t != "":
 			waits.append(t)
 	_comp_info.text = " ".join(waits + ["Alış, satış ve taşıma sınırları (en az / en çok) Lojistik ekranında."])
-	# Doluluk cubuklari: ana ekrandaki gibi; yapi degisince kurulur.
-	var shown: Array = []
-	for rid in content.resource_order:
-		if here.capacity_of(rid) > 0 or here.amount_of(rid) > 0:
-			shown.append(rid)
-	var key := str(shown)
+	# Doluluk cubuklari: ana ekrandaki gibi; yapi degisince kurulur. Ayni
+	# depoda duran kaynaklar bir grupta, grubun depo kurma dugmeleri sagda.
+	var groups := _store_groups(here)
+	var key := str(groups) + here.site_kind()
 	if key != _store_key:
 		_store_key = key
+		_quick_buttons = _quick_buttons.filter(func(e: Array) -> bool:
+			return is_instance_valid(e[0]) and not _store_bars.is_ancestor_of(e[0]))
 		for c in _store_bars.get_children():
 			_store_bars.remove_child(c)
 			c.queue_free()
 		_store_bar_rows.clear()
+		_store_tier_tabs.clear()
+		var top := _hbox(12)
+		_store_bars.add_child(top)
 		var head := _label(FONT_SMALL, C_ACCENT)
 		head.text = "Doluluk"
-		_store_bars.add_child(head)
-		for rid in shown:
-			var val := _label(FONT_SMALL)
-			val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			var pb := ProgressBar.new()
-			pb.show_percentage = false
-			pb.custom_minimum_size = Vector2(0, 14)
-			_store_bars.add_child(val)
-			_store_bars.add_child(pb)
-			_store_bar_rows[rid] = [val, pb]
+		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top.add_child(head)
+		var tabs := _hbox(6)
+		top.add_child(tabs)
+		for t in range(1, TIER_TABS.size() + 1):
+			var tb := _flow_button(String(TIER_TABS[t - 1]), _set_info_tier.bind(t))
+			tb.add_theme_font_size_override("font_size", FONT_SMALL - 2)
+			tb.toggle_mode = true
+			tabs.add_child(tb)
+			_store_tier_tabs[t] = tb
+		for g in groups:
+			var row := _hbox(12)
+			_store_bars.add_child(row)
+			var bars := _vbox(4)
+			bars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(bars)
+			for rid in g["rids"]:
+				var val := _label(FONT_SMALL)
+				val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				var pb := ProgressBar.new()
+				pb.show_percentage = false
+				pb.custom_minimum_size = Vector2(0, 14)
+				bars.add_child(val)
+				bars.add_child(pb)
+				_store_bar_rows[rid] = [val, pb]
+			var btns := _vbox(6)
+			btns.custom_minimum_size.x = STORE_BUTTON_W
+			btns.alignment = BoxContainer.ALIGNMENT_CENTER
+			row.add_child(btns)
+			for base in g["mods"]:
+				var fam: Array = content.size_variants.get(base, [base])
+				for vid in fam:
+					var b := _quick_button(String(vid), "+ " + content.get_module(String(vid)).short_name)
+					b.size_flags_horizontal = Control.SIZE_FILL
+					b.custom_minimum_size.x = STORE_BUTTON_W
+					b.add_theme_font_size_override("font_size", FONT_SMALL - 6)
+					btns.add_child(b)
 	for rid in _store_bar_rows.keys():
 		var r: Array = _store_bar_rows[rid]
 		var capv := here.capacity_of(rid)
@@ -8001,6 +8033,56 @@ func _refresh_store_page() -> void:
 		var pb: ProgressBar = r[1]
 		pb.max_value = maxi(capv, 1)
 		pb.value = amount
+
+
+const STORE_BUTTON_W := 190
+
+
+## Depo sayfasinin gruplari: [{ "rids": [kaynak...], "mods": [taban depo...] }].
+## Her kaynak, onu tutan en dar (en az cesit tutan) depoya baglanir; ayni
+## depoya baglananlar bir grup olur. Bilesenler en ustte. Hicbir kaynagin en
+## dar deposu olmayan depo (Genel Ambar) ilk kaynaginin grubuna eklenir.
+func _store_groups(here: Sim) -> Array:
+	var kind := here.site_kind()
+	var stores: Array = []
+	for mid in content.module_order:
+		var d := content.get_module(mid)
+		if d.category == "storage" and d.tier == 1 and d.allowed_at(kind):
+			stores.append(mid)
+	var groups: Array = []
+	var of_mod := {}
+	var order: Array = []
+	order.append_array(Sim.COMPONENTS)
+	for rid in content.resource_order:
+		if not order.has(rid):
+			order.append(rid)
+	var of_rid := {}
+	for rid in order:
+		var best := ""
+		for mid in stores:
+			var d := content.get_module(mid)
+			if d.storage.has(rid) and (best == "" or d.storage.size() < content.get_module(best).storage.size()):
+				best = mid
+		if best == "" and here.capacity_of(rid) <= 0 and here.amount_of(rid) <= 0:
+			continue
+		if best != "" and of_mod.has(best):
+			(groups[of_mod[best]]["rids"] as Array).append(rid)
+			of_rid[rid] = of_mod[best]
+			continue
+		groups.append({ "rids": [rid], "mods": [] if best == "" else [best] })
+		if best != "":
+			of_mod[best] = groups.size() - 1
+		of_rid[rid] = groups.size() - 1
+	for mid in stores:
+		if of_mod.has(mid):
+			continue
+		var d := content.get_module(mid)
+		for rid in order:
+			if d.storage.has(rid) and of_rid.has(rid):
+				(groups[of_rid[rid]]["mods"] as Array).append(mid)
+				of_mod[mid] = of_rid[rid]
+				break
+	return groups
 
 
 ## Asteroit istasyonunun Safak'ta bekleyen bilesen kapsulu; yoksa "".
