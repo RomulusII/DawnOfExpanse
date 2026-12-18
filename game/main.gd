@@ -1580,8 +1580,30 @@ func _count_text(have: int, added: int, removed: int) -> String:
 	return "" if parts.is_empty() else "(%s)" % " ".join(parts)
 
 
+## Tam ekran pencerenin karartmasi: yalniz pencerenin DISINA kisa bir dokunus
+## (bas-birak, kaymadan) kapatir. Tekerlek, kaydirma ve pencerenin icinden
+## tasan surukleme kapatmaz.
+var _shade_down := Vector2(-1e9, -1e9)
+
+
+func _shade_tap(shade: Control, e: InputEvent, close: Callable) -> void:
+	if not (e is InputEventMouseButton) or (e as InputEventMouseButton).button_index != MOUSE_BUTTON_LEFT:
+		return
+	var p := shade.get_local_mouse_position()
+	if (e as InputEventMouseButton).pressed:
+		_shade_down = p
+		return
+	var panel := shade.get_child(0).get_child(0) as Control
+	var outside := func(q: Vector2) -> bool:
+		return not panel.get_global_rect().has_point(shade.get_global_transform() * q)
+	if p.distance_to(_shade_down) < 24.0 and outside.call(p) and outside.call(_shade_down):
+		close.call()
+	_shade_down = Vector2(-1e9, -1e9)
+
+
 func _on_shade_input(event: InputEvent) -> void:
-	var press := (event is InputEventMouseButton and (event as InputEventMouseButton).pressed) \
+	var press := (event is InputEventMouseButton and (event as InputEventMouseButton).pressed
+			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT) \
 		or (event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed)
 	if press:
 		_close_group_menu()
@@ -6715,8 +6737,7 @@ func _build_builds() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	shade.visible = false
 	shade.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed:
-			_close_builds())
+		_shade_tap(shade, e, _close_builds))
 	_ui.add_child(shade)
 	_builds = shade
 	var center := CenterContainer.new()
@@ -6771,8 +6792,7 @@ func _build_logistics() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	shade.visible = false
 	shade.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed:
-			_close_logistics())
+		_shade_tap(shade, e, _close_logistics))
 	_ui.add_child(shade)
 	_logi = shade
 	var center := CenterContainer.new()
@@ -7193,8 +7213,7 @@ func _build_stalled() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	shade.visible = false
 	shade.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed:
-			_close_stalled())
+		_shade_tap(shade, e, _close_stalled))
 	_ui.add_child(shade)
 	_stalled_popup = shade
 	var center := CenterContainer.new()
@@ -7282,8 +7301,7 @@ func _build_info() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	shade.visible = false
 	shade.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed:
-			_close_info())
+		_shade_tap(shade, e, _close_info))
 	_ui.add_child(shade)
 	_info = shade
 	var center := CenterContainer.new()

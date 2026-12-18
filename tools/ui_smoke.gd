@@ -634,6 +634,12 @@ func _check_auto_water() -> void:
 	main._show_info_tab("depo")
 	_check(_grid_has(main._store_grid, main.content.get_module("control").short_name), "depo tablosunda kontrol modulu yok")
 	_check(main._store_bar_rows.has("water"), "depo sekmesinde su cubugu yok")
+	# Karartmaya tekerlek/kaydirma pencereyi kapatmaz.
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	main._info.gui_input.emit(wheel)
+	_check(main._info.visible, "tekerlek bilgi penceresini kapatti")
 	# Sinirlar artik Lojistik ekraninda; depo sekmesi oraya yonlendirir.
 	_check(main._comp_box.visible and main._comp_info.text.contains("Lojistik"), "depo sekmesi Lojistik'e yonlendirmiyor")
 	# Hizli kurulum: Guc ve Isi sekmesinde "+ Panel" tasarim ekranina girmeden kuyruga ekler.
