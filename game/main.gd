@@ -5685,7 +5685,7 @@ const C_SCI_FILL := Color(0.14, 0.33, 0.56, 0.95)   ## arastirma ilerlemesi: koy
 ## Dugmenin kendi zemini saydamlasir, zemini ve dolguyu arkadaki cizer.
 func _sci_add_fill(b: Button, nid: String) -> void:
 	for k in ["normal", "hover"]:
-		var sb := b.get_theme_stylebox(k).duplicate() as StyleBoxFlat
+		var sb := _ui.get_theme_stylebox(k, "Button").duplicate() as StyleBoxFlat
 		if sb == null:
 			return
 		sb.bg_color.a = 0.0
@@ -6041,9 +6041,13 @@ func _sci_queue_box() -> void:
 		list.add_child(row)
 		var b := _button(_sci_queue_text(i, nid, nid == active, why), _select_sci.bind(nid),
 			Vector2(0, TOUCH_HEIGHT + 30))
+		_sci_add_fill(b, nid)
 		if nid == active:
 			var at := i
-			_sci_live.append(func() -> void: b.text = _sci_queue_text(at, nid, true, ""))
+			var fill: Control = b.get_node("SciFill")
+			_sci_live.append(func() -> void:
+				b.text = _sci_queue_text(at, nid, true, "")
+				fill.queue_redraw())
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.clip_text = false
