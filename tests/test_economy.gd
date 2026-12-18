@@ -466,6 +466,18 @@ func _test_gas_lock() -> void:
 	eq(sim._start_blocker(elec, "electrolyzer", true), Sim.StallReason.NONE, "acik H2 atimi elektrolizoru durdurdu")
 	sim.store["o2"] = sim.capacity_of("o2")
 	eq(sim._start_blocker(elec, "electrolyzer", true), Sim.StallReason.OUTPUT_FULL, "dolu O2 elektrolizoru durdurmadi")
+	# Duran modulde sorunlu malzeme: dolu O2 (H2 atiliyor), sonra eksik su.
+	var em := Sim.StationModule.new()
+	em.def_id = "electrolyzer"
+	em.stall_reason = Sim.StallReason.OUTPUT_FULL
+	sim.vent_excess = true
+	eq(sim.stall_items(em), ["o2"], "depo dolu sebebi O2 degil")
+	sim.vent_excess = false
+	eq(sim.stall_items(em), ["h2", "o2"], "atim kapaliyken dolu H2 ve O2 yazilmadi")
+	sim.store["water"] = 0
+	em.stall_reason = Sim.StallReason.INPUT
+	eq(sim.stall_items(em), ["water"], "girdi yok sebebi su degil")
+	sim.store["water"] = 100000
 	# Istasyon geneli secenek, varsayilan kapali; kayitta kalir.
 	check(not sim.vent_excess, "H2 atimi varsayilan acik")
 	check(sim.apply_action({ "type": "set_vent", "vent": true }), "H2 atimi acilamadi")

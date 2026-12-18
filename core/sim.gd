@@ -5004,6 +5004,34 @@ func _stall(m: StationModule, reason: int) -> void:
 	m.stall_reason = reason
 
 
+## Duran modulde sorunlu kaynaklar (gosterim icin, durumu degistirmez):
+## girdi yoksa eksik girdiler, rezervdeyse rezerve takilan girdiler, depo
+## doluysa yeri kalmayan ciktilar.
+func stall_items(m: StationModule) -> Array[String]:
+	var out: Array[String] = []
+	var d := content.get_module(m.def_id)
+	if d == null or d.process == null:
+		return out
+	var p := d.process
+	match m.stall_reason:
+		StallReason.INPUT:
+			for rid in p.inputs.keys():
+				if int(store.get(rid, 0)) < int(p.inputs[rid]):
+					out.append(String(rid))
+		StallReason.RESERVE:
+			for rid in p.inputs.keys():
+				if (int(store.get(rid, 0)) - int(p.inputs[rid])) * 1000 < capacity_of(rid) * p.reserve_permille:
+					out.append(String(rid))
+		StallReason.OUTPUT_FULL:
+			var outs := _outputs_of(p, m.def_id)
+			for rid in outs.keys():
+				if p.refines == "" and vent_excess and p.vent_outputs.has(rid):
+					continue
+				if int(outs[rid]) > 0 and int(store.get(rid, 0)) + int(outs[rid]) > capacity_of(rid):
+					out.append(String(rid))
+	return out
+
+
 ## Cevrimin baslamasini ENGELLEYEN sebep; engel yoksa StallReason.NONE.
 func _start_blocker(p: ContentDb.ProcessDef, def_id: String = "", vent: bool = false) -> int:
 	for rid in p.inputs.keys():

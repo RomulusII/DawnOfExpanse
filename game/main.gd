@@ -419,6 +419,7 @@ var _top_ui: Control                 ## ust serit (istasyon paneli, hiz); gemi t
 var _strip: Control                  ## secili adayin takvim seridi
 var _strip_target := ""
 var _order_row: Control
+var _supply_box: VBoxContainer         ## Depo sayfasinda siparis dugmeleri ve durumu
 
 ## Ekrandaki istasyon (0 = Safak, docs/10 §2.1). Dunya eylemleri (gemi,
 ## yatirim, siparis) `sim` uzerinden; izgara, depo ve gostergeler bu
@@ -934,24 +935,33 @@ func _build_stats() -> Control:
 		_bar_rows[rid] = [val, pb]
 	_fps = _label(FONT_SMALL - 4, C_DIM)
 	_details.add_child(_fps)
-	# Siparis: ayrintilar kapaliyken de gorunur. Dugmeler, altinda ne
-	# ismarlanacagi (yapi taslari), onun altinda yoldaki/dokdaki siparisler.
+	# Siparis: Depo sayfasinda (bilgi penceresi), "Depo kur"un altinda.
+	# Dugmeler ustte; altinda sabit yukseklikli yazi alani: ne ismarlanacagi
+	# (yapi taslari) ve yoldaki/dokdaki siparisler. Yazi degisince dugmeler
+	# ve alttaki Bilesenler kaymaz.
+	_supply_box = _vbox(8)
+	var shead := _label(FONT_SMALL, C_ACCENT)
+	shead.text = "Sipariş"
+	_supply_box.add_child(shead)
 	var r1 := _grid_row(2, 2)
-	_station_body.add_child(r1)
+	_supply_box.add_child(r1)
 	_order_row = r1
 	_order_button = _button("Sipariş Ver", _on_order_pressed)
 	r1.add_child(_order_button)
 	_water_button = _button("Su Siparişi", _on_water_pressed)
 	r1.add_child(_water_button)
+	var supply_text := _vbox(4)
+	supply_text.custom_minimum_size = Vector2(0, FONT_SMALL * 6)
+	_supply_box.add_child(supply_text)
 	_bill = _label(FONT_SMALL, C_DIM)
 	_bill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_station_body.add_child(_bill)
+	supply_text.add_child(_bill)
 	_orders_label = _label(FONT_SMALL, C_DIM)
 	_orders_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_station_body.add_child(_orders_label)
+	supply_text.add_child(_orders_label)
 	_return_button = _button("Kargoyu iade et", _on_return_pressed)
 	_return_button.visible = false
-	_station_body.add_child(_return_button)
+	supply_text.add_child(_return_button)
 	# Buyuk yazida bedel kirpilmasin: metin dugme icinde iki satira iner.
 	for b in [_order_button, _water_button, _return_button]:
 		(b as Button).clip_text = false
@@ -4720,7 +4730,7 @@ func _refresh_stalled_line(here: Sim) -> void:
 	var names: Array[String] = []
 	for m in here.modules:
 		if _really_stalled(m):
-			names.append("%s: %s" % [content.get_module(m.def_id).short_name, _stall_text(m.stall_reason)])
+			names.append("%s: %s" % [content.get_module(m.def_id).short_name, _stall_text_of(here, m)])
 	_stalled_line.text = " " if names.is_empty() else "%d modül durdu ›" % names.size()
 	_stalled_line.tooltip_text = "\n".join(names)
 	if _stalled_popup.visible:
@@ -4794,7 +4804,7 @@ func _module_status(m: Sim.StationModule) -> String:
 	if cond != Sim.Condition.OK and m.state != Sim.ModuleState.STALLED:
 		lines.append(_condition_text(m))
 	if m.state == Sim.ModuleState.STALLED:
-		lines.append("DURDU · " + _stall_text(m.stall_reason))
+		lines.append("DURDU · " + _stall_text_of(st(), m))
 	elif d.has_process():
 		if m.state == Sim.ModuleState.RUNNING:
 			lines.append("çalışıyor %d/%d" % [m.cycle_progress, d.process.cycle_ticks])
@@ -4830,6 +4840,15 @@ func _cost_items_text(cost: Dictionary) -> String:
 		if cost.has(rid):
 			parts.append("%s%d" % [_res_name(rid).substr(0, 1), int(cost[rid])])
 	return "bedava" if parts.is_empty() else " ".join(parts)
+
+
+## Durma sebebi ve sorunlu malzeme: "girdi yok – Oksijen", "depo dolu – Hidrojen".
+func _stall_text_of(here: Sim, m: Sim.StationModule) -> String:
+	var t := _stall_text(m.stall_reason)
+	var names: Array[String] = []
+	for rid in here.stall_items(m):
+		names.append(_res_name(rid))
+	return t if names.is_empty() else "%s – %s" % [t, ", ".join(names)]
 
 
 ## Durma sebebinin kisa karsiligi. Oyuncunun ekranda okuyup ne yapacagini
@@ -7079,7 +7098,7 @@ func _refresh_stalled() -> void:
 	var rows: Array = []
 	for m in here.modules:
 		if _really_stalled(m):
-			rows.append([m.id, m.stall_reason])
+			rows.append([m.id, m.stall_reason, here.stall_items(m)])
 	var key := str(rows)
 	if key == _stalled_key:
 		return
@@ -7094,7 +7113,7 @@ func _refresh_stalled() -> void:
 		return
 	for r in rows:
 		var m := here.get_module(int(r[0]))
-		var b := _button("%s — %s" % [content.get_module(m.def_id).display_name, _stall_text(int(r[1]))],
+		var b := _button("%s — %s" % [content.get_module(m.def_id).display_name, _stall_text_of(here, m)],
 			_on_stalled_row.bind(m.id))
 		b.clip_text = false
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -7167,6 +7186,8 @@ func _build_info() -> void:
 		if content.get_module(mid).category == "storage":
 			stores.append(mid)
 	_add_quick(_info_pages["depo"], "Depo kur", stores)
+	_info_pages["depo"].add_child(_supply_box)
+	_info_pages["depo"].move_child(_supply_box, 2)
 	_build_production_page(_info_pages["uretim"])
 	box.add_child(_button("Kapat ×", _close_info))
 
