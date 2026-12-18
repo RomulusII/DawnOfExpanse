@@ -268,6 +268,20 @@ func _test_orbit(db: ContentDb) -> void:
 	var obs := _place_away(sim, "observatory", core)
 	check(obs != null, "cekirdekten uzak gozlemevi konamadi")
 	check(sim.rd_addon_ready("observatory"), "govdeye degen platform eklenti sayilmadi")
+	# Basincsiz bilim modulu yalniz basincli govdeye bitisik konur.
+	var lone := Vector2i(999, 999)
+	for c in sim._frontier():
+		var hull := false
+		for nid in sim.neighbors_of(c.x, c.y):
+			if sim.content.get_module(sim.get_module(nid).def_id).pressurized:
+				hull = true
+		if not hull and not sim.linked_neighbors(c.x, c.y, "lab_power").is_empty() \
+				and sim.zone_owner_at(c.x, c.y) == 0 and sim.foot_owner_at(c.x, c.y) == 0:
+			lone = c
+			break
+	check(lone != Vector2i(999, 999), "basincsiz komsulu hucre bulunamadi")
+	eq(sim.place_error(lone.x, lone.y, "lab_power"), Sim.PlaceError.SCIENCE_DETACHED,
+		"govdeye degmeyen platform bilim modulu konabildi")
 	check(sim.rd_bonus_fields().has("kim"), "kimya bonusu yok")
 	eq(sim.research_blocker("kim_bubble"), "", "eklentili dugum hala engelli")
 	_to_hour(sim)

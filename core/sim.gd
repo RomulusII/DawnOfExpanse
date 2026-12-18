@@ -959,6 +959,7 @@ enum PlaceError {
 	SITE,              ## bu modul bu istasyonda kurulamaz (docs/10 §2.1 sites)
 	LOCKED,            ## kilidi henuz acilmadi (docs/13: lisans ya da kilometre tasi)
 	PORT_OVERLAP,      ## limanin gemi alani baska bir limaninkiyle cakisiyor (docs/11 G9)
+	SCIENCE_DETACHED,  ## basincsiz bilim modulu (platform) basincli govdeye bitismiyor
 }
 
 ## Sokum reddinin sebebi.
@@ -1014,6 +1015,15 @@ func place_error(x: int, y: int, def_id: String) -> int:
 				touches = true
 		if not touches:
 			return PlaceError.PRESSURE_DETACHED
+	# Basincsiz bilim modulu ARGE'ye basincli govde uzerinden baglanir
+	# (_linked_to_core): govdeye bitismezse hic calismaz.
+	if not d.pressurized and not d.rd_addon.is_empty():
+		var hull := false
+		for nid in near:
+			if content.get_module(get_module(nid).def_id).pressurized:
+				hull = true
+		if not hull:
+			return PlaceError.SCIENCE_DETACHED
 	if d.needs_free_side and near.size() >= Fixed.DIRS.size():
 		return PlaceError.NO_FREE_SIDE
 	for nid in near:

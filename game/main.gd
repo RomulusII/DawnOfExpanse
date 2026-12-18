@@ -2912,6 +2912,8 @@ func _why_not(cell: Vector2i, def_id: String) -> String:
 			return "%s buradaki hiçbir modüle bağlanamaz (ör. %s)" % [d.display_name, other.display_name]
 		Sim.PlaceError.PRESSURE_DETACHED:
 			return "Basınçlı modül, basınçlı gövdeye bitişik konmalı"
+		Sim.PlaceError.SCIENCE_DETACHED:
+			return "%s ARGE'ye basınçlı gövde üzerinden bağlanır: basınçlı bir modüle bitişik konmalı" % d.display_name
 		Sim.PlaceError.BLOCKS_FREE_SIDE:
 			return "Docking, itici ve O₂ tahliyesinin bir yanı boş kalmalı"
 		Sim.PlaceError.NO_FREE_SIDE:
