@@ -488,6 +488,8 @@ func _process(_delta: float) -> bool:
 					if String(parts[i]["p"]) == String(a).substr(6):
 						main._ship_select_part(i)
 						break
+	if frame == 45 and OS.get_cmdline_user_args().has("buyukharcama"):
+		main._ask_if_heavy("Dev döküm", main.content.get_module("foundry_3").cost, "Yine de kur", func() -> void: pass)
 	if frame == 45 and OS.get_cmdline_user_args().has("baslik"):
 		main._close_map()
 		main._toggle_pick_menu()

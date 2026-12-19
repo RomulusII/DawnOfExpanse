@@ -6196,17 +6196,109 @@ func pending_bill() -> Dictionary:
 ## Faturanin stokla karsilanamayan kismi — siparis dugmesi bunu ismarlar.
 ## Yolda olan siparisler de dusulur, yoksa oyuncu ayni malzemeyi iki kez alir.
 func shortfall() -> Dictionary:
-	var need := pending_bill()
-	for o in orders:
-		for rid in o.items.keys():
-			if need.has(rid):
-				need[rid] = int(need[rid]) - int(o.items[rid])
+	return _short_of(pending_bill())
+
+
+## Bir faturanin stokla ve yoldaki siparislerle karsilanamayan kismi.
+func _short_of(need: Dictionary) -> Dictionary:
 	var out := {}
 	for rid in content.block_order:
-		var missing := int(need.get(rid, 0)) - int(store.get(rid, 0))
+		var missing := int(need.get(rid, 0)) - amount_of(rid) - incoming_of(rid)
 		if missing > 0:
 			out[rid] = missing
 	return out
+
+
+## Kuyruga eklenecek faturanin satin alinmasi gereken kismi: stok ve yoldaki
+## yapi taslari once sirada bekleyenlere ayrilir, artani bu faturaya gider.
+func extra_shortfall(bill: Dictionary) -> Dictionary:
+	var need := pending_bill()
+	var before := _short_of(need)
+	for rid in bill.keys():
+		need[rid] = int(need.get(rid, 0)) + int(bill[rid])
+	var after := _short_of(need)
+	var out := {}
+	for rid in after.keys():
+		var n := int(after[rid]) - int(before.get(rid, 0))
+		if n > 0:
+			out[rid] = n
+	return out
+
+
+## Modul siradan kaldirilirsa artik satin alinmasi gerekmeyen yapi taslari.
+func shortfall_freed(module_id: int) -> Dictionary:
+	var m := get_module(module_id)
+	if m == null or m.state != ModuleState.AWAITING:
+		return {}
+	var need := pending_bill()
+	var before := _short_of(need)
+	var left := m.bill_left(content.get_module(m.def_id).cost)
+	for rid in left.keys():
+		need[rid] = int(need.get(rid, 0)) - int(left[rid])
+	var after := _short_of(need)
+	var out := {}
+	for rid in before.keys():
+		var n := int(before[rid]) - int(after.get(rid, 0))
+		if n > 0:
+			out[rid] = n
+	return out
+
+
+## Yapi taslarinin bugunku kredi karsiligi: bilesen hattinin fiyati (irtifa
+## carpaniyla) ve roket dolusu basina kargo ucreti. Hat yoksa 0.
+func blocks_value(items: Dictionary) -> int:
+	var w := world()
+	var sid := w.comp_supplier()
+	var s := content.get_supplier(sid)
+	if s == null:
+		return 0
+	var sold := {}
+	for rid in items.keys():
+		if int(items[rid]) > 0 and s.sells(String(rid)):
+			sold[rid] = int(items[rid])
+	if sold.is_empty():
+		return 0
+	var goods := content.order_cost(sid, sold) - s.cargo_fee
+	var trips := 1 if s.max_payload <= 0 else maxi(Fixed.div_ceil(content.order_payload(sold), s.max_payload), 1)
+	return Fixed.div_ceil((goods + trips * s.cargo_fee) * w.supplier_price_permille(sid), 1000)
+
+
+## Defterde yatirim sayilan kalemler: isletme gelirine katilmaz.
+const CAPITAL_BOOKS := ["order_comp", "invest", "license", "institute", "hire", "refund"]
+const BUILD_PAYBACK_DAYS := 20      ## isletme geliri bu kadar gunde karsilarsa sorulmaz
+const BUILD_ASK_MIN := 50000        ## bundan ucuz insaat hic sorulmaz
+
+
+## Isletmenin gunluk net geliri: son gunlerin satislari eksi maas, faiz, su ve
+## yakit (bilesen alimi ve yatirimlar haric). En az bir gunle bolunur: ilk
+## saatlerin tek satisi gunluk gelir sanilmasin.
+func operating_per_day() -> int:
+	var w := world()
+	var days := mini(w.ledger.size(), LEDGER_DAYS)
+	if days == 0:
+		return 0
+	var total := 0
+	for i in days:
+		var day: Dictionary = w.ledger[i]
+		for k in day.keys():
+			if not CAPITAL_BOOKS.has(String(k)):
+				total += int(day[k])
+	var ticks := (days - 1) * Fixed.TICKS_PER_DAY + w.tick % Fixed.TICKS_PER_DAY
+	return total * Fixed.TICKS_PER_DAY / maxi(ticks, Fixed.TICKS_PER_DAY)
+
+
+## Insaat faturasinin kasaya yuku. cash: satin alinacak yapi taslarinin
+## bedeli; queued: siradakilerin henuz alinmamis yapi taslari; room: borca
+## girmeden ve isletme geliriyle BUILD_PAYBACK_DAYS gunde karsilanabilecek
+## tutar; after: hepsi alininca bakiye; heavy: oyuncuya sorulmali mi.
+func build_burden(bill: Dictionary) -> Dictionary:
+	var w := world()
+	var cash := blocks_value(extra_shortfall(bill))
+	var queued := blocks_value(shortfall())
+	var net := operating_per_day()
+	var room := maxi(w.credits - queued, 0) + maxi(net, 0) * BUILD_PAYBACK_DAYS
+	return { "cash": cash, "queued": queued, "net": net, "room": room,
+		"after": w.credits - queued - cash, "heavy": cash >= BUILD_ASK_MIN and cash > room }
 
 
 func planned_count() -> int:

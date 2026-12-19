@@ -2896,9 +2896,28 @@ func _change_counts() -> Vector2i:
 	return Vector2i(added, removed)
 
 
+## Taslakta eklenen modullerin faturasi.
+func _design_added_bill() -> Dictionary:
+	var bill := {}
+	for m in _dst().modules:
+		var real := st().get_module(m.id)
+		if real != null and real.def_id == m.def_id:
+			continue
+		var d := content.get_module(m.def_id)
+		for rid in d.cost.keys():
+			bill[rid] = int(bill.get(rid, 0)) + int(d.cost[rid])
+	return bill
+
+
+## Kasayi zorlayacak bir taslaksa once sorar.
+func _accept_design() -> void:
+	var c := _change_counts()
+	_ask_if_heavy("Tasarımdaki %d modül" % c.x, _design_added_bill(), "Yine de kabul et", _accept_design_go)
+
+
 ## Taslak eylemleri gercek kosuya sirasiyla uygulanir, ardindan insaat
 ## onaylanir: malzeme kuyruguna girer, fatura siparis panelinde cikar.
-func _accept_design() -> void:
+func _accept_design_go() -> void:
 	var applied := 0
 	var failed := false
 	for op in _ops:
@@ -3223,14 +3242,7 @@ func _refresh() -> void:
 
 func _refresh_design_bar() -> void:
 	var c := _change_counts()
-	var bill := {}
-	for m in _dst().modules:
-		var real := st().get_module(m.id)
-		if real != null and real.def_id == m.def_id:
-			continue
-		var d := content.get_module(m.def_id)
-		for rid in d.cost.keys():
-			bill[rid] = int(bill.get(rid, 0)) + int(d.cost[rid])
+	var bill := _design_added_bill()
 	var parts: Array[String] = []
 	for rid in content.block_order:
 		if bill.has(rid):
@@ -3238,7 +3250,9 @@ func _refresh_design_bar() -> void:
 	_design_tag.text = "+%d  −%d" % [c.x, c.y]
 	_design_tag.add_theme_color_override("font_color",
 		Color(0.91, 0.93, 0.96) if c.x + c.y > 0 else C_DIM)
-	_design_bill.text = "Fatura: " + ("—" if parts.is_empty() else ", ".join(parts))
+	var price := st().blocks_value(bill)
+	_design_bill.text = "Fatura: " + ("—" if parts.is_empty() else ", ".join(parts)) \
+		+ ("" if price <= 0 else " · bugünkü fiyatı ~%s" % _money_short(price))
 	_undo_button.disabled = _undo.is_empty()
 	_redo_button.disabled = _redo.is_empty()
 
@@ -5202,6 +5216,43 @@ func _credit_line_text() -> String:
 	if sim.interest_total > 0:
 		text += " · dün %s ₢ · toplam %s ₢" % [_thousands(sim.interest_last), _thousands(sim.interest_total)]
 	return text
+
+
+## Kisa para: "8.100 ₢", "84 bin ₢", "1,2 milyon ₢".
+func _money_short(v: int) -> String:
+	if absi(v) < 10000:
+		return "%s ₢" % _thousands(v)
+	if absi(v) < 1000000:
+		return "%d bin ₢" % roundi(v / 1000.0)
+	return ("%.1f milyon ₢" % (v / 1000000.0)).replace(".", ",")
+
+
+## Insaat kasayi zorlayacaksa (Sim.build_burden heavy) once sorar; degilse
+## hemen yapar. Kucuk ya da isletme gelirinin kaldirabilecegi harcama sorulmaz.
+func _ask_if_heavy(what: String, bill: Dictionary, ok_text: String, go: Callable) -> void:
+	var b := st().build_burden(bill)
+	if not bool(b["heavy"]):
+		go.call()
+		return
+	var lines: Array[String] = ["%s için yaklaşık %s ₢ yapı taşı alınacak." % [what, _thousands(int(b["cash"]))]]
+	var bal := "Bakiye %s ₢" % _thousands(sim.credits)
+	if int(b["queued"]) > 0:
+		bal += " · sıradaki inşaatlar için %s ₢ daha alınacak" % _thousands(int(b["queued"]))
+	lines.append(bal + ".")
+	var after := int(b["after"])
+	var net := int(b["net"])
+	var debt := -after
+	if net > 0:
+		lines.append("İşletme geliri günde %s ₢: borç yaklaşık %d günde kapanır." % [_thousands(net), Fixed.div_ceil(debt, net)])
+	elif net < 0:
+		lines.append("İşletme günde %s ₢ zararda: borç kendiliğinden kapanmaz." % _thousands(-net))
+	else:
+		lines.append("Henüz düzenli işletme geliri yok: borç kendiliğinden kapanmaz.")
+	lines.append("Hepsi alınınca bakiye %s ₢, kredi faizi günde ~%s ₢." % [_thousands(after),
+		_thousands(sim.daily_interest(debt * Fixed.TICKS_PER_DAY))])
+	if debt > content.scenario.credit_limit:
+		lines.append("Kredi limitini aşıyor: inşaat para gelene dek malzeme bekler.")
+	_ask("Büyük harcama", "\n".join(lines), ok_text, go)
 
 
 func _thousands(value: int) -> String:
@@ -7922,7 +7973,12 @@ func _refresh_quick() -> void:
 		if b.has_meta("cell"):
 			(b.get_meta("cell") as Control).visible = b.visible
 		b.disabled = why != Sim.PlaceError.OK
+		var price := here.blocks_value(d.cost)
+		var label := "+ %s" % d.short_name
+		b.text = label if price <= 0 else "%s\n%s" % [label, _money_short(price)]
 		var tip := "%s · fatura %s" % [d.display_name, _cost_text(d)]
+		if price > 0:
+			tip += " · bugünkü fiyatı ~%s ₢ (depodaki yapı taşları önce kullanılır)" % _thousands(price)
 		if why != Sim.PlaceError.OK:
 			tip += "\n" + _quick_why(mid, why)
 		b.tooltip_text = tip
@@ -7947,13 +8003,25 @@ func _quick_why(mid: String, why: int) -> String:
 	return ""
 
 
-## Uygun yere (gerekirse omurgayla) kurar; malzeme kuyruguna girer.
+## Uygun yere (gerekirse omurgayla) kurar; malzeme kuyruguna girer. Kasayi
+## zorlayacak bir harcamaysa once sorar.
 func _quick_build(mid: String) -> void:
 	var d := content.get_module(mid)
 	var why := st().quick_block(mid)
 	if why != Sim.PlaceError.OK:
 		_toast_msg("%s kurulamaz: %s" % [d.display_name, _quick_why(mid, why)])
 		return
+	var bill := d.cost.duplicate()
+	var spot := st().quick_spot(mid)
+	var tc := content.get_module("truss").cost
+	for _t in spot.get("truss", []):
+		for rid in tc.keys():
+			bill[rid] = int(bill.get(rid, 0)) + int(tc[rid])
+	_ask_if_heavy(d.display_name, bill, "Yine de kur", _quick_build_go.bind(mid))
+
+
+func _quick_build_go(mid: String) -> void:
+	var d := content.get_module(mid)
 	var before := st().modules.size()
 	if _do(_at({ "type": "quick_build", "module": mid })):
 		var trusses := st().modules.size() - before - 1
@@ -8707,7 +8775,7 @@ func _refresh_builds() -> void:
 	var ok := short.is_empty()
 	_set_dot(_builds_dot, ok)
 	_builds_summary.text = "Yapı taşları tamam (yolda olanlar dahil)." if ok else \
-		"Eksik yapı taşı var: %s" % _items_text(short)
+		"Eksik yapı taşı var: %s · alınacak ~%s" % [_items_text(short), _money_short(here.blocks_value(short))]
 	_builds_detail.visible = _builds_show_total
 	if _builds_show_total:
 		var pending := here.pending_bill()
@@ -8856,6 +8924,10 @@ func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> 
 		state = "yapı taşı yolda"
 	else:
 		state = "sırada ön modüller bekliyor"
+	if m.state == Sim.ModuleState.AWAITING:
+		var left := _queue_value(m)
+		if left > 0:
+			state += " · bedel ~%s" % _money_short(left)
 	text.text = "%d. %s\n%s" % [i + 1, d.display_name, state]
 	line.add_child(text)
 	var small := Vector2(TOUCH_HEIGHT - 8, TOUCH_HEIGHT - 8)
@@ -8891,6 +8963,11 @@ func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> 
 	return row
 
 
+## Bekleyen modulun henuz alana tasinmamis yapi taslarinin bugunku fiyati.
+func _queue_value(m: Sim.StationModule) -> int:
+	return st().blocks_value(m.bill_left(content.get_module(m.def_id).cost))
+
+
 ## x'e basilinca onay sorar; yapi taslarinin depoya donecegini soyler.
 func _ask_cancel_build(module_id: int) -> void:
 	var m := st().get_module(module_id)
@@ -8899,6 +8976,9 @@ func _ask_cancel_build(module_id: int) -> void:
 	var d := content.get_module(m.def_id)
 	var back := "Ödenmiş yapı taşları depoya döner." if m.is_paid() else \
 		("Alana taşınmış yapı taşları (%s) depoya döner." % _items_text(m.staged) if not m.staged.is_empty() else "Henüz yapı taşı harcanmadı.")
+	var freed := st().blocks_value(st().shortfall_freed(module_id))
+	if freed > 0:
+		back += " Bunun için alınacak ~%s ₢'lik yapı taşı alınmaz." % _thousands(freed)
 	_ask("İnşaatı kaldır", "%s inşaat sırasından kaldırılsın mı? %s Depoda yer yoksa sığmayan kısım kaybolur." % [d.display_name, back],
 		"Kaldır", _cancel_build.bind(module_id))
 

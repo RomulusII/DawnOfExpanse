@@ -9,7 +9,7 @@ const MAX_TICKS := 1200
 
 func expected_stages() -> Array[String]:
 	return ["tasari_bedava", "kismi_tedarik", "sokum_iadesi", "siparis_tavanlari",
-		"liman_kilidi", "iki_agizli_dok", "oto_su", "kredi_hatti", "yorunge", "rezerv", "gaz_kilidi", "kasa_defteri", "butce", "ay_hatti"]
+		"liman_kilidi", "iki_agizli_dok", "oto_su", "kredi_hatti", "yorunge", "rezerv", "gaz_kilidi", "kasa_defteri", "butce", "ay_hatti", "insaat_yuku"]
 
 
 func run() -> void:
@@ -27,6 +27,7 @@ func run() -> void:
 	_test_ledger()
 	_test_budget_is_binding()
 	_test_moon_line()
+	_test_build_burden()
 
 
 func _test_design_is_free() -> void:
@@ -613,3 +614,40 @@ func _test_moon_line() -> void:
 	var back := Sim.from_dict(db, sim.to_dict())
 	check(back.is_supplier_open("moon"), "acik Ay hatti kayittan geri gelmedi")
 	stage_done("ay_hatti")
+
+
+## Insaatin kasaya yuku: ucuz insaat hic sorulmaz; pahali insaat bakiye ve
+## isletme gelirinin BUILD_PAYBACK_DAYS gunluk kismini asarsa sorulur. Depodaki
+## yapi taslari once kullanilir; yatirim kalemleri isletme gelirine katilmaz.
+func _test_build_burden() -> void:
+	var db := ContentLoader.new().load_all()
+	var sim := Sim.new(db)
+	var small: Dictionary = db.get_module("solar").cost
+	var big: Dictionary = db.get_module("foundry_3").cost
+	var b := sim.build_burden(small)
+	check(not bool(b["heavy"]), "ucuz insaat soruldu: %s" % str(b))
+	b = sim.build_burden(big)
+	check(bool(b["heavy"]) and int(b["after"]) < 0, "bakiyeyi asan pahali insaat sorulmadi: %s" % str(b))
+	# Depoda yeterince yapi tasi varsa satin alinacak bir sey yok.
+	var stock := sim.store.duplicate()
+	for rid in big.keys():
+		sim.store[rid] = int(big[rid])
+	eq(int(sim.build_burden(big)["cash"]), 0, "depodaki yapi taslari bedele sayildi")
+	sim.store = stock
+	# Isletme geliri gunde 200 bin: 20 gunde karsilanir, sorulmaz.
+	sim.ledger = [{ "sale:test": 200000 }]
+	eq(sim.operating_per_day(), 200000, "isletme geliri yanlis")
+	check(not bool(sim.build_burden(big)["heavy"]), "gelirin karsiladigi insaat soruldu")
+	# Bilesen alimi ve yatirim isletme gelirine girmez.
+	sim.ledger = [{ "sale:test": 10000, "order_comp": -900000, "invest": -50000, "wages": -4000 }]
+	eq(sim.operating_per_day(), 6000, "yatirim kalemleri isletme gelirine girdi")
+	# Siradan kaldirilan modulun alinmayacak yapi taslari.
+	check(sim.apply_action({ "type": "attach", "parent": 1, "dir": "e", "module": "truss" }), "omurga takilamadi")
+	check(sim.apply_action({ "type": "commit" }), "onaylanamadi")
+	var m := sim.get_module(3)
+	for rid in sim.store.keys():
+		if db.block_order.has(rid):
+			sim.store[rid] = 0
+	var freed := sim.shortfall_freed(m.id)
+	eq(freed, m.bill_left(db.get_module("truss").cost), "kaldirilinca alinmayacak yapi taslari yanlis")
+	stage_done("insaat_yuku")

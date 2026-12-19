@@ -803,6 +803,17 @@ func _check_auto_water() -> void:
 		"kucuk sekmede buyuk ambar gorunuyor")
 	_check(not (tq["warehouse_3"] as Control).visible, "acilmamis dev ambar gorunuyor")
 	_check(not (main._info_tier_tabs[3] as Control).visible, "acilmamis dev boy sekmesi gorunuyor")
+	# Kucuk modul sorulmadan kuyruga girdi (yukarida); dugmede fiyat var.
+	_check(not main._confirm.visible, "ucuz depo kurulurken soruldu")
+	_check(String((tq["warehouse"] as Button).text).contains("₢"), "kurma dugmesinde fiyat yok")
+	# Kasayi asan insaat once sorulur; vazgecilirse kuyruga girmez.
+	var asked := [false]
+	main._ask_if_heavy("Dev döküm", main.content.get_module("foundry_3").cost, "Yine de kur",
+		func() -> void: asked[0] = true)
+	_check(main._confirm.visible and main._confirm_title.text == "Büyük harcama" and not asked[0],
+		"pahali insaat sorulmadi")
+	_check(main._confirm_text.text.contains("Bakiye"), "buyuk harcama sorusunda bakiye yok")
+	main._close_confirm()
 	main._set_info_tier(2)
 	_check((tq["warehouse_2"] as Control).visible and not (tq["warehouse"] as Control).visible,
 		"buyuk sekmede ambarlar yanlis")
