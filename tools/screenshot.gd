@@ -195,6 +195,8 @@ func _process(_delta: float) -> bool:
 			main.view.yaw = float(g[0])
 			main.view.pitch = float(g[1])
 			main.view._update_camera()
+	if frame == 2 and OS.get_cmdline_user_args().has("olcek3b"):
+		main.get_viewport().scaling_3d_scale = 0.4
 	# "kesir=F": duraklatilmis saatin tick kesri (yer izi/gok ara degeri).
 	for a in OS.get_cmdline_user_args():
 		if frame >= 4 and String(a).begins_with("kesir="):

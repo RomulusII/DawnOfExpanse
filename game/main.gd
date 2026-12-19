@@ -157,6 +157,15 @@ const AA_SLOW_SECONDS := 3.0
 ## tam ekran pencere acikken 2 sn dokunulmazsa sahne seyrek cizilir.
 ## Arka plandaki sekmeyi tarayici zaten cizdirmez.
 const MOBILE_FPS := 30
+## Arayuz yazilarinin yenilenme araligi (sn). Her karede yenilemek telefonda
+## kare basina ~20 ms yiyordu; dugmeler ve secimler _refresh'i zaten hemen cagirir.
+const REFRESH_DT := 0.1
+const REFRESH_DT_MOBILE := 0.25
+## Telefonda 3B sahne ekran cozunurlugunun bu kadariyla cizilir (arayuz keskin
+## kalir). Yogun pikselli ekranlarda (x2,75) dolgu GPU'yu bogar.
+const MOBILE_3D_SCALE := 0.6
+const MOBILE_3D_SCALE_LOW := 0.45
+var _refresh_left := 0.0
 const IDLE_FPS := 10
 const IDLE_AFTER := 2.0
 var _mobile_web := false
@@ -791,6 +800,8 @@ func _save_settings() -> void:
 
 func _apply_antialias() -> void:
 	get_viewport().msaa_3d = Viewport.MSAA_2X if antialias and not low_gfx else Viewport.MSAA_DISABLED
+	if _mobile_web:
+		get_viewport().scaling_3d_scale = MOBILE_3D_SCALE_LOW if low_gfx else MOBILE_3D_SCALE
 	if _aa_check != null:
 		_aa_check.set_pressed_no_signal(antialias)
 		_aa_check.disabled = low_gfx
@@ -868,6 +879,10 @@ func _pace_frames(delta: float) -> void:
 	_idle_t += delta
 	var covered := (_info != null and _info.visible) or (_stalled_popup != null and _stalled_popup.visible) \
 		or (_sci != null and _sci.visible) or (_logi != null and _logi.visible) or (_builds != null and _builds.visible)
+	# Opak tam ekran (harita, bilim) 3B sahneyi tamamen ortuyor: cizilmez.
+	var hide_3d := map_open or (_sci != null and _sci.visible)
+	if get_viewport().disable_3d != hide_3d:
+		get_viewport().disable_3d = hide_3d
 	var cap := MOBILE_FPS if _mobile_web else 0
 	if _idle_t > IDLE_AFTER and (_speed == 0 or covered):
 		cap = IDLE_FPS
@@ -2053,7 +2068,10 @@ func _process(delta: float) -> void:
 	var t1 := Time.get_ticks_usec()
 	_sync_view()
 	var t2 := Time.get_ticks_usec()
-	_refresh()
+	_refresh_left -= delta
+	if _refresh_left <= 0.0:
+		_refresh_left = REFRESH_DT_MOBILE if _mobile_web else REFRESH_DT
+		_refresh()
 	var t3 := Time.get_ticks_usec()
 	_autosave_left -= delta
 	if _autosave_left <= 0.0:
