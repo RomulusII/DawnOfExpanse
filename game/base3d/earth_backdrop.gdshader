@@ -20,6 +20,7 @@ render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled;
 
 varying vec3 world_pos;
 
+#include "res://game/base3d/star_sky.gdshaderinc"
 uniform sampler2D day_tex : source_color, filter_linear_mipmap, repeat_enable, hint_default_black;
 uniform sampler2D cloud_tex : filter_linear_mipmap, repeat_enable, hint_default_black;
 uniform sampler2D night_tex : filter_linear_mipmap, repeat_enable, hint_default_black;
@@ -94,8 +95,9 @@ void fragment() {
 		vec3 P = d * t;
 		vec3 N = normalize(P - C);
 		// Yer kuresi koordinati, istasyonun pusulasiyla: dogu +x, kuzey -z
-		// (cell_to_world). Us doguya (+x) ucar; spin yeri batiya kaydirir.
-		float lon = atan(-N.x, N.y) + spin;
+		// (cell_to_world); ussun altinda N ~ +y. Boylam doguya (+x) artar;
+		// spin artinca yer batiya (-x) kayar (us doguya ucar).
+		float lon = atan(N.x, N.y) + spin;
 		float lat = asin(clamp(-N.z, -1.0, 1.0));
 		vec2 uv = vec2(lon / TAU + 0.5, clamp((band - lat) / (2.0 * band), 0.0, 1.0));
 		vec2 gx, gy;
@@ -145,9 +147,7 @@ void fragment() {
 		// Gok sky_turn kadar donmus: haritadaki yon R(-sky_turn) d.
 		float ct = cos(sky_turn), stn = sin(sky_turn);
 		vec3 ds = vec3(ct * d.x - stn * d.y, stn * d.x + ct * d.y, d.z);
-		float slat = asin(clamp(ds.y, -1.0, 1.0));
-		vec2 suv = vec2(atan(ds.x, -ds.z) / TAU + 0.5, (1.5707963 - slat) / (1.5707963 - star_low));
-		vec3 st = texture(star_tex, suv).rgb;
+		vec3 st = star_sky(star_tex, ds, star_low);
 		// Yildizlar her yerde (yorunge, asteroit, yoldaki gemi; gunes ya da
 		// golge) ayni parlaklikta; yalniz gunesin cevresi parlamada kaybolur.
 		float gain = 0.85 * (1.0 - 0.9 * daylight * smoothstep(0.9, 1.0, dot(d, L)));

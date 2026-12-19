@@ -138,9 +138,15 @@ var _moon_lon := 0.0
 const MOON_ORBIT_SEC := 60.0
 const U_NONE := -100.0
 const MZ_K := 0.6               ## bir yakinlik sirasi basina _mz
-const MZ_MAX := 1.18            ## en yakin: Ay alanin ~2 kati
+const MZ_MAX := 1.8             ## en yakin: Ay'in ufkunda, alcak yorunge
+const MZ_B0 := 1.15             ## buradan sonra kamera alcalir ve ufka egilir
+const MOON_FOV := 50.0          ## Ay kamerasinin dikey gorus acisi (derece)
+const MOON_LOW := 1.06          ## en alcak kamera (Ay yaricapi; ~100 km)
+## Ay donmeye baslayinca kamera yorunge yonune 90 derece yuvarlanir
+## (yon yukari); fareyle/parmakla bakis cevrilir (yakin gorunumde).
+var _moon_roll := 0.0
+var _look := Vector2.ZERO        ## (sapma, egim) radyan
 const U_RATE := 6.0
-const MOON_DISK := 0.8          ## shader: disk yaricapi / dortgen yari boyu
 const MOON_FILL := 0.62         ## diskin capi / gorunen alanin dar kenari
 
 
@@ -214,8 +220,17 @@ func set_u(u: float) -> void:
 func _moon_mag() -> float:
 	if _mz <= 0.0 or level != Level.MOON:
 		return 1.0
+	return pow(_moon_fill_ratio(), minf(_mz, MZ_B0))
+
+
+func _moon_fill_ratio() -> float:
 	var fill := minf(_rect().size.x, _rect().size.y) * MOON_FILL * 0.5
-	return pow(maxf(fill / (MOON_KM * _scale0()), 1.0), _mz)
+	return maxf(fill / (MOON_KM * _scale0()), 1.0)
+
+
+## Yakin gorunum: 0 (uzaktan Ay diski) .. 1 (ufukta, alcakta).
+func _moon_q() -> float:
+	return smoothstep(MZ_B0, MZ_MAX, _mz)
 
 
 ## Seviyeye hemen gecer: tam sira, buyutme yok, merkezde.
@@ -368,8 +383,20 @@ func _process(delta: float) -> void:
 		set_u(u)
 	elif _mz > 0.0:
 		_layout_moon()
+	if _mz > 0.0:
+		var roll_goal := PI * 0.5 if _mz >= 1.08 else 0.0
+		if _moon_roll != roll_goal:
+			_moon_roll = move_toward(_moon_roll, roll_goal, delta * PI * 0.5 / 2.5)
+			_layout_moon()
+		if _moon_q() < 0.02 and _look != Vector2.ZERO:
+			_look = _look.lerp(Vector2.ZERO, clampf(delta * 4.0, 0.0, 1.0))
+			if _look.length() < 0.002:
+				_look = Vector2.ZERO
+			_layout_moon()
 	if _mz <= 0.0:
 		_moon_lon = 0.0
+		_moon_roll = 0.0
+		_look = Vector2.ZERO
 	else:
 		var spin := smoothstep(1.0, 1.12, _mz)
 		if spin > 0.0:
@@ -488,7 +515,7 @@ func _ensure_moon() -> void:
 	mat.shader = load("res://game/moon_disc.gdshader")
 	mat.set_shader_parameter("color_tex", load("res://game/base3d/space/moon_color.png"))
 	mat.set_shader_parameter("height_tex", load("res://game/base3d/space/moon_height.png"))
-	mat.set_shader_parameter("disk", MOON_DISK)
+	mat.set_shader_parameter("star_tex", load("res://game/base3d/space/stars.png"))
 	_moon_disc = ColorRect.new()
 	_moon_disc.material = mat
 	_moon_disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -518,17 +545,15 @@ func _layout_moon() -> void:
 		return
 	var r := _rect()
 	var c: Vector2 = nr[0]
-	var q := 2.0 * rad / MOON_DISK
-	_moon_disc.position = c - Vector2(q, q) * 0.5
-	_moon_disc.size = Vector2(q, q)
+	# Dortgen butun haritayi kaplar (yakin gorunumde uzay her yerde); izdusum
+	# merkezi ve odak gorunen alana (r) gore.
+	_moon_disc.position = Vector2.ZERO
+	_moon_disc.size = size
 	var ph := moon_phase(jd_now())
 	var mat := _moon_disc.material as ShaderMaterial
-	# Ay'in cevresinde donunce gunes de gorus uzayinda doner: L_v = R_y(-lon) L.
-	var lw: Vector3 = ph["light"]
-	var cl := cos(_moon_lon)
-	var sl := sin(_moon_lon)
-	mat.set_shader_parameter("light_dir", Vector3(lw.x * cl - lw.z * sl, lw.y, lw.x * sl + lw.z * cl))
-	mat.set_shader_parameter("view_lon", _moon_lon)
+	_moon_camera(mat, r, c, rad)
+	# Isik Ay'a sabit cercevede (yakin yuz +z): kamera dondukce gunes yerinde kalir.
+	mat.set_shader_parameter("light_dir", ph["light"])
 	mat.set_shader_parameter("earthshine", 0.012 + 0.03 * (1.0 - float(ph["illum"])))
 	mat.set_shader_parameter("reveal", smoothstep(3.0, 14.0, rad))
 	var next := "Dolunaya %s" % _days(float(ph["to_full"])) if float(ph["elong"]) < 180.0 \
@@ -541,7 +566,51 @@ func _layout_moon() -> void:
 	_moon_cap.position = Vector2(r.position.x, c.y + rad + 14.0)
 	# Evre yazisi Dunya'dan gorunen yuz icin: donmusken yazilmaz.
 	_moon_cap.visible = _moon_cap.visible and _moon_cap.position.y + 60.0 < r.end.y \
-		and absf(wrapf(_moon_lon, -PI, PI)) < 0.15
+		and absf(wrapf(_moon_lon, -PI, PI)) < 0.15 and _moon_roll < 0.05 and _moon_q() <= 0.0
+
+
+## Ay kamerasi (Ay yaricapi birimi, Ay'a sabit cerceve: +z yakin yuz, +y kuzey).
+## Uzakta: Ay haritadaki boyuyla, merkezine bakar. Donus basladiginda yorunge
+## yonu (dogu) ekranin ustune yuvarlanir. MZ_B0'dan sonra alcalir ve ufka
+## egilir: ufuk ekranin ust ucte birinde, Ay altta, ustte uzay.
+func _moon_camera(mat: ShaderMaterial, r: Rect2, c: Vector2, rad: float) -> void:
+	var focal := r.size.y * 0.5 / tan(deg_to_rad(MOON_FOV) * 0.5)
+	var q := _moon_q()
+	var rad0 := rad * pow(_moon_fill_ratio(), maxf(MZ_B0 - _mz, 0.0)) if _mz < MZ_B0 else rad
+	var d0 := 1.0 / sin(atan(rad0 / focal))
+	var d := d0
+	if _mz > MZ_B0:
+		d = exp(lerpf(log(d0), log(MOON_LOW), q))
+	elif _mz < MZ_B0:
+		d = 1.0 / sin(atan(rad / focal))
+	var tilt := 0.0
+	if q > 0.0:
+		# Ufuk merkezden FOV/6 yukarida: gorunen alanin ust ucte birinde.
+		var target := PI * 0.5 - acos(1.0 / d) - deg_to_rad(MOON_FOV) / 6.0
+		tilt = clampf(target, 0.0, PI * 0.5) * smoothstep(0.0, 0.3, q)
+	var phi := _moon_lon
+	var cdir := Vector3(sin(phi), 0.0, cos(phi))
+	var tdir := Vector3(cos(phi), 0.0, -sin(phi))
+	var ndir := Vector3.UP
+	var up0 := ndir * cos(_moon_roll) + tdir * sin(_moon_roll)
+	var right := tdir * cos(_moon_roll) - ndir * sin(_moon_roll)
+	var fwd := -cdir * cos(tilt) + up0 * sin(tilt)
+	var up := cdir * sin(tilt) + up0 * cos(tilt)
+	# Bakis: once yukari ekseni etrafinda sapma, sonra sag eksen etrafinda egim.
+	var f1 := fwd * cos(_look.x) + right * sin(_look.x)
+	var r1 := right * cos(_look.x) - fwd * sin(_look.x)
+	var f2 := f1 * cos(_look.y) + up * sin(_look.y)
+	var u2 := up * cos(_look.y) - f1 * sin(_look.y)
+	var ctr := c.lerp(r.get_center(), smoothstep(0.0, 0.3, q))
+	mat.set_shader_parameter("cam_pos", cdir * d)
+	mat.set_shader_parameter("cam_right", r1)
+	mat.set_shader_parameter("cam_up", u2)
+	mat.set_shader_parameter("cam_fwd", f2)
+	mat.set_shader_parameter("focal", focal)
+	mat.set_shader_parameter("center_px", ctr)
+	mat.set_shader_parameter("rect_px", size)
+	mat.set_shader_parameter("space", smoothstep(0.0, 0.35, q))
+	mat.set_shader_parameter("detail", smoothstep(0.3, 1.0, q))
 
 
 static func _days(d: float) -> String:
@@ -1062,8 +1131,9 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		var tap := _pressing and not _dragged and not _pinching
 		_pressing = false
-		if tap and _mz > 0.2 and _moon_disc != null and _moon_disc.visible \
-				and mb.position.distance_to(_moon_disc.get_rect().get_center()) < _moon_disc.size.x * 0.5 * MOON_DISK:
+		var mr: Array = node_rect("moon")
+		if tap and _mz > 0.2 and _moon_q() <= 0.0 and _moon_disc != null and _moon_disc.visible \
+				and mb.position.distance_to(mr[0]) < float(mr[1]):
 			# Buyuk Ay'a dokunmak haritaya geri uzaklasir (secim kalir).
 			_close_after = true
 			_u_goal = _moon_idx()
@@ -1077,7 +1147,12 @@ func _gui_input(event: InputEvent) -> void:
 	if mm != null and _pressing and not _pinching:
 		if not _dragged and mm.position.distance_to(_press_pos) > DRAG_SLOP:
 			_dragged = true
-		if _dragged and _mz <= 0.0:
+		if _dragged and _moon_q() > 0.02:
+			# Yakin Ay gorunumu: surukleme bakisi cevirir.
+			_look.x = wrapf(_look.x - mm.relative.x * 0.004, -PI, PI)
+			_look.y = clampf(_look.y + mm.relative.y * 0.004, -1.3, 1.3)
+			_layout_moon()
+		elif _dragged and _mz <= 0.0:
 			pan += mm.relative
 			_pan_home = false
 			_pan_shift = Vector2.ZERO

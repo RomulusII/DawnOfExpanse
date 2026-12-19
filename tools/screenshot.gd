@@ -195,6 +195,10 @@ func _process(_delta: float) -> bool:
 			main.view.yaw = float(g[0])
 			main.view.pitch = float(g[1])
 			main.view._update_camera()
+	# "kesir=F": duraklatilmis saatin tick kesri (yer izi/gok ara degeri).
+	for a in OS.get_cmdline_user_args():
+		if frame >= 4 and String(a).begins_with("kesir="):
+			main._held_fraction = float(String(a).substr(6))
 	# "tick=N": sim saati N'ye (yorunge evresi; gok, gunes, Ay).
 	for a in OS.get_cmdline_user_args():
 		if frame == 3 and String(a).begins_with("tick="):
@@ -208,6 +212,13 @@ func _process(_delta: float) -> bool:
 			main._map.set_u(main._map._moon_idx() - float(String(a).substr(5)) / MapView.MZ_K)
 		if frame == 12 and String(a).begins_with("aylon="):
 			main._map._moon_lon = deg_to_rad(float(String(a).substr(6)))
+			main._map._layout_moon()
+		if frame >= 12 and String(a).begins_with("ayroll="):
+			main._map._moon_roll = deg_to_rad(float(String(a).substr(7)))
+			main._map._layout_moon()
+		if frame >= 12 and String(a).begins_with("aybak="):
+			var lk := String(a).substr(6).split(",")
+			main._map._look = Vector2(deg_to_rad(float(lk[0])), deg_to_rad(float(lk[1])))
 			main._map._layout_moon()
 	if frame == 5 and (nea or asteroid):
 		_nea_world()

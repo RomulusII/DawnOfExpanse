@@ -1547,8 +1547,9 @@ func set_ground_track(tick: float) -> void:
 	else:
 		_track += minf(d, TRACK_TIMELAPSE_STEP) if _timelapse else d
 	_track_last = tick
-	# Gercek yorunge hizi: Dunya gokle ayni acisal hizda (90 tick'te bir tur).
-	_spin = _track * TAU / float(Fixed.ORBIT_TICKS)
+	# Gercek hiz: us 90 tick'te doguya bir tur atar, Dunya da 1440 tick'te
+	# (24 saat) doguya doner; yer bize gore batiya, yildizlardan %6 yavas kayar.
+	_spin = _track * TAU * (1.0 / float(Fixed.ORBIT_TICKS) - 1.0 / 1440.0)
 
 
 func focus_on(cell: Vector2i) -> void:
