@@ -226,8 +226,14 @@ func _build_world() -> void:
 
 	_earth_mat = ShaderMaterial.new()
 	_earth_mat.shader = load("res://game/base3d/earth_backdrop.gdshader")
-	_earth_mat.set_shader_parameter("land_tex", _noise_tex(11, 1.6, 7))
-	_earth_mat.set_shader_parameter("cloud_tex", _noise_tex(29, 3.0, 5))
+	_earth_mat.set_shader_parameter("day_tex", load(SPACE_DIR + "earth_day.png"))
+	_earth_mat.set_shader_parameter("star_tex", load(SPACE_DIR + "stars.png"))
+	var detail := _noise_tex(7, 6.0, 5)
+	detail.width = 256
+	detail.height = 256
+	_earth_mat.set_shader_parameter("detail_tex", detail)
+	# Katmanlar ilk set_low_gfx'te yuklenir (dusuk grafikli cihaz hic yuklemez).
+	_earth_mat.set_shader_parameter("use_layers", false)
 	_earth_mat.set_shader_parameter("sun_dir", SUN_DIR.normalized())
 	_backdrop = MeshInstance3D.new()
 	var quad := QuadMesh.new()
@@ -684,6 +690,18 @@ func clear_ships() -> void:
 func set_low_gfx(on: bool) -> void:
 	_sun.shadow_enabled = not on
 	_workers.low = on
+	_set_earth_layers(not on)
+
+
+const SPACE_DIR := "res://game/base3d/space/"
+
+
+## Bulut ve gece isiklari katmani. Dusuk grafikte dokular hic yuklenmez
+## (yuklenmisse birakilir, bellekten cikar).
+func _set_earth_layers(on: bool) -> void:
+	_earth_mat.set_shader_parameter("use_layers", on)
+	_earth_mat.set_shader_parameter("cloud_tex", load(SPACE_DIR + "earth_clouds.png") if on else null)
+	_earth_mat.set_shader_parameter("night_tex", load(SPACE_DIR + "earth_night.png") if on else null)
 
 
 var _merged_key := ""

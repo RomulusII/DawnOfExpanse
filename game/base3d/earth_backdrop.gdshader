@@ -9,16 +9,27 @@
 // Dunya kameranin uzak duzlemine yakin bir levhaya cizilir; yansima/ortam
 // isigi ayri, neredeyse hic degismeyen basit bir goktan gelir (env_sky).
 //
-// Telefon butcesi: kara/bulut gurultusu her karede uretilmez, onceden uretilmis
-// iki doku birkac olcekte orneklenir (6-7 doku okumasi, dongu yok).
+// Dokular (docs/uzay-kaynaklari.md): NASA Blue Marble (gunduz), Black Marble
+// (gece isiklari), bulut katmani ve NASA Deep Star Maps (yildizlar). Dunya
+// dokulari yalniz +-band enlem seridini tasir: ekvator yorungesinden fazlasi
+// gorunmez. Dusuk grafikte bulut ve gece katmani yuklenmez (use_layers).
+// Piksel basina en cok 4 doku okumasi, dongu yok.
 
 shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled;
 
 varying vec3 world_pos;
 
-uniform sampler2D land_tex : filter_linear_mipmap, repeat_enable, hint_default_black;
+uniform sampler2D day_tex : source_color, filter_linear_mipmap, repeat_enable, hint_default_black;
 uniform sampler2D cloud_tex : filter_linear_mipmap, repeat_enable, hint_default_black;
+uniform sampler2D night_tex : filter_linear_mipmap, repeat_enable, hint_default_black;
+uniform sampler2D star_tex : source_color, filter_linear, repeat_enable, hint_default_black;
+// Kucuk, oyunda uretilen gurultu: tam asagi bakinca 4K serit ~10 km/piksel
+// kalir; ayrinti kara yuzeyine doku, bulut kenarlarina keskinlik verir.
+uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform bool use_layers = true;        // bulut + gece isiklari (dusuk grafikte kapali)
+uniform float band = 0.589049;         // Dunya seridinin yari genisligi (33.75 derece, radyan)
+uniform float star_low = -0.392699;    // yildiz haritasinin alt enlemi (-22.5 derece)
 uniform vec3 sun_dir = vec3(-0.55, 0.62, 0.56);
 uniform float earth_radius = 6371.0;   // km
 uniform float altitude = 400.0;        // km
@@ -27,17 +38,30 @@ uniform float cloud_drift = 0.0;
 uniform float daylight : hint_range(0.0, 1.0) = 1.0;   // 0 = Dunya'nin golgesinde
 
 
-float hash13(vec3 p) {
-	p = fract(p * 0.1031);
-	p += dot(p, p.zyx + 31.32);
-	return fract((p.x + p.y) * p.z);
+// Boylam dikisinde (u 1 -> 0) turev sicrar ve en kucuk mipmap secilir: ince
+// bir cizgi gorunur. Iki farkli dikis yerli u'nun turevinden kucugu alinir.
+void seam_grad(vec2 uv, out vec2 dx, out vec2 dy) {
+	vec2 a = vec2(fract(uv.x), uv.y);
+	vec2 b = vec2(fract(uv.x + 0.5) - 0.5, uv.y);
+	dx = dFdx(a);
+	dy = dFdy(a);
+	vec2 bx = dFdx(b), by = dFdy(b);
+	if (abs(bx.x) + abs(by.x) < abs(dx.x) + abs(dy.x)) {
+		dx = bx;
+		dy = by;
+	}
 }
 
-vec3 stars(vec3 d) {
-	vec3 q = floor(d * 420.0);
-	float h = hash13(q);
-	float s = smoothstep(0.9975, 1.0, h);
-	return vec3(0.75, 0.8, 1.0) * s * 1.6;
+// Buyutulen dokuda iki dogrusal orneklemin kirik gecisleri kare kare
+// gorunur; doku pikseli icinde yumusak (smoothstep) gecis bunu giderir.
+// Ek okuma yok.
+vec4 sample_smooth(sampler2D t, vec2 uv, vec2 dx, vec2 dy) {
+	vec2 size = vec2(textureSize(t, 0));
+	vec2 p = vec2(fract(uv.x), uv.y) * size + 0.5;
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return textureGrad(t, (i + f - 0.5) / size, dx, dy);
 }
 
 void vertex() {
@@ -65,41 +89,58 @@ void fragment() {
 		// Yer kuresi koordinati: ussun alti ekvatorda, spin dogu-bati kaydirir.
 		float lon = atan(N.x, N.y) + spin;
 		float lat = asin(clamp(N.z, -1.0, 1.0));
-		vec2 uv = vec2(lon / TAU, lat / 3.14159265 + 0.5);
+		vec2 uv = vec2(lon / TAU + 0.5, clamp((band - lat) / (2.0 * band), 0.0, 1.0));
+		vec2 gx, gy;
+		seam_grad(uv, gx, gy);
+		vec3 surf = sample_smooth(day_tex, uv, gx, gy).rgb;
+		// Ayrinti: iki olcekte ayni gurultu (seridin en/boy orani 16:3).
+		vec2 dq = vec2(96.0, 18.0);
+		float n1 = textureGrad(detail_tex, uv * dq, gx * dq, gy * dq).r;
+		float n2 = textureGrad(detail_tex, uv * dq * 5.0, gx * dq * 5.0, gy * dq * 5.0).r;
+		float nd = n1 * 0.6 + n2 * 0.4 - 0.5;
 
-		float h = texture(land_tex, uv).r * 0.55
-			+ texture(land_tex, uv * 4.0).r * 0.27
-			+ texture(land_tex, uv * 16.0).r * 0.12;
-		float land = smoothstep(0.5, 0.525, h);
-		vec3 ocean = mix(vec3(0.004, 0.022, 0.07), vec3(0.02, 0.11, 0.2), smoothstep(0.4, 0.5, h));
-		vec3 lc = mix(vec3(0.07, 0.12, 0.04), vec3(0.24, 0.2, 0.12), smoothstep(0.53, 0.63, h));
-		float dry = smoothstep(0.55, 0.7, texture(cloud_tex, uv * 2.0 + 0.37).r);
-		lc = mix(lc, vec3(0.52, 0.4, 0.26), dry * 0.75);
-		vec3 surf = mix(ocean, lc, land);
-
-		vec2 cuv = uv + vec2(cloud_drift, 0.0);
-		float cl = texture(cloud_tex, cuv * 3.0).r * 0.6 + texture(cloud_tex, cuv * 11.0).r * 0.4;
-		cl = smoothstep(0.5, 0.72, cl) * 0.92;
-
-		float dif = max(dot(N, L), 0.0) * day;
+		float ndl = dot(N, L);
+		// Yumusak terminator: atmosfer isigi gece tarafina biraz tasir.
+		float lit = smoothstep(-0.06, 0.22, ndl) * daylight;
+		float dif = max(ndl, 0.0) * 0.85 + 0.15 * smoothstep(-0.06, 0.3, ndl);
+		dif *= daylight;
+		// Deniz: mavisi baskin; yalniz orada gunes yansimasi.
+		float water = clamp((surf.b - max(surf.r, surf.g)) * 14.0, 0.0, 1.0);
+		surf *= 1.0 + nd * mix(0.45, 0.12, water);
 		vec3 V = -d;
-		float sp = pow(max(dot(N, normalize(L + V)), 0.0), 90.0) * 0.9 * (1.0 - land) * (1.0 - cl) * day;
-		col = surf * dif * 1.7 + sp * vec3(1.0, 0.95, 0.85);
-		col = mix(col, vec3(0.96) * (dif * 1.25 + 0.01), cl);
-		// Gece tarafinda sehir isiklari (golge evresinde Dunya hic kararmasin).
-		float lights = land * (1.0 - cl) * smoothstep(0.7, 0.74, texture(land_tex, uv * 37.0).r) * smoothstep(0.54, 0.6, h);
-		col += vec3(1.0, 0.72, 0.38) * lights * (1.0 - daylight) * 0.12;
-
+		float cl = 0.0;
+		float lights = 0.0;
+		if (use_layers) {
+			cl = sample_smooth(cloud_tex, uv + vec2(cloud_drift, 0.0), gx, gy).r;
+			// Kenarlar asinir: gurultu en cok yari saydam bolgeyi etkiler.
+			cl += nd * 0.9 * cl * (1.0 - cl) * 2.0;
+			cl = smoothstep(0.04, 0.62, cl);
+			lights = sample_smooth(night_tex, uv, gx, gy).r;
+			lights = smoothstep(0.12, 0.85, lights);
+		}
+		float sp = pow(max(dot(N, normalize(L + V)), 0.0), 120.0) * 0.8 * water * (1.0 - cl) * daylight;
+		col = surf * dif * 1.9 + sp * vec3(1.0, 0.92, 0.8);
+		col = mix(col, vec3(0.95) * (dif * 1.15 + 0.004), cl * 0.92);
+		// Gece tarafinda sehir isiklari; bulut altinda sonuk.
+		col += vec3(1.0, 0.68, 0.32) * lights * (1.0 - lit) * (1.0 - cl * 0.75) * 0.55;
+		// Ince mavi atmosfer: kenara dogru kalinlasir, terminatorde kizillasir.
 		float mu = max(dot(N, V), 0.0);
-		float hz = pow(1.0 - mu, 2.2);
-		col += vec3(0.02, 0.05, 0.12) * dif;
-		col = mix(col, vec3(0.3, 0.52, 1.0) * (dif * 0.95 + 0.03 * day), clamp(hz * 0.8 + 0.03, 0.0, 1.0));
+		float hz = pow(1.0 - mu, 2.6);
+		vec3 air = mix(vec3(0.55, 0.32, 0.2), vec3(0.3, 0.52, 1.0), smoothstep(-0.05, 0.25, ndl));
+		col += vec3(0.015, 0.035, 0.08) * dif;
+		col = mix(col, air * (lit * 0.9 + 0.02 * day), clamp(hz * 0.75 + 0.07, 0.0, 1.0));
 	} else {
-		// --- Uzay: yildizlar + ufukta atmosfer halkasi
-		col = stars(d) * (1.0 - 0.85 * daylight * smoothstep(0.9, 1.0, dot(d, L)));
+		// --- Uzay: yildiz haritasi + ufukta atmosfer halkasi. Kamera gunesli
+		// istasyona pozlanir: gunesteyken yildizlar sonuk, golgede belirgin.
+		float slat = asin(clamp(d.y, -1.0, 1.0));
+		vec2 suv = vec2(atan(d.x, -d.z) / TAU + 0.5, (1.5707963 - slat) / (1.5707963 - star_low));
+		vec3 st = texture(star_tex, suv).rgb;
+		float gain = mix(1.0, 0.22, daylight) * (1.0 - 0.9 * daylight * smoothstep(0.9, 1.0, dot(d, L)));
+		col = st * gain;
 		float hgt = (b > 0.0) ? closest - R : length(C) - R;
 		float g = exp(-max(hgt, 0.0) / 16.0) * 0.9 + exp(-max(hgt, 0.0) / 4.0) * 0.6;
 		vec3 limb = mix(vec3(0.25, 0.5, 1.0), vec3(0.7, 0.85, 1.0), exp(-max(hgt, 0.0) / 5.0));
+		col = mix(col, vec3(0.0), clamp(g, 0.0, 1.0) * 0.6);
 		col += limb * g * (0.15 + 0.85 * day) * 0.8;
 	}
 

@@ -1283,6 +1283,12 @@ func _build_main_menu() -> void:
 	_version_label.text = BuildInfo.label()
 	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_version_label)
+	# Gorsel kaynaklari (docs/uzay-kaynaklari.md); bulut dokusu CC BY 4.0.
+	var src := _label(FONT_SMALL - 6, C_DIM)
+	src.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	src.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	src.text = "Dünya ve yıldızlar: NASA Blue Marble, Black Marble, Deep Star Maps · bulutlar: Solar System Scope (CC BY 4.0)"
+	box.add_child(src)
 
 
 ## Yeni oyun: baslangic duzenleri (scenario.json "starts"), her biri dugme ve

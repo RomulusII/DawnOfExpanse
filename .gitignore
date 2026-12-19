@@ -22,3 +22,6 @@ telemetry.json
 tools/telemetry/tokens.local.json
 tools/telemetry/pull.config.json
 tools/telemetry/logs/
+
+# Ham kaynak gorseller (docs/uzay-kaynaklari.md); oyuna islenmis halleri girer
+art_src/

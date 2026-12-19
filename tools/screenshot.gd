@@ -140,6 +140,9 @@ func _process(_delta: float) -> bool:
 					main.view.yaw = 0.5
 					main.view._update_camera()
 					break
+	# Isik gecisi (~1.7 sn) beklenmez: golge cekimi tam karanlikta.
+	if frame == 4 and args_golge:
+		main.view._daylight = main.view._daylight_goal
 	if frame == 4 and turn:
 		main.view.yaw = 0.6
 		main.view.dist = 120.0
