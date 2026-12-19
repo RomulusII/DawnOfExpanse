@@ -314,14 +314,17 @@ static func mesh_for(art_id: String) -> ArrayMesh:
 		var k := Kit.new()
 		# "<taban>@big": cok hucreli buyuk boy (docs/15). Baglanti agizlari
 		# modelde degil, kenar hucrelerine hizali tunellerdedir.
-		var def_id := art_id.trim_suffix("@big")
-		_big = art_id.ends_with("@big")
+		# "<taban>@mast": gunes paneli kanatsiz (kanatlar ayri, gunesi izler).
+		_mast = art_id.ends_with("@mast")
+		var def_id := art_id.trim_suffix("@mast").trim_suffix("@big")
+		_big = art_id.trim_suffix("@mast").ends_with("@big")
 		match def_id:
 			"control": _control(k)
 			"docking": _docking(k)
 			"truss": _truss_node(k)
 			"warehouse": _warehouse(k)
 			"solar": _solar(k)
+			"solar_wing": _solar_wing(k, Transform3D())
 			"battery": _battery(k)
 			"radiator": _radiator(k)
 			"tank_water": _water_tank(k)
@@ -363,6 +366,7 @@ static func mesh_for(art_id: String) -> ArrayMesh:
 
 
 static var _big := false
+static var _mast := false            ## mesh_for: gunes paneli kanatsiz
 
 
 ## Tunelin buyuk modulun icine dondugu dirsek (basincli) ya da kafes dugumu.
@@ -1052,10 +1056,22 @@ static func _warehouse(k: Kit) -> void:
 static func _solar(k: Kit) -> void:
 	k.add(_box(Vector3(1.4, 1.4, 1.4)), "dark", Vector3(0, AXIS, 0))
 	k.truss(Vector3(0, AXIS + 0.7, 0), Vector3(0, AXIS + 3.8, 0), 0.7, 0.07)
-	k.add(_cyl(0.55, 0.7, 16), "steel", Vector3(0, AXIS + 4.1, 0), _HX)
-	# Kanatlar gunese doner (beta acisi). Donus aga gomulur, animasyon yok.
-	var piv := Transform3D(Basis.from_euler(Vector3(atan2(SUN_DIR.z, SUN_DIR.y), 0, 0)),
-		Vector3(0, AXIS + 4.3, 0))
+	if _mast:
+		return
+	# Sabit kopya (taslak, insaat): kanatlar varsayilan gunese doner.
+	_solar_wing(k, Transform3D(solar_wing_basis(SUN_DIR.normalized()), SOLAR_PIVOT))
+
+
+## Kanatlarin gunese bakan duzeni (modul uzayinda): once direk ekseni (y)
+## etrafinda, sonra kanat ekseni (x) etrafinda; panel normali gunese bakar.
+static func solar_wing_basis(sun_local: Vector3) -> Basis:
+	var s := sun_local.normalized()
+	return Basis(Vector3.UP, atan2(s.x, s.z)) * Basis(Vector3.RIGHT, acos(clampf(s.y, -1.0, 1.0)))
+
+
+## Kanatlar, gobek ve kirislar; mafsal (SOLAR_PIVOT) orijinde.
+static func _solar_wing(k: Kit, piv: Transform3D) -> void:
+	k.add_xf(_cyl(0.55, 0.7, 16), "steel", piv * Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0, -0.2, 0)))
 	for s in [-1.0, 1.0]:
 		k.add_xf(_box(Vector3(4.3, 0.05, 7.4)), "solar", piv * Transform3D(Basis(), Vector3(s * 2.65, 0, 0)))
 		k.add_xf(_box(Vector3(4.3, 0.02, 7.4)), "back", piv * Transform3D(Basis(), Vector3(s * 2.65, -0.04, 0)))
@@ -1063,6 +1079,9 @@ static func _solar(k: Kit) -> void:
 			_beam_xf(k, piv, Vector3(s * 0.5, -0.06, z), Vector3(s * 4.8, -0.06, z), 0.07)
 		_beam_xf(k, piv, Vector3(s * 4.8, -0.06, -3.75), Vector3(s * 4.8, -0.06, 3.75), 0.07)
 	_beam_xf(k, piv, Vector3(-0.5, 0, 0), Vector3(0.5, 0, 0), 0.2, "steel")
+
+
+const SOLAR_PIVOT := Vector3(0, AXIS + 4.3, 0)
 
 
 static func _beam_xf(k: Kit, xf: Transform3D, a: Vector3, b: Vector3, t: float, m := "truss") -> void:

@@ -102,6 +102,9 @@ var _track := -1.0                    ## yer izi konumu (tick)
 var _sky_tick := -1.0                 ## gok icin ham tick (kesirli)
 var _sky_ang := SKY_A0                ## gunesin yorunge duzlemindeki acisi (0 = tepe)
 var _moon_elong := -1.0               ## Ay'in gunesten acisi (derece); <0 bilinmiyor
+## Gunesi izleyen panel kanatlari: [MeshInstance3D, mafsalin dunya donusumu].
+var _solar_wings: Array = []
+var _wing_sun := Vector3.ZERO         ## kanatlarin en son dondugu gunes yonu
 var _track_last := -1.0
 var _sky_daylight := 1.0
 
@@ -355,6 +358,8 @@ func _flat_mat(c: Color) -> StandardMaterial3D:
 func show_layout(entries: Array) -> void:
 	for c in _modules_root.get_children():
 		c.queue_free()
+	_solar_wings.clear()
+	_wing_sun = Vector3.ZERO
 	for c in _links_root.get_children():
 		c.queue_free()
 	for c in _marks_root.get_children():
@@ -405,6 +410,15 @@ func show_layout(entries: Array) -> void:
 			}
 		if look == Look.OK:
 			var at_xf := mxf
+			if art == "solar":
+				# Kanatlar ayri parca: her karede gunese doner (_turn_wings).
+				mesh = ModuleArt.mesh_for(String(e.get("art", e["def"])) + "@mast")
+				var wing := MeshInstance3D.new()
+				wing.mesh = ModuleArt.mesh_for("solar_wing")
+				var pxf := mxf * Transform3D(Basis(), ModuleArt.SOLAR_PIVOT)
+				wing.transform = pxf
+				_modules_root.add_child(wing)
+				_solar_wings.append([wing, pxf])
 			match art:
 				"robot_station":
 					for pad in ModuleArt.ROBOT_PADS:
@@ -1643,6 +1657,17 @@ static func sky_moon(sun: Vector3, elong_deg: float) -> Vector3:
 	return (sun * cos(e) + k.cross(sun) * sin(e)).normalized()
 
 
+## Panel kanatlari gunese bakar (gunes ~0,3 derece kaymadikca dokunulmaz).
+func _turn_wings(sun: Vector3) -> void:
+	if _solar_wings.is_empty() or sun.dot(_wing_sun) > 0.99999:
+		return
+	_wing_sun = sun
+	for w in _solar_wings:
+		var pxf: Transform3D = w[1]
+		var local := pxf.basis.inverse() * sun
+		(w[0] as MeshInstance3D).transform = pxf * Transform3D(ModuleArt.solar_wing_basis(local), Vector3.ZERO)
+
+
 func set_moon_elong(deg: float) -> void:
 	_moon_elong = deg
 
@@ -1658,6 +1683,7 @@ func _turn_sky(delta: float) -> void:
 	_sky_ang = lerp_angle(_sky_ang, _sky_goal(), clampf(delta * 8.0, 0.0, 1.0))
 	var sun := sky_sun(_sky_ang)
 	_sun.basis = Basis.looking_at(-sun, Vector3.UP)
+	_turn_wings(sun)
 	_earth_mat.set_shader_parameter("sun_dir", sun)
 	_earth_mat.set_shader_parameter("sky_turn", _sky_ang - SKY_A0)
 	var moon := _moon_elong >= 0.0 and _site != "nea" and not in_space()
