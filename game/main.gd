@@ -742,10 +742,15 @@ func _apply_ui_scale() -> void:
 ## satirlari dar ekranda iki (ya da bir) sutuna iner.
 func _fit_widths() -> void:
 	var w := get_viewport().get_visible_rect().size.x
+	_place_date(w < NARROW_WIDTH)
 	for e in _fit_panels:
 		var panel: Control = e[0]
 		if is_instance_valid(panel):
-			panel.custom_minimum_size.x = minf(float(e[1]), maxf(w - float(e[2]), 200.0))
+			var reserve := float(e[2])
+			if reserve < 0.0:
+				# Istasyon kutusu: sagdaki sutun (duraklat, hiz, pusula, tarih) + kenar bosluklari.
+				reserve = (_speed_tools.get_combined_minimum_size().x if _speed_tools != null else TOUCH_HEIGHT + 12.0) + 16.0 * 3
+			panel.custom_minimum_size.x = minf(float(e[1]), maxf(w - reserve, 200.0))
 	for e in _fit_grids:
 		var g: GridContainer = e[0]
 		if is_instance_valid(g):
@@ -759,6 +764,36 @@ func _fit_widths() -> void:
 		var sc: Control = e[0]
 		if is_instance_valid(sc):
 			sc.custom_minimum_size.y = minf(float(e[1]), maxf(h - float(e[2]), 200.0))
+
+
+## Dar ekranda (dik telefon) tarih duraklat dugmesinin solundan sutunun
+## altina iner ve kisalir: sag sutun yalniz dugme genisliginde kalir.
+var _date_narrow := false
+
+
+func _place_date(narrow: bool) -> void:
+	if _date_label == null or _speed_tools == null:
+		return
+	_date_narrow = narrow
+	var want: Node = _speed_tools if narrow else _pause_button.get_parent()
+	if _date_label.get_parent() != want:
+		_date_label.get_parent().remove_child(_date_label)
+		want.add_child(_date_label)
+		if not narrow:
+			want.move_child(_date_label, 0)
+		_fit_widths.call_deferred()    # sutun genisligi yer degisince yeniden olculur
+	_date_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if narrow else HORIZONTAL_ALIGNMENT_RIGHT
+	if sim != null:
+		_date_label.text = _date_text()
+
+
+func _date_text() -> String:
+	var hm := "%02d:%02d" % [(sim.tick % 1440) / 60, sim.tick % 60]
+	if not _date_narrow:
+		return "%s\n%s" % [_date_of(sim.tick), hm]
+	# "19 Ara\n20:04": ay ilk uc harf.
+	var full := _date_of(sim.tick).split(" ")
+	return "%s %s\n%s" % [full[0], String(full[1]).left(3), hm]
 
 
 ## Dugme satiri: genis ekranda `wide`, dar ekranda `narrow` sutun.
@@ -958,7 +993,8 @@ func _on_base_screen() -> bool:
 func _build_stats() -> Control:
 	var panel := _panel()
 	panel.custom_minimum_size = Vector2(STATS_WIDTH, 0)
-	_fit_panels.append([panel, STATS_WIDTH, TOUCH_HEIGHT + 12 + 16 * 3])
+	# Sagdaki hiz dugmeleri kadar yer birakir (-1: genislik _fit_widths'te olculur).
+	_fit_panels.append([panel, STATS_WIDTH, -1])
 	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var box := _vbox(4)
 	panel.add_child(_margin(box, 24, 16))
@@ -3474,7 +3510,7 @@ func _capacity_stats(modules: Array) -> Dictionary:
 func _refresh() -> void:
 	var text := Color(0.91, 0.93, 0.96)
 	var here := st()
-	_date_label.text = "%s\n%02d:%02d" % [_date_of(sim.tick), (sim.tick % 1440) / 60, sim.tick % 60]
+	_date_label.text = _date_text()
 	if here.site_kind() == "nea":
 		_clock.text = "asteroit · %s sürekli" % SYM_SUN
 		_clock.tooltip_text = "Asteroitte gölge yok: güneş panelleri hep üretir."
