@@ -165,7 +165,13 @@ func _check_map() -> void:
 		main._map._process(0.05)
 	_check(float(main._map.node_rect("moon")[1]) > rad0 * 1.1, "Ay odaginda daha yakina gidilmedi")
 	_check(main._map.level == MapView.Level.MOON, "Ay odaginda seviye kaydi")
-	_check(main._map._moon_lon > 0.1, "Ay ekrani doldurunca etrafinda donulmuyor")
+	_check(main._map._moon_lon == 0.0, "Ay kendiliginden donuyor")
+	_check(main._map.moon_orbit_ok(), "buyuk Ay'da kamera cevrilemiyor")
+	var rm := InputEventMouseMotion.new()
+	rm.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	rm.relative = Vector2(-80, 30)
+	main._map._gui_input(rm)
+	_check(main._map._moon_lon > 0.3 and main._map._moon_lat > 0.1, "sag tusla Ay'in etrafinda donulmedi")
 	_check(not main._map._moon_cap.visible, "Ay'in etrafinda donerken Dunya'dan gorunen evre yazisi kaldi")
 	# En yakin: kamera ufukta, surukleme bakisi cevirir; geri cekilince tap kapatir.
 	main._map.set_u(main._map._moon_idx() - MapView.MZ_MAX / MapView.MZ_K)

@@ -132,19 +132,21 @@ var _mz := 0.0
 var _u_goal := U_NONE
 var _moon_shut := false         ## buyuk Ay'a dokunup kapatildi (secim degisene dek)
 var _close_after := false       ## odaktan cikis bitince _moon_shut
-## Ay ekrani doldurunca etrafinda doneriz (MOON_ORBIT_SEC'de bir tur);
-## uzaklasirken aci kalir, Ay simge olunca sifirlanir.
+## Ay yeterince buyukken (ORBIT_MIN) sag tus ya da iki parmakla kamera
+## Ay'in etrafinda doner (Ay merkezde); uzaklasirken aci kalir, Ay simge
+## olunca sifirlanir.
 var _moon_lon := 0.0
-const MOON_ORBIT_SEC := 60.0
+var _moon_lat := 0.0
+const ORBIT_MIN := 0.25         ## Ay capi / gorunen alanin dar kenari: bundan buyukse cevrilir
+const ORBIT_RATE := 0.005       ## piksel basina radyan
+var _pinch_mid := Vector2.ZERO
 const U_NONE := -100.0
 const MZ_K := 0.6               ## bir yakinlik sirasi basina _mz
 const MZ_MAX := 1.8             ## en yakin: Ay'in ufkunda, alcak yorunge
 const MZ_B0 := 1.15             ## buradan sonra kamera alcalir ve ufka egilir
 const MOON_FOV := 50.0          ## Ay kamerasinin dikey gorus acisi (derece)
 const MOON_LOW := 1.06          ## en alcak kamera (Ay yaricapi; ~100 km)
-## Ay donmeye baslayinca kamera yorunge yonune 90 derece yuvarlanir
-## (yon yukari); fareyle/parmakla bakis cevrilir (yakin gorunumde).
-var _moon_roll := 0.0
+## Yakin gorunumde sol tusla/tek parmakla bakis cevrilir.
 var _look := Vector2.ZERO        ## (sapma, egim) radyan
 const U_RATE := 6.0
 const MOON_FILL := 0.62         ## diskin capi / gorunen alanin dar kenari
@@ -384,10 +386,6 @@ func _process(delta: float) -> void:
 	elif _mz > 0.0:
 		_layout_moon()
 	if _mz > 0.0:
-		var roll_goal := PI * 0.5 if _mz >= 1.08 else 0.0
-		if _moon_roll != roll_goal:
-			_moon_roll = move_toward(_moon_roll, roll_goal, delta * PI * 0.5 / 2.5)
-			_layout_moon()
 		if _moon_q() < 0.02 and _look != Vector2.ZERO:
 			_look = _look.lerp(Vector2.ZERO, clampf(delta * 4.0, 0.0, 1.0))
 			if _look.length() < 0.002:
@@ -395,13 +393,8 @@ func _process(delta: float) -> void:
 			_layout_moon()
 	if _mz <= 0.0:
 		_moon_lon = 0.0
-		_moon_roll = 0.0
+		_moon_lat = 0.0
 		_look = Vector2.ZERO
-	else:
-		var spin := smoothstep(1.0, 1.12, _mz)
-		if spin > 0.0:
-			_moon_lon = fposmod(_moon_lon + delta * TAU / MOON_ORBIT_SEC * spin, TAU)
-			_layout_moon()
 	if _zoom_goal >= 0.0:
 		var z := lerpf(zoom, _zoom_goal, clampf(delta * ZOOM_RATE, 0.0, 1.0))
 		if absf(z - _zoom_goal) < 0.003:
@@ -566,7 +559,23 @@ func _layout_moon() -> void:
 	_moon_cap.position = Vector2(r.position.x, c.y + rad + 14.0)
 	# Evre yazisi Dunya'dan gorunen yuz icin: donmusken yazilmaz.
 	_moon_cap.visible = _moon_cap.visible and _moon_cap.position.y + 60.0 < r.end.y \
-		and absf(wrapf(_moon_lon, -PI, PI)) < 0.15 and _moon_roll < 0.05 and _moon_q() <= 0.0
+		and absf(wrapf(_moon_lon, -PI, PI)) < 0.15 and absf(_moon_lat) < 0.15 and _moon_q() <= 0.0
+
+
+## Ay ekranin yeterince buyuk bir kismini kapliyor mu (etrafinda donulebilir)?
+func moon_orbit_ok() -> bool:
+	if _mz <= 0.0 or level != Level.MOON or _moon_disc == null or not _moon_disc.visible:
+		return false
+	var r := _rect()
+	return _moon_q() > 0.0 or 2.0 * float(node_rect("moon")[1]) >= ORBIT_MIN * minf(r.size.x, r.size.y)
+
+
+## Kamerayi Ay'in etrafinda surukleme kadar dondurur (Ay merkezde kalir):
+## saga surukleme Ay'i saga, asagi surukleme kuzeyi asagi getirir.
+func orbit_moon(rel: Vector2) -> void:
+	_moon_lon = wrapf(_moon_lon - rel.x * ORBIT_RATE, -PI, PI)
+	_moon_lat = clampf(_moon_lat + rel.y * ORBIT_RATE, -1.4, 1.4)
+	_layout_moon()
 
 
 ## Ay kamerasi (Ay yaricapi birimi, Ay'a sabit cerceve: +z yakin yuz, +y kuzey).
@@ -589,11 +598,9 @@ func _moon_camera(mat: ShaderMaterial, r: Rect2, c: Vector2, rad: float) -> void
 		var target := PI * 0.5 - acos(1.0 / d) - deg_to_rad(MOON_FOV) / 6.0
 		tilt = clampf(target, 0.0, PI * 0.5) * smoothstep(0.0, 0.3, q)
 	var phi := _moon_lon
-	var cdir := Vector3(sin(phi), 0.0, cos(phi))
-	var tdir := Vector3(cos(phi), 0.0, -sin(phi))
-	var ndir := Vector3.UP
-	var up0 := ndir * cos(_moon_roll) + tdir * sin(_moon_roll)
-	var right := tdir * cos(_moon_roll) - ndir * sin(_moon_roll)
+	var cdir := Vector3(sin(phi) * cos(_moon_lat), sin(_moon_lat), cos(phi) * cos(_moon_lat))
+	var right := Vector3(cos(phi), 0.0, -sin(phi))
+	var up0 := cdir.cross(right)
 	var fwd := -cdir * cos(tilt) + up0 * sin(tilt)
 	var up := cdir * sin(tilt) + up0 * cos(tilt)
 	# Bakis: once yukari ekseni etrafinda sapma, sonra sag eksen etrafinda egim.
@@ -1082,6 +1089,7 @@ func _gui_input(event: InputEvent) -> void:
 			_dragged = true
 			_pinch_d0 = maxf((ps[0] as Vector2).distance_to(ps[1]), 1.0)
 			_pinch_z0 = _u() if _focus_ok() else zoom
+			_pinch_mid = ((ps[0] as Vector2) + (ps[1] as Vector2)) * 0.5
 			_zoom_goal = -1.0
 			_u_goal = U_NONE
 		elif _touches.is_empty():
@@ -1095,6 +1103,11 @@ func _gui_input(event: InputEvent) -> void:
 			var ps: Array = _touches.values()
 			var d := maxf((ps[0] as Vector2).distance_to(ps[1]), 1.0)
 			_zoom_to(_pinch_z0 - log(d / _pinch_d0) / log(PINCH_PER_LEVEL))
+			# Iki parmak birlikte kayinca kamera Ay'in etrafinda doner.
+			var mid := ((ps[0] as Vector2) + (ps[1] as Vector2)) * 0.5
+			if moon_orbit_ok():
+				orbit_moon(mid - _pinch_mid)
+			_pinch_mid = mid
 		accept_event()
 		return
 	if event is InputEventMagnifyGesture:
@@ -1121,6 +1134,10 @@ func _gui_input(event: InputEvent) -> void:
 				0.0, levels.size() - 1.0)
 			accept_event()
 			return
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			if moon_orbit_ok():
+				accept_event()
+			return
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return
 		accept_event()
@@ -1144,6 +1161,10 @@ func _gui_input(event: InputEvent) -> void:
 				node_tapped.emit(id)
 		return
 	var mm := event as InputEventMouseMotion
+	if mm != null and (mm.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0 and moon_orbit_ok():
+		orbit_moon(mm.relative)
+		accept_event()
+		return
 	if mm != null and _pressing and not _pinching:
 		if not _dragged and mm.position.distance_to(_press_pos) > DRAG_SLOP:
 			_dragged = true

@@ -213,8 +213,8 @@ func _process(_delta: float) -> bool:
 		if frame == 12 and String(a).begins_with("aylon="):
 			main._map._moon_lon = deg_to_rad(float(String(a).substr(6)))
 			main._map._layout_moon()
-		if frame >= 12 and String(a).begins_with("ayroll="):
-			main._map._moon_roll = deg_to_rad(float(String(a).substr(7)))
+		if frame >= 12 and String(a).begins_with("aylat="):
+			main._map._moon_lat = deg_to_rad(float(String(a).substr(6)))
 			main._map._layout_moon()
 		if frame >= 12 and String(a).begins_with("aybak="):
 			var lk := String(a).substr(6).split(",")
