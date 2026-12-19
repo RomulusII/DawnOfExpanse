@@ -1533,7 +1533,8 @@ func set_ground_track(tick: float) -> void:
 	else:
 		_track += minf(d, TRACK_TIMELAPSE_STEP) if _timelapse else d
 	_track_last = tick
-	_spin = _track * 0.0003     # 2026-12: 0.00117'den ~1/4'e; gok artik donuyor
+	# Gercek yorunge hizi: Dunya gokle ayni acisal hizda (90 tick'te bir tur).
+	_spin = _track * TAU / float(Fixed.ORBIT_TICKS)
 
 
 func focus_on(cell: Vector2i) -> void:
@@ -1574,7 +1575,7 @@ func _process(delta: float) -> void:
 	_earth_mat.set_shader_parameter("daylight", _daylight)
 	_earth_mat.set_shader_parameter("spin", _spin)
 	_turn_sky(delta)
-	_earth_mat.set_shader_parameter("cloud_drift", _spin * 0.25)
+	_earth_mat.set_shader_parameter("cloud_drift", _spin * 0.01)
 	# Yansima goku yalnizca belirgin degisimde guncellenir (kup harita pahali).
 	if absf(_sky_daylight - _daylight) > 0.2 or (_daylight != _sky_daylight and (_daylight == 0.0 or _daylight == 1.0)):
 		_sky_daylight = _daylight

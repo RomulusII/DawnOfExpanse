@@ -18,7 +18,7 @@
 | D6 | Skor | **Tek skor**: oyunun başından zafere kadar geçen süre. |
 | D7 | Seed | Seed **asteroid bileşimini** değiştirir (aday; ayrıntı 2. perdede). |
 | D8 | Ay | Yatırım **tek seferlik**; fırsat penceresi açıldıktan sonra geç kalan **daha pahalı** öder. |
-| D9 | Hızlar (2026-12) | Duraklat / 1× / 2× / 4× / **16× / 64×** (saniyede 0/2/4/8/32/128 tick). Üst sınır 64×. |
+| D9 | Hızlar (2026-12) | Duraklat / **1× (gerçek zamanın 10 katı, saniyede 1/6 tick)** / 12× / 24× / 48× / 192× / 768× (saniyede 0/⅙/2/4/8/32/128 tick). 1×'te bir yörünge turu 9 dakika; yıldızlar, Güneş ve Dünya gerçek yörünge hızında döner (2026-12-19; önceki 1× = şimdiki 12×). |
 | D10 | İlk varış noktası (2026-12) | Şafak'tan sonra haritadaki ilk hedef **Ay**. |
 | D11 | Mobil geçiş (2026-12) | Haritada istasyona dokunmak ızgarasını açar; köşedeki "Harita" düğmesi geri götürür. Ekranda her an tek görünüm. |
 | D12 | Sıra (2026-12) | B1, sonra Ay hattı: **B4 → B5 → B6** (Ay NPC tedarikçi; B3 asteroit madenine kadar bekler). Ayrıntı: docs/09. |

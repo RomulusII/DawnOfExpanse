@@ -16,8 +16,10 @@ extends Node
 ## Duraklat / 1x / 2x / 4x / 16x / 64x  (tick / saniye). Duraklatmak skor saatini de
 ## durdurur: skor = tick sayisi ve tick yalnizca simulasyon ilerlerken artar.
 ## 16x ve 64x uzun kampanya icin (docs/05 B1, D3): 64x'te bir oyun gunu ~11 sn.
-const TICK_RATES := [0, 2, 4, 8, 32, 128]
-const SPEED_LABELS := ["II", "1×", "2×", "4×", "16×", "64×"]
+## Saniyede tick (1 tick = 1 oyun dakikasi). 1x gercek zamanin 10 kati: bir
+## yorunge turu (90 dk) 9 gercek dakika; yildizlar ve Dunya gercek hizda doner.
+const TICK_RATES := [0.0, 1.0 / 6.0, 2.0, 4.0, 8.0, 32.0, 128.0]
+const SPEED_LABELS := ["II", "1×", "12×", "24×", "48×", "192×", "768×"]
 ## Otomatik kayit araligi (gercek saniye, 5 dk). Elle kayit yoktur; ayrica
 ## tasarim modundan cikarken, ana menuye donerken, uygulama arka plana gecince
 ## ya da kapatilirken kaydedilir: mobilde oyunu cogunlukla isletim sistemi kapatir.
@@ -1489,7 +1491,7 @@ func _build_speed_menu() -> void:
 
 
 ## Bir oyun saatinin bu hizda kac gercek saniye/dakika surdugu.
-func _real_span(rate: int) -> String:
+func _real_span(rate: float) -> String:
 	var secs := 60.0 / rate
 	return "%d sn" % roundi(secs) if secs < 90.0 else "%.1f dk" % (secs / 60.0)
 
@@ -2035,11 +2037,11 @@ func _process(delta: float) -> void:
 	# isletilecegine karar vermek icin kullanilir (docs/02, §3.3).
 	var t0 := Time.get_ticks_usec()
 	var steps := 0
-	var rate: int = TICK_RATES[_speed]
+	var rate: float = TICK_RATES[_speed]
 	if rate > 0:
 		_flow_clock += delta
 		var now := Time.get_ticks_usec()
-		var interval := 1000000 / rate
+		var interval := roundi(1000000.0 / rate)
 		if _last_tick_usec == 0:
 			_last_tick_usec = now
 		var guard := 0
@@ -2297,8 +2299,9 @@ func _sync_ships() -> void:
 	_ship_watch_ready = true
 	view.set_busy_berths(busy, busy_orders)
 	# Gemiler oyun hizina gore hizlanir ama asiri degil; duraklatinca durur.
-	var rate: int = TICK_RATES[_speed]
-	view.set_ship_time_scale(0.0 if rate == 0 else minf(sqrt(float(rate) / TICK_RATES[1]), 4.0))
+	var rate: float = TICK_RATES[_speed]
+	# Gemi animasyonu 12x'e (eski 1x) gore olceklenir.
+	view.set_ship_time_scale(0.0 if rate == 0 else minf(sqrt(rate / 2.0), 4.0))
 
 
 ## Siparis gemisi izlemesini bastan alir (yeni kosu, yukleme, istasyon degisimi):
@@ -3376,7 +3379,7 @@ func _on_speed_selected(index: int) -> void:
 	_speed = index
 	if index > 0:
 		_speed_resume = index
-	var rate: int = TICK_RATES[_speed]
+	var rate: float = TICK_RATES[_speed]
 	if rate > 0:
 		_last_tick_usec = maxi(1, Time.get_ticks_usec() - roundi(frac * 1000000.0 / rate))
 	else:
@@ -3386,7 +3389,7 @@ func _on_speed_selected(index: int) -> void:
 ## Siradaki tick'e kadar gecen surenin kesri (0..1). Yalnizca gorsel ara
 ## degerleme icindir; simulasyon tick'leri bundan etkilenmez.
 func _tick_fraction() -> float:
-	var rate: int = TICK_RATES[_speed]
+	var rate: float = TICK_RATES[_speed]
 	if rate == 0 or _last_tick_usec == 0:
 		return _held_fraction
 	return clampf((Time.get_ticks_usec() - _last_tick_usec) * rate / 1000000.0, 0.0, 1.0)
@@ -7071,7 +7074,7 @@ func _buyer_motion(port: int) -> Vector2:
 ## Akis rejimi (docs: oyun hizi): 16x ve ustunde gemi yanasma/kalkisi sim
 ## suresini izlemez, sabit gercek surede oynar. Akista baslayan animasyon hiz
 ## dusse de akista biter; izlemede baslayan sim suresine bagli kalir.
-const FLOW_MIN_RATE := 32
+const FLOW_MIN_RATE := 32.0
 const FLOW_DOCK_SECONDS := 2.5        ## akista bir yanasma suresi (gercek sn)
 
 

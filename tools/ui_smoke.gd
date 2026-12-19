@@ -1214,7 +1214,7 @@ func _drive() -> void:
 	_check(sim.amount_of("struct") > arrived_struct, "siparis transit sonunda inmedi")
 
 	# 11) Hiz: duraklat / 1x / 2x / 4x — duraklatmak tick'i (skor saatini) durdurur.
-	_check(main.TICK_RATES == [0, 2, 4, 8, 32, 128], "hiz secenekleri duraklat/1x/2x/4x/16x/64x degil")
+	_check(main.TICK_RATES == [0.0, 1.0 / 6.0, 2.0, 4.0, 8.0, 32.0, 128.0], "hiz secenekleri duraklat/1x/12x/24x/48x/192x/768x degil")
 	_check(main._speed_items.size() == main.TICK_RATES.size() - 1, "her hiz icin menu satiri yok")
 	# Duraklat ayri dugme; hiz dugmesi menuyu acar, menuden secilen hiz kalir.
 	main._on_speed_selected(0)
@@ -1224,7 +1224,7 @@ func _drive() -> void:
 	_check(main._speed_menu.visible and main._menu_shade.visible, "hiz menusu acilmadi")
 	main._speed_items[1].pressed.emit()
 	_check(main._speed == 2 and not main._speed_menu.visible, "menuden 2x secilmedi ya da menu kapanmadi")
-	_check(main._speed_button.text.begins_with("2×") and not main._pause_button.button_pressed, "hiz dugmesi secili hizi yazmiyor")
+	_check(main._speed_button.text.begins_with("12×") and not main._pause_button.button_pressed, "hiz dugmesi secili hizi yazmiyor")
 	main._pause_button.pressed.emit()
 	_check(main._speed == 0, "duraklat calismadi")
 	main._pause_button.pressed.emit()
@@ -1561,7 +1561,7 @@ func _check_player_port_ship(main: Node, sim: Sim, port_id: int, cell: Vector2i)
 	# Akis rejimi (16x ve ustu): yanasma sim suresini izlemez, gercek surede
 	# oynar. Sim cok ilerlese de gemi hala yaklasir; akis saati ilerleyince kenetlenir.
 	var speed: int = main._speed
-	main._speed = main.TICK_RATES.find(128)
+	main._speed = main.TICK_RATES.find(128.0)
 	sh.state = Sim.ShipState.BERTHED
 	sh.berth = port_id
 	main._sync_slip_ships()

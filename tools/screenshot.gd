@@ -460,7 +460,7 @@ func _process(_delta: float) -> bool:
 			sh.arrive_tick = main.sim.tick + 900
 			main._reset_ship_watch()
 		main._open_ship(sh.id)
-		main._on_speed_selected(1)
+		main._on_speed_selected(2)
 		for a in OS.get_cmdline_user_args():
 			if String(a).begins_with("parca="):
 				var parts: Array = main._sd_view_parts(main.sim.ship_def(sh).design)
@@ -473,7 +473,7 @@ func _process(_delta: float) -> bool:
 		main._toggle_pick_menu()
 	# "hizmenu": sagdaki acilir hiz menusu acik.
 	if frame == 45 and OS.get_cmdline_user_args().has("hizmenu"):
-		main._pick_speed(2)
+		main._pick_speed(3)
 		main._toggle_speed_menu()
 	# "iscilik[=bakim]": kurulan bir depo (ya da bakim isteyen modul); robotlar
 	# ve insanlar ise varmis olsun (animasyon ileri sarilir).
