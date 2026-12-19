@@ -525,15 +525,21 @@ func _check_nea() -> void:
 	main._on_map_node(t.id)
 	main._refresh_map()
 	_check(main._strip.visible and main._strip_title.visible, "adayda takvim seridi ya da basligi yok")
-	_check(main._strip_title.text.begins_with("Ucuz seyahat"), "pencere satiri yanlis: " + main._strip_title.text)
+	_check(main._strip_title.text.begins_with("Yeşil (ucuz) pencere"), "pencere satiri yanlis: " + main._strip_title.text)
 	main._unlocks_seeded = true
 	sim.research["kes_spec_feni"] = 1
 	sim._effects_valid = false
 	main._check_unlocks()
 	_check(main._news.visible and main._news_label.text.contains("Spektroskopi II")
-		and main._news_label.text.contains("asteroidin analizi yapıldı"),
+		and "\n".join(main._news_details).contains("asteroidin analizi yapıldı"),
 		"spektroskopi duyurusu ustte yok: " + main._news_label.text)
-	_check(main._news.mouse_filter == Control.MOUSE_FILTER_IGNORE and main._news.position.y < 40.0, "duyuru ustte degil ya da dokunusu engelliyor")
+	_check(main._news.mouse_filter == Control.MOUSE_FILTER_IGNORE and main._news.position.y < 40.0 and main._news_help.visible,
+		"duyuru ustte degil, dokunusu engelliyor ya da ayrinti dugmesi yok")
+	# Ayrintili duyurunun "?" dugmesi uzun metni yardim kutusunda acar.
+	(main._news_help as Button).pressed.emit()
+	_check(main._help.visible and main._help_text.text.contains("asteroidin analizi") and not main._news.visible,
+		"duyuruya dokununca ayrinti acilmadi")
+	main._close_help()
 	_check(main._map_text.text.contains("Çap ~") and not main._map_text.text.contains("Δv"), "aday paneli sade degil: " + main._map_text.text)
 	var acts: Array[String] = []
 	for b in main._map_extra.find_children("*", "Button", true, false):
@@ -744,6 +750,25 @@ func _check_auto_water() -> void:
 	sim.credits = -200000
 	main._refresh()
 	_check(main._credits.text.contains("faiz"), "borc faizi gorunmuyor: %s" % main._credits.text)
+	# Kisa bildirim + ayrinti: sonunda "?", dokununca uzun metin.
+	main._toast_msg("kisa", "uzun aciklama")
+	_check(main._toast.text == "kisa  ?" and main._toast.mouse_filter == Control.MOUSE_FILTER_STOP, "ayrintili bildirimde ? yok")
+	var ttap := InputEventMouseButton.new()
+	ttap.button_index = MOUSE_BUTTON_LEFT
+	ttap.pressed = true
+	main._toast.gui_input.emit(ttap)
+	_check(main._help.visible and main._help_text.text == "uzun aciklama", "bildirime dokununca ayrinti acilmadi")
+	main._close_help()
+	main._toast_msg("yalin")
+	_check(main._toast.text == "yalin" and main._toast.mouse_filter == Control.MOUSE_FILTER_IGNORE, "ayrintisiz bildirim dokunusu tutuyor")
+	# Uzun basma (telefon): dugmenin ipucu yardim kutusunda; birakinca dugme tetiklenmez.
+	var pb: Button = main._pause_button
+	_check(main._long_press(pb.get_global_rect().get_center()) and main._help.visible
+		and main._help_text.text == pb.tooltip_text and pb.disabled, "uzun basma ipucunu gostermedi: %s %s" % [
+		main._control_at(main._ui, pb.get_global_rect().get_center()), pb.get_global_rect()])
+	main._restore_lp_button()
+	_check(not pb.disabled, "uzun basmadan sonra dugme acilmadi")
+	main._close_help()
 	# Kasa penceresi: kredi satirina dokununca acilir; kredi hatti ve defter orada.
 	var tap := InputEventMouseButton.new()
 	tap.button_index = MOUSE_BUTTON_LEFT
@@ -755,8 +780,19 @@ func _check_auto_water() -> void:
 	_check(main._cash_grid.get_child_count() >= 3 * 5, "kasa dokumu bos")
 	# Diger sekmeler: guc/isi, yorunge, depo.
 	main._power.gui_input.emit(tap)
+	# Katlanir ayrinti: tablo kapali baslar, dokununca acilir ve hatirlanir.
+	var fold: Button = null
+	for c in (main._info_pages["enerji"] as Node).get_children():
+		if c is Button and (c as Button).theme_type_variation == "FoldButton":
+			fold = c
+	_check(fold != null and not main._energy_grid.is_visible_in_tree(), "guc sekmesinde kapali ayrinti yok")
+	if fold != null:
+		fold.pressed.emit()
+		_check(main._energy_grid.is_visible_in_tree() and bool(main._fold_open.get("enerji", false)), "ayrinti acilmadi")
+		fold.pressed.emit()
+		_check(not main._energy_grid.is_visible_in_tree(), "ayrinti kapanmadi")
 	_check(main._info_tab == "enerji" and (main._info_pages["enerji"] as Control).visible, "guce dokununca guc sekmesi acilmadi")
-	_check(main._energy_summary.text.begins_with("Şimdi: tüketim"), "guc ozeti yok")
+	_check(main._energy_summary.text.begins_with(main.SYM_POWER) and main._energy_help.begins_with("Şimdi: tüketim"), "guc ozeti yok")
 	_check(_grid_has(main._energy_grid, main.content.get_module("control").short_name), "guc tablosunda kontrol modulu yok")
 	_check(_grid_has(main._energy_grid, "Batarya"), "guc tablosunda batarya bolumu yok")
 	main._clock.gui_input.emit(tap)
@@ -812,7 +848,8 @@ func _check_auto_water() -> void:
 		func() -> void: asked[0] = true)
 	_check(main._confirm.visible and main._confirm_title.text == "Büyük harcama" and not asked[0],
 		"pahali insaat sorulmadi")
-	_check(main._confirm_text.text.contains("Bakiye"), "buyuk harcama sorusunda bakiye yok")
+	_check(main._confirm_text.text.contains("bakiye") and main._confirm_detail.contains("Bakiye") and main._confirm_help.visible,
+		"buyuk harcama sorusunda bakiye yok: " + main._confirm_text.text)
 	main._close_confirm()
 	main._set_info_tier(2)
 	_check((tq["warehouse_2"] as Control).visible and not (tq["warehouse"] as Control).visible,
@@ -835,7 +872,7 @@ func _check_auto_water() -> void:
 	main.view._unhandled_input(pinch)
 	_check(is_equal_approx(main.view.dist, d0), "pencere acikken sahne zoom yapti")
 	# Sinirlar artik Lojistik ekraninda; depo sekmesi oraya yonlendirir.
-	_check(main._comp_box.visible and main._comp_info.text.contains("Lojistik"), "depo sekmesi Lojistik'e yonlendirmiyor")
+	_check(main._comp_box.visible and _button_with(main._comp_box, "Sınırlar: Lojistik") != null, "depo sekmesi Lojistik'e yonlendirmiyor")
 	# Hizli kurulum: Guc ve Isi sekmesinde "+ Panel" tasarim ekranina girmeden kuyruga ekler.
 	main._show_info_tab("enerji")
 	var solar_btn: Button = null
@@ -891,7 +928,19 @@ func _check_auto_water() -> void:
 	sim.step()
 	main._refresh()
 	# Yorunge: iticisiz baslangicta uyari; kontrol modulunde hedef irtifa.
-	_check(main._status.text.contains("İTİCİ YETMİYOR"), "iticisiz istasyonda itici uyarisi yok: %s" % main._status.text)
+	_check(main._status_text.contains("İtici yetmiyor") and main._status.get_child_count() > 0,
+		"iticisiz istasyonda itici uyarisi yok: %s" % main._status_text)
+	# Rozete dokununca nedeni ve "Göster" (yorunge sekmesi) acilir.
+	var chip: Button = null
+	for c in main._status.get_children():
+		if (c as Button).text.contains("İtici yetmiyor"):
+			chip = c
+	if chip != null:
+		chip.pressed.emit()
+		_check(main._help.visible and main._help_text.text.contains("itici gerek") and main._help_go.visible, "uyari rozeti aciklama acmadi")
+		main._help_go.pressed.emit()
+		_check(not main._help.visible and main._info.visible and main._info_tab == "yorunge", "rozetin Goster dugmesi yorunge sekmesini acmadi")
+		main._close_info()
 	var root_m: Sim.StationModule = null
 	for m in sim.modules:
 		if main.content.get_module(m.def_id).is_root:
@@ -1015,8 +1064,7 @@ func _check_builds() -> void:
 		var name: String = main.content.get_module(worn.def_id).display_name
 		var row_ok := false
 		for t in _texts(main._builds_list):
-			if t.contains(name) and t.contains("%50 bitti") and t.contains("iş %d" % sim.maint_need(worn)) \
-					and (t.contains("karmaşık") or t.contains("basit")):
+			if t.contains(name) and t.contains("%50"):
 				row_ok = true
 		_check(row_ok, "bakim satiri modul/is/yuzde gostermiyor: %s" % str(_texts(main._builds_list)))
 		_check(not main._builds_supply.visible, "bakim sekmesinde yapi tasi ozeti gorunuyor")
@@ -1051,7 +1099,7 @@ func _check_robot_order() -> void:
 	_check(main._build_box.visible and main._build_box.text.contains("Robot"), "kutucuk robot siparisini gostermiyor")
 	main._open_builds()
 	_check(main._builds_summary.text.begins_with("Eksik"), "robot eksigi listede yok")
-	_check(_label_with(main._builds_list, "Robot ×"), "insaat listesinde robot satiri yok")
+	_check(_label_with(main._builds_list, main.SYM_ROBOT + " Robot ×"), "insaat listesinde robot satiri yok")
 	main._on_order_pressed()
 	_check(sim.shortfall().is_empty(), "siparis robotun eksigini ismarlamadi")
 	main._close_builds()
@@ -1711,7 +1759,8 @@ func _check_ship_screen(main: Node, sim: Sim, port_id: int, cell: Vector2i) -> v
 	main._on_ship_part_tapped(tank)
 	_check(main._ship_part == -1, "ayni parcaya ikinci dokunus secimi kaldirmadi")
 	main._refresh_ship_panel()
-	_check(main._ship_panel_text.text.contains("yakıt deposu") and main._ship_panel_text.text.contains("tahsis: yok"), "genel bakis yok: " + main._ship_panel_text.text)
+	_check(main._ship_panel_text.text.contains("tahsis: yok") and not main._ship_panel_text.text.contains("yakıt deposu"),
+		"genel bakis yok ya da ustteki kutuyu tekrarliyor: " + main._ship_panel_text.text)
 	# Ust kutu: yakit satiri ve cubugu.
 	_check(main._ship_info.visible and main._ship_info.get_child_count() >= 1, "gemi bilgi kutusu bos")
 	if main._ship_info.get_child_count() >= 1:

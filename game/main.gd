@@ -220,7 +220,9 @@ var _credits: Label
 var _power: Label
 var _heat: Label
 var _work: Label
-var _status: Label
+var _status: HFlowContainer            ## uyari rozetleri
+var _status_sig := ""
+var _status_text := ""                  ## rozetlerin yazisi (testler ve telemetri icin)
 var _details: Control                ## istatistik kutusunun acilir kismi
 var _details_button: Button
 ## Kasa penceresi (Kredi satirina dokununca): bakiye, kredi hatti, sabit
@@ -244,8 +246,10 @@ var _info_tab_buttons := {}
 var _info_pages := {}
 var _info_scroll: ScrollContainer
 var _energy_summary: Label
+var _energy_help := ""
 var _energy_grid: GridContainer
 var _orbit_summary: Label
+var _orbit_help := ""
 var _orbit_grid: GridContainer
 var _orbit_down: Button
 var _orbit_up: Button
@@ -324,6 +328,8 @@ var _confirm_title: Label
 var _confirm_text: Label
 var _confirm_ok: Button
 var _confirm_action: Callable
+var _confirm_help: Control
+var _confirm_detail := ""
 
 var _inspector: PanelContainer
 var _ship_pick: PanelContainer        ## ekranda dokunulan gemi: kimin, ne yapiyor
@@ -331,6 +337,7 @@ var _ship_pick_label: Label
 var _ship_pick_actions: HFlowContainer
 var _ship_pick_info: Dictionary = {}  ## { order, supplier, items, station } | { buyer } | { ship }
 var _ship_pick_key := ""
+var _ship_pick_help := ""
 var _inspect_label: Label
 var _inspect_actions: HFlowContainer
 
@@ -357,6 +364,8 @@ var _strip_title: Label
 var _strip_tick := -1                ## seridin ve basliginin son yenilendigi tick
 var _map_bar: Control
 var _map_title: Label
+var _map_help := ""                    ## harita panelinin "?" aciklamasi (bos: dugme gizli)
+var _map_help_btn: Control
 var _map_text: Label
 var _map_action: Button
 var _map_button: Button
@@ -672,6 +681,10 @@ func _build_ui() -> void:
 	_toast.add_theme_color_override("font_outline_color", Color.BLACK)
 	_toast.add_theme_constant_override("outline_size", 10)
 	_toast.visible = false
+	# Ayrintisi olan bildirim dokununca uzun metni acar.
+	_toast.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and _toast_detail != "":
+			_show_help("", _toast_detail))
 	bottom.add_child(_toast)
 	_build_news()
 
@@ -711,6 +724,7 @@ func _build_ui() -> void:
 	_build_stalled()
 	_build_ship_info()
 	_build_confirm()    # en ustte: ana menudeki "Yeni oyun" onayi da bunu kullanir
+	_build_help()
 	_drag_scroll = DragScrollScript.new()
 	_drag_scroll.root = _ui
 	add_child(_drag_scroll)
@@ -787,6 +801,7 @@ func _load_settings() -> void:
 	ui_scale = v if UI_SCALES.has(v) else UI_SCALE_DEFAULT
 	antialias = bool(cfg.get_value("grafik", "kenar_yumusatma", true))
 	low_gfx = bool(cfg.get_value("grafik", "dusuk", false))
+	_fold_open = cfg.get_value("arayuz", "acik_bolumler", {})
 
 
 func _save_settings() -> void:
@@ -795,6 +810,7 @@ func _save_settings() -> void:
 	cfg.set_value("arayuz", "olcek", ui_scale)
 	cfg.set_value("grafik", "kenar_yumusatma", antialias)
 	cfg.set_value("grafik", "dusuk", low_gfx)
+	cfg.set_value("arayuz", "acik_bolumler", _fold_open)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -848,7 +864,7 @@ func _pwa_watch() -> void:
 		JavaScriptBridge.pwa_update()
 		return
 	JavaScriptBridge.pwa_update_available.connect(func() -> void:
-		_ask("Yeni sürüm hazır", "Oyunun yeni sürümü indi. Şimdi yenilensin mi? Oyun kaldığı kayıttan açılır.",
+		_ask("Yeni sürüm hazır", "Şimdi yenilensin mi? Oyun kaldığı yerden açılır.",
 			"Yenile", func() -> void:
 				_autosave()
 				JavaScriptBridge.pwa_update()))
@@ -859,6 +875,8 @@ func _input(event: InputEvent) -> void:
 			or event is InputEventScreenDrag or event is InputEventKey or event is InputEventMagnifyGesture \
 			or event is InputEventPanGesture:
 		_idle_t = 0.0
+	if _help != null:
+		_long_press_input(event)
 
 
 ## Ekran noktasinda fareyi/dokunusu tutan gorunur bir arayuz ogesi var mi.
@@ -926,7 +944,7 @@ func _watch_frame_rate(delta: float) -> void:
 		_aa_asked = true
 		var fps := roundi(Engine.get_frames_per_second())
 		_set_low_gfx(true)
-		_toast_msg("Kare hızı düşük (%d fps): düşük grafik açıldı.\nAna menüden kapatılabilir." % fps)
+		_toast_msg("Düşük grafik açıldı (%d fps)" % fps, "Kare hızı düşük olduğu için düşük grafik açıldı. Ana menüden kapatılabilir.")
 
 
 ## Us sahnesi ekranda mi: harita, ana menu, arastirma/lojistik/insa listeleri degil.
@@ -1000,7 +1018,7 @@ func _build_stats() -> Control:
 	grid.add_theme_constant_override("h_separation", 20)
 	grid.add_theme_constant_override("v_separation", 2)
 	_station_body.add_child(grid)
-	_credits = _stat_row(grid, "Kredi")
+	_credits = _stat_row(grid, "₢ Kredi")
 	# Kredi satiri dokunulur: kasa penceresi.
 	for c in [grid.get_child(grid.get_child_count() - 2), _credits]:
 		var l: Label = c
@@ -1009,7 +1027,7 @@ func _build_stats() -> Control:
 		l.gui_input.connect(func(e: InputEvent) -> void:
 			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 				_open_info("kasa"))
-	_power = _stat_row(grid, "Güç")
+	_power = _stat_row(grid, SYM_POWER + " Güç")
 	_tap_info(grid.get_child(grid.get_child_count() - 2), "enerji")
 	_tap_info(_power, "enerji")
 	# Pil doluluk cubugu: Guc degerinin altinda, depo cubuklariyla ayni
@@ -1034,25 +1052,21 @@ func _build_stats() -> Control:
 	grid.add_theme_constant_override("h_separation", 20)
 	grid.add_theme_constant_override("v_separation", 2)
 	_station_body.add_child(grid)
-	_heat = _stat_row(grid, "Isı")
+	_heat = _stat_row(grid, SYM_HEAT + " Isı")
 	_tap_info(grid.get_child(grid.get_child_count() - 2), "enerji")
 	_tap_info(_heat, "enerji")
-	_work = _stat_row(grid, "İşgücü")
+	_work = _stat_row(grid, SYM_ROBOT + " İşgücü")
 	_build_box = _button("", _open_builds, Vector2(0, TOUCH_HEIGHT - 16))
 	_build_box.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_build_box.add_theme_font_size_override("font_size", FONT_SMALL)
-	_build_box.tooltip_text = "İnşaat sırası: dokun, sırayı ve eksik yapı taşlarını gör."
+	_build_box.tooltip_text = "İnşaat sırası: süren inşaat · +sıradaki · %s bakım bekleyen · ● eksik malzeme. Dokun: sırayı ve eksikleri gör." % SYM_FIX
 	_build_box.visible = false
 	_station_body.add_child(_build_box)
 
-	_status = _label(FONT_SMALL, C_WARN)
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var warn_box := StyleBoxFlat.new()
-	warn_box.bg_color = Color(1.0, 0.35, 0.27, 0.16)
-	warn_box.set_corner_radius_all(12)
-	warn_box.set_content_margin_all(8)
-	warn_box.content_margin_left = 12
-	_status.add_theme_stylebox_override("normal", warn_box)
+	# Uyarilar: kisa sembollu rozetler; dokununca nedeni ve cozumu.
+	_status = _flow()
+	_status.add_theme_constant_override("h_separation", 6)
+	_status.add_theme_constant_override("v_separation", 6)
 	_station_body.add_child(_status)
 
 	_details = _vbox(6)
@@ -1087,7 +1101,9 @@ func _build_stats() -> Control:
 	_supply_box = _vbox(8)
 	var shead := _label(FONT_SMALL, C_ACCENT)
 	shead.text = "Sipariş"
-	_supply_box.add_child(shead)
+	_supply_box.add_child(_with_help(shead, "Sipariş", "Dünya'dan yapı taşı (▦ yapı elemanı, ❂ mekanizma, ⌁ elektronik) ve su ısmarlanır; "
+		+ "roketle gelir, iskeleye yanaşıp depoya iner.\nOto bileşen: stok %20'nin altına inince ya da inşaata eksik kalınca kendiliğinden ısmarlanır. "
+		+ "Oto su: su %20'ye inince.\nAlttaki satır: depodaki / inşaatların istediği, (−n) eksik; ➶ yolda, ⚓ dokta / iskele."))
 	var r1 := _grid_row(2, 2)
 	_supply_box.add_child(r1)
 	_order_row = r1
@@ -1124,6 +1140,7 @@ func _build_stats() -> Control:
 	_comp_wait_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_comp_wait_line.visible = false
 	_tap_info(_comp_wait_line, "depo")
+	_comp_wait_line.tooltip_text = "Bu istasyonun siparişi Şafak'tan gönderilir; Şafak'ta yeterli stok yok. Şafak'a bileşen ya da yakıt ısmarla."
 	_station_body.add_child(_comp_wait_line)
 	# Bilesen ya da su otomatik ismarlanmiyorsa siparis dugmeleri burada da.
 	_hud_order_row = _grid_row(2, 2)
@@ -1386,6 +1403,7 @@ func _build_design_bar() -> Control:
 	accept.tooltip_text = "Değişiklikleri kabul et ve çık"
 	acts.add_child(accept)
 	_design_bill = _label(FONT_SMALL, C_DIM)
+	_design_bill.mouse_filter = Control.MOUSE_FILTER_PASS
 	_design_bill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	db.add_child(_design_bill)
 	# Palet: Sok + her grup icin bir dugme. Grup dugmesi kendi minik menusunu
@@ -1809,13 +1827,11 @@ func _pick_module(mid: String) -> void:
 func _lock_reason(d: ContentDb.ModuleDef) -> String:
 	if d.requires_license != "" and not sim.has_license(d.requires_license):
 		var lic := content.get_license(d.requires_license)
-		return "%s Dünya'dan %s ile açılır (%s ₢)" % [d.display_name, lic.display_name.to_lower(),
-			_thousands(lic.credits)]
+		return "%s: %s gerekli (%s ₢)" % [d.short_name, lic.display_name.to_lower(), _thousands(lic.credits)]
 	if d.requires_anywhere != "" and not sim.has_built_anywhere(d.requires_anywhere):
 		return "%s %s açılır" % [d.display_name, _milestone_text(d.requires_anywhere)]
 	if d.requires_research != "" and sim.research_level(d.requires_research) < 1:
-		return "%s, %s araştırmasıyla açılır (Bilim)" % [d.display_name,
-			content.get_science(d.requires_research).name]
+		return "%s %s: %s araştırması (Bilim)" % [SYM_SCI, d.short_name, content.get_science(d.requires_research).name]
 	return ""
 
 
@@ -1851,8 +1867,8 @@ func _offer_license(lid: String) -> void:
 		if content.get_module(mid).requires_license == lid:
 			opens.append(content.get_module(mid).short_name)
 	_ask("%s alınsın mı?" % lic.display_name,
-		"%s\nBedel %s ₢. Açılır: %s." % [lic.description, _thousands(lic.credits), ", ".join(opens)],
-		"Satın al", _buy_license.bind(lid))
+		"%s ₢ · açar: %s" % [_thousands(lic.credits), ", ".join(opens)],
+		"Satın al", _buy_license.bind(lid), lic.description)
 
 
 func _buy_license(lid: String) -> void:
@@ -1898,16 +1914,24 @@ func _build_confirm() -> void:
 	box.add_child(_confirm_text)
 	var row := _hbox(12)
 	box.add_child(row)
+	_confirm_help = _help_btn("", func() -> String: return _confirm_detail)
+	(_confirm_help as Button).pressed.connect(func() -> void:
+		_help_title.text = _confirm_title.text
+		_help_title.visible = true)
+	row.add_child(_confirm_help)
 	row.add_child(_button("Vazgeç", _close_confirm))
 	_confirm_ok = _button("", _on_confirm_ok)
 	_confirm_ok.theme_type_variation = "DangerButton"
 	row.add_child(_confirm_ok)
 
 
-## Onay penceresini acar. Tamam'a basilinca action calisir.
-func _ask(title: String, text: String, ok_text: String, action: Callable) -> void:
+## Onay penceresini acar. Tamam'a basilinca action calisir. Metin tek kisa
+## cumle; uzun aciklama detail ile "?" dugmesinin arkasinda.
+func _ask(title: String, text: String, ok_text: String, action: Callable, detail := "") -> void:
 	_confirm_title.text = title
 	_confirm_text.text = text
+	_confirm_detail = detail
+	_confirm_help.visible = detail != ""
 	_confirm_ok.text = ok_text
 	_confirm_action = action
 	_confirm.visible = true
@@ -1919,6 +1943,248 @@ func _on_confirm_ok() -> void:
 	_confirm.visible = false
 	if _confirm_action.is_valid():
 		_confirm_action.call()
+
+
+# ------------------------------------------------------- yardim ve sade yazi ---
+# Ilke: ekranda sembol ve en kisa ozet; uzun aciklama "?" dugmesinin
+# arkasinda, tablolar katlanir "Ayrıntı" bolumunde. Telefonda fare ipucu
+# (tooltip) olmadigi icin uzun basma ayni ipucunu yardim kutusunda acar.
+
+## Semboller (yalniz DejaVu Sans'ta olanlar; renkli emoji web'de yok).
+const SYM_POWER := "⚡"
+const SYM_HEAT := "♨"
+const SYM_SUN := "☀"
+const SYM_SHADE := "☾"
+const SYM_OK := "✓"
+const SYM_BAD := "✗"
+const SYM_WARN := "⚠"
+const SYM_BUILD := "⚒"
+const SYM_FIX := "✚"
+const SYM_ROBOT := "⚙"
+const SYM_CREW := "☺"
+const SYM_DOWN := "⬇"
+const SYM_UP := "⬆"
+const SYM_SHIP := "➶"
+const SYM_DOCK := "⚓"
+const SYM_SCI := "⚛"
+const SYM_WAIT := "◷"
+## Yapi taslari: Yapı Elemanı ▦, Mekanizma ❂, Elektronik ⌁ ("▦28 ❂2 ⌁3").
+const BLOCK_SYMBOLS := { "struct": "▦", "mech": "❂", "elec": "⌁" }
+
+const LONG_PRESS_SEC := 0.55
+var _help: Control
+var _help_title: Label
+var _help_text: Label
+var _help_go: Button
+var _help_action: Callable
+var _fold_open: Dictionary = {}       ## katlanir bolum anahtari -> acik mi (ayarlarda saklanir)
+var _lp_pos := Vector2.ZERO           ## uzun basma: dokunusun yeri
+var _lp_t := -1.0                     ## basili tutulan sure (-1: dokunus yok)
+var _lp_popup := false                ## dokunus basladiginda bir pencere acik miydi
+var _lp_button: BaseButton = null     ## uzun basilan dugme: birakinca tetiklenmesin
+var _lp_button_was := false
+var _toast_detail := ""
+var _news_details: Array[String] = []
+var _news_help: Control
+
+
+func _build_help() -> void:
+	_help = ColorRect.new()
+	(_help as ColorRect).color = Color(0, 0, 0, 0.45)
+	_help.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_help.mouse_filter = Control.MOUSE_FILTER_STOP
+	_help.visible = false
+	_help.z_index = 60
+	_help.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			_close_help())
+	_ui.add_child(_help)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_help.add_child(center)
+	var panel := _panel()
+	panel.custom_minimum_size = Vector2(720, 0)
+	_fit_panels.append([panel, 720, 32])
+	center.add_child(panel)
+	var box := _vbox(14)
+	panel.add_child(_margin(box, 30, 24))
+	_help_title = _label(FONT_TITLE - 4, C_ACCENT)
+	_help_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_help_title)
+	_help_text = _label(FONT_BASE - 2, C_TEXT)
+	_help_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_help_text)
+	var row := _hbox(12)
+	box.add_child(row)
+	_help_go = _button("", func() -> void:
+		var go := _help_action
+		_close_help()
+		if go.is_valid():
+			go.call())
+	_help_go.theme_type_variation = "PrimaryButton"
+	row.add_child(_help_go)
+	row.add_child(_button("Tamam", _close_help))
+
+
+## Uzun aciklamayi kutuda gosterir. go_text verilirse yaninda bir is dugmesi
+## (ör. "Enerji ›": ilgili sekmeyi acar).
+func _show_help(title: String, text: String, go_text := "", go := Callable()) -> void:
+	_help_title.text = title
+	_help_title.visible = title != ""
+	_help_text.text = text
+	_help_go.text = go_text
+	_help_go.visible = go_text != "" and go.is_valid()
+	_help_action = go
+	_help.visible = true
+	_help.get_parent().move_child(_help, -1)
+
+
+func _close_help() -> void:
+	_help.visible = false
+	_help_action = Callable()
+
+
+## Kucuk yuvarlak "?" dugmesi: dokununca uzun aciklama. text bir Callable da
+## olabilir (o anki degerlerle yazilan aciklama).
+func _help_btn(title: String, text: Variant, go_text := "", go := Callable()) -> Button:
+	var b := Button.new()
+	b.text = "?"
+	b.theme_type_variation = "HelpButton"
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(TOUCH_HEIGHT - 26, TOUCH_HEIGHT - 26)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_END
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(func() -> void:
+		_show_help(title, String(text.call()) if text is Callable else String(text), go_text, go))
+	return b
+
+
+## Baslik ya da ozet satiri + sagda "?" dugmesi.
+func _with_help(c: Control, title: String, text: Variant) -> HBoxContainer:
+	var row := _hbox(10)
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(c)
+	row.add_child(_help_btn(title, text))
+	return row
+
+
+## Katlanir ayrinti: "▸ Ayrıntı" dugmesi ve altinda gizli kutu. Acik/kapali
+## durumu anahtarla hatirlanir. Kutuyu dondurur.
+func _fold(parent: Control, key: String, title := "Ayrıntı") -> VBoxContainer:
+	var b := Button.new()
+	b.theme_type_variation = "FoldButton"
+	b.focus_mode = Control.FOCUS_NONE
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_font_size_override("font_size", FONT_SMALL)
+	b.custom_minimum_size = Vector2(0, TOUCH_HEIGHT - 30)
+	var body := _vbox(6)
+	body.visible = bool(_fold_open.get(key, false))
+	b.text = ("▾ " if body.visible else "▸ ") + title
+	b.pressed.connect(func() -> void:
+		body.visible = not body.visible
+		_fold_open[key] = body.visible
+		b.text = ("▾ " if body.visible else "▸ ") + title
+		if persist:
+			_save_settings())
+	parent.add_child(b)
+	parent.add_child(body)
+	return body
+
+
+## Yapi tasi listesi sembollerle: "▦28 ⚙2 ▣3".
+func _blocks_short(items: Dictionary) -> String:
+	var parts: Array[String] = []
+	for rid in content.block_order:
+		if int(items.get(rid, 0)) > 0:
+			parts.append("%s%d" % [BLOCK_SYMBOLS.get(rid, _res_abbr(rid)), int(items[rid])])
+	for rid in items.keys():
+		if not content.block_order.has(rid) and int(items[rid]) > 0:
+			parts.append("%s %s" % [_res_abbr(rid), _fmt_short(int(items[rid]), rid)])
+	return " ".join(parts)
+
+
+## Sembol sozlugu (yardim kutularinda).
+func _symbol_legend() -> String:
+	return "%s güç · %s ısı · %s güneş · %s gölge · %s inşaat · %s bakım · %s robot · %s insan\n" % [
+		SYM_POWER, SYM_HEAT, SYM_SUN, SYM_SHADE, SYM_BUILD, SYM_FIX, SYM_ROBOT, SYM_CREW] \
+		+ "▦ yapı elemanı · ❂ mekanizma · ⌁ elektronik · ₢ kredi\n" \
+		+ "%s tamam · %s dikkat · %s olmuyor" % [SYM_OK, SYM_WARN, SYM_BAD]
+
+
+# --- uzun basma: telefonda ipucu ---
+
+func _long_press_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var t := event as InputEventScreenTouch
+		if t.pressed and t.index == 0:
+			_lp_pos = t.position
+			_lp_t = 0.0
+			_lp_popup = _popup_open() or _help.visible
+		elif not t.pressed:
+			_lp_t = -1.0
+			if _lp_button != null:
+				# Birakma olayi dugmeye ulastiktan sonra eski haline don.
+				_restore_lp_button.call_deferred()
+	elif event is InputEventScreenDrag and _lp_t >= 0.0:
+		if (event as InputEventScreenDrag).position.distance_to(_lp_pos) > 24.0:
+			_lp_t = -1.0
+
+
+func _restore_lp_button() -> void:
+	if _lp_button != null and is_instance_valid(_lp_button):
+		_lp_button.disabled = _lp_button_was
+	_lp_button = null
+
+
+func _long_press_tick(delta: float) -> void:
+	if _lp_t < 0.0:
+		return
+	_lp_t += delta
+	if _lp_t < LONG_PRESS_SEC:
+		return
+	_lp_t = -1.0
+	# Basinca pencere acan ogeler (kredi satiri...) zaten aciklamasini gosterdi.
+	if (_popup_open() or _help.visible) != _lp_popup:
+		return
+	_long_press(_lp_pos)
+
+
+## Noktadaki ogenin (ya da ustlerinden birinin) ipucunu yardim kutusunda acar.
+func _long_press(p: Vector2) -> bool:
+	var c := _control_at(_ui, p)
+	var tip := ""
+	var n: Node = c
+	while n != null and n != _ui:
+		if n is Control and (n as Control).tooltip_text != "":
+			tip = (n as Control).tooltip_text
+			break
+		n = n.get_parent()
+	if tip == "":
+		return false
+	if c is BaseButton:
+		_lp_button = c
+		_lp_button_was = (c as BaseButton).disabled
+		(c as BaseButton).disabled = true
+	_show_help("", tip)
+	return true
+
+
+## Noktada en ustte cizilen, fareyi tutan gorunur oge (kirpilan alanlar haric).
+func _control_at(n: Node, p: Vector2) -> Control:
+	for i in range(n.get_child_count() - 1, -1, -1):
+		var c := n.get_child(i) as Control
+		if c == null or not c.visible:
+			continue
+		var inside := c.get_global_rect().has_point(p)
+		if c.clip_contents and not inside:
+			continue
+		var deep := _control_at(c, p)
+		if deep != null:
+			return deep
+		if inside and c.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+			return c
+	return null
 
 
 ## Prototipin gorunumu: yari saydam koyu paneller, yuvarlak koseler, turuncu
@@ -1952,6 +2218,42 @@ func _make_theme() -> Theme:
 	bar_fill.set_content_margin_all(0)
 	t.set_stylebox("background", "ProgressBar", bar_bg)
 	t.set_stylebox("fill", "ProgressBar", bar_fill)
+
+	# "?" dugmesi: yuvarlak, ince turuncu cerceve.
+	t.set_type_variation("HelpButton", "Button")
+	_button_styles(t, "HelpButton", Color(0.06, 0.09, 0.15, 0.86), Color(C_ACCENT, 0.7), Color(1.0, 0.72, 0.45))
+	for st_name in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var hb := t.get_stylebox(st_name, "HelpButton") as StyleBoxFlat
+		hb.set_corner_radius_all(40)
+		hb.content_margin_left = 4
+		hb.content_margin_right = 4
+		hb.content_margin_top = 0
+		hb.content_margin_bottom = 0
+	t.set_font_size("font_size", "HelpButton", FONT_SMALL)
+	# Katlanir bolum basligi: zeminsiz, soluk yazi.
+	t.set_type_variation("FoldButton", "Button")
+	for st_name in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		var fb := StyleBoxEmpty.new()
+		fb.content_margin_left = 2
+		t.set_stylebox(st_name, "FoldButton", fb)
+	t.set_color("font_color", "FoldButton", Color(1.0, 0.72, 0.45))
+	t.set_color("font_hover_color", "FoldButton", C_ACCENT)
+	t.set_color("font_pressed_color", "FoldButton", C_ACCENT)
+	t.set_color("font_hover_pressed_color", "FoldButton", C_ACCENT)
+	# Uyari rozetleri: kirmizi (olan sorun) ve turuncu (olacak sorun).
+	t.set_type_variation("ChipBad", "Button")
+	_button_styles(t, "ChipBad", Color(0.55, 0.1, 0.08, 0.75), Color(1.0, 0.42, 0.36, 0.8), Color(1.0, 0.86, 0.82))
+	t.set_type_variation("ChipWarn", "Button")
+	_button_styles(t, "ChipWarn", Color(0.45, 0.25, 0.04, 0.7), Color(1.0, 0.65, 0.3, 0.7), Color(1.0, 0.9, 0.78))
+	for chip in ["ChipBad", "ChipWarn"]:
+		for st_name in ["normal", "hover", "pressed", "hover_pressed"]:
+			var cb := t.get_stylebox(st_name, chip) as StyleBoxFlat
+			cb.set_corner_radius_all(12)
+			cb.content_margin_left = 10
+			cb.content_margin_right = 10
+			cb.content_margin_top = 2
+			cb.content_margin_bottom = 2
+		t.set_font_size("font_size", chip, FONT_SMALL)
 
 	var tip := _box(Color(0.03, 0.05, 0.09, 0.96), Color(1, 1, 1, 0.14), 12)
 	t.set_stylebox("panel", "TooltipPanel", tip)
@@ -2064,6 +2366,7 @@ func _button(text: String, cb: Callable, min_size := Vector2(0, TOUCH_HEIGHT)) -
 func _process(delta: float) -> void:
 	_pace_frames(delta)
 	_watch_frame_rate(delta)
+	_long_press_tick(delta)
 	_map_keep_visible()
 	# Simulasyon delta ALMAZ. Gercek zaman yalnizca burada, kac tick'in
 	# isletilecegine karar vermek icin kullanilir (docs/02, §3.3).
@@ -2381,21 +2684,21 @@ func _refresh_ship_pick() -> void:
 	var lines: Array[String] = []
 	var acts: Array = []
 	var info := _ship_pick_info
+	var help := ""
 	if info.has("ship"):
 		var sh := sim.get_ship(int(info["ship"]))
 		if sh == null:
 			lines.append("Bu gemi artık yok.")
 		else:
 			var sd := sim.ship_def(sh)
-			lines.append("%s #%d" % [sd.display_name, sh.id])
-			lines.append("Sahibi: sen.")
+			lines.append("%s #%d · senin" % [sd.display_name, sh.id])
 			lines.append(_ship_status(sh))
 			if sd.cargo_capacity > 0:
 				lines.append(_hold_text(sh))
 			acts.append(["Gemiye git ▸", _ship_pick_go.bind(sh.id)])
 	elif info.has("buyer"):
-		lines.append("Alıcı gemi")
-		lines.append("Sahibi: Dünya'dan bir ticaret firması. Gemi Limanı'na yanaşır, satış eşiğinin üstündeki malı satın alır, bedelini öder ve gider.")
+		lines.append("Alıcı gemi · Dünya firması")
+		help = "Dünya'dan bir ticaret firmasının gemisi. Gemi Limanı'na yanaşır, satış eşiğinin (Lojistik: en çok) üstündeki malı satın alır, bedelini öder ve gider."
 		lines.append(_buyer_text())
 		if not sim.buyer_last.is_empty():
 			lines.append("Son satış: %s → %s ₢" % [_items_text(sim.buyer_last["items"]),
@@ -2406,33 +2709,37 @@ func _refresh_ship_pick() -> void:
 		var here := sim.get_station(int(info.get("station", 0)))
 		var tanker := _items_tanker(info.get("items", {}))
 		if sid == Sim.STATION_SUPPLY:
-			lines.append("Bileşen kapsülü")
-			lines.append("Sahibi: sen — %s'tan bu istasyona bileşen getiren insansız kapsül." % _station_name(0))
+			lines.append("Bileşen kapsülü · senin")
+			help = "%s'tan bu istasyona bileşen getiren insansız kapsül." % _station_name(0)
 		else:
 			var s := content.get_supplier(sid)
 			var who := sid if s == null else s.display_name
-			lines.append("%s" % ("Tanker" if tanker else "Kargo gemisi"))
-			lines.append("Sahibi: %s (tedarikçi hattı). Senin verdiğin siparişi getiriyor; bedeli sipariş verilirken ödendi." % who)
+			lines.append("%s · %s" % ["Tanker" if tanker else "Kargo gemisi", who])
+			help = "Sahibi: %s (tedarikçi hattı). Senin verdiğin siparişi getiriyor; bedeli sipariş verilirken ödendi." % who
 		var o: Sim.Order = null
 		if here != null:
 			for x in here.orders:
 				if x.id == int(info["order"]):
 					o = x
-		lines.append("Yük: %s" % _items_text(info.get("items", {}) if o == null else o.items))
-		var state := "Teslim etti, geri dönüyor."
+		var items: Dictionary = info.get("items", {}) if o == null else o.items
+		lines.append("Yük: %s" % _blocks_short(items))
+		help += "\nYük: %s" % _items_text(items)
+		var state := SYM_OK + " teslim etti, dönüyor"
 		if o != null:
 			match o.state:
 				Sim.OrderState.TRANSIT:
-					state = "Yolda."
+					state = SYM_SHIP + " yolda"
 				Sim.OrderState.WAITING_BERTH:
-					state = "Boş iskele bekliyor."
+					state = SYM_WAIT + " boş iskele bekliyor"
 				Sim.OrderState.DOCKING:
-					state = "Yanaşıyor."
+					state = SYM_DOCK + " yanaşıyor"
 				Sim.OrderState.BERTHED:
-					state = "Yanaşık, yükü boşaltıyor (depoda yer açıldıkça)."
+					state = SYM_DOCK + " yükü boşaltıyor"
+					help += "\nYanaşık: yükü depoda yer açıldıkça boşaltır."
 		lines.append("Sipariş #%d · %s" % [int(info["order"]), state])
 	_ship_pick_label.text = "\n".join(lines)
-	var key := str(acts.map(func(a: Array) -> String: return String(a[0])))
+	_ship_pick_help = help
+	var key := str(acts.map(func(a: Array) -> String: return String(a[0]))) + str(help != "")
 	if key != _ship_pick_key:
 		_ship_pick_key = key
 		for c in _ship_pick_actions.get_children():
@@ -2440,6 +2747,8 @@ func _refresh_ship_pick() -> void:
 			c.queue_free()
 		for a in acts:
 			_ship_pick_actions.add_child(_flow_button(String(a[0]), a[1]))
+		if help != "":
+			_ship_pick_actions.add_child(_help_btn("", func() -> String: return _ship_pick_help))
 		_ship_pick_actions.add_child(_flow_button("Kapat ×", _close_ship_pick))
 
 
@@ -2571,7 +2880,10 @@ func _open_inspector(module_id: int) -> void:
 		var names: Array[String] = []
 		for rid in d.process.vent_outputs:
 			names.append(_res_name(rid))
-		var vb := _flow_button("Fazla %s atılsın: %s" % ["/".join(names), "açık" if st().vent_excess else "kapalı"],
+		var abbr: Array[String] = []
+		for rid in d.process.vent_outputs:
+			abbr.append(_res_abbr(rid))
+		var vb := _flow_button("Fazla %s at: %s" % ["/".join(abbr), "açık" if st().vent_excess else "kapalı"],
 			_on_vent.bind(module_id))
 		vb.toggle_mode = true
 		vb.set_pressed_no_signal(st().vent_excess)
@@ -2611,9 +2923,29 @@ func _open_inspector(module_id: int) -> void:
 		_slipway_actions(module_id)
 	if m != null and m.is_built():
 		_work_actions(m, d)
+	if m != null:
+		_inspect_actions.add_child(_help_btn(d.display_name, func() -> String: return _inspector_help(module_id)))
 	_inspect_actions.add_child(_flow_button("Kapat ×", _close_inspector))
 	_inspect_key = _inspector_key(module_id)
 	_refresh_inspector()
+
+
+## Modul panelinin "?" aciklamasi: modulun ozellikleri ve uzun notlar.
+func _inspector_help(module_id: int) -> String:
+	var m := st().get_module(module_id)
+	if m == null:
+		return ""
+	var d := content.get_module(m.def_id)
+	var t := _module_tooltip(d).trim_prefix(d.display_name + "\n")
+	if d.port_area > 0:
+		t += "\nGemiler istasyona önce limana yanaşır."
+	if m.is_built() and d.crew_capacity > 0:
+		var s := content.scenario
+		t += "\nKalıcı ekip: kişi başı saatte %s O₂ + %s su · günde %s ₢. O₂/su yetmezse ekip çalışmaz." % [
+			_fmt(s.crew_o2_per_hour, "o2"), _fmt(s.crew_water_per_hour, "water"), _thousands(s.crew_daily_credits)]
+	if m.is_built() and (d.robot_slots > 0 or d.robots > 0):
+		t += "\nRobotlar basit inşaat ve bakım işlerine çalışır; her yuva bir robot alır."
+	return t
 
 
 ## Kontrol modulunde hedef irtifa: asagi/yukari 10 km. Yukarisi suruklemeyi
@@ -2637,7 +2969,7 @@ func _on_set_altitude(module_id: int, alt: int) -> void:
 	if _do(_at({ "type": "set_altitude", "altitude": alt })):
 		var here := st()
 		var pm := here.supplier_price_permille("earth")
-		_toast_msg("Hedef irtifa %d km · sürüklenme ×%.2f · Dünya siparişi %s%%%d" % [here.target_altitude / 1000,
+		_toast_msg("Hedef %d km" % (here.target_altitude / 1000), "Hedef irtifa %d km · sürüklenme ×%.2f · Dünya siparişi %s%%%d" % [here.target_altitude / 1000,
 			here.density_permille(here.target_altitude) / 1000.0, "+" if pm >= 1000 else "−", absi(pm - 1000) / 10])
 	_open_inspector(module_id)
 
@@ -2679,7 +3011,7 @@ func _on_replace_small(module_id: int, on: bool) -> void:
 	if m != null and m.is_built():
 		var gone := before - st().smaller_of(module_id).size()
 		var left := before - gone
-		_toast_msg("%d küçük modül söküldü%s" % [gone, "" if left == 0 else "; %d tanesi üssü böleceği için kaldı" % left])
+		_toast_msg("%d küçük modül söküldü" % gone, "" if left == 0 else "%d tanesi üssü böleceği için kaldı." % left)
 	_open_inspector(module_id)
 
 
@@ -2706,7 +3038,7 @@ func _refresh_inspector() -> void:
 	if _inspector_key(m.id) != _inspect_key:
 		_open_inspector(m.id)
 		return
-	var head := "%s%s" % [d.display_name, "" if m.enabled else "  (durduruldu)"]
+	var head := "%s %s%s" % [_module_symbol(m.def_id), d.display_name, "" if m.enabled else "  · durduruldu"]
 	var text := head + "\n" + _module_status(m).replace("\n", "  ·  ")
 	if d.has_process():
 		text += "\n" + _recipe_line(d)
@@ -2715,17 +3047,17 @@ func _refresh_inspector() -> void:
 	if d.port_area > 0 and m.is_built():
 		var docked := st().ship_at_port(m.id)
 		text += "\n" + ("Limanda: %s #%d" % [sim.ship_def(docked).short_name, docked.id] if docked != null
-			else "Liman boş — gemilerin önce buraya yanaşır.")
+			else SYM_DOCK + " Liman boş")
 	if m.is_built() and d.maint_interval > 0:
 		text += "\n" + _maint_line(m, d)
 	if m.is_built() and (d.robot_slots > 0 or d.robots > 0):
-		text += "\nRobotlar: %d çalışıyor · üretilen %d / %d yuva" % [
+		text += "\n%s %d çalışıyor · yuva %d/%d" % [SYM_ROBOT,
 			st().robot_count(), st().robots_built, st().robot_slots()]
 		if st().robots_queued > 0:
 			var rn: Dictionary = st().build_needs().get("robot", {})
 			var miss: Dictionary = rn.get("missing", {})
 			text += "\nSırada %d robot · %s" % [st().robots_queued,
-				"yapı taşı yolda" if miss.is_empty() else "eksik: " + _items_text(miss)]
+				SYM_SHIP + " yolda" if miss.is_empty() else "● eksik " + _blocks_short(miss)]
 	if m.is_built() and d.crew_capacity > 0:
 		text += "\n" + _crew_line()
 	_inspect_label.text = text
@@ -2761,26 +3093,42 @@ func _build_news() -> void:
 	_news_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_news_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_news_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var m := _margin(_news_label, 8, 6)
+	_news_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Kutu dokunusu gecirir (ustteki dugmeleri ortmesin); ayrinti yalniz "?" ile.
+	var row := _hbox(8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_news_label)
+	_news_help = _help_btn("", func() -> String: return "\n\n".join(_news_details))
+	(_news_help as Button).pressed.connect(func() -> void:
+		_news_left = 0.0
+		_news.visible = false)
+	row.add_child(_news_help)
+	var m := _margin(row, 8, 6)
 	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_news.add_child(m)
 	_ui.add_child(_news)
 
 
-## Duyuru: gosterilirken yenisi gelirse alta eklenir (en cok NEWS_MAX_LINES).
-func _news_msg(text: String) -> void:
+## Duyuru: tek satirlik kisa baslik; gosterilirken yenisi gelirse alta
+## eklenir (en cok NEWS_MAX_LINES). detail verilirse duyuruya dokununca acilir.
+func _news_msg(text: String, detail := "") -> void:
 	var lines: Array = []
 	if _news.visible and _news_left > 0.6:
 		lines = Array(_news_label.text.split("\n"))
+	else:
+		_news_details.clear()
+	if detail != "" and not _news_details.has(detail):
+		_news_details.append(detail)
 	for l in text.split("\n"):
 		if not lines.has(l):
 			lines.append(l)
 	lines = lines.slice(maxi(lines.size() - NEWS_MAX_LINES, 0))
 	_news_label.text = "\n".join(lines)
+	_news_help.visible = not _news_details.is_empty()
 	var vw := get_viewport().get_visible_rect().size.x
 	var w := minf(vw - 32.0, 900.0)
 	_news_label.add_theme_font_size_override("font_size", FONT_TITLE - 6 if vw >= 700.0 else FONT_BASE)
-	_news_label.custom_minimum_size.x = w - 52.0
+	_news_label.custom_minimum_size.x = w - 52.0 - (0.0 if _news_details.is_empty() else TOUCH_HEIGHT - 18.0)
 	_news.size = Vector2(w, 0.0)
 	_news.position = Vector2((vw - w) * 0.5, 18.0)
 	_news.modulate.a = 1.0
@@ -2788,10 +3136,14 @@ func _news_msg(text: String) -> void:
 	_news_left = 4.5 + 1.5 * (lines.size() - 1)
 
 
-func _toast_msg(text: String) -> void:
-	_toast.text = text
+## Kisa bildirim (tek cumle). detail verilirse sonuna "?" konur; dokununca
+## uzun aciklama acilir.
+func _toast_msg(text: String, detail := "") -> void:
+	_toast_detail = detail
+	_toast.text = text + ("  ?" if detail != "" else "")
+	_toast.mouse_filter = Control.MOUSE_FILTER_STOP if detail != "" else Control.MOUSE_FILTER_IGNORE
 	_toast.visible = true
-	_toast_left = 2.8 + 1.8 * text.count("\n")    # uzun duyuru okunacak kadar kalsin
+	_toast_left = 2.8 + 1.8 * text.count("\n") + (1.7 if detail != "" else 0.0)
 	if _sci_msg != null:
 		_sci_msg.text = text
 		_sci_msg.visible = true
@@ -2932,7 +3284,7 @@ func _accept_design_go() -> void:
 	if failed:
 		_toast_msg("Bazı değişiklikler uygulanamadı (üs bu arada değişti)")
 	elif applied > 0:
-		_toast_msg("Tasarım kabul edildi — malzeme gelince inşaat başlar")
+		_toast_msg(SYM_OK + " Tasarım kabul edildi", "Malzeme depoya gelince inşaat başlar. İnşaat sırası istasyon kutusunda (⚒).")
 
 
 func _set_tool(tool: String) -> void:
@@ -3006,7 +3358,7 @@ func _design_tap(cell: Vector2i) -> void:
 				if why == Sim.RemoveError.SHIP_ON_SLIPWAY:
 					_toast_msg("Sökülemez: kızakta gemi var")
 				elif why == Sim.RemoveError.SPLITS_PRESSURE:
-					_toast_msg("Sökülemez: basınçlı gövde ikiye bölünür, önce uçtakini sök")
+					_toast_msg("Sökülemez: gövde bölünür", "Basınçlı gövde ikiye bölünür: önce uçtaki modülü sök.")
 				else:
 					_toast_msg("Sökülemez: üs ikiye bölünür")
 			return
@@ -3057,19 +3409,19 @@ func _why_not(cell: Vector2i, def_id: String) -> String:
 			if d.placement_class == "kanat":
 				return "%s yalnızca omurgaya ya da başka bir %s modülüne bağlanır" % [
 					d.display_name, d.short_name.to_lower()]
-			return "%s buradaki hiçbir modüle bağlanamaz (ör. %s)" % [d.display_name, other.display_name]
+			return "%s, %s modülüne bağlanamaz" % [d.short_name, other.short_name]
 		Sim.PlaceError.PRESSURE_DETACHED:
 			return "Basınçlı modül, basınçlı gövdeye bitişik konmalı"
 		Sim.PlaceError.SCIENCE_DETACHED:
-			return "%s ARGE'ye basınçlı gövde üzerinden bağlanır: basınçlı bir modüle bitişik konmalı" % d.display_name
+			return "%s basınçlı bir modüle bitişik konmalı" % d.short_name
 		Sim.PlaceError.BLOCKS_FREE_SIDE:
 			return "Docking, itici ve O₂ tahliyesinin bir yanı boş kalmalı"
 		Sim.PlaceError.NO_FREE_SIDE:
 			return "%s için en az bir yanı boş bir hücre gerekli" % d.display_name
 		Sim.PlaceError.IN_BUILD_ZONE:
-			return "Burası bir inşaat kızağının bölgesi; üs modülü konamaz"
+			return "Kızak bölgesi: modül konamaz"
 		Sim.PlaceError.IN_FOOTPRINT:
-			return "Burası büyük bir tesisin (kazıcı) alanı; modül konamaz"
+			return "Kazıcı alanı: modül konamaz"
 		Sim.PlaceError.FOOT_BLOCKED:
 			return "%s %d×%d hücre kaplar; önündeki alan boş olmalı" % [d.display_name, d.footprint, d.footprint]
 		Sim.PlaceError.SLIPWAY_EDGE:
@@ -3078,7 +3430,7 @@ func _why_not(cell: Vector2i, def_id: String) -> String:
 			return "%s önündeki %d×%d inşaat bölgesinde modül var" % [
 				d.display_name, d.zone_width, d.zone_length]
 		Sim.PlaceError.ZONE_OVERLAP:
-			return "İnşaat bölgesi başka bir kızağın bölgesiyle çakışıyor"
+			return "Kızak bölgeleri çakışıyor"
 	return "Modül, üsse bitişik bir hücreye konmalı"
 
 
@@ -3124,10 +3476,13 @@ func _refresh() -> void:
 	var here := st()
 	_date_label.text = "%s\n%02d:%02d" % [_date_of(sim.tick), (sim.tick % 1440) / 60, sim.tick % 60]
 	if here.site_kind() == "nea":
-		_clock.text = "asteroit · sürekli güneş"
+		_clock.text = "asteroit · %s sürekli" % SYM_SUN
+		_clock.tooltip_text = "Asteroitte gölge yok: güneş panelleri hep üretir."
 	else:
-		_clock.text = "LEO %d km · %s %d dk" % [sim.altitude / 1000,
-			"güneşte" if sim.sunlit else "GÖLGEDE", sim.ticks_to_orbit_change()]
+		_clock.text = "%d km · %s %d dk ›" % [sim.altitude / 1000,
+			SYM_SUN if sim.sunlit else SYM_SHADE + " gölge", sim.ticks_to_orbit_change()]
+		_clock.tooltip_text = "Yörünge irtifası · %s %d dakika daha sürer. Dokun: Yörünge." % [
+			"güneşli kısım" if sim.sunlit else "gölge (panel üretmez, batarya besler)", sim.ticks_to_orbit_change()]
 	_check_windows()
 	if sim.deorbited and not _deorbit_shown:
 		# Kosu bitti: ana menu acilir, "Devam et" yerine dusus yazar.
@@ -3144,7 +3499,7 @@ func _refresh() -> void:
 	_refresh_speed_buttons()
 	# Kredi hatti: eksi bakiye borctur; faizi gunluk odenir.
 	if sim.credits < 0:
-		_credits.text = "%s ₢ · faiz %s/gün ›" % [_thousands(sim.credits), _thousands(sim.interest_per_day())]
+		_credits.text = "%s ₢ · faiz %s/gün ›" % [_money_short(sim.credits), _thousands(sim.interest_per_day())]
 		_credits.add_theme_color_override("font_color", C_WARN)
 	else:
 		_credits.text = "%s ₢ ›" % _thousands(sim.credits)
@@ -3170,29 +3525,43 @@ func _refresh() -> void:
 	# Asteroitte golge yok: yorunge ortalamasi gunes uretiminin kendisi.
 	var orbit_avg: int = cap["solar"] if here.site_kind() == "nea" 		else cap["solar"] * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
 	var power_short: bool = cap["use"] > orbit_avg
-	_power.text = "%s / %s · %%%d" % [_kw(here.power_used), _kw(here.power_generated), battery_pct]
-	_power.tooltip_text = "şimdi tüketim / üretim · batarya"
+	_power.text = "%s / %s · ▮%%%d" % [_kw(here.power_used).trim_suffix(" kW"), _kw(here.power_generated), battery_pct]
+	_power.tooltip_text = "Şimdi tüketim / üretim · ▮ batarya doluluğu. Dokun: Güç ve Isı."
 	_batt_bar.max_value = maxi(here.battery_capacity, 1)
 	_batt_bar.value = here.battery_charge
 	_batt_bar.tooltip_text = "batarya %%%d" % battery_pct
 	_batt_row.visible = here.battery_capacity > 0
 	_power.add_theme_color_override("font_color", C_WARN if power_short else text)
 	var heat_ok: bool = cap["heat"] <= cap["reject"]
-	_heat.text = "%s / %s %s" % [_kw(cap["heat"]), _kw(cap["reject"]), "✓" if heat_ok else "✗"]
-	_heat.tooltip_text = "tam kapasitede üretim / atım" if design else \
-		"kurulu modüller tam kapasitede ısı üretimi / radyatörlerin bugünkü atımı"
+	_heat.text = "%s / %s %s" % [_kw(cap["heat"]).trim_suffix(" kW"), _kw(cap["reject"]), SYM_OK if heat_ok else SYM_BAD]
+	_heat.tooltip_text = "Tam kapasitede ısı üretimi / atımı." if design else \
+		"Modüllerin tam kapasitede ısısı / radyatörlerin bugünkü atımı. Dokun: Güç ve Isı."
 	_heat.add_theme_color_override("font_color", C_OK if heat_ok else C_WARN)
 
 	_work.text = _work_line(here)
-	_work.tooltip_text = "çalışan robot · çalışan insan · bekleyen iş"
-	var flags: Array[String] = []
-	if here.brownout: flags.append("KARARTMA")
-	if here.overheat: flags.append("AŞIRI ISINMA")
-	if here.power_limited: flags.append("ENERJİ YETERSİZ")
-	if here.heat_limited: flags.append("RADYATÖR YETERSİZ")
-	if power_short and not here.power_limited: flags.append("tam kapasitede enerji yetmez")
-	if not heat_ok and not here.heat_limited: flags.append("tam kapasitede ısı atılamaz")
-	if worn_rad > 0: flags.append("%d radyatör bakımsız: yarım ya da hiç atmıyor" % worn_rad)
+	_work.tooltip_text = "%s çalışan robot · %s çalışan insan · bekleyen iş (inşaat, bakım)" % [SYM_ROBOT, SYM_CREW]
+	# Uyari rozetleri: [kisa yazi, agir mi, aciklama, gidilecek yer].
+	var flags: Array = []
+	var go_energy := _open_info.bind("enerji")
+	if here.brownout:
+		flags.append([SYM_POWER + " Karartma", true, "Batarya boşaldı ve üretim tüketimi karşılamıyor: modüller duruyor.\n"
+			+ "Güneş paneli ya da batarya ekle, ya da bazı modülleri kapat.", go_energy])
+	if here.overheat:
+		flags.append([SYM_HEAT + " Aşırı ısınma", true, "Radyatörler ısıyı atamıyor: modüller yavaşlıyor ya da duruyor.\n"
+			+ "Radyatör ekle, bakımsız radyatörlere bakım yap.", go_energy])
+	if here.power_limited:
+		flags.append([SYM_POWER + " Enerji az", true, "Enerji yetmediği için modüller tam hızda çalışamıyor.", go_energy])
+	if here.heat_limited:
+		flags.append([SYM_HEAT + " Radyatör az", true, "Radyatörler yetmediği için modüller tam hızda çalışamıyor.", go_energy])
+	if power_short and not here.power_limited:
+		flags.append([SYM_POWER + " Tam yükte yetmez", false, "Bütün modüller aynı anda tam çalışırsa yörünge boyunca enerji yetmez "
+			+ "(gölgede panel üretmez). Şimdilik sorun yok; büyürken güneş paneli ya da batarya ekle.", go_energy])
+	if not heat_ok and not here.heat_limited:
+		flags.append([SYM_HEAT + " Tam yükte fazla", false, "Bütün modüller aynı anda tam çalışırsa radyatörler ısıyı atamaz. "
+			+ "Şimdilik sorun yok; büyürken radyatör ekle.", go_energy])
+	if worn_rad > 0:
+		flags.append([SYM_HEAT + " %d radyatör yıpranmış" % worn_rad, false,
+			"Bakımı gecikmiş radyatör yarım atar, arızalı olan hiç atmaz. Bakım sırasından öne al.", _open_maint])
 	var stalled := 0
 	for m in here.modules:
 		if m.state == Sim.ModuleState.STALLED:
@@ -3205,14 +3574,14 @@ func _refresh() -> void:
 			Sim.Condition.DUE, Sim.Condition.DEGRADED: due += 1
 			Sim.Condition.BROKEN: broken += 1
 	if broken > 0:
-		flags.append("%d modül ARIZALI" % broken)
+		flags.append([SYM_BAD + " %d arızalı" % broken, true, "Arızalı modül çalışmaz. Robotlar bakım sırasına göre onarır.", _open_maint])
 	if due > 0:
-		flags.append("%d modül bakım bekliyor" % due)
+		flags.append([SYM_FIX + " %d bakım" % due, false, "Bakım zamanı gelen modüller. Gecikirse önce yavaşlar, sonra arızalanır.", _open_maint])
 	if here.crew > 0 and not here.crew_supplied:
-		flags.append("EKİBE O₂/SU YETMİYOR")
+		flags.append([SYM_CREW + " O₂/su yok", true, "Ekibe oksijen ya da su yetmiyor: ekip çalışmıyor. Su siparişi ver, elektroliz kur.",
+			_open_info.bind("depo")])
 	flags.append_array(_orbit_flags(here))
-	_status.text = " · ".join(flags)
-	_status.visible = not flags.is_empty()
+	_set_status_chips(flags)
 
 	# Depolama: stok / kapasite. Tasarimda yeni kapasite okla gosterilir.
 	for rid in _bar_rows.keys():
@@ -3243,16 +3612,15 @@ func _refresh() -> void:
 func _refresh_design_bar() -> void:
 	var c := _change_counts()
 	var bill := _design_added_bill()
-	var parts: Array[String] = []
-	for rid in content.block_order:
-		if bill.has(rid):
-			parts.append("%s %d" % [_res_name(rid), int(bill[rid])])
 	_design_tag.text = "+%d  −%d" % [c.x, c.y]
 	_design_tag.add_theme_color_override("font_color",
 		Color(0.91, 0.93, 0.96) if c.x + c.y > 0 else C_DIM)
 	var price := st().blocks_value(bill)
-	_design_bill.text = "Fatura: " + ("—" if parts.is_empty() else ", ".join(parts)) \
-		+ ("" if price <= 0 else " · bugünkü fiyatı ~%s" % _money_short(price))
+	var short := _blocks_short(bill)
+	_design_bill.text = "Fatura " + ("—" if short == "" else short) \
+		+ ("" if price <= 0 else " · ~%s" % _money_short(price))
+	_design_bill.tooltip_text = "Eklenen modüllerin yapı taşı faturası: %s%s" % [
+		"—" if bill.is_empty() else _items_text(bill), "" if price <= 0 else " · bugünkü fiyatı ~%s ₢" % _thousands(price)]
 	_undo_button.disabled = _undo.is_empty()
 	_redo_button.disabled = _redo.is_empty()
 
@@ -3273,9 +3641,11 @@ func _refresh_supply() -> void:
 		var r := content.get_resource(rid)
 		var missing := int(short.get(rid, 0))
 		parts.append("%s %d/%d%s" % [
-			r.display_name, st().amount_of(rid), int(bill.get(rid, 0)),
-			"" if missing <= 0 else " (eksik %d)" % missing])
+			BLOCK_SYMBOLS.get(rid, r.display_name), st().amount_of(rid), int(bill.get(rid, 0)),
+			"" if missing <= 0 else " (−%d)" % missing])
 	_bill.text = "  ·  ".join(parts)
+	_bill.tooltip_text = "Depodaki / bekleyen inşaatların istediği yapı taşı; (−n) stokta ve yolda olmayan eksik.\n" \
+		+ "▦ yapı elemanı · ❂ mekanizma · ⌁ elektronik"
 
 	var wait := _comp_wait_text(st())
 	var fwait := _fluid_wait_text(st())
@@ -3286,15 +3656,16 @@ func _refresh_supply() -> void:
 	if outpost:
 		_return_button.visible = false
 		_orders_label.text = _outpost_line()
+		_orders_label.tooltip_text = "Asteroit istasyonu: malzeme Şafak'tan gemiyle gelir. %s burada / iskele · %s yolda olan gemi." % [SYM_DOCK, SYM_SHIP]
 		return
 	var items := _plan_block_order()
 	var cost := sim.order_cost(_block_supplier(), items) if not items.is_empty() else -1
 	if items.is_empty():
-		_order_button.text = "Sipariş Ver"
+		_order_button.text = "%s Sipariş" % BLOCK_SYMBOLS["struct"]
 		_order_button.disabled = true
 		_order_button.tooltip_text = "Eksik malzeme yok ya da depoda yer kalmadı."
 	else:
-		_order_button.text = "Sipariş — %s ₢" % _thousands(cost)
+		_order_button.text = "%s Sipariş · %s" % [BLOCK_SYMBOLS["struct"], _money_short(cost)]
 		_order_button.disabled = cost > sim.spendable()
 		_order_button.tooltip_text = _order_tooltip(items, cost, _block_supplier())
 
@@ -3302,12 +3673,12 @@ func _refresh_supply() -> void:
 	var water_from := _supplier_for(["water"])
 	var water_cost := sim.order_cost(water_from, water) if not water.is_empty() else -1
 	if water.is_empty():
-		_water_button.text = "Su Siparişi"
+		_water_button.text = "H₂O Sipariş"
 		_water_button.disabled = true
 		_water_button.tooltip_text = "Su deposunda yer yok — önce su tankı kur."
 	else:
-		_water_button.text = "Su %s — %s ₢%s" % [
-			_fmt(int(water["water"]), "water"), _thousands(water_cost),
+		_water_button.text = "H₂O %s · %s%s" % [
+			_fmt_short(int(water["water"]), "water"), _money_short(water_cost),
 			"" if water_from == content.supplier_order[0] else " · " + content.get_supplier(water_from).display_name]
 		_water_button.disabled = water_cost > sim.spendable()
 		_water_button.tooltip_text = _order_tooltip(water, water_cost, water_from)
@@ -3316,7 +3687,8 @@ func _refresh_supply() -> void:
 	for pair in [[_order_button, _hud_order_button], [_water_button, _hud_water_button]]:
 		var src: Button = pair[0]
 		var dst: Button = pair[1]
-		dst.text = src.text
+		# Kutuda yer dar: miktar ipucunda, dugmede yalniz sembol ve bedel.
+		dst.text = src.text if src.disabled else src.text.get_slice(" ", 0) + " " + src.text.get_slice(" · ", 1)
 		dst.disabled = src.disabled
 		dst.tooltip_text = src.tooltip_text
 
@@ -3330,16 +3702,16 @@ func _refresh_supply() -> void:
 			docking += 1
 		else:
 			in_transit += 1
-	var line := "sipariş: %d yolda · %s%d dokta  ·  iskele %d" % [
-		in_transit, "" if docking == 0 else "%d yanaşıyor · " % docking, berthed, st().berth_total()]
-	if st().auto_water:
-		line += "  ·  oto su ✓"
+	var line := "%s %d yolda · %s%s %d/%d dokta" % [SYM_SHIP,
+		in_transit, "" if docking == 0 else "%d yanaşıyor · " % docking, SYM_DOCK, berthed, st().berth_total()]
 	if st().port_locked:
-		line += "  ·  LİMAN KİLİTLİ (depo dolu)"
+		line += "  ·  %s liman kilitli" % SYM_WARN
 	var awaiting := st().awaiting_count()
 	if awaiting > 0:
-		line += "  ·  %d modül malzeme bekliyor" % awaiting
+		line += "  ·  %s%d %s malzeme" % [SYM_BUILD, awaiting, SYM_WAIT]
 	_orders_label.text = line
+	_orders_label.tooltip_text = "Siparişler: Dünya'dan yolda olan · iskeleye yanaşan · dokta boşaltılan / iskele sayısı.\n" \
+		+ "Liman kilitli: depo dolu, kargo inemiyor. ⚒n ◷: malzeme bekleyen modül."
 
 	var stuck := st().stuck_order()
 	_return_button.visible = stuck != null
@@ -3370,13 +3742,11 @@ func _on_return_pressed() -> void:
 			parts.append("%s %s" % [_fmt(int(o.items[rid]), String(rid)), _res_name(String(rid))])
 	var refund := sim.return_refund(o.id)
 	_ask("Kargo iadesi",
-		"Dokta %s bekliyor; depoda yer olmadığı için liman kilitli.
-
-" % ", ".join(parts)
-			+ "İade edilirse %s ₢ geri gelir (malın yarısı, kargo ücreti yanar).
-" % _thousands(refund)
-			+ "Alternatif: depoyu boşalt ya da yer açılmasını bekle.",
-		"İade et", _return_order.bind(o.id))
+		"İade edilirse %s ₢ geri gelir." % _thousands(refund),
+		"İade et", _return_order.bind(o.id),
+		"Dokta %s bekliyor; depoda yer olmadığı için liman kilitli.\n" % ", ".join(parts)
+			+ "İade edilirse malın yarısı geri ödenir, kargo ücreti yanar.\n"
+			+ "Alternatif: depoyu boşalt ya da yer açılmasını bekle.")
 
 
 func _return_order(order_id: int) -> void:
@@ -3453,7 +3823,11 @@ func _build_map_bar() -> Control:
 	var vb := _vbox(8)
 	_map_bar.add_child(_margin(vb, 20, 14))
 	_map_title = _label(FONT_BASE)
-	vb.add_child(_map_title)
+	_map_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var trow := _with_help(_map_title, "", func() -> String: return _map_help)
+	_map_help_btn = trow.get_child(1)
+	(_map_help_btn as Button).pressed.connect(func() -> void: _help_title.text = _map_title.text; _help_title.visible = true)
+	vb.add_child(trow)
 	_spec = Control.new()
 	_spec.custom_minimum_size = Vector2(0, 22)
 	_spec.visible = false
@@ -3744,8 +4118,8 @@ func _on_moon_contract() -> void:
 	if cost < 0:
 		return
 	_ask("Ay kontratı yapılsın mı?",
-		"Tek seferlik %s ₢. Ay'dan ucuz su alınır; harita Ay'ı da gösterecek kadar uzaklaşır." % _thousands(cost),
-		"Kontrat yap", _invest.bind("moon"))
+		"Tek seferlik %s ₢ · Ay'dan ucuz su." % _thousands(cost),
+		"Kontrat yap", _invest.bind("moon"), "Kontrat yapılınca Ay'dan ucuz su alınır; harita Ay'ı da gösterecek kadar uzaklaşır.")
 
 
 ## Harita durumu ve alt cubuk. Yalnizca bir sey degistiyse yeniden cizer.
@@ -3828,6 +4202,7 @@ func _refresh_map() -> void:
 	_strip.visible = false
 	_strip_title.visible = false
 	_spec.visible = false
+	_map_help = ""
 	var acts: Array = []
 	if _map_selected.begins_with("ship:"):
 		_map_ship(int(_map_selected.substr(5)), acts)
@@ -3835,7 +4210,8 @@ func _refresh_map() -> void:
 		_map_target(content.get_target(_map_selected), acts)
 	elif _map_selected == "" or content.get_supplier(_map_selected) == null:
 		_map_title.text = "Harita · %s · %s" % [MapView.LEVEL_NAMES[_map_level], _game_date()]
-		_map_text.text = _map_level_text()
+		_map_text.text = _map_level_short()
+		_map_help = _map_level_text()
 	else:
 		_map_supplier()
 		if _map_selected == home:
@@ -3850,10 +4226,27 @@ func _refresh_map() -> void:
 			acts.append({ "text": sb.text, "call": _on_search_asteroids,
 				"disabled": sb.disabled, "primary": not sb.disabled })
 			sb.free()
+	_map_help_btn.visible = _map_help != ""
 	_set_map_actions(acts)
 
 
-## Secimsiz haritanin aciklamasi: seviyeye gore.
+## Secimsiz haritanin tek satiri: kredi ve ne yapilacagi.
+func _map_level_short() -> String:
+	var credits := "%s ₢" % _thousands(sim.credits)
+	match _map_level:
+		MapView.Level.EARTH:
+			var t := "%s · istasyona dokun, gir" % credits
+			if not sim.is_supplier_open("moon") and sim.invest_cost("moon") < 0:
+				t += " · Ay %s %s" % [SYM_WAIT, _span_text(content.get_supplier("moon").opens_tick - sim.tick)]
+			return t
+		MapView.Level.MOON:
+			return "%s · simgelere dokun" % credits
+		MapView.Level.BELT:
+			return "%s · asteroit adayına dokun" % credits
+	return credits
+
+
+## Secimsiz haritanin uzun aciklamasi ("?"): seviyeye gore.
 func _map_level_text() -> String:
 	var name := content.scenario.station_name
 	var credits := "Kredi %s ₢." % _thousands(sim.credits)
@@ -3878,24 +4271,30 @@ func _map_supplier() -> void:
 	var goods: Array[String] = []
 	for rid in s.prices.keys():
 		goods.append("%s %s ₢" % [_res_name(String(rid)), _thousands(int(s.prices[rid]))])
-	var head := "%s · Δv %s · yol %s · kargo %s ₢" % [
-		"NPC tedarikçi", _km_s(s.delta_v), _span_text(s.transit_ticks), _thousands(s.cargo_fee)]
+	var head := "Δv %s · %s %s · kargo %s ₢" % [
+		_km_s(s.delta_v), SYM_WAIT, _span_text(s.transit_ticks), _thousands(s.cargo_fee)]
 	_map_title.text = s.display_name
 	var status := ""
+	var short := ""
 	match _supplier_state(_map_selected):
 		"open":
 			status = "Hat açık. Siparişler istasyon ekranından, açık hatların en ucuzundan verilir."
+			short = SYM_OK + " hat açık"
 		"window":
 			var cost := sim.invest_cost(_map_selected)
 			status = "Pencere açık. Tek seferlik yatırım: %s ₢ — her geçen gün %s ₢ artar." % [
 				_thousands(cost), _thousands(s.late_step_credits)]
+			short = "pencere açık · her gün +%s ₢" % _thousands(s.late_step_credits)
 			_map_action.visible = true
 			_map_action.text = "Yatırım yap — %s ₢" % _thousands(cost)
 			_map_action.disabled = cost > sim.spendable()
 		_:
 			status = "Pencere %s sonra açılır (%s). Açılınca tek seferlik yatırımla hat kurulur; geç kalan daha pahalı öder." % [
 				_span_text(s.opens_tick - sim.tick), _clock_text(s.opens_tick)]
-	_map_text.text = "%s\nSatış (birim başına): %s\n%s" % [head, ", ".join(goods), status]
+			short = "%s pencere %s sonra" % [SYM_WAIT, _span_text(s.opens_tick - sim.tick)]
+	_map_text.text = "%s\n%s" % [head, short]
+	_map_help = "NPC tedarikçi · Δv %s · yol %s · kargo ücreti %s ₢\nSatış (birim başına): %s\n%s" % [
+		_km_s(s.delta_v), _span_text(s.transit_ticks), _thousands(s.cargo_fee), ", ".join(goods), status]
 
 
 ## Dunya: alinabilir lisanslar (docs/13).
@@ -3903,9 +4302,10 @@ func _map_licenses(acts: Array) -> void:
 	for lid in content.license_order:
 		var lic := content.get_license(lid)
 		if sim.has_license(lid):
-			_map_text.text += "\n%s: alındı." % lic.display_name
+			_map_text.text += "\n%s %s" % [SYM_OK, lic.display_name]
+			_map_help += "\n\n%s: alındı." % lic.display_name
 			continue
-		_map_text.text += "\n%s: %s" % [lic.display_name, lic.description]
+		_map_help += "\n\n%s: %s" % [lic.display_name, lic.description]
 		acts.append({ "text": "%s — %s ₢" % [lic.display_name, _thousands(lic.credits)],
 			"call": _offer_license.bind(lid) })
 
@@ -3942,11 +4342,17 @@ func _check_unlocks() -> void:
 			for nid in content.anomaly_unlocks(aid):
 				opened.append(content.get_science(nid).name)
 			done.append("%s anomalisi çözüldü (açıldı: %s)" % [content.get_anomaly(aid).name, ", ".join(opened)])
-	# Ayni anda gelen duyurular tek mesajda: biri otekini silmesin.
+	# Ayni anda gelen duyurular tek mesajda: biri otekini silmesin. Ekranda
+	# kisa baslik; uzun metin duyuruya dokununca.
 	var news: Array[String] = []
+	var details: Array[String] = []
 	if not done.is_empty():
-		news.append("Araştırma tamamlandı: " + ", ".join(done))
-		news.append_array(spec)
+		var short: Array[String] = []
+		for d in done:
+			short.append(d.get_slice(" (", 0))
+		news.append("%s %s %s" % [SYM_SCI, ", ".join(short), SYM_OK])
+		details.append("Araştırma tamamlandı: " + ", ".join(done))
+		details.append_array(spec)
 	var fresh: Array[String] = []
 	var fresh_ships: Array[String] = []
 	for mid in content.module_order:
@@ -3961,22 +4367,26 @@ func _check_unlocks() -> void:
 			_announced["unlock-ship:" + sid] = true
 			fresh_ships.append(content.get_ship(sid).short_name)
 	var says: Array[String] = []    # acilan modul/gemi: alttaki kisa bildirim
+	var says_more: Array[String] = []
 	if not fresh.is_empty():
-		says.append("Tasarım paletinde artık kurulabilir: " + ", ".join(fresh))
+		says.append("+ Yeni modül: " + ", ".join(fresh))
+		says_more.append("Tasarım paletinde artık kurulabilir: " + ", ".join(fresh))
 	if not fresh_ships.is_empty():
-		says.append("Kızakta artık inşa edilebilir: " + ", ".join(fresh_ships))
+		says.append("+ Yeni gemi: " + ", ".join(fresh_ships))
+		says_more.append("Kızakta artık inşa edilebilir: " + ", ".join(fresh_ships))
 	if sim.asteroids_found and not _announced.has("asteroids"):
 		_announced["asteroids"] = true
 		if _unlocks_seeded:
-			news.append("Asteroit taraması bitti: %d aday bulundu." % sim.visible_targets().size())
+			news.append("☄ %d asteroit adayı bulundu" % sim.visible_targets().size())
+			details.append("Asteroit taraması bitti: %d aday bulundu. Haritada kuşak görünümünde." % sim.visible_targets().size())
 			_map_level = MapView.Level.BELT
 			_map.set_levels(_map_levels())
 			_map.set_level(_map_level)
 			_map_key = ""
 	if _unlocks_seeded and not news.is_empty():
-		_news_msg("\n".join(news))
+		_news_msg("\n".join(news), "\n".join(details))
 	if _unlocks_seeded and not says.is_empty():
-		_toast_msg("\n".join(says))
+		_toast_msg("\n".join(says), "\n".join(says_more))
 	_unlocks_seeded = true
 
 
@@ -3999,14 +4409,20 @@ func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 		_spec_target = t.id
 		_spec.visible = true
 		_spec.queue_redraw()
-		var comp := "Spektrometre analizi: su %s · karbon %s" % [_pct_permille(t.water_permille), _pct_permille(t.carbon_permille)]
+		var comp := "H₂O %s · C %s" % [_pct_permille(t.water_permille), _pct_permille(t.carbon_permille)]
 		if t.kind == "M":
 			comp += " · Fe-Ni %s" % _pct_permille(t.metal_permille)
 			if sim.research_level("kes_spec_pgm") > 0:
-				comp += " · PGM ‰%d · nadir toprak ‰%d" % [t.pgm_permille, t.ree_permille]
+				comp += " · PGM ‰%d · NTE ‰%d" % [t.pgm_permille, t.ree_permille]
 		lines.append(comp)
+		_map_help = "Spektrometre analizi: su %s · karbon %s%s.\nŞerit: mavi su, koyu karbon, gri Fe-Ni, gerisi cüruf.\n" % [
+			_pct_permille(t.water_permille), _pct_permille(t.carbon_permille),
+			"" if t.kind != "M" else " · Fe-Ni %s" % _pct_permille(t.metal_permille)]
 	else:
-		lines.append("Bileşim bilinmiyor (Spektroskopi I gerekir).")
+		lines.append("Bileşim ? (Spektroskopi I)")
+		_map_help = "Bileşim bilinmiyor: Spektroskopi I araştırması gerekir.\n"
+	_map_help += "Alttaki takvim: yeşil ucuz kalkış penceresi; kırmızı koyulaştıkça yol pahalanır (Δv). Sol uç şimdi.\n" \
+		+ "C-tipi su ve karbon, M-tipi metal (Fe-Ni) zengindir."
 	lines.append(_rock_size_text(t))
 	_strip_target = t.id
 	_strip_title.text = _window_text(t)
@@ -4134,24 +4550,23 @@ func _ship_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> void:
 		if sh.at > 0 and sh.target == "" and not sh.recall and sh.state != Sim.ShipState.TRANSIT:
 			acts.append({ "text": "Şafak'a geri çağır", "call": _recall_ship.bind(sh.id), "tag": "science" })
 		if sh.target != "":
-			lines.append("Hedef: %s%s" % [content.get_target(sh.target).name,
-				" · geri çağrıldı" if sh.recall else " · geri çağrılana kadar orada kalır"])
+			lines.append("Hedef: %s%s" % [content.get_target(sh.target).name, " · geri çağrıldı" if sh.recall else ""])
 			if sh.at < 0 and sh.state != Sim.ShipState.TRANSIT:
 				lines.append(_ship_anomaly_text(sh))
 			if not sh.recall and sim.can_turn_back(sh):
 				acts.append({ "text": "Geri çağır", "call": _recall_ship.bind(sh.id), "tag": "science" })
 			elif not sh.recall:
-				lines.append("Hızlanmanın yarısını geçti: dönecek yakıtı yok, geri çağrılamaz.")
+				lines.append("Geri çağrılamaz: dönecek yakıt yok")
 		elif sh.at == 0 and sh.state >= Sim.ShipState.READY and sh.state != Sim.ShipState.TRANSIT:
-			lines.append("Haritada bir adaya dokun ve gemiyi oraya gönder.")
+			lines.append("Bir adaya dokun, gönder.")
 		acts.append({ "text": "Bilim ▸", "call": _open_science_tab.bind("G"), "tag": "science" })
 	elif sd.crew > 0:
 		var here := sim.get_station(sh.at)
 		if here != null and here.ship_works_at(sh, sh.at):
-			lines.append("%d kişilik mürettebat %s'da çalışıyor: kurulum ve ağır bakım." % [sd.crew, _station_name(sh.at)])
+			lines.append("%s%d %s'da çalışıyor" % [SYM_CREW, sd.crew, _station_name(sh.at)])
 		else:
-			lines.append("%d kişilik mürettebat · varınca çalışmaya başlar." % sd.crew)
-		lines.append("Görev yeri: %s (asteroitler arasında Şafak üzerinden gider)." % _station_name(sh.route))
+			lines.append("%s%d · varınca çalışır" % [SYM_CREW, sd.crew])
+		lines.append("Görev yeri: %s" % _station_name(sh.route))
 		if sh.state >= Sim.ShipState.READY:
 			acts.append({ "text": "Görev: %s" % _station_name(0), "call": _send_worker.bind(sh.id, 0),
 				"toggled": sh.route == 0, "tag": "crew" })
@@ -4188,8 +4603,8 @@ func _on_map_action() -> void:
 		return
 	var s := content.get_supplier(sid)
 	_ask("%s hattına yatırım yapılsın mı?" % s.display_name,
-		"Tek seferlik %s ₢. Hat açılınca %s'dan sipariş verilebilir." % [_thousands(cost), s.display_name],
-		"Yatırım yap", _invest.bind(sid))
+		"Tek seferlik %s ₢." % _thousands(cost),
+		"Yatırım yap", _invest.bind(sid), "Hat açılınca %s'dan sipariş verilebilir; siparişler açık hatların en ucuzundan verilir." % s.display_name)
 
 
 func _invest(sid: String) -> void:
@@ -4215,7 +4630,7 @@ func _check_windows() -> void:
 		pending = true
 		if not _announced.has(sid):
 			_announced[sid] = true
-			_toast_msg("%s koridoru açıldı — haritadan yatırım yapabilirsin" % content.get_supplier(sid).display_name)
+			_toast_msg("%s koridoru açıldı" % content.get_supplier(sid).display_name, "Haritadan bu hatta yatırım yapabilirsin.")
 	for sh in sim.ships:
 		if sh.state != Sim.ShipState.READY:
 			continue
@@ -4228,7 +4643,7 @@ func _check_windows() -> void:
 		var k := "outpost:%d" % o.station_id
 		if not _announced.has(k):
 			_announced[k] = true
-			_toast_msg("%s'da asteroit istasyonu kuruldu — haritadan geç" % _station_name(o.station_id))
+			_toast_msg("⌂ %s kuruldu" % _station_name(o.station_id), "Asteroit istasyonu kuruldu. Haritadan ya da istasyon adından ona geçebilirsin.")
 	_map_button.text = "Harita ●" if pending else "Harita"
 	_sci_button.text = "Bilim ●" if _science_idle() else "Bilim"
 	_logi_button.visible = not sim.outposts.is_empty()
@@ -4297,28 +4712,25 @@ func _inspector_key(module_id: int) -> String:
 ## Istasyonun is gucu satiri: "2 robot · 6 kişi · 3 iş".
 func _work_line(here: Sim) -> String:
 	var tasks := here._work_tasks().size()
-	return "%d robot · %d kişi%s" % [here.work_robots, here.work_crew,
+	return "%s%d %s%d%s" % [SYM_ROBOT, here.work_robots, SYM_CREW, here.work_crew,
 		"" if tasks == 0 else " · %d iş" % tasks]
 
 
 func _maint_line(m: Sim.StationModule, d: ContentDb.ModuleDef) -> String:
 	var cond := st().condition(m)
 	if cond == Sim.Condition.OK:
-		return "Bakım: iyi · sıradaki %s sonra" % _span_text(d.maint_interval - m.wear)
+		return "%s bakım %s · %s sonra" % [SYM_FIX, SYM_OK, _span_text(d.maint_interval - m.wear)]
 	var left := st().maint_need(m) - m.maint_progress
-	return "%s · kalan %s iş (%s)" % [_condition_text(m), _thousands(left), _eta_text(left, d.complex)]
+	return "%s %s · %s" % [SYM_FIX, _condition_text(m), _eta_text(left, d.complex)]
 
 
 func _crew_line() -> String:
 	var here := st()
-	var line := "Kalıcı ekip: %d / %d kişi" % [here.crew, here.crew_capacity()]
+	var line := "%s Kalıcı ekip %d/%d" % [SYM_CREW, here.crew, here.crew_capacity()]
 	if here.crew_on_way() > 0:
 		line += " · %d yolda" % here.crew_on_way()
 	if here.crew > 0 and not here.crew_supplied:
-		line += " · O₂/su yetmiyor, çalışmıyor"
-	var s := content.scenario
-	line += "\nKişi başı saatte %s O₂ + %s su · günde %s ₢" % [
-		_fmt(s.crew_o2_per_hour, "o2"), _fmt(s.crew_water_per_hour, "water"), _thousands(s.crew_daily_credits)]
+		line += " · %s O₂/su yok" % SYM_WARN
 	return line
 
 
@@ -4355,8 +4767,8 @@ func _build_robot() -> void:
 		_toast_msg("Robot üretildi")
 	elif _do(_at({ "type": "queue_robot", "count": 1 })):
 		var short := here.build_needs().get("robot", {}).get("missing", {}) as Dictionary
-		_toast_msg("Robot sırada — yapı taşları gelince üretilir" if short.is_empty()
-			else "Robot sırada — eksik listesine eklendi: %s. Sipariş ver." % _items_text(short))
+		_toast_msg("%s Robot sırada" % SYM_ROBOT, "Yapı taşları gelince üretilir." if short.is_empty()
+			else "Eksik listesine eklendi: %s. Sipariş ver." % _items_text(short))
 	_builds_key = ""
 	if _selected_module >= 0:
 		_open_inspector(_selected_module)
@@ -4391,7 +4803,7 @@ func _slipway_key(module_id: int) -> String:
 func _slipway_text(module_id: int) -> String:
 	var sh := st().slipway_ship(module_id)
 	if sh == null:
-		return "Kızak boş — gemi inşa et."
+		return "Kızak boş"
 	return _ship_status(sh)
 
 
@@ -4420,13 +4832,13 @@ func _cancel_ship(ship_id: int) -> void:
 		var old := content.design_def(sh.refit.get("design", [])) if not (sh.refit.get("design", []) as Array).is_empty() \
 			else content.get_ship(sh.def_id)
 		_ask("Yükseltme iptal edilsin mi?",
-			"Gemi %s olarak limana döner. Ödenmiş fark depoya tam olarak geri döner." % old.short_name,
+			"Gemi %s olarak döner; ödenen malzeme depoya." % old.short_name,
 			"İptal et", func() -> void:
 				_do({ "type": "cancel_ship", "ship": ship_id })
 				_map_key = "")
 		return
 	_ask("Gemi sökülsün mü?",
-		"%s kızaktan kaldırılır. Ödenmiş malzeme depoya tam olarak geri döner." % sim.ship_def(sh).display_name,
+		"Ödenen malzeme depoya tam döner.",
 		"Sök", func() -> void:
 			_do({ "type": "cancel_ship", "ship": ship_id })
 			_map_key = "")
@@ -4465,8 +4877,8 @@ func _founder_idle(sh: Sim.Ship) -> bool:
 func _launch(ship_id: int, target_id: String, fast: bool) -> void:
 	var t := content.get_target(target_id)
 	if _do({ "type": "launch", "ship": ship_id, "target": target_id, "deliver": CORE_KIT.duplicate(), "fast": fast }):
-		_toast_msg("Kollu gemi %s için yola hazırlanıyor%s" % [
-			t.name, " — hemen kalkacak" if fast else " — yeşil pencerede kalkar"])
+		_toast_msg("%s %s · %s" % [SYM_SHIP, t.name, "hemen kalkar" if fast else "yeşil pencerede"],
+			"Kollu gemi %s için yola hazırlanıyor%s" % [t.name, ": hemen kalkacak." if fast else ": yeşil (ucuz) pencerede kalkar."])
 		_map_selected = "ship:%d" % ship_id
 	else:
 		_toast_msg("Gemi gönderilemedi")
@@ -4717,7 +5129,7 @@ func _refit(ship_id: int, variant_id: String, opts: Array = []) -> void:
 		return
 	var slip := sim.get_station(sh.at).free_slipway() if sim.get_station(sh.at) != null else 0
 	if _do({ "type": "refit_ship", "ship": ship_id, "slipway": slip, "variant": variant_id, "options": opts }):
-		_toast_msg("Gemi kızağa çekildi — malzeme depoya gelince yükseltme başlar")
+		_toast_msg("Gemi kızakta", "Malzeme depoya gelince yükseltme başlar.")
 	else:
 		_toast_msg("Yükseltilemedi: " + sim.refit_blocker(sh, variant_id, opts))
 	_map_key = ""
@@ -4829,8 +5241,7 @@ func _outpost_line() -> String:
 			coming += 1
 		elif sh.at == _focus:
 			docked += 1
-	var line := "Malzeme gemiyle gelir · iskele %d · burada %d gemi · %d gemi yolda" % [
-		st().berth_total(), docked, coming]
+	var line := "%s %d/%d burada · %s %d yolda" % [SYM_DOCK, docked, st().berth_total(), SYM_SHIP, coming]
 	if not st().orders.is_empty():
 		var soon := -1
 		for o in st().orders:
@@ -4838,12 +5249,10 @@ func _outpost_line() -> String:
 				soon = o.arrive_tick
 		line += "  ·  Şafak'tan %d kapsül" % st().orders.size()
 		if soon > sim.tick:
-			line += " (ilki %s sonra)" % _span_words(soon - sim.tick)
-	if st().auto_comp_buy:
-		line += "  ·  oto bileşen ✓"
+			line += " (%s)" % _span_words(soon - sim.tick)
 	var awaiting := st().awaiting_count()
 	if awaiting > 0:
-		line += "  ·  %d modül malzeme bekliyor" % awaiting
+		line += "  ·  %s%d %s malzeme" % [SYM_BUILD, awaiting, SYM_WAIT]
 	return line
 
 
@@ -4852,8 +5261,8 @@ func _outpost_line() -> String:
 ## Ucuz (yesil) pencerenin durumu: ne zaman acilir ya da kapanir.
 func _window_text(t: ContentDb.NeaTarget) -> String:
 	if t.is_green(sim.tick):
-		return "Ucuz seyahat penceresi şimdi açık, %s sonra kapanıyor." % _span_words(t.green_left(sim.tick))
-	return "Ucuz seyahat için kalkış penceresi %s sonra başlıyor." % _span_words(t.ticks_to_green(sim.tick))
+		return "Yeşil (ucuz) pencere açık · %s kaldı" % _span_text(t.green_left(sim.tick))
+	return "Yeşil (ucuz) pencere %s %s sonra" % [SYM_WAIT, _span_text(t.ticks_to_green(sim.tick))]
 
 
 ## "4 gün 7 saat", "5 saat 20 dakika", "12 dakika".
@@ -4961,7 +5370,7 @@ func _on_start_chosen(start_id: String) -> void:
 		_start_new_game(start_id)
 		return
 	_ask("Yeni oyun başlasın mı?",
-		"Şu anki koşuya (oyun saati %s) geri dönülemez." % _clock_text(sim.tick),
+		"Şu anki koşuya geri dönülemez.",
 		"Yeni oyun", _start_new_game.bind(start_id))
 
 
@@ -5185,13 +5594,16 @@ func _refresh_stalled_line(here: Sim) -> void:
 
 
 ## Yorunge uyarilari (yalnizca LEO): kritik irtifa, itki yetmezligi, yakitsiz itici.
-func _orbit_flags(here: Sim) -> Array[String]:
-	var out: Array[String] = []
+## Rozet bicimi: [kisa yazi, agir mi, aciklama, gidilecek yer].
+func _orbit_flags(here: Sim) -> Array:
+	var out: Array = []
 	if here.site_kind() != "leo":
 		return out
 	var s := content.scenario
+	var go := _open_info.bind("yorunge")
 	if here.altitude < s.critical_altitude:
-		out.append("İRTİFA KRİTİK %d km · %d km'de yörüngeden düşer" % [here.altitude / 1000, s.deorbit_altitude / 1000])
+		out.append([SYM_DOWN + " İrtifa kritik", true, "İrtifa %d km. %d km'de istasyon yörüngeden düşer ve oyun biter.\n"
+			% [here.altitude / 1000, s.deorbit_altitude / 1000] + "İtici ekle, iticilere yakıt sağla.", go])
 	var have := 0
 	var dry := false
 	for m in here.modules:
@@ -5200,10 +5612,36 @@ func _orbit_flags(here: Sim) -> Array[String]:
 			if m.state == Sim.ModuleState.STALLED and m.stall_reason == Sim.StallReason.NO_FUEL:
 				dry = true
 	if here.thrust_per_tick < here.drag_per_tick:
-		out.append("İTİCİ YETMİYOR · irtifa düşüyor · %d itici gerek (%d var)" % [here.thrusters_needed(), have])
+		out.append([SYM_DOWN + " İtici yetmiyor", true, "Hava sürüklenmesi itkiden fazla: irtifa düşüyor. %d itici gerek, %d var."
+			% [here.thrusters_needed(), have], go])
 	if dry and here.altitude < here.target_altitude:
-		out.append("İTİCİ YAKITSIZ · irtifa düşüyor")
+		out.append([SYM_DOWN + " İtici yakıtsız", true, "İticilerin yakıtı bitti: irtifa düşüyor. Yakıt siparişi ver ya da üret.", go])
 	return out
+
+
+## Uyari rozetlerini kurar (degismediyse dokunmaz).
+func _set_status_chips(flags: Array) -> void:
+	var names: Array[String] = []
+	for f in flags:
+		names.append(String(f[0]))
+	_status_text = " · ".join(names)
+	_status.visible = not flags.is_empty()
+	if _status_text == _status_sig:
+		return
+	_status_sig = _status_text
+	_clear(_status)
+	for f in flags:
+		var b := Button.new()
+		b.text = String(f[0])
+		b.theme_type_variation = "ChipBad" if bool(f[1]) else "ChipWarn"
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(0, TOUCH_HEIGHT - 34)
+		b.tooltip_text = String(f[2])
+		var title := String(f[0])
+		var text := String(f[2])
+		var go: Callable = f[3]
+		b.pressed.connect(func() -> void: _show_help(title, text, "Göster ›", go))
+		_status.add_child(b)
 
 
 func _credit_line_text() -> String:
@@ -5234,6 +5672,15 @@ func _ask_if_heavy(what: String, bill: Dictionary, ok_text: String, go: Callable
 	if not bool(b["heavy"]):
 		go.call()
 		return
+	var after0 := int(b["after"])
+	var net0 := int(b["net"])
+	var short := "~%s alınacak · bakiye %s olur\n" % [_money_short(int(b["cash"])), _money_short(after0)]
+	if net0 > 0:
+		short += "Borç ~%d günde kapanır." % Fixed.div_ceil(-after0, net0)
+	else:
+		short += "%s Borç kendiliğinden kapanmaz." % SYM_WARN
+	if -after0 > content.scenario.credit_limit:
+		short += "\n%s Kredi limiti aşılıyor." % SYM_WARN
 	var lines: Array[String] = ["%s için yaklaşık %s ₢ yapı taşı alınacak." % [what, _thousands(int(b["cash"]))]]
 	var bal := "Bakiye %s ₢" % _thousands(sim.credits)
 	if int(b["queued"]) > 0:
@@ -5252,7 +5699,7 @@ func _ask_if_heavy(what: String, bill: Dictionary, ok_text: String, go: Callable
 		_thousands(sim.daily_interest(debt * Fixed.TICKS_PER_DAY))])
 	if debt > content.scenario.credit_limit:
 		lines.append("Kredi limitini aşıyor: inşaat para gelene dek malzeme bekler.")
-	_ask("Büyük harcama", "\n".join(lines), ok_text, go)
+	_ask("Büyük harcama", short, ok_text, go, "\n".join(lines))
 
 
 func _thousands(value: int) -> String:
@@ -5463,10 +5910,10 @@ func _recipe_line(d: ContentDb.ModuleDef) -> String:
 	var p := d.process
 	var ins: Array[String] = []
 	for rid in p.inputs.keys():
-		ins.append("%s %s" % [_fmt_short(int(p.inputs[rid]), String(rid)), _res_name(String(rid))])
+		ins.append("%s %s" % [_fmt_short(int(p.inputs[rid]), String(rid)), _res_abbr(String(rid))])
 	var outs: Array[String] = []
 	for rid in p.outputs.keys():
-		outs.append("%s %s" % [_fmt_short(int(p.outputs[rid]), String(rid)), _res_name(String(rid))])
+		outs.append("%s %s" % [_fmt_short(int(p.outputs[rid]), String(rid)), _res_abbr(String(rid))])
 	if p.refines != "":
 		var parts: Array[String] = []
 		for rid in p.refined():
@@ -5480,7 +5927,7 @@ func _recipe_line(d: ContentDb.ModuleDef) -> String:
 	line += " · %s" % ("%d dk" % mins if mins < 60 else "%d sa" % (mins / 60) if mins % 60 == 0 else "%d sa %d dk" % [mins / 60, mins % 60])
 	if p.energy_per_cycle > 0:
 		var kwh := p.energy_per_cycle / 1000
-		line += " · %s" % ("%d kWh" % kwh if kwh > 0 else "%d Wh" % p.energy_per_cycle)
+		line += " · %s%s" % [SYM_POWER, "%d kWh" % kwh if kwh > 0 else "%d Wh" % p.energy_per_cycle]
 	return line
 
 
@@ -5657,7 +6104,7 @@ func _refresh_science() -> void:
 	for p in _sci_tabs.keys():
 		(_sci_tabs[p] as Button).set_pressed_no_signal(p == _sci_tab)
 	var rate := sim.research_rate
-	_sci_status.text = "%s\nsaatlik puan: Dünya %d · Yörünge %d · anomali %d/%d" % [_clock_text(sim.tick),
+	_sci_status.text = "%s\npuan/sa: Dünya %d · Yörünge %d · anomali %d/%d" % [_clock_text(sim.tick),
 		int(rate.get("D", 0)), int(rate.get("Y", 0)), sim.anomalies_solved.size(), content.anomaly_order.size()]
 	_clear(_sci_body)
 	var lab := _sci_lab_box()
@@ -6014,12 +6461,15 @@ func _sci_state_text(nid: String) -> String:
 
 
 ## Sekmenin laboratuvar kutusu. Laboratuvar varsa true.
+var _sci_lab_help := ""
+
+
 func _sci_lab_box() -> bool:
 	var box := _vbox(8)
 	_sci_body.add_child(box)
 	var text := _label(FONT_SMALL)
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(text)
+	box.add_child(_with_help(text, "Laboratuvar", func() -> String: return _sci_lab_help))
 	var acts := _flow()
 	box.add_child(acts)
 	match _sci_tab:
@@ -6033,18 +6483,21 @@ func _sci_lab_box() -> bool:
 func _sci_lab_earth(text: Label, acts: HFlowContainer) -> bool:
 	var sc := content.science
 	if sim.institute_level <= 0:
-		text.text = "Laboratuvar yok — Dünya'da bir ARGE enstitüsü kurulmadı.\nEnstitü saatlik bütçeyi araştırma puanına çevirir (%d ₢ = 1 puan); kuyruk boşken harcamaz." % sc.credits_per_point
+		text.text = "Laboratuvar yok: ARGE enstitüsü kur."
+		_sci_lab_help = "Dünya'da bir ARGE enstitüsü kurulmadı.\nEnstitü saatlik bütçeyi araştırma puanına çevirir (%d ₢ = 1 puan); kuyruk boşken harcamaz." % sc.credits_per_point
 		var b := _flow_button("Enstitü kur · %s ₢" % _thousands(sc.institute_found), _ask_found_institute)
 		b.theme_type_variation = "PrimaryButton"
 		acts.add_child(b)
 		return false
 	var lines: Array[String] = ["ARGE Enstitüsü · seviye %d" % sim.institute_level,
-		"Bütçe %s ₢/saat (en çok %s) → %d puan/saat" % [_thousands(sim.institute_budget),
-			_thousands(sim.institute_max_budget()), sim.institute_budget / sc.credits_per_point]]
+		"%s ₢/sa → %d puan/sa" % [_thousands(sim.institute_budget), sim.institute_budget / sc.credits_per_point]]
 	if sim.institute_unpaid:
-		lines.append("⚠ Kredi yetmedi: bu saat puan yok.")
+		lines.append(SYM_WARN + " Kredi yetmedi: puan yok")
 	elif not sim.research_active("D"):
-		lines.append("⚠ Sırada şu an araştırılabilecek bir şey yok: bütçe harcanmıyor.")
+		lines.append(SYM_WARN + " Sırada araştırılacak yok")
+	_sci_lab_help = "Enstitü saatlik bütçeyi araştırma puanına çevirir (%d ₢ = 1 puan). Bütçe en çok %s ₢/saat; yükseltince tavan artar.\n" % [
+		sc.credits_per_point, _thousands(sim.institute_max_budget())] \
+		+ "Kredi yetmezse o saat puan yok. Sırada araştırılabilecek bir şey yoksa bütçe harcanmaz."
 	acts.add_child(_flow_button("Bütçe −", _set_budget.bind(-SCI_BUDGET_STEP)))
 	acts.add_child(_flow_button("Bütçe +", _set_budget.bind(SCI_BUDGET_STEP)))
 	if sim.institute_upgrade_at > 0:
@@ -6064,22 +6517,25 @@ func _sci_lab_earth(text: Label, acts: HFlowContainer) -> bool:
 func _sci_lab_orbit(text: Label, acts: HFlowContainer) -> bool:
 	var sc := content.science
 	if not sim.has_rd_core():
-		text.text = "Laboratuvar yok — yörüngede çalışan bir ARGE çekirdeği yok.\nÇekirdek kendi başına saatte %d puan üretir; istasyondaki her kalıcı ekip üyesi %d puan ekler. Çekirdeğe basınçlı gövdeyle bağlı laboratuvarlar kendi alanına +%%%d verir." % [
+		text.text = "Laboratuvar yok: ARGE çekirdeği kur."
+		_sci_lab_help = "Yörüngede çalışan bir ARGE çekirdeği yok.\nÇekirdek kendi başına saatte %d puan üretir; istasyondaki her kalıcı ekip üyesi %d puan ekler. Çekirdeğe basınçlı gövdeyle bağlı laboratuvarlar kendi alanına +%%%d verir." % [
 			sc.autonomy_per_hour, sc.crew_per_hour, sc.addon_bonus / 10]
 		var b := _flow_button("ARGE çekirdeği kur ▸", _sci_build_core)
 		b.theme_type_variation = "PrimaryButton"
 		acts.add_child(b)
 		return false
-	var lines: Array[String] = ["Yörünge laboratuvarı: saatte %d puan (ARGE çekirdeği kendi başına + kalıcı ekip)" % sim.orbit_points()]
+	var lines: Array[String] = ["Yörünge laboratuvarı · %d puan/sa" % sim.orbit_points()]
+	_sci_lab_help = "Puan: ARGE çekirdeği kendi başına saatte %d + her kalıcı ekip üyesi %d.\n" % [sc.autonomy_per_hour, sc.crew_per_hour] \
+		+ "Laboratuvarlar (✓ çekirdeğe basınçlı gövdeyle bağlı) kendi alanına +%%%d verir. Sırada araştırılacak yoksa puan boşa gider." % (sc.addon_bonus / 10)
 	var addons: Array[String] = []
 	for mid in content.module_order:
 		var d := content.get_module(mid)
 		if d.rd_addon.is_empty():
 			continue
 		addons.append(("✓ " if sim.rd_addon_ready(mid) else "– ") + d.short_name)
-	lines.append("Laboratuvarlar (✓ çekirdeğe bağlı): " + " · ".join(addons))
+	lines.append(" · ".join(addons))
 	if not sim.research_active("Y"):
-		lines.append("⚠ Sırada şu an araştırılabilecek bir şey yok: puan boşa gidiyor.")
+		lines.append(SYM_WARN + " Sırada araştırılacak yok")
 	text.text = "\n".join(lines)
 	return true
 
@@ -6092,21 +6548,24 @@ func _sci_lab_ship(text: Label, acts: HFlowContainer) -> bool:
 	var here := sim.research_ships()
 	if here.is_empty():
 		if mine.is_empty():
-			text.text = "Laboratuvar yok — hedefte bir araştırma gemisi yok.\nGemi adaylardaki anomalileri çözer; çözülen anomali Dünya ve Yörünge ağacında bir araştırmanın kilidini açar. Gemi kızakta yapılır, aletleri inşada seçilir."
+			text.text = "Laboratuvar yok: araştırma gemisi yap."
+			_sci_lab_help = "Hedefte bir araştırma gemisi yok.\nGemi adaylardaki anomalileri çözer; çözülen anomali Dünya ve Yörünge ağacında bir araştırmanın kilidini açar. Gemi kızakta yapılır, aletleri inşada seçilir."
 			if sim.ship_unlocked("research_ship"):
 				var b := _flow_button("Kızağa git ▸", _sci_goto_slipway)
 				b.theme_type_variation = "PrimaryButton"
 				acts.add_child(b)
 			else:
-				text.text += "\nÖnce gemi inşa lisansı alıp bir kızak kur."
+				_sci_lab_help += "\nÖnce gemi inşa lisansı alıp bir kızak kur."
 		else:
 			var sh: Sim.Ship = mine[0]
 			text.text = "Araştırma gemisi hedefte değil: %s" % _ship_status(sh)
+			_sci_lab_help = "Gemi hedefe varınca oradaki anomaliyi çözmeye başlar."
 			var b := _flow_button("Haritada göster ▸", _sci_show_ship.bind(sh.id))
 			b.theme_type_variation = "PrimaryButton"
 			acts.add_child(b)
 		return false
 	var lines: Array[String] = []
+	_sci_lab_help = "Araştırma gemisi hedefteki anomaliyi aletleriyle çözer; çözülen anomali Dünya ve Yörünge ağacında bir araştırmanın kilidini açar."
 	for s in here:
 		var sh: Sim.Ship = s
 		lines.append("Araştırma gemisi #%d · %s · %s" % [sh.id,
@@ -6233,9 +6692,9 @@ func _sci_queue_box() -> void:
 	var q: Array = sim.research_queue[_sci_tab]
 	var h := _label(FONT_SMALL, C_DIM)
 	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	h.text = ("Araştırma sırası — puan yukarıdan aşağı, ilk uygun araştırmaya gider" if not q.is_empty()
-		else "Araştırma sırası boş: ağaçtan bir araştırmaya dokun, “Sıraya ekle”.")
-	_sci_body.add_child(h)
+	h.text = ("Araştırma sırası" if not q.is_empty() else "Sıra boş: ağaçtan bir araştırma seç, “Sıraya ekle”.")
+	_sci_body.add_child(_with_help(h, "Araştırma sırası", "Puan yukarıdan aşağı, ilk uygun araştırmaya gider. "
+		+ "▶ araştırılıyor · ✗ bekliyor (ön koşul ya da laboratuvar eksik). ▲ ▼ sırayı değiştirir, ✕ çıkarır."))
 	if q.is_empty():
 		return
 	var list := _vbox(6)
@@ -6297,11 +6756,15 @@ func _sci_refresh_detail() -> void:
 	_sci_detail_buttons(nid)
 
 
-func _sci_detail_text(n: ContentDb.ScienceNode) -> String:
+## Ayrinti karti: full=false kisa (ad, ilerleme, etki, eksik kosul);
+## full=true "?" kutusu icin hepsi, bbcode'suz.
+func _sci_detail_text(n: ContentDb.ScienceNode, full := false) -> String:
 	var nid := n.id
+	var lv := sim.research_level(nid)
+	if not full:
+		return _sci_detail_short(n)
 	var lines: Array[String] = ["%s · %s" % [n.name, String(content.science.fields.get(n.field, n.field))]]
 	lines.append(n.description)
-	var lv := sim.research_level(nid)
 	match n.kind:
 		"A":
 			lines.append("%d seviyeli; şu an seviye %d. Her seviye bir öncekinden pahalı." % [n.levels, lv])
@@ -6353,10 +6816,53 @@ func _sci_detail_text(n: ContentDb.ScienceNode) -> String:
 	elif why != "":
 		lines.append("Bekliyor: " + why)
 	for i in lines.size():
-		if not lines[i].begins_with("\u0001"):
-			lines[i] = lines[i].replace("[", "[lb]")
-		else:
+		if lines[i].begins_with("\u0001"):
+			lines[i] = lines[i].substr(1).replace("[color=#80e3a8]", "").replace("[/color]", "")
+	return "\n".join(lines)
+
+
+func _sci_detail_short(n: ContentDb.ScienceNode) -> String:
+	var nid := n.id
+	var lv := sim.research_level(nid)
+	var lines: Array[String] = ["%s · %s%s" % [n.name, String(content.science.fields.get(n.field, n.field)),
+		"" if n.kind == "K" or lv == 0 else " · sv %d" % lv]]
+	if sim.research_done(nid):
+		lines.append(SYM_OK + " tamamlandı")
+	else:
+		lines.append("%s / %s puan" % [_thousands(_sci_points_now(nid)), _thousands(sim.research_cost(nid))])
+	var eff: Array[String] = []
+	for e in n.effects:
+		eff.append(_effect_text(e))
+	if not eff.is_empty():
+		lines.append(_SCI_GREEN % "; ".join(eff))
+	var opens: Array[String] = []
+	for mid in content.module_order:
+		if content.get_module(mid).requires_research == nid:
+			opens.append(content.get_module(mid).short_name)
+	for sid in content.ship_order:
+		if content.get_ship(sid).requires_research == nid:
+			opens.append(content.get_ship(sid).short_name)
+	if not opens.is_empty():
+		lines.append("Açar: " + ", ".join(opens))
+	var miss: Array[String] = []
+	for r in n.requires:
+		if sim.research_level(String(r["node"])) < int(r["level"]):
+			miss.append(SYM_BAD + " " + content.get_science(String(r["node"])).name)
+	if n.requires_anomaly != "" and not sim.anomaly_solved(n.requires_anomaly):
+		miss.append("%s %s anomalisi" % [SYM_BAD, content.get_anomaly(n.requires_anomaly).name])
+	if not miss.is_empty() and not sim.research_done(nid):
+		lines.append(" · ".join(miss))
+	elif not sim.research_done(nid):
+		var why := _blocker_text(nid)
+		if not sim.is_queued(nid) and sim.queue_blocker(nid) != "":
+			lines.append(SYM_BAD + " " + _queue_blocker_text(nid))
+		elif why != "":
+			lines.append(SYM_WAIT + " " + why)
+	for i in lines.size():
+		if lines[i].begins_with("\u0001"):
 			lines[i] = lines[i].substr(1)
+		else:
+			lines[i] = lines[i].replace("[", "[lb]")
 	return "\n".join(lines)
 
 
@@ -6380,6 +6886,9 @@ func _sci_detail_buttons(nid: String) -> void:
 			var b := _flow_button("Sıraya ekle", _queue_research.bind(nid, -1))
 			b.theme_type_variation = "PrimaryButton"
 			_sci_detail_actions.add_child(b)
+	var n := content.get_science(nid)
+	var more := _flow_button("Ayrıntı ?", func() -> void: _show_help(n.name, _sci_detail_text(n, true)))
+	_sci_detail_actions.add_child(more)
 	_sci_detail_actions.add_child(_flow_button("Kapat ×", _select_sci.bind(nid)))
 
 
@@ -6478,8 +6987,8 @@ func _clear(box: Node) -> void:
 func _ask_found_institute() -> void:
 	var cost := content.science.institute_found
 	_ask("ARGE enstitüsü kurulsun mu?",
-		"Tek seferlik %s ₢. Enstitü her saat bütçesini harcayıp Dünya araştırmalarına puan verir; sırada iş yoksa harcamaz." % _thousands(cost),
-		"Kur", _found_institute)
+		"Tek seferlik %s ₢." % _thousands(cost),
+		"Kur", _found_institute, "Enstitü her saat bütçesini harcayıp Dünya araştırmalarına puan verir; sırada iş yoksa harcamaz.")
 
 
 func _found_institute() -> void:
@@ -6487,7 +6996,7 @@ func _found_institute() -> void:
 		_toast_msg("Kredi yetmiyor")
 		return
 	if _do({ "type": "found_institute" }):
-		_toast_msg("ARGE enstitüsü kuruldu — bir araştırmayı sıraya ekle")
+		_toast_msg(SYM_OK + " Enstitü kuruldu", "Ağaçtan bir araştırma seçip sıraya ekle.")
 	_sci_key = ""
 
 
@@ -6527,7 +7036,7 @@ func _sci_build_core() -> void:
 		_set_focus(0)
 	_enter_design()
 	_pick_module("rd_core")
-	_toast_msg("ARGE çekirdeğini basınçlı gövdeye bitişik koy; eklentiler de gövdeye")
+	_toast_msg("Çekirdeği gövdeye bitişik koy", "ARGE çekirdeğini basınçlı gövdeye bitişik koy; laboratuvar eklentileri de gövdeye.")
 
 
 func _sci_goto_slipway() -> void:
@@ -6558,8 +7067,8 @@ func _idle_research_ship() -> Sim.Ship:
 func _launch_research(ship_id: int, target_id: String, fast: bool) -> void:
 	var t := content.get_target(target_id)
 	if _do({ "type": "launch", "ship": ship_id, "target": target_id, "fast": fast }):
-		_toast_msg("Araştırma gemisi %s için yola hazırlanıyor%s" % [t.name,
-			" — hemen kalkacak" if fast else " — yeşil pencerede kalkar"])
+		_toast_msg("%s %s · %s" % [SYM_SHIP, t.name, "hemen kalkar" if fast else "yeşil pencerede"],
+			"Araştırma gemisi %s için yola hazırlanıyor%s" % [t.name, ": hemen kalkacak." if fast else ": yeşil (ucuz) pencerede kalkar."])
 		_map_selected = "ship:%d" % ship_id
 	else:
 		_toast_msg("Gemi gönderilemedi")
@@ -6570,8 +7079,8 @@ func _recall_ship(ship_id: int) -> void:
 	var sh := sim.get_ship(ship_id)
 	var flying := sh != null and sh.state == Sim.ShipState.TRANSIT
 	if _do({ "type": "recall_ship", "ship": ship_id }):
-		_toast_msg("Gemi geri dönüyor — yavaşlayıp Şafak'a yöneliyor" if flying
-			else "Gemi geri çağrıldı — dönüş penceresinde kalkar")
+		_toast_msg("Gemi geri dönüyor" if flying else "Gemi geri çağrıldı",
+			"Yavaşlayıp Şafak'a yöneliyor." if flying else "Dönüş penceresinde kalkar.")
 	_map_key = ""
 
 
@@ -6892,7 +7401,7 @@ func _sd_build_ship() -> void:
 	if _do(action):
 		var v := content.design_def(_sd_design)
 		_close_ship_designer()
-		_toast_msg("%s kızakta — malzeme depoya gelince inşa başlar" % v.short_name)
+		_toast_msg("%s %s kızakta" % [SYM_BUILD, v.short_name], "Malzeme depoya gelince inşa başlar.")
 	else:
 		_toast_msg("Gemi inşası başlatılamadı: " + sim.variant_blocker(_sd_ship, _sd_variant, _sd_opts))
 
@@ -7237,6 +7746,10 @@ func _build_builds() -> void:
 	_builds_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_builds_summary.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	supply.add_child(_builds_summary)
+	supply.add_child(_help_btn("İnşaat sırası", "Modüller sırayla kurulur; yapı taşı (▦ yapı elemanı, ❂ mekanizma, ⌁ elektronik) depoya gelince inşaat başlar.\n"
+		+ "● yeşil: malzeme tamam (yolda olanlar dahil) · ● turuncu: eksik var; dokun, eksik listesi ve sipariş düğmesi açılır.\n"
+		+ "⇈ ▲ ▼ sırayı değiştirir, × inşaatı kaldırır (yapı taşları depoya döner).\n"
+		+ "%s inşa ediliyor · ➶ yapı taşı yolda · %s önündekileri bekliyor · ~₢ alınacak malzemenin bugünkü fiyatı." % [SYM_BUILD, SYM_WAIT]))
 	var detail := _vbox(8)
 	detail.visible = false
 	box.add_child(detail)
@@ -7284,11 +7797,11 @@ func _build_logistics() -> void:
 	panel.add_child(_margin(box, 28, 24))
 	var title := _label(FONT_TITLE)
 	title.text = "Lojistik"
-	box.add_child(title)
-	var intro := _label(FONT_SMALL, C_DIM)
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro.text = "Her istasyonda her malzeme grubu için iki sınır: en az ve en çok. Çizgileri sürükle. Otomatik taşıyıcılar istekleri en acilinden başlayarak taşır; dolu gitmeye değmeyen sefere çıkmaz."
-	box.add_child(intro)
+	box.add_child(_with_help(title, "Lojistik", "Her istasyonda her malzeme grubu için iki sınır var; çizgileri sürükle.\n"
+		+ "Turuncu çizgi en az: altına inince önce kendi üslerinden getirilir, yoksa Dünya'dan satın alınır "
+		+ "(maden istasyonları Şafak'tan ister). Yakıtta en az, gemilere ikmal payıdır.\n"
+		+ "Yeşil çizgi en çok: üstü alıcı gemiye satılır (maden istasyonlarında Şafak'a gönderilir).\n"
+		+ "Otomatik taşıyıcılar istekleri en acilinden başlayarak taşır; dolu gitmeye değmeyen sefere çıkmaz."))
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 760)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -7405,7 +7918,7 @@ func _build_logi_list() -> void:
 	if not any:
 		var l := _label(FONT_SMALL, C_DIM)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		l.text = "Taşıyıcı yok: kızakta bir tanker inşa et (Hazır tasarımlar: Tanker, Metan Tankeri)."
+		l.text = "Taşıyıcı yok: kızakta tanker inşa et."
 		_logi_list.add_child(l)
 
 
@@ -7414,7 +7927,7 @@ func _logi_station(stn: Sim) -> void:
 	var home := sid == 0
 	var head := _label(FONT_BASE)
 	head.text = _station_name(sid)
-	_logi_list.add_child(head)
+	_logi_list.add_child(_with_help(head, _station_name(sid), LOGI_HOME_HELP if home else LOGI_OUTPOST_HELP))
 	if not home:
 		var own := CheckBox.new()
 		own.text = "Bu istasyona ayrı sınır"
@@ -7426,11 +7939,6 @@ func _logi_station(stn: Sim) -> void:
 			_logi_key = "")
 		_logi_list.add_child(own)
 	if home or stn.limits_own:
-		var help := _label(FONT_SMALL - 2, C_DIM)
-		help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		help.text = "Turuncu çizgi en az: altına inince önce kendi üslerinden getirilir, yoksa Dünya'dan satın alınır. Yeşil çizgi en çok: üstü alıcı gemiye satılır. Yakıtta en az, gemilere ikmal payıdır." if home \
-			else LOGI_OUTPOST_HELP
-		_logi_list.add_child(help)
 		_logi_groups(stn, sid)
 	var note := _label(FONT_SMALL)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -7440,6 +7948,7 @@ func _logi_station(stn: Sim) -> void:
 		_logi_list.add_child(_logi_flow([{ "text": "Alıcı çağır", "call": _call_buyer }]))
 
 
+const LOGI_HOME_HELP := "Turuncu çizgi en az: altına inince önce kendi üslerinden getirilir, yoksa Dünya'dan satın alınır. Yeşil çizgi en çok: üstü alıcı gemiye satılır. Yakıtta en az, gemilere ikmal payıdır."
 const LOGI_OUTPOST_HELP := "Turuncu çizgi en az: altına inince Şafak'tan istenir (yakıt ve bileşen kapsülle gelir). Yeşil çizgi en çok: üstü Şafak'a gönderilir."
 
 
@@ -7457,11 +7966,8 @@ func _logi_shared_outposts() -> Array:
 func _logi_shared() -> void:
 	var head := _label(FONT_BASE)
 	head.text = "Maden istasyonları (hepsi)"
-	_logi_list.add_child(head)
-	var help := _label(FONT_SMALL - 2, C_DIM)
-	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help.text = LOGI_OUTPOST_HELP + " Ayrı sınırı olmayan tüm maden istasyonları bu ayarı kullanır; şeritler onların toplamıdır."
-	_logi_list.add_child(help)
+	_logi_list.add_child(_with_help(head, head.text,
+		LOGI_OUTPOST_HELP + " Ayrı sınırı olmayan tüm maden istasyonları bu ayarı kullanır; şeritler onların toplamıdır."))
 	if _logi_shared_outposts().is_empty():
 		var none := _label(FONT_SMALL, C_DIM)
 		none.text = "Tüm maden istasyonlarının ayrı sınırı var."
@@ -7614,6 +8120,9 @@ func _update_logi_list() -> void:
 		var lines := _logi_note_lines(stn)
 		note.text = "\n".join(lines)
 		note.visible = not lines.is_empty()
+		note.mouse_filter = Control.MOUSE_FILTER_PASS
+		note.tooltip_text = "Taşınacak yük var ama uygun otomatik gemi yok: bir tankerde “otomatik uygula”yı aç ya da kızakta uygun ambarlı tanker yap." \
+			if lines.any(func(l: String) -> bool: return l.begins_with("● Otomatik")) else ""
 		var warn := false
 		for l in lines:
 			if l.begins_with("●"):
@@ -7643,7 +8152,7 @@ func _logi_note_lines(stn: Sim) -> Array[String]:
 		var names: Array[String] = []
 		for rid in no_ship:
 			names.append(_res_abbr(String(rid)))
-		lines.append("● Taşınacak yük var ama uygun otomatik gemi yok: %s. Bir tankerde “otomatik uygula”yı aç ya da kızakta uygun ambarlı tanker yap." % ", ".join(names))
+		lines.append("● Otomatik taşıyıcı yok: %s" % ", ".join(names))
 	var wait := _fluid_wait_text(stn)
 	if wait != "":
 		lines.append("● " + wait)
@@ -7884,15 +8393,14 @@ var _prod_heads: Array = []           ## [Label, [modul id...]]
 
 ## Sayfanin basina baslik ve "+ Modul" dugmeleri ekler.
 func _add_quick(box: VBoxContainer, title: String, ids: Array) -> void:
+	# Ozetin ve katli ayrintinin altinda: once en onemli bilgi, sonra eylem.
 	var head := _label(FONT_SMALL, C_ACCENT)
 	head.text = title
 	box.add_child(head)
-	box.move_child(head, 0)
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 8)
 	flow.add_theme_constant_override("v_separation", 8)
 	box.add_child(flow)
-	box.move_child(flow, 1)
 	# Boy basamaklari (docs/15) tabanin ardinda; boy sekmesi suzer.
 	for base in ids:
 		for mid in content.size_variants.get(String(base), [base]):
@@ -8025,11 +8533,11 @@ func _quick_build_go(mid: String) -> void:
 	var before := st().modules.size()
 	if _do(_at({ "type": "quick_build", "module": mid })):
 		var trusses := st().modules.size() - before - 1
-		_toast_msg("%s kuyruğa girdi%s" % [d.display_name,
-			"" if trusses <= 0 else " (%d omurgayla)" % trusses])
+		_toast_msg("%s %s sırada" % [SYM_BUILD, d.short_name],
+			"" if trusses <= 0 else "%s, %d omurgayla birlikte inşaat sırasına girdi." % [d.display_name, trusses])
 		_refresh_info()
 	else:
-		_toast_msg("%s için kurallara uyan boş yer bulunamadı — tasarım modunda yer aç" % d.display_name)
+		_toast_msg("%s için yer yok" % d.short_name, "Kurallara uyan boş yer bulunamadı: tasarım modunda yer aç.")
 
 
 ## Uretim sekmesi: uretim, ekip ve bilim modullerinin tipleri, sayilari ve "+".
@@ -8048,6 +8556,7 @@ func _build_production_page(box: VBoxContainer) -> void:
 			var l := _label(FONT_SMALL)
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.mouse_filter = Control.MOUSE_FILTER_PASS
 			row.add_child(l)
 			# Yalniz lisansi eksikse "+ Kur"un onunde lisans alma dugmesi.
 			var lic := _button("", _offer_unlock.bind(content.get_module(mid)))
@@ -8078,8 +8587,10 @@ func _refresh_production_page() -> void:
 					built += 1
 				else:
 					pending += 1
-		(e[0] as Label).text = "%s  ×%d%s  ·  %s" % [d.display_name, built,
-			"" if pending == 0 else " (+%d inşada)" % pending, _cost_text(d)]
+		(e[0] as Label).text = "%s %s  ×%d%s  ·  %s" % [_module_symbol(mid), d.display_name, built,
+			"" if pending == 0 else " +%d" % pending, _blocks_short(d.cost)]
+		(e[0] as Label).tooltip_text = "%s: %d kurulu%s · fatura %s" % [d.display_name, built,
+			"" if pending == 0 else ", %d inşaatta" % pending, _cost_text(d)]
 		(e[0] as Label).add_theme_color_override("font_color", C_TEXT if built + pending > 0 else C_DIM)
 		var lic: Button = e[3]
 		lic.visible = _license_only(d)
@@ -8092,7 +8603,8 @@ func _refresh_production_page() -> void:
 func _build_cash_page(box: VBoxContainer) -> void:
 	_cash_balance = _label(FONT_BASE)
 	_cash_balance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_cash_balance)
+	box.add_child(_with_help(_cash_balance, "Kasa", _cash_help))
+	box = _fold(box, "kasa", "Gelir, gider ve kredi")
 	_cash_line = _label(FONT_SMALL, C_DIM)
 	_cash_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_cash_line)
@@ -8148,9 +8660,10 @@ func _set_table(g: GridContainer, rows: Array, wrap_col := 0) -> void:
 # --- Guc ve isi sekmesi
 
 func _build_energy_page(box: VBoxContainer) -> void:
-	_energy_summary = _label(FONT_SMALL)
+	_energy_summary = _label(FONT_BASE)
 	_energy_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_energy_summary)
+	box.add_child(_with_help(_energy_summary, "Güç ve ısı", func() -> String: return _energy_help))
+	box = _fold(box, "enerji", "Modül modül tüketim ve üretim")
 	_energy_grid = _info_grid(4)
 	box.add_child(_energy_grid)
 	var note := _label(FONT_SMALL - 3, C_DIM)
@@ -8171,11 +8684,20 @@ func _refresh_energy_page() -> void:
 	var sun: int = cap["solar"]
 	var orbit_avg: int = sun if here.site_kind() == "nea" else sun * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
 	var batt_pct := 0 if here.battery_capacity <= 0 else here.battery_charge * 100 / here.battery_capacity
-	_energy_summary.text = "Şimdi: tüketim %s · üretim %s · batarya %%%d (%s / %s)\nTam kapasite: tüketim %s · güneşte üretim %s · yörünge ortalaması %s%s\nIsı şimdi: üretim %s / atım %s · tam kapasitede %s / %s%s" % [
+	var p_ok: bool = cap["use"] <= orbit_avg
+	var h_ok: bool = cap["heat"] <= cap["reject"]
+	_energy_summary.text = "%s %s / %s · ▮%%%d · tam yükte %s\n%s %s / %s · tam yükte %s" % [
+		SYM_POWER, _kw(here.power_used).trim_suffix(" kW"), _kw(here.power_generated), batt_pct,
+		(SYM_OK + " yeter") if p_ok else (SYM_BAD + " yetmez"),
+		SYM_HEAT, _kw(here.heat_generated).trim_suffix(" kW"), _kw(here.heat_capacity),
+		(SYM_OK + " atılır") if h_ok else (SYM_BAD + " atılamaz")]
+	_energy_help = "Şimdi: tüketim %s · üretim %s · batarya %%%d (%s / %s)\nTam kapasite: tüketim %s · güneşte üretim %s · yörünge ortalaması %s%s\nIsı şimdi: üretim %s / atım %s · tam kapasitede %s / %s%s" % [
 		_kw(here.power_used), _kw(here.power_generated), batt_pct, _kwh(here.battery_charge), _kwh(here.battery_capacity),
 		_kw(cap["use"]), _kw(sun), _kw(orbit_avg), "  ✗ yetmez" if cap["use"] > orbit_avg else "  ✓",
 		_kw(here.heat_generated), _kw(here.heat_capacity), _kw(cap["heat"]), _kw(cap["reject"]),
 		"  ✗ atılamaz" if cap["heat"] > cap["reject"] else "  ✓"]
+	_energy_help += "\n\n\"Tam yükte\": bütün modüller aynı anda çalışırsa. Panel yalnızca güneşte üretir; gölgede batarya besler. " \
+		+ "Enerji yetmezse modüller yavaşlar, batarya biterse karartma olur. Isı atılamazsa modüller ısınıp yavaşlar."
 	_energy_summary.add_theme_color_override("font_color",
 		C_WARN if cap["use"] > orbit_avg or cap["heat"] > cap["reject"] else Color(0.91, 0.93, 0.96))
 	# Tip basina adet ve katki.
@@ -8228,13 +8750,14 @@ func _num(t: String) -> int:
 func _build_orbit_page(box: VBoxContainer) -> void:
 	_orbit_summary = _label(FONT_BASE)
 	_orbit_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_orbit_summary)
+	box.add_child(_with_help(_orbit_summary, "Yörünge", func() -> String: return _orbit_help))
 	var row := _hbox(10)
 	box.add_child(row)
 	_orbit_down = _button("▼", _on_info_altitude.bind(-1))
 	row.add_child(_orbit_down)
 	_orbit_up = _button("▲", _on_info_altitude.bind(1))
 	row.add_child(_orbit_up)
+	box = _fold(box, "yorunge", "Sürüklenme, itki ve yakıt")
 	_orbit_grid = _info_grid(2)
 	box.add_child(_orbit_grid)
 	var note := _label(FONT_SMALL - 3, C_DIM)
@@ -8258,11 +8781,12 @@ func _refresh_orbit_page() -> void:
 	_orbit_down.visible = leo
 	_orbit_up.visible = leo
 	if not leo:
-		_orbit_summary.text = "Asteroit istasyonu: yörünge kontrolü ve sürüklenme yok."
+		_orbit_summary.text = "Asteroit: sürüklenme yok %s" % SYM_OK
+		_orbit_help = "Asteroit istasyonunda yörünge kontrolü ve hava sürüklenmesi yok."
 		_set_table(_orbit_grid, [])
 		return
 	var tgt := here.target_altitude
-	_orbit_summary.text = "İrtifa %d km · hedef %d km" % [here.altitude / 1000, tgt / 1000]
+	_orbit_summary.text = "İrtifa %d → %d km" % [here.altitude / 1000, tgt / 1000]
 	_orbit_down.text = "▼ %d km" % ((tgt - s.setpoint_step) / 1000)
 	_orbit_down.disabled = tgt <= s.setpoint_min
 	_orbit_up.text = "▲ %d km" % ((tgt + s.setpoint_step) / 1000)
@@ -8292,6 +8816,21 @@ func _refresh_orbit_page() -> void:
 		state = "İTİCİ YETMİYOR · irtifa %d m/dk düşüyor · en geç ~%s sonra %d km" % [
 			fall, _duration_text(left / maxi(fall, 1)), s.deorbit_altitude / 1000]
 		state_color = C_WARN
+	var short_state := SYM_OK + " hedefte"
+	if state.begins_with("YÜKSELİYOR"):
+		short_state = "%s yükseliyor · ~%s" % [SYM_UP, _duration_text((tgt - here.altitude) / maxi(net, 1))]
+	elif state.begins_with("ALÇALIYOR"):
+		short_state = "%s alçalıyor · ~%s" % [SYM_DOWN, _duration_text((here.altitude - tgt) / maxi(-net, 1))]
+	elif state.begins_with("İTİCİ"):
+		short_state = SYM_BAD + " itici yetmiyor"
+	elif drag <= 0:
+		short_state = ""
+	_orbit_summary.text += ("" if short_state == "" else " · " + short_state)
+	_orbit_summary.add_theme_color_override("font_color", state_color if state_color == C_WARN else Color(0.91, 0.93, 0.96))
+	_orbit_help = "%s\n\nİticiler istasyonu hedef irtifada tutar; hava sürüklenmesi irtifayı düşürür. " % state \
+		+ "Yukarısı sürüklenmeyi azaltır (her %d km'de yarıya), Dünya siparişini her 100 km'de %%%d pahalandırır. " % [
+		s.scale_height / 1000, s.price_permille_per_100km / 10] \
+		+ "%d km altı kritik, %d km'de istasyon düşer." % [s.critical_altitude / 1000, s.deorbit_altitude / 1000]
 	var pm := here.supplier_price_permille("earth")
 	var rows: Array = [
 		[["Durum", state], state_color],
@@ -8330,22 +8869,21 @@ func _build_store_page(box: VBoxContainer) -> void:
 	# Alis, satis ve tasima sinirlari Lojistik ekraninda (istasyon basina).
 	_comp_box = _vbox(6)
 	box.add_child(_comp_box)
-	var head := _label(FONT_SMALL, C_ACCENT)
-	head.text = "Sınırlar"
-	_comp_box.add_child(head)
-	_comp_info = _label(FONT_SMALL - 2, C_DIM)
+	_comp_info = _label(FONT_SMALL - 2, C_WARN)
 	_comp_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_comp_box.add_child(_comp_info)
-	_comp_box.add_child(_logi_flow([{ "text": "Lojistik ›", "call": func() -> void:
+	var lrow := _hbox(10)
+	_comp_box.add_child(lrow)
+	var lb := _button("Sınırlar: Lojistik ›", func() -> void:
 		_close_info()
-		_open_logistics() }]))
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 10)
-	_comp_box.add_child(gap)
-	_store_grid = _info_grid(3)
-	box.add_child(_store_grid)
+		_open_logistics())
+	lb.add_theme_font_size_override("font_size", FONT_SMALL)
+	lrow.add_child(lb)
+	lrow.add_child(_help_btn("Sınırlar", "Alış, satış ve taşıma sınırları (en az / en çok) Lojistik ekranında, istasyon başına ayarlanır."))
 	_store_bars = _vbox(8)
 	box.add_child(_store_bars)
+	_store_grid = _info_grid(3)
+	_fold(box, "depolar", "Kurulu depolar").add_child(_store_grid)
 
 
 func _refresh_store_page() -> void:
@@ -8371,7 +8909,8 @@ func _refresh_store_page() -> void:
 	for t in [_comp_wait_text(here) if here != sim else "", _fluid_wait_text(here) if here != sim else ""]:
 		if t != "":
 			waits.append(t)
-	_comp_info.text = " ".join(waits + ["Alış, satış ve taşıma sınırları (en az / en çok) Lojistik ekranında."])
+	_comp_info.text = "\n".join(waits)
+	_comp_info.visible = not waits.is_empty()
 	# Doluluk cubuklari: ana ekrandaki gibi; yapi degisince kurulur. Ayni
 	# depoda duran kaynaklar bir grupta, grubun depo kurma dugmeleri sagda.
 	var groups := _store_groups(here)
@@ -8524,8 +9063,8 @@ func _comp_wait_text(here: Sim) -> String:
 		var need := int(here.comp_wait.get(rid, 0))
 		var have := sim.amount_of(rid)
 		if need > have:
-			short.append("%s %d/%d" % [_res_name(rid), have, need])
-	return "⚠ Bileşen siparişi bekliyor: Şafak'ta yeterli bileşen yok (%s)." % ", ".join(short)
+			short.append("%s%d/%d" % [BLOCK_SYMBOLS.get(rid, _res_abbr(rid)), have, need])
+	return "%s Şafak'ta bileşen yok: %s ›" % [SYM_WAIT, " ".join(short)]
 
 
 ## Asteroit istasyonunun Safak'ta bekleyen yakit/gaz kapsulu; yoksa "".
@@ -8535,8 +9074,8 @@ func _fluid_wait_text(here: Sim) -> String:
 	var parts: Array[String] = []
 	for rid in Sim.FLUIDS:
 		if here.fluid_wait.has(rid):
-			parts.append("%s %s gerek" % [_res_name(rid), _fmt_short(int(here.fluid_wait[rid]), rid)])
-	return "⚠ Yakıt siparişi bekliyor: Şafak'ta yeterli yok (%s)." % ", ".join(parts)
+			parts.append("%s %s" % [_res_abbr(rid), _fmt_short(int(here.fluid_wait[rid]), rid)])
+	return "%s Şafak'ta yakıt yok: %s ›" % [SYM_WAIT, " ".join(parts)]
 
 
 const CASH_LABELS := {
@@ -8574,7 +9113,11 @@ func _refresh_cash() -> void:
 	if key == _cash_key:
 		return
 	_cash_key = key
-	_cash_balance.text = "Bakiye: %s ₢ · harcanabilir %s ₢" % [_thousands(w.credits), _thousands(w.spendable())]
+	var net_week := 0
+	for v in week.values():
+		net_week += int(v)
+	_cash_balance.text = "%s ₢ · 7 gün %s ₢ %s" % [_thousands(w.credits), _signed(net_week),
+		SYM_OK if net_week >= 0 else SYM_WARN]
 	if w.credits < 0:
 		_cash_balance.add_theme_color_override("font_color", C_WARN)
 	else:
@@ -8632,6 +9175,15 @@ func _refresh_cash() -> void:
 	_cash_days.text = "Günlük net: " + " · ".join(days)
 
 
+## Kasa "?" aciklamasi (o anki degerlerle).
+func _cash_help() -> String:
+	var t := "Bakiye ve son 7 günün net kazancı (gelir − gider).\n\nHarcanabilir: %s ₢ (bakiye + kullanılmamış kredi)." % _thousands(sim.spendable())
+	var line := _credit_line_text()
+	if line != "":
+		t += "\n" + line + ".\nEksi bakiye borçtur; faizi her gün ödenir."
+	return t
+
+
 func _signed(v: int) -> String:
 	return ("+" if v > 0 else "") + _thousands(v)
 
@@ -8674,11 +9226,11 @@ func _refresh_build_box() -> void:
 	_build_box.visible = (not q.is_empty() or robots > 0 or due > 0) and not design
 	if q.is_empty():
 		if robots == 0 and due > 0:
-			_build_box.text = "⚒ Bakım · %d modül" % due
+			_build_box.text = "%s Bakım · %d modül" % [SYM_FIX, due]
 			_build_box.add_theme_color_override("font_color", Color(0.91, 0.93, 0.96))
 		if robots > 0:
 			var rwarn := "" if st().shortfall().is_empty() else "  ●"
-			_build_box.text = "⚒ Robot × %d malzeme bekliyor%s" % [robots, rwarn]
+			_build_box.text = "%s Robot ×%d %s malzeme%s" % [SYM_BUILD, robots, SYM_WAIT, rwarn]
 			_build_box.add_theme_color_override("font_color", C_WARN if rwarn != "" else Color(0.91, 0.93, 0.96))
 		if _builds.visible:
 			_refresh_builds()
@@ -8690,10 +9242,10 @@ func _refresh_build_box() -> void:
 			break
 	var d := content.get_module(cur.def_id)
 	var what := "%%%d" % _pct(cur.build_progress, d.build_work) if cur.state == Sim.ModuleState.BUILDING \
-		else "malzeme bekliyor"
-	var more := "" if q.size() < 2 else "  · +%d sırada" % (q.size() - 1)
+		else SYM_WAIT + " malzeme"
+	var more := "" if q.size() < 2 else " · +%d" % (q.size() - 1)
 	if due > 0:
-		more += "  · bakım %d" % due
+		more += " · %s%d" % [SYM_FIX, due]
 	var warn := "" if st().shortfall().is_empty() else "  ●"
 	_build_box.text = "⚒ %s %s%s%s" % [d.short_name, what, more, warn]
 	_build_box.add_theme_color_override("font_color", C_WARN if warn != "" else Color(0.91, 0.93, 0.96))
@@ -8712,6 +9264,13 @@ func _open_builds() -> void:
 		and not st().maint_queue().is_empty() else 0
 	_builds.visible = true
 	_refresh_builds()
+
+
+## Insaat penceresini bakim sekmesinde acar (uyari rozetlerinden).
+func _open_maint() -> void:
+	_open_builds()
+	if _builds.visible:
+		_set_builds_tab(1)
 
 
 func _close_builds() -> void:
@@ -8774,22 +9333,22 @@ func _refresh_builds() -> void:
 	_builds_title.text = "İnşaat sırası · %s" % _station_name(_focus)
 	var ok := short.is_empty()
 	_set_dot(_builds_dot, ok)
-	_builds_summary.text = "Yapı taşları tamam (yolda olanlar dahil)." if ok else \
-		"Eksik yapı taşı var: %s · alınacak ~%s" % [_items_text(short), _money_short(here.blocks_value(short))]
+	_builds_summary.text = "Yapı taşları tamam %s" % SYM_OK if ok else \
+		"Eksik %s · ~%s" % [_blocks_short(short), _money_short(here.blocks_value(short))]
 	_builds_detail.visible = _builds_show_total
 	if _builds_show_total:
 		var pending := here.pending_bill()
-		var lines: Array[String] = ["Bekleyen modüllerin%s faturası: %s" % [
-			" ve robotların" if here.robots_queued > 0 else "", "—" if pending.is_empty() else _items_text(pending)]]
-		lines.append("Eksik (stokta ve siparişte yok): %s" % ("yok" if ok else _items_text(short)))
+		var lines: Array[String] = ["Sıranın toplam faturası: %s" % ("—" if pending.is_empty() else _items_text(pending))]
+		if not ok:
+			lines.append("Eksik: %s" % _items_text(short))
 		var earth := here.site_kind() == "leo"
 		var plan := _plan_block_order() if earth else {}
 		_builds_order.visible = earth and not ok
 		_builds_order.disabled = plan.is_empty()
 		if not earth and not ok:
-			lines.append("Asteroite Dünya'dan sipariş verilemez: yapı taşını tanker ya da iş gemisi götürür.")
+			lines.append("Asteroite yapı taşını tanker ya da iş gemisi götürür.")
 		elif earth and not ok and plan.is_empty():
-			lines.append("Sipariş şu an verilemiyor (depoda yer ya da kredi yok).")
+			lines.append("Sipariş verilemiyor: depoda yer ya da kredi yok.")
 		_builds_detail_text.text = "\n".join(lines)
 	_clear(_builds_list)
 	if here.robots_queued > 0:
@@ -8799,9 +9358,11 @@ func _refresh_builds() -> void:
 		var coming: Dictionary = rn.get("coming", {})
 		var rl := _label(FONT_SMALL, C_WARN if not miss.is_empty() else C_TEXT)
 		rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		rl.text = "Robot × %d (önce üretilir)\n%s" % [here.robots_queued,
-			"eksik: " + _items_text(miss) if not miss.is_empty()
-			else ("yapı taşı yolda" if not coming.is_empty() else "yapı taşları depoda")]
+		rl.text = "%s Robot ×%d · %s" % [SYM_ROBOT, here.robots_queued,
+			"● eksik " + _blocks_short(miss) if not miss.is_empty()
+			else ("%s yolda" % SYM_SHIP if not coming.is_empty() else SYM_OK + " depoda")]
+		rl.tooltip_text = "Robotlar sıradaki modüllerden önce üretilir."
+		rl.mouse_filter = Control.MOUSE_FILTER_PASS
 		_builds_list.add_child(rl)
 	if q.is_empty() and here.robots_queued == 0:
 		var l := _label(FONT_SMALL, C_DIM)
@@ -8838,14 +9399,16 @@ func _refresh_maint(here: Sim, due: Array) -> void:
 	_builds_key = key
 	_builds_title.text = "Bakım · %s" % _station_name(_focus)
 	_clear(_builds_list)
-	var intro := _label(FONT_SMALL - 2, C_DIM)
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro.text = "Sırayla yapılır, en çok gecikmiş önce. Robotlar ilk basit işe, ekip ilk karmaşık işe çalışır: aynı anda en çok iki iş.\nÇalışanlar: %d robot · %d kişi. %s" % [
-		here.work_robots, here.work_crew,
-		"Öncelik kurulumda: bakım, inşaat bitince yapılır." if here.build_first else "Öncelik bakımda: inşaat bekler."]
-	_builds_list.add_child(intro)
+	var prow := _hbox(10)
+	_builds_list.add_child(prow)
 	var pri := _button("Öncelik: kurulum" if here.build_first else "Öncelik: bakım", _toggle_priority_maint)
-	_builds_list.add_child(pri)
+	prow.add_child(pri)
+	var work_l := _label(FONT_SMALL, C_DIM)
+	work_l.text = "%s%d %s%d" % [SYM_ROBOT, here.work_robots, SYM_CREW, here.work_crew]
+	prow.add_child(work_l)
+	prow.add_child(_help_btn("Bakım", "Sırayla yapılır, en çok gecikmiş önce. Robotlar (%s) basit işe, ekip (%s) karmaşık işe çalışır: aynı anda en çok iki iş.\n" % [SYM_ROBOT, SYM_CREW]
+		+ "Gecikirse modül önce yarı verimle çalışır (%s), sonra arızalanır (%s).\n" % [SYM_WARN, SYM_BAD]
+		+ ("Öncelik kurulumda: bakım, inşaat bitince yapılır." if here.build_first else "Öncelik bakımda: inşaat bekler.")))
 	if due.is_empty():
 		var l := _label(FONT_SMALL, C_DIM)
 		l.text = "Bakım zamanı gelmiş modül yok."
@@ -8864,13 +9427,15 @@ func _refresh_maint(here: Sim, due: Array) -> void:
 		var cond := here.condition(m)
 		var l := _label(FONT_SMALL, C_WARN if cond == Sim.Condition.BROKEN else (C_ACCENT if cond == Sim.Condition.DEGRADED else C_TEXT))
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var head := "%d. %s · %s" % [i + 1, d.display_name,
-			"ARIZA · onarım" if cond == Sim.Condition.BROKEN else ("VERİM %50" if cond == Sim.Condition.DEGRADED else "bakım gerekli")]
-		var info := "%s · iş %d · %%%d bitti · %s" % [
-			"karmaşık (ekip işi)" if d.complex else "basit (robot işi)", need,
-			_pct(m.maint_progress, need), _eta_text(need - m.maint_progress, d.complex)]
-		var work := ("çalışan: " + " ve ".join(who)) if not who.is_empty() else "sırada bekliyor"
-		l.text = "%s\n%s\n%s" % [head, info, work]
+		var head := "%d. %s %s · %s" % [i + 1, _module_symbol(m.def_id), d.display_name,
+			SYM_BAD + " arıza" if cond == Sim.Condition.BROKEN else (SYM_WARN + " verim %50" if cond == Sim.Condition.DEGRADED else SYM_FIX + " bakım")]
+		var info := "%%%d · %s · %s" % [_pct(m.maint_progress, need), _eta_text(need - m.maint_progress, d.complex),
+			" ".join(who.map(func(w: String) -> String: return SYM_ROBOT if w == "robotlar" else SYM_CREW)) if not who.is_empty()
+			else SYM_WAIT + " sırada"]
+		l.text = "%s\n%s" % [head, info]
+		l.tooltip_text = "%s · iş %d · %%%d bitti%s" % ["karmaşık (ekip işi)" if d.complex else "basit (robot işi)", need,
+			_pct(m.maint_progress, need), "" if who.is_empty() else " · çalışan: " + " ve ".join(who)]
+		l.mouse_filter = Control.MOUSE_FILTER_PASS
 		_builds_list.add_child(l)
 		var bar := ProgressBar.new()
 		bar.show_percentage = false
@@ -8886,9 +9451,11 @@ func _refresh_maint(here: Sim, due: Array) -> void:
 			var d := content.get_module(m.def_id)
 			var l := _label(FONT_SMALL, C_DIM)
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			l.text = "%s · %s sonra · iş %d · %s" % [d.display_name,
-				_span_text(here.maint_interval_of(m.def_id) - m.wear), d.maint_work,
-				"karmaşık" if d.complex else "basit"]
+			l.text = "%s %s · %s %s" % [_module_symbol(m.def_id), d.display_name, SYM_WAIT,
+				_span_text(here.maint_interval_of(m.def_id) - m.wear)]
+			l.tooltip_text = "%s sonra bakım · iş %d · %s" % [_span_text(here.maint_interval_of(m.def_id) - m.wear),
+				d.maint_work, "karmaşık" if d.complex else "basit"]
+			l.mouse_filter = Control.MOUSE_FILTER_PASS
 			_builds_list.add_child(l)
 
 
@@ -8915,20 +9482,28 @@ func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> 
 	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var state := ""
+	var tip := ""
 	if m.state == Sim.ModuleState.BUILDING:
-		state = "inşa %%%d · %s" % [_pct(m.build_progress, d.build_work),
+		state = "%s %%%d · %s" % [SYM_BUILD, _pct(m.build_progress, d.build_work),
 			_eta_text(d.build_work - m.build_progress, d.complex)]
+		tip = "İnşa ediliyor"
 	elif not missing.is_empty():
-		state = "eksik yapı taşı"
+		state = "● eksik " + _blocks_short(missing)
+		tip = "Eksik yapı taşı: %s" % _items_text(missing)
 	elif not coming.is_empty():
-		state = "yapı taşı yolda"
+		state = SYM_SHIP + " yolda"
+		tip = "Yapı taşı yolda: %s" % _items_text(coming)
 	else:
-		state = "sırada ön modüller bekliyor"
+		state = SYM_WAIT + " sırada"
+		tip = "Malzeme hazır; önündeki modüller bekleniyor."
 	if m.state == Sim.ModuleState.AWAITING:
 		var left := _queue_value(m)
 		if left > 0:
-			state += " · bedel ~%s" % _money_short(left)
-	text.text = "%d. %s\n%s" % [i + 1, d.display_name, state]
+			state += " · ~%s" % _money_short(left)
+			tip += "\nAlınacak malzemenin bugünkü fiyatı ~%s ₢" % _thousands(left)
+	text.text = "%d. %s %s\n%s" % [i + 1, _module_symbol(m.def_id), d.display_name, state]
+	text.tooltip_text = tip
+	text.mouse_filter = Control.MOUSE_FILTER_PASS
 	line.add_child(text)
 	var small := Vector2(TOUCH_HEIGHT - 8, TOUCH_HEIGHT - 8)
 	# Dar ekranda (buyuk yazi) sira dugmeleri metnin altina iner.
@@ -8979,8 +9554,8 @@ func _ask_cancel_build(module_id: int) -> void:
 	var freed := st().blocks_value(st().shortfall_freed(module_id))
 	if freed > 0:
 		back += " Bunun için alınacak ~%s ₢'lik yapı taşı alınmaz." % _thousands(freed)
-	_ask("İnşaatı kaldır", "%s inşaat sırasından kaldırılsın mı? %s Depoda yer yoksa sığmayan kısım kaybolur." % [d.display_name, back],
-		"Kaldır", _cancel_build.bind(module_id))
+	_ask("%s kaldırılsın mı?" % d.short_name, "Yapı taşları depoya döner." if m.is_paid() or not m.staged.is_empty() else "Henüz yapı taşı harcanmadı.",
+		"Kaldır", _cancel_build.bind(module_id), back + " Depoda yer yoksa sığmayan kısım kaybolur.")
 
 
 ## Insaat sirasindan modulu kaldirir: alana tasinmis ya da odenmis yapi
@@ -9000,9 +9575,9 @@ func _cancel_build(module_id: int) -> void:
 	if why == Sim.RemoveError.SHIP_ON_SLIPWAY:
 		_toast_msg("Kaldırılamaz: kızakta gemi var")
 	elif why == Sim.RemoveError.SPLITS_PRESSURE:
-		_toast_msg("Kaldırılamaz: basınçlı gövde ikiye bölünür, önce uçtakini kaldır")
+		_toast_msg("Kaldırılamaz: gövde bölünür", "Basınçlı gövde ikiye bölünür: önce uçtaki modülü kaldır.")
 	else:
-		_toast_msg("Kaldırılamaz: üs ikiye bölünür, önce ona bağlı modülü kaldır")
+		_toast_msg("Kaldırılamaz: üs bölünür", "Üs ikiye bölünür: önce ona bağlı modülü kaldır.")
 
 
 # ------------------------------------------------------------ baslik listesi ---
@@ -9349,6 +9924,9 @@ func _refresh_ship_panel() -> void:
 	var lines: Array[String] = []
 	var all_acts: Array = []
 	_ship_lines(sh, lines, all_acts)
+	# Durum, yakit ve ambar ustteki kutuda (cubuklu): altta tekrar edilmez.
+	var dup := [_ship_status(sh), _fuel_line(sh), _hold_text(sh) if sd.cargo_capacity > 0 else ""]
+	lines = lines.filter(func(l: String) -> bool: return not dup.has(l))
 	var acts: Array = []
 	var parts := _sd_view_parts(sd.design)
 	var pid := String(parts[_ship_part]["p"]) if _ship_part >= 0 and _ship_part < parts.size() else ""
@@ -9451,7 +10029,7 @@ func _ship_fuel_order_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> 
 
 func _order_ship_fuel(ship_id: int) -> void:
 	if _do({ "type": "order_ship_fuel", "ship": ship_id }):
-		_toast_msg("Acil yakıt ısmarlandı — Dünya'dan geminin yanına gelecek")
+		_toast_msg("Acil yakıt ısmarlandı", "Dünya'dan geminin yanına gelecek.")
 	_map_key = ""
 
 
