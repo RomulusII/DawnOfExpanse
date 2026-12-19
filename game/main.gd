@@ -826,6 +826,19 @@ func _set_antialias(on: bool) -> void:
 		_save_settings()
 
 
+## Telefonda cihaz adi: tarayicinin prompt kutusu (vazgecilirse degismez).
+func _ask_device_name_web() -> void:
+	_device_name_edit.release_focus()
+	var js := "(function(){var r=prompt(%s,%s);return r===null?'__doe_iptal__':r;})()" % [
+		JSON.stringify("Cihaz adı (ör. Ali – Pixel 7)"), JSON.stringify(_device_name_edit.text)]
+	var v: Variant = JavaScriptBridge.eval(js, true)
+	if v == null or String(v) == "__doe_iptal__":
+		return
+	var t := String(v).strip_edges().left(_device_name_edit.max_length)
+	_device_name_edit.text = t
+	telemetry.set_device_name(t)
+
+
 ## Web (PWA): oyun dosyalari telefonda saklanir, yeni surum arka planda iner.
 ## Acilista yeni surum hazirsa hemen ona gecilir; oyun sirasinda gelirse sorulur.
 func _pwa_watch() -> void:
@@ -1293,6 +1306,10 @@ func _build_main_menu() -> void:
 			telemetry.set_device_name(t)
 			_device_name_edit.release_focus())
 		_device_name_edit.focus_exited.connect(func() -> void: telemetry.set_device_name(_device_name_edit.text))
+		if _mobile_web:
+			# Telefon tarayicisinda Godot, Android klavyesinin yazdigini canvas'ta
+			# almiyor (klavye acilir, kutu bos kalir): tarayicinin kendi kutusu.
+			_device_name_edit.focus_entered.connect(_ask_device_name_web, CONNECT_DEFERRED)
 		box.add_child(_device_name_edit)
 	var gap2 := Control.new()
 	gap2.custom_minimum_size = Vector2(0, 12)
