@@ -148,6 +148,28 @@ func _check_map() -> void:
 	_check(main.sim.is_supplier_open("moon"), "kontrat hatti acmadi")
 	_check(main._map_level == MapView.Level.MOON and main._map.shown("moon"), "kontrattan sonra harita Ay'a uzaklasmadi")
 	_check(main._map.node_at(main._map.node_rect("moon")[0]) == "moon", "Ay'a dokunus Ay'i bulmadi")
+	# Ay'a dokununca buyuk Ay acilir (oyun tarihindeki evre); ona dokunmak kapatir.
+	main._on_map_node("moon")
+	_check(main._map._moon_goal == 1.0 and main._map._moon_disc != null, "Ay'a dokununca buyuk Ay acilmadi")
+	main._map._moon_t = 1.0
+	main._map._layout_moon()
+	_check(main._map._moon_cap.visible and main._map._moon_cap.text.contains("aydınlık"), "Ay evresi yazisi yok")
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.position = main._map._moon_disc.get_rect().get_center()
+	ev.pressed = true
+	main._map._gui_input(ev)
+	ev = ev.duplicate()
+	ev.pressed = false
+	main._map._gui_input(ev)
+	_check(main._map._moon_goal == 0.0, "buyuk Ay'a dokununca kapanmadi")
+	main._map_selected = ""
+	main._refresh_map()
+	# Bilinen evreler: 2030-01-04 yeni ay, 2030-01-19 dolunay (+-1 gun).
+	var pn: Dictionary = MapView.moon_phase(MapView.jd_of("2030-01-04"))
+	var pf: Dictionary = MapView.moon_phase(MapView.jd_of("2030-01-19"))
+	_check(float(pn["illum"]) < 0.05, "yeni ayda aydinlik: %.2f" % float(pn["illum"]))
+	_check(float(pf["illum"]) > 0.95, "dolunayda aydinlik: %.2f" % float(pf["illum"]))
 	_check(is_equal_approx(main._map_slider.max_value, 1.0) and is_equal_approx(main._map_slider.value, 0.0),
 		"Ay seviyesinde yakinlik cubugu yanlis")
 	main._map_zoom(-1)

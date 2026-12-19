@@ -50,7 +50,8 @@ $php = $php.Replace("'BUNU_DEGISTIR_NATIVE'", "'$($tok.native)'").Replace("'BUNU
 $tmp = Join-Path ([IO.Path]::GetTempPath()) 'dawnlog-log.php'
 Write-Utf8 $tmp $php
 try {
-  ssh @sshOpts $sshHost "powershell -NoProfile -Command New-Item -ItemType Directory -Force -Path $remoteDir | Out-Null"
+  # Uzak kabuk cmd'dir: boru (|) ve tirnak kullanilmaz.
+  ssh @sshOpts $sshHost "if not exist $remoteDir mkdir $remoteDir"
   if ($LASTEXITCODE -ne 0) { throw 'ssh (klasor) basarisiz' }
   scp -q @sshOpts $tmp "${sshHost}:$($remoteDir -replace '\\','/')/log.php"
   if ($LASTEXITCODE -ne 0) { throw 'scp basarisiz' }

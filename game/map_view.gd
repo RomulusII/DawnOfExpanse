@@ -122,6 +122,14 @@ var _belt: PackedVector2Array = PackedVector2Array()   ## (AU yaricap, aci)
 var _labels: Array[Rect2] = []
 ## Gezegen adlari dugumlerden sonra: carpisirsa dugumun adi kazanir.
 var _late_labels: Array = []
+## Ay'a dokununca buyuyen Ay (moon_disc.gdshader): oyun tarihindeki evre.
+var _moon_disc: ColorRect
+var _moon_cap: Label
+var _moon_t := 0.0              ## acilis gecisi 0..1
+var _moon_goal := 0.0
+var _moon_shut := false         ## buyuk Ay'a dokunup kapatildi (secim degisene dek)
+const MOON_DISK := 0.8          ## shader: disk yaricapi / dortgen yari boyu
+const MOON_FILL := 0.62         ## diskin capi / gorunen alanin dar kenari
 
 
 func _ready() -> void:
@@ -139,7 +147,12 @@ func _ready() -> void:
 func set_state(nodes: Dictionary, edges: Array, sel: String) -> void:
 	_nodes = nodes
 	_edges = edges
+	if sel != selected:
+		_moon_shut = false
 	selected = sel
+	_moon_goal = 1.0 if selected == "moon" and shown("moon") and not _moon_shut else 0.0
+	if _moon_goal > 0.0:
+		_ensure_moon()
 	queue_redraw()
 
 
@@ -275,6 +288,9 @@ func _radial_exp() -> float:
 
 func _process(delta: float) -> void:
 	var f := clampf(delta * 9.0, 0.0, 1.0)
+	if _moon_disc != null and (_moon_t != _moon_goal or _moon_disc.visible):
+		_moon_t = move_toward(_moon_t, _moon_goal, delta / 0.3)
+		_layout_moon()
 	if _zoom_goal >= 0.0:
 		var z := lerpf(zoom, _zoom_goal, clampf(delta * ZOOM_RATE, 0.0, 1.0))
 		if absf(z - _zoom_goal) < 0.003:
@@ -352,12 +368,95 @@ static func planet_pos(i: int, jd: float) -> Vector2:
 	return Vector2(x, y)
 
 
+## Ay'in Dunya'dan gorunen evresi. elong: Ay ile Gunes arasindaki ekliptik
+## boylam farki (derece, 0 = yeni ay, 180 = dolunay); light: Gunes'in gorus
+## uzayindaki yonu (x sag, y yukari, z bakana dogru; kuzey yarimkureden).
+static func moon_phase(jd: float) -> Dictionary:
+	var ep := planet_pos(2, jd)
+	var sun_lon := atan2(-ep.y, -ep.x)
+	var e := fposmod(rad_to_deg(moon_dir(jd).angle() - sun_lon), 360.0)
+	var er := deg_to_rad(e)
+	var name := "Yeni Ay"
+	for b in [[6.0, "Yeni Ay"], [84.0, "Büyüyen hilal"], [96.0, "İlk dördün"], [174.0, "Büyüyen şişkin Ay"],
+			[186.0, "Dolunay"], [264.0, "Küçülen şişkin Ay"], [276.0, "Son dördün"], [354.0, "Küçülen hilal"]]:
+		if e < float(b[0]):
+			name = String(b[1])
+			break
+	const DEG_PER_DAY := 360.0 / 29.530589
+	var to_full := fposmod(180.0 - e, 360.0) / DEG_PER_DAY
+	var to_new := fposmod(360.0 - e, 360.0) / DEG_PER_DAY
+	return { "elong": e, "illum": (1.0 - cos(er)) * 0.5, "name": name,
+		"to_full": to_full, "to_new": to_new, "light": Vector3(sin(er), 0.0, -cos(er)) }
+
+
 ## Ay'in Dunya'dan yonu (ekliptik boylam, kaba formul; birim vektor).
 static func moon_dir(jd: float) -> Vector2:
 	var d := jd - J2000
 	var lon := 218.316 + 13.176396 * d + 6.289 * sin(deg_to_rad(134.963 + 13.064993 * d))
 	var r := deg_to_rad(lon)
 	return Vector2(cos(r), sin(r))
+
+
+func _ensure_moon() -> void:
+	if _moon_disc != null:
+		return
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://game/moon_disc.gdshader")
+	mat.set_shader_parameter("color_tex", load("res://game/base3d/space/moon_color.png"))
+	mat.set_shader_parameter("height_tex", load("res://game/base3d/space/moon_height.png"))
+	mat.set_shader_parameter("disk", MOON_DISK)
+	_moon_disc = ColorRect.new()
+	_moon_disc.material = mat
+	_moon_disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_moon_disc.visible = false
+	add_child(_moon_disc)
+	_moon_cap = Label.new()
+	_moon_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_moon_cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_moon_cap.add_theme_font_size_override("font_size", FONT_EDGE)
+	_moon_cap.add_theme_color_override("font_color", C_TEXT)
+	_moon_cap.add_theme_color_override("font_outline_color", Color.BLACK)
+	_moon_cap.add_theme_constant_override("outline_size", 6)
+	_moon_cap.visible = false
+	add_child(_moon_cap)
+
+
+## Buyuk Ay: haritadaki yerinden gorunen alanin ortasina buyur; alti evre yazisi.
+func _layout_moon() -> void:
+	var on := _moon_t > 0.0
+	_moon_disc.visible = on
+	_moon_cap.visible = _moon_t >= 1.0
+	if not on:
+		return
+	var r := _rect()
+	var d := minf(r.size.x, r.size.y) * MOON_FILL
+	var goal_c := r.get_center() - Vector2(0.0, FONT_EDGE * 1.6)
+	var from: Array = node_rect("moon")
+	var k := ease(_moon_t, -2.0)
+	var c := (from[0] as Vector2).lerp(goal_c, k) if float(from[1]) > 0.0 else goal_c
+	var dd := lerpf(maxf(float(from[1]) * 2.0, 8.0), d, k)
+	var q := dd / MOON_DISK
+	_moon_disc.position = c - Vector2(q, q) * 0.5
+	_moon_disc.size = Vector2(q, q)
+	var ph := moon_phase(jd_now())
+	var mat := _moon_disc.material as ShaderMaterial
+	mat.set_shader_parameter("light_dir", ph["light"])
+	mat.set_shader_parameter("earthshine", 0.012 + 0.03 * (1.0 - float(ph["illum"])))
+	mat.set_shader_parameter("reveal", clampf(_moon_t * 2.0, 0.0, 1.0))
+	var next := "Dolunaya %s" % _days(float(ph["to_full"])) if float(ph["elong"]) < 180.0 \
+		else "Yeni Ay'a %s" % _days(float(ph["to_new"]))
+	if String(ph["name"]) == "Dolunay" or String(ph["name"]) == "Yeni Ay":
+		next = ""
+	_moon_cap.text = "%s · %%%d aydınlık%s" % [ph["name"], roundi(float(ph["illum"]) * 100.0),
+		"" if next == "" else "\n" + next]
+	_moon_cap.size = Vector2(r.size.x, 0.0)
+	_moon_cap.position = Vector2(r.position.x, c.y + d * 0.5 + 14.0)
+
+
+static func _days(d: float) -> String:
+	if d < 1.0:
+		return "%d saat" % maxi(roundi(d * 24.0), 1)
+	return "%d gün" % roundi(d)
 
 
 func _rect() -> Rect2:
@@ -838,6 +937,12 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		var tap := _pressing and not _dragged and not _pinching
 		_pressing = false
+		if tap and _moon_goal > 0.0 and _moon_disc != null \
+				and mb.position.distance_to(_moon_disc.get_rect().get_center()) < _moon_disc.size.x * 0.5 * MOON_DISK:
+			# Buyuk Ay'a dokunmak onu kapatir (secim kalir).
+			_moon_shut = true
+			_moon_goal = 0.0
+			return
 		if tap:
 			var id := node_at(mb.position)
 			if id != "":

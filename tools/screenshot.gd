@@ -182,6 +182,13 @@ func _process(_delta: float) -> bool:
 			main._announced["asteroids"] = true
 		main._map_level = { "ay": 1, "kusak": 2, "sistem": 3 }.get(lv, 0)
 		main._open_map()
+	# "aysec": haritada Ay'a dokunulur (buyuk Ay, evre); "aygun=N" haritanin
+	# takvimini N gun kaydirir (baska evre).
+	for a in OS.get_cmdline_user_args():
+		if frame == 9 and String(a).begins_with("aygun="):
+			main._map.epoch_jd += float(String(a).substr(6))
+	if frame == 10 and OS.get_cmdline_user_args().has("aysec"):
+		main._on_map_node("moon")
 	if frame == 5 and (nea or asteroid):
 		_nea_world()
 	if frame == 20 and OS.get_cmdline_user_args().has("pil"):
