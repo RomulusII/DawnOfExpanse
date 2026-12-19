@@ -1069,6 +1069,7 @@ func _build_stats() -> Control:
 
 	_clock = _label(FONT_SMALL, C_DIM)
 	_clock.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_clock.set_meta("uzun_bas", true)
 	_tap_info(_clock, "yorunge")
 	_station_body.add_child(_clock)
 
@@ -1083,10 +1084,12 @@ func _build_stats() -> Control:
 		var l: Label = c
 		l.mouse_filter = Control.MOUSE_FILTER_STOP
 		l.tooltip_text = "Kasa: kredi hattı, giderler, son 7 günün geliri"
+		l.set_meta("uzun_bas", true)
 		l.gui_input.connect(func(e: InputEvent) -> void:
 			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 				_open_info("kasa"))
 	_power = _stat_row(grid, SYM_POWER + " Güç")
+	_power.set_meta("uzun_bas", true)
 	_tap_info(grid.get_child(grid.get_child_count() - 2), "enerji")
 	_tap_info(_power, "enerji")
 	# Pil doluluk cubugu: Guc degerinin altinda, depo cubuklariyla ayni
@@ -1112,9 +1115,11 @@ func _build_stats() -> Control:
 	grid.add_theme_constant_override("v_separation", 2)
 	_station_body.add_child(grid)
 	_heat = _stat_row(grid, SYM_HEAT + " Isı")
+	_heat.set_meta("uzun_bas", true)
 	_tap_info(grid.get_child(grid.get_child_count() - 2), "enerji")
 	_tap_info(_heat, "enerji")
 	_work = _stat_row(grid, SYM_ROBOT + " İşgücü")
+	_work.set_meta("uzun_bas", true)
 	_build_box = _button("", _open_builds, Vector2(0, TOUCH_HEIGHT - 16))
 	_build_box.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_build_box.add_theme_font_size_override("font_size", FONT_SMALL)
@@ -1183,9 +1188,11 @@ func _build_stats() -> Control:
 	supply_text.custom_minimum_size = Vector2(0, FONT_SMALL * 6)
 	_supply_box.add_child(supply_text)
 	_bill = _label(FONT_SMALL, C_DIM)
+	_bill.set_meta("uzun_bas", true)
 	_bill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	supply_text.add_child(_bill)
 	_orders_label = _label(FONT_SMALL, C_DIM)
+	_orders_label.set_meta("uzun_bas", true)
 	_orders_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	supply_text.add_child(_orders_label)
 	_return_button = _button("Kargoyu iade et", _on_return_pressed)
@@ -1200,6 +1207,7 @@ func _build_stats() -> Control:
 	_comp_wait_line.visible = false
 	_tap_info(_comp_wait_line, "depo")
 	_comp_wait_line.tooltip_text = "Bu istasyonun siparişi Şafak'tan gönderilir; Şafak'ta yeterli stok yok. Şafak'a bileşen ya da yakıt ısmarla."
+	_comp_wait_line.set_meta("uzun_bas", true)
 	_station_body.add_child(_comp_wait_line)
 	# Bilesen ya da su otomatik ismarlanmiyorsa siparis dugmeleri burada da.
 	_hud_order_row = _grid_row(2, 2)
@@ -1365,6 +1373,7 @@ func _build_main_menu() -> void:
 	_low_check = CheckBox.new()
 	_low_check.text = "Düşük grafik"
 	_low_check.tooltip_text = "Gölge, kaynak ışığı ve püskürtmeler kapanır; zayıf cihazlarda oyun akıcı kalır."
+	_low_check.set_meta("uzun_bas", true)
 	_low_check.add_theme_font_size_override("font_size", FONT_BASE)
 	_low_check.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
 	_low_check.button_pressed = low_gfx
@@ -1434,6 +1443,7 @@ func _build_start_choice() -> Control:
 		var limit := sd.credit_limit if sd.credit_limit > 0 else content.scenario.credit_limit
 		var b := _button("%s · %s" % [sd.display_name, _money_short(cash)], _on_start_chosen.bind(stid), Vector2(0, TOUCH_HEIGHT + 16))
 		b.tooltip_text = sd.description
+		b.set_meta("uzun_bas", true)
 		if stid == content.scenario.default_start:
 			b.theme_type_variation = "PrimaryButton"
 		box.add_child(b)
@@ -1441,6 +1451,7 @@ func _build_start_choice() -> Control:
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc.text = "esnek hesap %s · %s" % [_money_short(limit), sd.summary]
 		desc.tooltip_text = sd.description
+		desc.set_meta("uzun_bas", true)
 		desc.mouse_filter = Control.MOUSE_FILTER_PASS
 		box.add_child(desc)
 	box.add_child(_tutorial_check())
@@ -2274,9 +2285,12 @@ func _long_press(p: Vector2) -> bool:
 	var c := _control_at(_ui, p)
 	var tip := ""
 	var n: Node = c
+	# Yalniz isaretli ogeler (uzun_bas): HUD satirlari, aciklamali secimler.
+	# Dugmelerin ve insaat satirlarinin ipucu gorunen yaziyi tekrarliyordu.
 	while n != null and n != _ui:
 		if n is Control and (n as Control).tooltip_text != "":
-			tip = (n as Control).tooltip_text
+			if n.has_meta("uzun_bas"):
+				tip = (n as Control).tooltip_text
 			break
 		n = n.get_parent()
 	if tip == "":
@@ -2761,8 +2775,8 @@ func _sync_ships() -> void:
 	view.set_busy_berths(busy, busy_orders)
 	# Gemiler oyun hizina gore hizlanir ama asiri degil; duraklatinca durur.
 	var rate: float = TICK_RATES[_speed]
-	# Gemi animasyonu 12x'e (eski 1x) gore olceklenir.
-	view.set_ship_time_scale(0.0 if rate == 0 else minf(sqrt(rate / 2.0), 4.0))
+	# 1x ve 12x'te animasyonlar normal hizda; daha hizlida en cok 4 kat.
+	view.set_ship_time_scale(0.0 if rate == 0 else clampf(sqrt(rate / 2.0), 1.0, 4.0), rate)
 
 
 ## Siparis gemisi izlemesini bastan alir (yeni kosu, yukleme, istasyon degisimi):
@@ -5732,6 +5746,7 @@ func _refresh_stalled_line(here: Sim) -> void:
 		count += int(g[1])
 	_stalled_line.text = " " if names.is_empty() else "%d modül durdu ›" % count
 	_stalled_line.tooltip_text = "\n".join(names)
+	_stalled_line.set_meta("uzun_bas", true)
 	if _stalled_popup.visible:
 		_refresh_stalled()
 
@@ -6755,6 +6770,7 @@ func _sci_anomaly_list(lab: bool) -> void:
 		b.add_theme_font_size_override("font_size", FONT_SMALL)
 		b.custom_minimum_size = Vector2(0, TOUCH_HEIGHT + 60)
 		b.tooltip_text = an.description
+		b.set_meta("uzun_bas", true)
 		if sim.anomaly_solved(an.id):
 			b.add_theme_color_override("font_color", C_OK)
 		box.add_child(b)
@@ -7257,6 +7273,7 @@ func _build_ship_bar() -> Control:
 		var cls := content.get_ship(sid)
 		var b := _palette_tile(SHIP_TYPE_SYMBOLS.get(sid, "■"), cls.short_name, _sd_pick_type.bind(sid))
 		b.tooltip_text = cls.description
+		b.set_meta("uzun_bas", true)
 		_sd_type_row.add_child(b)
 		_sd_type_buttons[sid] = b
 	_sd_variant_row = _hbox(8)
@@ -7453,6 +7470,7 @@ func _sd_pick_type(sid: String, refresh := true) -> void:
 		var b := _button(sv.name, _sd_pick_variant.bind(sv.id))
 		b.toggle_mode = true
 		b.tooltip_text = sv.description
+		b.set_meta("uzun_bas", true)
 		b.add_theme_font_size_override("font_size", FONT_SMALL)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_sd_variant_row.add_child(b)
@@ -7464,6 +7482,7 @@ func _sd_pick_type(sid: String, refresh := true) -> void:
 		var b := _button("+ " + so.name, _sd_toggle_option.bind(so.id))
 		b.toggle_mode = true
 		b.tooltip_text = so.description
+		b.set_meta("uzun_bas", true)
 		b.add_theme_font_size_override("font_size", FONT_SMALL)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_sd_variant_row.add_child(b)
@@ -8266,6 +8285,7 @@ func _update_logi_list() -> void:
 		note.mouse_filter = Control.MOUSE_FILTER_PASS
 		note.tooltip_text = "Taşınacak yük var ama uygun otomatik gemi yok: bir tankerde “otomatik uygula”yı aç ya da kızakta uygun ambarlı tanker yap." \
 			if lines.any(func(l: String) -> bool: return l.begins_with("● Otomatik")) else ""
+		note.set_meta("uzun_bas", true)
 		var warn := false
 		for l in lines:
 			if l.begins_with("●"):

@@ -93,6 +93,11 @@ var _bounds := Rect2i(0, 0, 1, 1)
 var _daylight := 1.0
 var _daylight_goal := 1.0
 var _spin := 0.0
+## Animasyon saati (sn): oyun hizina gore ilerler, duraklatinca durur. Kazici,
+## gemi iticileri, kapaklar ve isciler buna bakar.
+var anim_clock := 0.0
+## Yer izi kaymasi, gercek yorunge hizinin bu kesri (yalniz gorsel).
+const TRACK_SPEED := 0.1
 ## Time-lapse (akis rejimi, docs: oyun hizi): gece-gunduz yanip sonmez,
 ## yorunge ortalamasi isikta durur; Dunya yer izi sakin bir hizla kayar.
 var _timelapse := false
@@ -612,7 +617,7 @@ func _apply_shake(delta: float) -> void:
 				r.position = Vector3.ZERO
 				r.rotation = Vector3.ZERO
 		return
-	_shake_t += delta * lerpf(1.0, 2.2, _shake)
+	_shake_t += delta * lerpf(1.0, 2.2, _shake) * (1.0 if _traffic.time_scale > 0.0 else 0.0)
 	var t := _shake_t
 	var amp := lerpf(SHAKE_MIN, SHAKE_MAX, pow(_shake, 1.5))
 	var off := Vector3(
@@ -637,8 +642,11 @@ func set_busy_berths(ids: Dictionary, orders := {}) -> void:
 
 
 ## Gemi animasyonunun hizi (oyun hizina bagli). 0 = durur.
-func set_ship_time_scale(s: float) -> void:
+func set_ship_time_scale(s: float, tick_rate := 0.0) -> void:
 	_traffic.time_scale = s
+	_traffic.tick_rate = tick_rate
+	if _workers != null:
+		_workers.time_scale = s
 
 
 func _add_link(solid: Array, mesh: ArrayMesh, xf: Transform3D, look: int) -> void:
@@ -885,7 +893,7 @@ func _add_digger_fx(xf: Transform3D, id: int) -> void:
 		root.add_child(l)
 		(fx["lamps"] as Array).append(l)
 	_dig_fx.append(fx)
-	_animate_digger(fx, Time.get_ticks_msec() * 0.001)
+	_animate_digger(fx, anim_clock)
 
 
 ## Kazi araci yolu (yerel): guverte ucundan rampadan iner, cukurda kazar,
@@ -1036,7 +1044,7 @@ func show_ships(list: Array) -> void:
 			var hatches := _fill_ship(root, -ring, e["design"], look, float(e.get("hatch", 0.0)))
 			var ps := { "root": root, "base": root.position, "basis": root.basis, "out": Vector3(0, 1 if up else -1, 0),
 				"flames": [], "puffs": [], "hatches": hatches, "hatch": float(e.get("hatch", 0.0)),
-				"hatch_clock": Time.get_ticks_msec() * 0.001, "o": -ring, "design": e["design"],
+				"hatch_clock": anim_clock, "o": -ring, "design": e["design"],
 				"far": bool(e.get("far", false)) }
 			if e.get("motion", false):
 				_add_thrusters(root, -ring, e["design"], ps)
@@ -1186,7 +1194,7 @@ func set_port_ship_motion(cell: Vector2i, motion: int, u: float) -> void:
 	var nose := (basis0 * Vector3(0, 0, -1)).normalized()
 	# APPROACH'ta u < 0: gemi hala uzaktan geliyor (-1 = INBOUND_RUN geride).
 	u = clampf(u, -1.0 if motion == PortMotion.APPROACH else 0.0, DEPART_SPAN if motion == PortMotion.DEPART else 1.0)
-	var clock_now := Time.get_ticks_msec() * 0.001
+	var clock_now := anim_clock
 	var dt := clampf(clock_now - float(ps.get("hatch_clock", clock_now)), 0.0, 0.5)
 	ps["hatch_clock"] = clock_now
 	var hatch: float = ps.get("hatch", 0.0)
@@ -1235,7 +1243,7 @@ func set_port_ship_motion(cell: Vector2i, motion: int, u: float) -> void:
 	var center: Vector3 = ps.get("center", Vector3.ZERO)
 	root.basis = basis
 	root.position = pos + basis0 * center - basis * center
-	var clock := Time.get_ticks_msec() * 0.001
+	var clock := anim_clock
 	var i := 0
 	for f in ps["flames"]:
 		var fl := f as MeshInstance3D
@@ -1549,7 +1557,7 @@ func set_ground_track(tick: float) -> void:
 	_track_last = tick
 	# Gercek hiz: us 90 tick'te doguya bir tur atar, Dunya da 1440 tick'te
 	# (24 saat) doguya doner; yer bize gore batiya, yildizlardan %6 yavas kayar.
-	_spin = _track * TAU * (1.0 / float(Fixed.ORBIT_TICKS) - 1.0 / 1440.0)
+	_spin = _track * TAU * (1.0 / float(Fixed.ORBIT_TICKS) - 1.0 / 1440.0) * TRACK_SPEED
 
 
 func focus_on(cell: Vector2i) -> void:
@@ -1565,6 +1573,7 @@ func reset_north() -> void:
 
 func _process(delta: float) -> void:
 	_step_merge()
+	anim_clock += delta * maxf(_traffic.time_scale, 0.0)
 	# Kamera egimi moda gore yumusakca gecer.
 	var goal := PITCH_TOP if (design or top_down) else PITCH_VIEW
 	if ship_mode:
@@ -1575,7 +1584,7 @@ func _process(delta: float) -> void:
 			_update_camera()
 		_show_highlight(_slip_ships.get(pick_slip, {}) if pick_slip != 0 else {})
 		if not _dig_fx.is_empty():
-			var clock := Time.get_ticks_msec() * 0.001
+			var clock := anim_clock
 			for fx in _dig_fx:
 				if is_instance_valid(fx["root"]):
 					_animate_digger(fx, clock)
@@ -2349,7 +2358,7 @@ func _update_turn(delta: float) -> void:
 
 ## Motor alevleri ve RCS puskurmeleri (thrust 0..1).
 func _drive_fx(fx: Dictionary, thrust: float, rcs: bool) -> void:
-	var clock := Time.get_ticks_msec() * 0.001
+	var clock := anim_clock
 	var i := 0
 	for f in fx.get("flames", []):
 		var fl := f as MeshInstance3D

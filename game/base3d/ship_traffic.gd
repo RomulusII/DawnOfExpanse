@@ -54,11 +54,25 @@ class Ship extends RefCounted:
 	var side := 1.0                   ## yaklasma/ayrilma hangi yandan
 	var seed_f := 0.0                 ## puskurme titremesi icin
 	var info: Dictionary = {}         ## secilince gosterilecek kimlik (main verir)
+	## Oyun saatine bagli yanasmanin oynandigi pencere (tick); animasyon
+	## baslayinca sabitlenir (-1: henuz baslamadi).
+	var window := -1.0
+	var left := 99.0                  ## kenetlenmeye kalan gercek sure (sn)
+	## RCS: duzensiz puskurmeler. pulse_dir: yanan itici (-1 bosluk).
+	var pulse_dir := -1
+	var pulse_left := 0.0
+	var pending: Array = []           ## sirada bekleyen [itici, sure] (ters puskurme)
+	var rcs_clock := 0.0
 
 
 ## Oyun hizina gore animasyon carpani. 0 = durur (oyun duraklatildi).
 ## Yalnizca ayrilma ve oyun saatine bagli olmayan gemiler icin.
 var time_scale := 1.0
+## Oyun hizi (tick/sn); yanasma penceresini gercek sureye cevirir. 0 = bilinmiyor.
+var tick_rate := 0.0
+var _win_ts := 1.0                    ## son calisan hizdaki carpan ve tick hizi
+var _win_rate := 0.0
+var _rng := RandomNumberGenerator.new()
 ## Oyun saati (tick + kesir) ve yanasma suresi (tick): yanasma bunlara gore.
 var sim_now := 0.0
 var dock_ticks := 40.0
@@ -276,6 +290,9 @@ func _process(delta: float) -> void:
 		return
 	var dt := delta * time_scale
 	_clock += dt
+	if time_scale > 0.0 and tick_rate > 0.0:
+		_win_ts = time_scale
+		_win_rate = tick_rate
 	for s in _ships.duplicate():
 		if _sync_phase(s):
 			_pose(s)
@@ -310,7 +327,20 @@ func _sync_phase(s: Ship) -> bool:
 	if s.start < 0.0 or s.phase >= Phase.DOCKED:
 		return false
 	var total: float = DURATION[Phase.APPROACH] + DURATION[Phase.ALIGN] + DURATION[Phase.FINAL]
-	var u := clampf((sim_now - s.start) / maxf(dock_ticks, 0.001), 0.0, 1.0)
+	# Yavas oyunda yanasma dock_ticks'in tamamina yayilmaz: animasyon normal
+	# hizinda oynar ve kargonun aktarildigi tick'te kenetlenecek kadar gec
+	# baslar (oncesinde gemi gorunmez). Hizli oyunda dock_ticks'e sikisir.
+	var window := s.window
+	if window < 0.0:
+		window = dock_ticks
+		if _win_rate > 0.0:
+			window = minf(dock_ticks, total / _win_ts * _win_rate)
+	var begin := s.start + dock_ticks - window
+	if s.window < 0.0 and sim_now >= begin:
+		s.window = window
+	s.node.visible = sim_now >= begin
+	var u := clampf((sim_now - begin) / maxf(window, 0.001), 0.0, 1.0)
+	s.left = (1.0 - u) * window / _win_rate if _win_rate > 0.0 else 99.0
 	if u >= 1.0:
 		s.phase = Phase.DOCKED
 		s.t = 0.0
@@ -358,7 +388,7 @@ func _pose(s: Ship) -> void:
 			fwd = _bezier_tangent(a, b, c, hold, u)
 			# Donus boyunca yatar, sonunda hafif yatik kalir; hizalamada duzelir.
 			roll = s.side * (0.35 * sin(PI * u) + 0.3 * u)
-			rcs = p > 0.82
+			rcs = p > 0.82 and s.left > RCS_STOP
 		Phase.ALIGN:
 			# Bekleme noktasinda istasyon tutma: yatisi sifirlar, burnu
 			# eksene oturtur. Kucuk duzeltme salinimlari RCS ile.
@@ -367,14 +397,17 @@ func _pose(s: Ship) -> void:
 			var wob := 0.07 * sin(p * TAU * 1.5) * (1.0 - e)
 			fwd = Vector3(sin(wob * s.side), sin(wob * 0.6), 1.0).normalized()
 			pos = hold + Vector3(s.side * 0.8 * (1.0 - e), 0.4 * (1.0 - e), 0)
-			rcs = true
+			rcs = s.left > RCS_STOP
 		Phase.FINAL:
 			# Son yaklasma: eksen uzerinde, temasa dogru hizi neredeyse sifira iner.
 			var u := 1.0 - pow(1.0 - p, 2.2)
 			pos = hold.lerp(docked, u)
 			# Son metrelerde kucuk yanal duzeltme.
 			pos.x += 0.25 * sin(p * TAU) * (1.0 - p)
-			rcs = p > 0.85 or (p > 0.3 and p < 0.36)
+			# Duzeltmeler kenetlenmeye 1-2 saniye kalana kadar surer.
+			if s.start < 0.0:
+				s.left = (1.0 - p) * DURATION[Phase.FINAL] / maxf(time_scale, 0.001)
+			rcs = s.left > RCS_STOP
 		Phase.DOCKED:
 			# Temas anindaki kisa sikisma (yumusak kenetlenme halkasi).
 			var k := clampf(s.t / 0.7, 0.0, 1.0)
@@ -410,11 +443,52 @@ func _pose(s: Ship) -> void:
 		var length := lerpf(1.0, 7.0, thrust) * flick
 		s.flame.scale = Vector3(1.1, 1.1, length)
 		s.flame.position = Vector3(0, 0, ModuleArt.SHIP_TAIL + length * 0.5)
+	_rcs_update(s, rcs)
 	for i in s.puffs.size():
-		var on := rcs and fposmod(_clock * 6.0 + s.seed_f + i * 0.37, 1.0) < 0.45
+		var on := i == s.pulse_dir
 		s.puffs[i].visible = on
 		if on:
 			s.puffs[i].scale = s.puff_shape[i] * (0.75 + 0.5 * fposmod(_clock * 17.0 + i, 1.0))
+
+
+## Kenetlenmeye bu kadar (gercek sn) kala duzeltme puskurmeleri biter.
+const RCS_STOP := 1.5
+## Puskurme sureleri (sn) ve agirliklari: cogu kisa, arada uzun.
+const PULSES := [0.05, 0.1, 0.2, 0.5]
+const PULSE_W := [4.0, 4.0, 2.5, 1.0]
+
+
+## RCS: rastgele yon ve surede puskurmeler, aralarinda bosluklar. Uzun bir
+## puskurmenin ardindan ters yone bir iki kisa duzeltme gelir.
+func _rcs_update(s: Ship, on: bool) -> void:
+	var dt := _clock - s.rcs_clock
+	s.rcs_clock = _clock
+	if not on:
+		s.pulse_dir = -1
+		s.pulse_left = 0.0
+		s.pending.clear()
+		return
+	s.pulse_left -= dt
+	var guard := 0
+	while s.pulse_left <= 0.0 and guard < 64:
+		guard += 1
+		if not s.pending.is_empty():
+			var n: Array = s.pending.pop_front()
+			s.pulse_dir = int(n[0])
+			s.pulse_left += float(n[1])
+		elif s.pulse_dir >= 0 or _rng.randf() < 0.3:
+			s.pulse_dir = -1
+			s.pulse_left += _rng.randf_range(0.08, 0.6)
+		else:
+			var d := _rng.randi_range(0, s.puffs.size() - 1)
+			var dur: float = PULSES[_rng.rand_weighted(PackedFloat32Array(PULSE_W))]
+			s.pulse_dir = d
+			s.pulse_left += dur
+			if dur >= 0.5:
+				var opp := d ^ 1    # itici sirasi: +x, -x, +y, -y
+				s.pending = [[-1, _rng.randf_range(0.06, 0.15)], [opp, _rng.randf_range(0.05, 0.1)]]
+				if _rng.randf() < 0.5:
+					s.pending.append_array([[-1, _rng.randf_range(0.06, 0.15)], [opp, 0.05]])
 
 
 static func _smooth(x: float) -> float:

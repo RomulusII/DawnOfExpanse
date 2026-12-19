@@ -812,14 +812,16 @@ func _check_auto_water() -> void:
 	main._close_help()
 	main._toast_msg("yalin")
 	_check(main._toast.text == "yalin" and main._toast.mouse_filter == Control.MOUSE_FILTER_IGNORE, "ayrintisiz bildirim dokunusu tutuyor")
-	# Uzun basma (telefon): dugmenin ipucu yardim kutusunda; birakinca dugme tetiklenmez.
-	var pb: Button = main._pause_button
-	_check(main._long_press(pb.get_global_rect().get_center()) and main._help.visible
-		and main._help_text.text == pb.tooltip_text and pb.disabled, "uzun basma ipucunu gostermedi: %s %s" % [
-		main._control_at(main._ui, pb.get_global_rect().get_center()), pb.get_global_rect()])
+	# Uzun basma (telefon): yalniz isaretli ogelerde (Guc satiri) ipucu acilir;
+	# siradan dugmelerde (duraklat) acilmaz.
+	var pw: Label = main._power
+	_check(main._long_press(pw.get_global_rect().get_center()) and main._help.visible
+		and main._help_text.text == pw.tooltip_text, "uzun basma Guc ipucunu gostermedi")
 	main._restore_lp_button()
-	_check(not pb.disabled, "uzun basmadan sonra dugme acilmadi")
 	main._close_help()
+	var pb: Button = main._pause_button
+	_check(not main._long_press(pb.get_global_rect().get_center()) and not main._help.visible and not pb.disabled,
+		"duraklat dugmesinde uzun basma ipucu acti")
 	# Kasa penceresi: kredi satirina dokununca acilir; kredi hatti ve defter orada.
 	var tap := InputEventMouseButton.new()
 	tap.button_index = MOUSE_BUTTON_LEFT

@@ -29,6 +29,8 @@ var _crew: Array = []
 var _robot_total := 0
 var _jobs := { "robot": {}, "crew": {} }
 var _clock := 0.0
+## Oyun hizina gore animasyon carpani; 0 = durur (oyun duraklatildi).
+var time_scale := 1.0
 ## Dusuk grafik: kaynak isigi ve puskurtme bulutlari cizilmez.
 var low := false
 
@@ -179,6 +181,9 @@ func _puff(a: Dictionary, k: int) -> void:
 
 
 func _process(delta: float) -> void:
+	delta *= maxf(time_scale, 0.0)
+	if delta <= 0.0:
+		return
 	if not is_visible_in_tree():
 		return
 	_clock += delta
