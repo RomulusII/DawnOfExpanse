@@ -548,6 +548,7 @@ func _new_run(start_id := "") -> void:
 	if design:
 		_exit_design()
 	sim = Sim.new(content, "", null, start_id)
+	sim.start_date = Time.get_date_string_from_system()
 	_deorbit_shown = false
 	replay = Replay.new()
 	replay.scenario_id = content.scenario.id
@@ -2692,9 +2693,15 @@ func _clock_text(ticks: int) -> String:
 	return "%s %02d:%02d" % [_date_of(ticks), (ticks % 1440) / 60, ticks % 60]
 
 
+## Oyunun ilk gunu: yeni oyunda o gunun gercek tarihi; eski kayitta senaryonunki.
+func _start_date() -> String:
+	var w := sim.world()
+	return w.start_date if w.start_date != "" else content.scenario.start_date
+
+
 ## Bir tick'in tarihi: "3 Ocak 2030".
 func _date_of(ticks: int) -> String:
-	var t0 := Time.get_unix_time_from_datetime_string(content.scenario.start_date + "T00:00:00")
+	var t0 := Time.get_unix_time_from_datetime_string(_start_date() + "T00:00:00")
 	var d := Time.get_datetime_dict_from_unix_time(int(t0) + ticks / 1440 * 86400)
 	return "%d %s %d" % [int(d["day"]), MONTHS[int(d["month"]) - 1], int(d["year"])]
 
@@ -3428,7 +3435,7 @@ func _open_map() -> void:
 	_close_inspector()
 	map_open = true
 	_map_key = ""
-	_map.epoch_jd = MapView.jd_of(content.scenario.start_date)
+	_map.epoch_jd = MapView.jd_of(_start_date())
 	_map.visible = true
 	_map_zoom_bar.visible = true
 	_map_bar_top = -1.0

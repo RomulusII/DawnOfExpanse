@@ -189,6 +189,9 @@ var content: ContentDb
 var rng: DetRng
 
 var tick: int = 0
+## Takvimin ilk gunu ("YYYY-AA-GG"): yeni oyun gercek tarihle baslar. Yalniz
+## gosterim (saat, harita); simulasyon tarih kullanmaz. Bos: senaryonunki.
+var start_date: String = ""
 var modules: Array = []              ## StationModule, id sirasinda
 var _grid: Dictionary = {}           ## "x:y" -> modul id
 var _next_id: int = 1
@@ -6348,6 +6351,7 @@ func to_dict() -> Dictionary:
 		"version": STATE_VERSION,
 		"rng": rng.get_state(),
 		"tick": tick,
+		"start_date": start_date,
 		"modules": mods,
 		"_grid": _grid.duplicate(),
 		"_next_id": _next_id,
@@ -6458,6 +6462,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	var s := Sim.new(content_db, site_id, world)
 	s.rng.set_state(int(d.get("rng", s.rng.get_state())))
 	s.tick = int(d.get("tick", s.tick))
+	s.start_date = String(d.get("start_date", ""))
 	var migrated := false
 	if d.has("modules"):
 		s.modules = []
