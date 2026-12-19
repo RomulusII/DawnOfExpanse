@@ -14,6 +14,8 @@
 # Token'lar varsa yeniden uretilmez: dagitilmis build'ler yazmaya devam etsin.
 # Bu dosya ASCII kalir (PowerShell 5.1 ANSI okur).
 $ErrorActionPreference = 'Stop'
+# Cift tiklayinca pencere sonucu gostermeden kapanmasin.
+trap { Write-Host "HATA: $_" -ForegroundColor Red; Read-Host 'Kapatmak icin Enter'; exit 1 }
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $here = $PSScriptRoot
 $sshHost = if ($env:DOE_DEPLOY_HOST) { $env:DOE_DEPLOY_HOST } else { 'Administrator@akinayan.de' }
@@ -55,6 +57,14 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'ssh (klasor) basarisiz' }
   scp -q @sshOpts $tmp "${sshHost}:$($remoteDir -replace '\\','/')/log.php"
   if ($LASTEXITCODE -ne 0) { throw 'scp basarisiz' }
+  # Kayit klasoru: yalniz ona site havuzunun (IIS APPPOOL\akinayan.de) yazma
+  # izni verilir; log.php'nin kendisi web kullanicisina salt okunur kalir.
+  # Komut uzak PowerShell'e kodlu gider: cmd tirnak ve bosluklari bozmasin.
+  $grant = "New-Item -ItemType Directory -Force -Path '$remoteDir\logs' | Out-Null; " +
+    "icacls '$remoteDir\logs' /grant 'IIS APPPOOL\akinayan.de:(OI)(CI)M' | Out-Null"
+  $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($grant))
+  ssh @sshOpts $sshHost "powershell -NoProfile -EncodedCommand $enc"
+  if ($LASTEXITCODE -ne 0) { throw 'ssh (kayit klasoru izni) basarisiz' }
 } finally {
   Remove-Item $tmp -ErrorAction SilentlyContinue
 }
@@ -64,3 +74,4 @@ $ping = Invoke-WebRequest -UseBasicParsing "$endpoint`?ping=1" -TimeoutSec 30
 Write-Host "ping: $($ping.Content.Trim())"
 $state = Invoke-WebRequest -UseBasicParsing "$endpoint`?t=$($tok.read)&ping=1" -TimeoutSec 30
 Write-Host $state.Content
+Read-Host 'Bitti. Kapatmak icin Enter'
