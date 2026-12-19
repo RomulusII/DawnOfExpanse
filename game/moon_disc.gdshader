@@ -36,14 +36,23 @@ vec3 moon_color(vec3 n, vec3 D, vec3 L) {
 	float lon = atan(n.x, n.z);
 	float lat = asin(clamp(n.y, -1.0, 1.0));
 	vec2 uv = vec2(lon / TAU + 0.5, 0.5 - lat / PI);
-	vec3 albedo = texture(color_tex, uv).rgb;
+	// Mip secimi gercek boya gore: boylam dikisinde sicrama yok, kutba yakin
+	// boylam yonundeki sikisma (cos lat) mip'i bulaniklastirmaz.
+	float cl = max(cos(lat), 0.002);
+	vec2 gx = dFdx(uv);
+	vec2 gy = dFdy(uv);
+	gx.x = (gx.x - round(gx.x)) * cl;
+	gy.x = (gy.x - round(gy.x)) * cl;
+	vec3 albedo = textureGrad(color_tex, uv, gx, gy).rgb;
 	vec2 ts = 1.0 / vec2(textureSize(height_tex, 0));
-	float h0 = texture(height_tex, uv).r;
-	float he = texture(height_tex, uv + vec2(ts.x, 0.0)).r;
-	float hn = texture(height_tex, uv - vec2(0.0, ts.y)).r;
+	float h0 = textureGrad(height_tex, uv, gx, gy).r;
+	// Dogu farki kuzeyle ayni gercek uzaklikta: kutba yakin bir dokunun
+	// genisligi cok kisa, 8 bit gurultusu isinsal cizgilere buyurdu.
+	float he = textureGrad(height_tex, uv + vec2(ts.y * 0.5 / cl, 0.0), gx, gy).r;
+	float hn = textureGrad(height_tex, uv - vec2(0.0, ts.y), gx, gy).r;
 	vec3 east = vec3(cos(lon), 0.0, -sin(lon));
 	vec3 north = vec3(-sin(lat) * sin(lon), cos(lat), -sin(lat) * cos(lon));
-	float ge = (he - h0) * SLOPE * relief / max(cos(lat), 0.2);
+	float ge = (he - h0) * SLOPE * relief;
 	float gn = (hn - h0) * SLOPE * relief;
 	if (detail > 0.0) {
 		// Alcakta doku ~5 km/piksel bulanik kalir: yukseklik haritasi 48 kat

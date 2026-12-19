@@ -213,11 +213,18 @@ func _process(_delta: float) -> bool:
 			main._map._u_goal = MapView.U_NONE
 			main._map.set_u(main._map._moon_idx() - float(String(a).substr(5)) / MapView.MZ_K)
 		if frame == 12 and String(a).begins_with("aylon="):
-			main._map._moon_lon = deg_to_rad(float(String(a).substr(6)))
+			main._map._moon_off = Quaternion(Vector3.UP, deg_to_rad(float(String(a).substr(6)))) * main._map._moon_off
 			main._map._layout_moon()
-		if frame >= 12 and String(a).begins_with("aylat="):
-			main._map._moon_lat = deg_to_rad(float(String(a).substr(6)))
+		if frame == 12 and String(a).begins_with("aylat="):
+			main._map._moon_off = main._map._moon_off * Quaternion(Vector3.RIGHT, -deg_to_rad(float(String(a).substr(6))))
 			main._map._layout_moon()
+		if frame == 12 and a == "aydunya":
+			main._map._view_goal = 1.0
+			main._map._view_k = 1.0
+		if frame == 12 and a == "aygercek":
+			main._map.toggle_real_date()
+			main._map._date_k = 1.0
+			main._map._view_k = 1.0
 		if frame >= 12 and String(a).begins_with("aybak="):
 			var lk := String(a).substr(6).split(",")
 			main._map._look = Vector2(deg_to_rad(float(lk[0])), deg_to_rad(float(lk[1])))

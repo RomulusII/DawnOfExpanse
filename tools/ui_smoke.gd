@@ -165,14 +165,29 @@ func _check_map() -> void:
 		main._map._process(0.05)
 	_check(float(main._map.node_rect("moon")[1]) > rad0 * 1.1, "Ay odaginda daha yakina gidilmedi")
 	_check(main._map.level == MapView.Level.MOON, "Ay odaginda seviye kaydi")
-	_check(main._map._moon_lon == 0.0, "Ay kendiliginden donuyor")
+	_check(main._map._moon_off == Quaternion.IDENTITY, "Ay kendiliginden donuyor")
 	_check(main._map.moon_orbit_ok(), "buyuk Ay'da kamera cevrilemiyor")
 	var rm := InputEventMouseMotion.new()
 	rm.button_mask = MOUSE_BUTTON_MASK_RIGHT
 	rm.relative = Vector2(-80, 30)
 	main._map._gui_input(rm)
-	_check(main._map._moon_lon > 0.3 and main._map._moon_lat > 0.1, "sag tusla Ay'in etrafinda donulmedi")
+	_check(main._map._moon_off.get_angle() > 0.3, "sag tusla Ay'in etrafinda donulmedi")
 	_check(not main._map._moon_cap.visible, "Ay'in etrafinda donerken Dunya'dan gorunen evre yazisi kaldi")
+	# Gercek tarih dugmesi: tarih ve bakis 2 sn'de gecer, kullanici donusu sifirlanir.
+	_check(main._map._btn_date.visible and main._map._btn_view.visible, "buyuk Ay'da gorunum/tarih dugmeleri yok")
+	main._map._btn_date.pressed.emit()
+	for i in 50:
+		main._map._process(0.05)
+	_check(main._map._date_k == 1.0 and main._map._view_k == 1.0 and main._map._moon_off == Quaternion.IDENTITY,
+		"gercek tarihe/Dunya'dan bakisa gecilmedi")
+	_check(main._map._moon_cap.text.begins_with("Bugün"), "gercek tarihte evre yazisi bugunu gostermiyor")
+	_check(main._map._btn_date.text == "Oyun tarihi", "tarih dugmesi geri donus yazmiyor")
+	main._map._btn_date.pressed.emit()
+	main._map._btn_view.pressed.emit()
+	for i in 50:
+		main._map._process(0.05)
+	_check(main._map._date_k == 0.0 and main._map._view_k == 0.0, "oyun tarihine/ustten bakisa donulmedi")
+	main._map.orbit_moon(Vector2(-80, 30))
 	# En yakin: kamera ufukta, surukleme bakisi cevirir; geri cekilince tap kapatir.
 	main._map.set_u(main._map._moon_idx() - MapView.MZ_MAX / MapView.MZ_K)
 	_check(main._map._moon_q() > 0.99 and main._map._moon_disc.visible, "Ay'in ufkuna yakinlasilmadi")
@@ -201,7 +216,7 @@ func _check_map() -> void:
 	for k in 120:
 		main._map._process(0.05)
 	_check(main._map._mz == 0.0 and not main._map._moon_disc.visible and main._map._moon_shut, "buyuk Ay'a dokununca haritaya donulmedi")
-	_check(main._map._moon_lon == 0.0, "Ay simge olunca donus acisi sifirlanmadi")
+	_check(main._map._moon_off == Quaternion.IDENTITY and main._map._date_goal == 0.0, "Ay simge olunca donus acisi sifirlanmadi")
 	main._map_selected = ""
 	main._refresh_map()
 	# Bilinen evreler: 2030-01-04 yeni ay, 2030-01-19 dolunay (+-1 gun).

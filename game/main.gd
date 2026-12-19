@@ -3681,8 +3681,7 @@ func _map_keep_visible() -> void:
 	_map.ensure_visible(sel, top)
 
 
-const MONTHS := ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
-	"Eylül", "Ekim", "Kasım", "Aralık"]
+const MONTHS := MapView.MONTHS
 
 ## Oyun tarihi: "12 Mart 2030" (baslangic tarihi + gecen gunler).
 func _game_date() -> String:
