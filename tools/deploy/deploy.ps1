@@ -93,6 +93,11 @@ foreach ($f in 'index.html', 'index.js', 'index.wasm', 'index.pck') {
   $item = Get-Item "$out\$f" -ErrorAction SilentlyContinue
   if (-not $item -or $item.LastWriteTime -lt $exportStart.AddSeconds(-2)) { Fail "export $f yazmadi (eski build dagitilmaz)" }
 }
+# Eski surumde kalan telefonlar: acilista version.txt ile karsilastirip onbellegi bosaltir.
+$html = [IO.File]::ReadAllText("$out\index.html")
+$check = [IO.File]::ReadAllText((Join-Path $root 'tools\deploy\stale_check.html')).Replace('__BUILD__', "$build")
+if (-not $html.Contains('</head>')) { Fail 'index.html icinde </head> yok' }
+[IO.File]::WriteAllText("$out\index.html", $html.Replace('</head>', $check + '</head>'), (New-Object Text.UTF8Encoding $false))
 Set-Content "$out\version.txt" "version=$version`r`nbuild=$build`r`ncommit=$commit`r`nsubject=$subject`r`nbuilt=$(Get-Date -Format s)" -Encoding ASCII
 
 # --- package

@@ -1,0 +1,35 @@
+<script>
+// Eski surum kontrolu: service worker sayfayi once onbellekten verir; yeni
+// surum sekme tamamen kapanmadikca devreye girmez (yeniden yukleme yetmez).
+// Acilista version.txt (onbellege alinmaz) daha yeni bir build gosteriyorsa
+// onbellek ve service worker silinip sayfa agdan yeniden yuklenir.
+(function () {
+	var BUILD = __BUILD__;
+	if (!('serviceWorker' in navigator) || !window.fetch) return;
+	fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+		return r.ok ? r.text() : '';
+	}).then(function (t) {
+		var m = /build=(\d+)/.exec(t);
+		var latest = m ? parseInt(m[1], 10) : 0;
+		if (latest <= BUILD) return;
+		// Ayni build icin bir kez dene: sunucu ya da tarayici takilirsa dongu olmasin.
+		var key = 'doe_stale_reload';
+		try {
+			if (sessionStorage.getItem(key) === String(latest)) return;
+			sessionStorage.setItem(key, String(latest));
+		} catch (e) { return; }
+		var jobs = [];
+		if (window.caches) {
+			jobs.push(caches.keys().then(function (keys) {
+				return Promise.all(keys.filter(function (k) {
+					return k.indexOf('-sw-cache-') >= 0;
+				}).map(function (k) { return caches.delete(k); }));
+			}));
+		}
+		jobs.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+			return Promise.all(regs.map(function (g) { return g.unregister(); }));
+		}));
+		Promise.all(jobs).then(function () { location.reload(); }, function () { location.reload(); });
+	}).catch(function () {});
+})();
+</script>
