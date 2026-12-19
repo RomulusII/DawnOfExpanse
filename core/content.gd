@@ -89,6 +89,10 @@ class ModuleDef extends RefCounted:
 	## bedeli ve bakimi x7 buyutur, footprint ile size x size hucre kaplar.
 	var tier: int = 1
 	var size_base: String = ""
+	## Cok hucreli (docs/15 S3): buyuk boy alani modulun KENDISIDIR; alanin
+	## her hucresi izgarada ona aittir, her kenarina modul baglanabilir.
+	## Kazicinin alani ise kazi sahasidir (footprint ama cok hucreli degil).
+	var multicell: bool = false
 
 	## Tabanin id'si (taban modulse kendisi).
 	func base_id() -> String:

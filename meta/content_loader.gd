@@ -383,6 +383,7 @@ func _add_size_tiers(db: ContentDb, base: ContentDb.ModuleDef, family: String, c
 		m.pressurized = base.pressurized
 		m.needs_free_side = base.needs_free_side
 		m.footprint = size
+		m.multicell = base.footprint == 0
 		m.build_work = base.build_work * c
 		m.complex = base.complex
 		m.maint_interval = base.maint_interval

@@ -479,9 +479,9 @@ func _spawn_built(def_id: String, x: int, y: int) -> void:
 	m.y = y
 	m.state = ModuleState.IDLE
 	if content.get_module(def_id).footprint > 0:
-		m.foot_dir = slipway_dir(x, y)
+		m.foot_dir = _foot_dir_for(x, y, content.get_module(def_id))
 	modules.append(m)
-	_grid[_key(x, y)] = m.id
+	_occupy(m)
 	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
 
 
@@ -650,9 +650,9 @@ func _do_place(x: int, y: int, def_id: String) -> bool:
 	if content.get_module(def_id).has_zone():
 		m.zone_dir = slipway_dir(x, y)
 	if content.get_module(def_id).footprint > 0:
-		m.foot_dir = slipway_dir(x, y)
+		m.foot_dir = _foot_dir_for(x, y, content.get_module(def_id))
 	modules.append(m)
-	_grid[_key(m.x, m.y)] = m.id
+	_occupy(m)
 	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
 	return true
 
@@ -721,7 +721,7 @@ func pressure_growth(skip := Vector2i(1 << 30, 0), extra: Array = []) -> int:
 	for m in modules:
 		if not content.get_module(m.def_id).pressurized:
 			continue
-		for c in _cells_around(Vector2i(m.x, m.y)):
+		for c in _module_cells_around(m):
 			var k := _key(c.x, c.y)
 			if seen.has(k):
 				continue
@@ -787,12 +787,20 @@ func _frontier() -> Array[Vector2i]:
 	var seen := {}
 	var out: Array[Vector2i] = []
 	for m in modules:
-		for c in _cells_around(Vector2i(m.x, m.y)):
+		for c in _module_cells_around(m):
 			var k := _key(c.x, c.y)
 			if not seen.has(k):
 				seen[k] = true
 				out.append(c)
 	out.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
+	return out
+
+
+## Modulun tum hucrelerinin bos komsulari (tekrar edebilir).
+func _module_cells_around(m: StationModule) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for c in module_cells(m):
+		out.append_array(_cells_around(c))
 	return out
 
 
@@ -857,7 +865,7 @@ func _cell_score(c: Vector2i, def_id: String, base := -1) -> int:
 		if d.has_zone():
 			extra.append(zone_rect(c.x, c.y, slipway_dir(c.x, c.y), d))
 		if d.footprint > 0:
-			extra.append(foot_rect(c.x, c.y, slipway_dir(c.x, c.y), d.footprint))
+			extra.append(foot_rect(c.x, c.y, _foot_dir_for(c.x, c.y, d), d.footprint))
 		if d.port_area > 0:
 			extra.append(port_rect(c.x, c.y, d))
 		var after := pressure_growth(c, extra)
@@ -986,14 +994,16 @@ func _temp_add(x: int, y: int, def_id: String) -> void:
 	m.x = x
 	m.y = y
 	m.state = ModuleState.PLANNED
+	if content.get_module(def_id).multicell:
+		m.foot_dir = multicell_dir(x, y, def_id)
 	modules.append(m)
-	_grid[_key(x, y)] = m.id
+	_occupy(m)
 	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
 
 
 func _temp_pop() -> void:
 	var m: StationModule = modules.pop_back()
-	_grid.erase(_key(m.x, m.y))
+	_vacate(m)
 	_instance_count[m.def_id] = int(_instance_count.get(m.def_id, 0)) - 1
 
 
@@ -1062,6 +1072,16 @@ func place_error(x: int, y: int, def_id: String) -> int:
 		return PlaceError.IN_BUILD_ZONE
 	if foot_owner_at(x, y) != 0:
 		return PlaceError.IN_FOOTPRINT
+	if d.multicell:
+		var dirs := _multicell_dirs(x, y)
+		var first_err := PlaceError.FOOT_BLOCKED
+		for i in dirs.size():
+			var e := _multicell_error(x, y, d, dirs[i])
+			if e == PlaceError.OK:
+				return e
+			if i == 0:
+				first_err = e
+		return first_err
 	var near := neighbors_of(x, y)
 	if near.is_empty():
 		return PlaceError.DETACHED
@@ -1174,7 +1194,7 @@ func _drop_small_footprints() -> void:
 			gone.append(m)
 	for m: StationModule in gone:
 		modules.erase(m)
-		_grid.erase(_key(m.x, m.y))
+		_vacate(m)
 		_instance_count[m.def_id] = maxi(int(_instance_count.get(m.def_id, 1)) - 1, 0)
 
 
@@ -1267,7 +1287,7 @@ static func _rects_overlap(a: Dictionary, b: Dictionary) -> bool:
 ## neden konamadigini anlatirken ornek olarak kullanir.
 func incompatible_neighbor(x: int, y: int, def_id: String) -> int:
 	var d := content.get_module(def_id)
-	for nid in neighbors_of(x, y):
+	for nid in _cand_neighbors(x, y, d):
 		if not content.can_link(d, content.get_module(get_module(nid).def_id)):
 			return nid
 	return 0
@@ -1278,10 +1298,190 @@ func incompatible_neighbor(x: int, y: int, def_id: String) -> int:
 func linked_neighbors(x: int, y: int, def_id: String) -> Array[int]:
 	var d := content.get_module(def_id)
 	var out: Array[int] = []
-	for nid in neighbors_of(x, y):
+	for nid in _cand_neighbors(x, y, d):
 		if content.can_link(d, content.get_module(get_module(nid).def_id)):
 			out.append(nid)
 	return out
+
+
+## Bu tip (x, y)'ye konsaydi dokunacagi moduller: cok hucreliyse alaninin
+## cevresi, degilse hucrenin komsulari.
+func _cand_neighbors(x: int, y: int, d: ContentDb.ModuleDef) -> Array[int]:
+	if d == null or not d.multicell:
+		return neighbors_of(x, y)
+	var dir := multicell_dir(x, y, d.id)
+	if dir == "":
+		var dirs := _multicell_dirs(x, y)
+		dir = dirs[0]
+	return _rect_neighbors(foot_rect(x, y, dir, d.footprint))
+
+
+# --------------------------------------------------------- cok hucreli moduller ---
+
+## Modulun izgaradaki hucreleri: cok hucreliyse alaninin tamami (alan, kurulu
+## hucreden foot_dir yonunde uzar), degilse kendi hucresi.
+func module_cells(m: StationModule) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var d := content.get_module(m.def_id)
+	if d != null and d.multicell and m.foot_dir != "":
+		var r := foot_rect(m.x, m.y, m.foot_dir, d.footprint)
+		for cy in range(int(r["y0"]), int(r["y1"]) + 1):
+			for cx in range(int(r["x0"]), int(r["x1"]) + 1):
+				out.append(Vector2i(cx, cy))
+	else:
+		out.append(Vector2i(m.x, m.y))
+	return out
+
+
+## Cok hucreli modulun alani { x0, y0, x1, y1 } ya da tek hucre.
+func module_rect(m: StationModule) -> Dictionary:
+	var d := content.get_module(m.def_id)
+	if d != null and d.multicell and m.foot_dir != "":
+		return foot_rect(m.x, m.y, m.foot_dir, d.footprint)
+	return { "x0": m.x, "x1": m.x, "y0": m.y, "y1": m.y }
+
+
+## Modulun hucrelerini izgaraya yazar. Baska modulun hucresine dokunmaz
+## (eski kayitta cakisma olursa o hucre eski sahibinde kalir).
+func _occupy(m: StationModule) -> void:
+	for c in module_cells(m):
+		var k := _key(c.x, c.y)
+		if not _grid.has(k) or c == Vector2i(m.x, m.y):
+			_grid[k] = m.id
+
+
+func _vacate(m: StationModule) -> void:
+	for c in module_cells(m):
+		var k := _key(c.x, c.y)
+		if int(_grid.get(k, 0)) == m.id:
+			_grid.erase(k)
+
+
+## Izgara modullerden yeniden kurulur (kayit yukleme; eski kayitta yalniz
+## kurulu hucreler vardi).
+func _rebuild_grid() -> void:
+	_grid.clear()
+	for m in modules:
+		_grid[_key(m.x, m.y)] = m.id
+	for m in modules:
+		_occupy(m)
+
+
+## Modulun komsulari (id, tekrarsiz, deterministik): tum hucrelerinin
+## alan disindaki komsulari.
+func module_neighbors(m: StationModule) -> Array[int]:
+	var d := content.get_module(m.def_id)
+	if d == null or not d.multicell or m.foot_dir == "":
+		return neighbors_of(m.x, m.y)
+	return _rect_neighbors(foot_rect(m.x, m.y, m.foot_dir, d.footprint))
+
+
+## Dikdortgene disaridan bitisen moduller (kenar hucreleri sirasiyla, DIRS).
+func _rect_neighbors(r: Dictionary) -> Array[int]:
+	var out: Array[int] = []
+	for cy in range(int(r["y0"]), int(r["y1"]) + 1):
+		for cx in range(int(r["x0"]), int(r["x1"]) + 1):
+			for dir in Fixed.DIRS:
+				var nx := cx + Fixed.dir_delta_x(dir)
+				var ny := cy + Fixed.dir_delta_y(dir)
+				if _rect_has(r, nx, ny):
+					continue
+				var id := int(_grid.get(_key(nx, ny), 0))
+				if id != 0 and not out.has(id):
+					out.append(id)
+	return out
+
+
+## Iki modulun bitistigi hucre cifti: [a'nin hucresi, b'nin hucresi] (ilki,
+## kenar sirasinda) ya da bos. Tunel ve kafes bu hizaya cizilir.
+func touching_cells(a: StationModule, b: StationModule) -> Array[Vector2i]:
+	var rb := module_rect(b)
+	for c in module_cells(a):
+		for dir in Fixed.DIRS:
+			var n := Vector2i(c.x + Fixed.dir_delta_x(dir), c.y + Fixed.dir_delta_y(dir))
+			if _rect_has(rb, n.x, n.y) and int(_grid.get(_key(n.x, n.y), 0)) == b.id:
+				return [c, n]
+	return []
+
+
+## Cok hucreli modulun (x, y)'den uzayabilecegi yonler, tercih sirasiyla:
+## once komsularin tersi (us arkada kalsin), sonra kalanlar.
+func _multicell_dirs(x: int, y: int) -> Array[String]:
+	var out: Array[String] = []
+	for dir in Fixed.DIRS:
+		if _grid.has(_key(x + Fixed.dir_delta_x(dir), y + Fixed.dir_delta_y(dir))):
+			var away := Fixed.dir_opposite(dir)
+			if not out.has(away):
+				out.append(away)
+	for dir in Fixed.DIRS:
+		if not out.has(dir):
+			out.append(dir)
+	return out
+
+
+## (x, y)'ye konan cok hucreli modulun alan yonu: kurallara uyan ilk yon ("" = yok).
+func multicell_dir(x: int, y: int, def_id: String) -> String:
+	var d := content.get_module(def_id)
+	if d == null or not d.multicell:
+		return ""
+	for dir in _multicell_dirs(x, y):
+		if _multicell_error(x, y, d, dir) == PlaceError.OK:
+			return dir
+	return ""
+
+
+## Buyuk modulun alan yonu: cok hucreliyse kurallara uyan yon, kazici gibi
+## alanlilarda tek komsunun tersi.
+func _foot_dir_for(x: int, y: int, d: ContentDb.ModuleDef) -> String:
+	if d.multicell:
+		var dir := multicell_dir(x, y, d.id)
+		return dir if dir != "" else _multicell_dirs(x, y)[0]
+	return slipway_dir(x, y)
+
+
+## Cok hucreli modul bu yonde konabilir mi: alan bos (modul, kizak bolgesi,
+## kazi sahasi yok), alanin cevresinde baglanabilecegi bir modul var, basincliysa
+## basincli govdeye degiyor, bos yan isteyen komsunun son yanini kapatmiyor.
+func _multicell_error(x: int, y: int, d: ContentDb.ModuleDef, dir: String) -> int:
+	var r := foot_rect(x, y, dir, d.footprint)
+	for cy in range(int(r["y0"]), int(r["y1"]) + 1):
+		for cx in range(int(r["x0"]), int(r["x1"]) + 1):
+			if _grid.has(_key(cx, cy)) or zone_owner_at(cx, cy) != 0 or foot_owner_at(cx, cy) != 0:
+				return PlaceError.FOOT_BLOCKED
+	var near := _rect_neighbors(r)
+	if near.is_empty():
+		return PlaceError.DETACHED
+	var linked := false
+	var touches := false
+	for nid in near:
+		var nd := content.get_module(get_module(nid).def_id)
+		if content.can_link(d, nd):
+			linked = true
+		if nd.pressurized:
+			touches = true
+	if not linked:
+		return PlaceError.INCOMPATIBLE
+	if d.pressurized and _has_pressurized() and not touches:
+		return PlaceError.PRESSURE_DETACHED
+	for nid in near:
+		var n := get_module(nid)
+		if not content.get_module(n.def_id).needs_free_side:
+			continue
+		var left := 0
+		for p in free_ports(nid):
+			var px := n.x + Fixed.dir_delta_x(p)
+			var py := n.y + Fixed.dir_delta_y(p)
+			if not _rect_has(r, px, py):
+				left += 1
+		if left == 0:
+			return PlaceError.BLOCKS_FREE_SIDE
+	for z in build_zones():
+		if _rects_overlap(r, z):
+			return PlaceError.FOOT_BLOCKED
+	for a in port_areas():
+		if _rects_overlap(r, a):
+			return PlaceError.FOOT_BLOCKED
+	return PlaceError.OK
 
 
 ## Eski bicimle uyumluluk: komsunun verilen yonundeki hucreye konabilir mi?
@@ -1379,7 +1579,7 @@ func _stays_connected_without(gone: StationModule, pressurized_only: bool) -> bo
 	var queue: Array = [root]
 	while not queue.is_empty():
 		var c: StationModule = queue.pop_back()
-		for nid in neighbors_of(c.x, c.y):
+		for nid in module_neighbors(c):
 			if nid == gone.id or seen.has(nid):
 				continue
 			if not content.can_link(content.get_module(c.def_id), content.get_module(get_module(nid).def_id)):
@@ -1446,7 +1646,7 @@ func _do_remove(module_id: int) -> bool:
 		if modules[i].id == module_id:
 			modules.remove_at(i)
 			break
-	_grid.erase(_key(m.x, m.y))
+	_vacate(m)
 	_instance_count[m.def_id] = int(_instance_count.get(m.def_id, 1)) - 1
 	_free_ships_at(module_id)
 
@@ -6291,6 +6491,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			s.modules.append(m)
 	if d.has("_grid"):
 		s._grid = _int_map(d["_grid"])
+	s._rebuild_grid()
 	s._next_id = int(d.get("_next_id", s._next_id))
 	if d.has("_instance_count"):
 		s._instance_count = _int_map(d["_instance_count"])

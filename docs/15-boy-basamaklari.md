@@ -16,8 +16,11 @@ büyük boyları bilimle açılır.
   - sürüklenme alanı kaplanan alanla (size²) büyür;
   - çevrim süresi ve bakım aralığı aynı kalır.
 - **S3** Basamakların kapladığı alan: 1×1, 2×2, 3×3, 5×5. Kazıcı 4×4'ten
-  başlar ve 6×6, 8×8 olur. Büyük modül kazıcı gibi yerleşir: üsse tek komşuyla
-  bağlanır, alan komşunun tersine uzar ve alana başka modül konamaz.
+  başlar ve 6×6, 8×8 olur. Büyük boy **çok hücrelidir**: alanın her hücresi
+  modülündür. Alan boşsa ve bir kenarı üsse değiyorsa konur (basınçlıysa
+  basınçlı gövdeye). Alanın çevresindeki her hücreye modül bağlanabilir;
+  tüneller kenar hücrelerinin hizasından girer. Kazıcının alanı ise kazı
+  sahasıdır: tek komşuyla uca konur, alana modül konamaz.
 - **S4** Bir basamağın kilidi iki şeye bağlıdır: kendi bilim düğümü ve bir alt
   basamağın bir kez kurulmuş olması.
 - **S5** Büyük boy, tabanının bilim etkilerini alır. Örneğin elektroliz verimi

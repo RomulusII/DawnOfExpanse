@@ -309,9 +309,13 @@ class Kit extends RefCounted:
 # ------------------------------------------------------------- modul agi ---
 
 ## def_id icin onbellekteki agi dondurur; tanimadigi tip icin genel bir kutu.
-static func mesh_for(def_id: String) -> ArrayMesh:
-	if not _meshes.has(def_id):
+static func mesh_for(art_id: String) -> ArrayMesh:
+	if not _meshes.has(art_id):
 		var k := Kit.new()
+		# "<taban>@big": cok hucreli buyuk boy (docs/15). Baglanti agizlari
+		# modelde degil, kenar hucrelerine hizali tunellerdedir.
+		var def_id := art_id.trim_suffix("@big")
+		_big = art_id.ends_with("@big")
 		match def_id:
 			"control": _control(k)
 			"docking": _docking(k)
@@ -353,8 +357,25 @@ static func mesh_for(def_id: String) -> ArrayMesh:
 			"lab_materials", "lab_process", "lab_fluids", "lab_bio": _lab(k, def_id)
 			"lab_power", "lab_propulsion", "observatory", "exposure_platform": _platform_lab(k, def_id)
 			_: _generic(k)
-		_meshes[def_id] = k.commit()
-	return _meshes[def_id]
+		_big = false
+		_meshes[art_id] = k.commit()
+	return _meshes[art_id]
+
+
+static var _big := false
+
+
+## Tunelin buyuk modulun icine dondugu dirsek (basincli) ya da kafes dugumu.
+static func link_joint_mesh(pressurized: bool) -> ArrayMesh:
+	var key := "jp" if pressurized else "jt"
+	if not _link_meshes.has(key):
+		var k := Kit.new()
+		if pressurized:
+			k.add(_sphere(1.15, 16), "hull", Vector3(0, AXIS, 0))
+		else:
+			k.add(_box(Vector3(1.4, 1.4, 1.4)), "steel", Vector3(0, AXIS + 0.35, 0))
+		_link_meshes[key] = k.commit()
+	return _link_meshes[key]
 
 
 const _HX := Vector3(0, 0, PI / 2)   ## Y eksenli silindiri X eksenine yatirir
@@ -1243,6 +1264,8 @@ static func _habitat(k: Kit) -> void:
 	for s in [-1.0, 1.0]:
 		k.add(_sphere(2.4, 28, true), "fabric", Vector3(0, AXIS, s * 2.0), Vector3(s * PI / 2, 0, 0))
 		k.add(_torus(2.42, 0.13, 32), "steel", Vector3(0, AXIS, s * 2.0), Vector3(PI / 2, 0, 0))
+		if _big:
+			continue
 		k.add(_cyl(1.0, 1.4, 20), "hull", Vector3(s * 2.8, AXIS, 0), _HX)
 		k.add(_torus(1.05, 0.12), "steel", Vector3(s * 3.45, AXIS, 0), Vector3(0, 0, PI / 2))
 		# Uc kapaklari: dok/baglanti tuneli buraya oturur.

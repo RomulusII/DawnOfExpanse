@@ -117,7 +117,7 @@ func _process(_delta: float) -> bool:
 				d.requires_research = ""
 				d.requires_anywhere = ""
 				d.requires_license = ""
-			for mid in ["warehouse_2", "tank_water_3", "solar_2", "radiator_3", "warehouse_4", "electrolyzer_3", "habitat_2"]:
+			for mid in ["warehouse_2", "tank_water_3", "solar_2", "radiator_3", "warehouse_4", "electrolyzer_3", "habitat_2", "electronics_fab_2", "habitat", "habitat", "habitat"]:
 				if not main.sim.apply_action({ "type": "quick_build", "module": mid }):
 					print("boy kurulamadi: %s" % mid)
 			for m in main.sim.modules:
@@ -126,6 +126,20 @@ func _process(_delta: float) -> bool:
 			main.view._update_camera()
 		# 120. tick gunesli evre, 150. tick golge evresi.
 		main.sim.run_ticks(150 if args_golge else 120)
+	# "odak=<modul>": kamera o tipin ilk modulune yaklasir (buyuk boy kontrolu).
+	for a in OS.get_cmdline_user_args():
+		if frame == 4 and String(a).begins_with("odak="):
+			for m in main.sim.modules:
+				if m.def_id == String(a).substr(5):
+					var cs: Array = main.sim.module_cells(m)
+					var c := Vector3.ZERO
+					for cell in cs:
+						c += BaseView.cell_to_world(cell)
+					main.view.target = c / cs.size()
+					main.view.dist = 75.0
+					main.view.yaw = 0.5
+					main.view._update_camera()
+					break
 	if frame == 4 and turn:
 		main.view.yaw = 0.6
 		main.view.dist = 120.0

@@ -368,6 +368,8 @@ func show_layout(entries: Array) -> void:
 		var cell := Vector2i(int(e["x"]), int(e["y"]))
 		var turn := Basis(Vector3.UP, float(e.get("yaw", 0.0)))
 		at[cell] = e
+		for c in e.get("cells", []):
+			at[c] = e
 		if first:
 			b = Rect2i(cell, Vector2i(1, 1))
 			first = false
@@ -380,6 +382,7 @@ func show_layout(entries: Array) -> void:
 			first = false
 		var art := String(e.get("art", e["def"]))
 		var mesh := ModuleArt.mesh_for(art)
+		art = art.trim_suffix("@big")
 		var look: int = e["look"]
 		var mxf := _module_xf(e, cell, turn)
 		if e.get("anim", "") == "regolith_digger" and look == Look.OK:
@@ -431,7 +434,10 @@ func show_layout(entries: Array) -> void:
 		crew_homes = fallback
 	_workers.set_homes(robot_homes, crew_homes, _robot_total)
 
-	# Baglantilar: her komsu cift icin bir kez (dogu ve guney komsusu).
+	# Baglantilar: her komsu cift icin bir kez (dogu ve guney komsusu). Cok
+	# hucreli modulun kendi hucreleri arasinda baglanti yoktur; ona gelen tunel
+	# kenar hucresinin hizasindan girer ve modelin eksenine doner (dirsek).
+	var spurs := {}
 	for cell in at.keys():
 		var e: Dictionary = at[cell]
 		for step in [Vector2i(1, 0), Vector2i(0, 1)]:
@@ -439,6 +445,8 @@ func show_layout(entries: Array) -> void:
 			if not at.has(other):
 				continue
 			var o: Dictionary = at[other]
+			if o == e:
+				continue
 			if _linkable.is_valid() and not _linkable.call(String(e["def"]), String(o["def"])):
 				continue
 			var look := _link_look(int(e["look"]), int(o["look"]))
@@ -447,15 +455,15 @@ func show_layout(entries: Array) -> void:
 			var pres: bool = _pressurized.get(String(e["def"]), false) and _pressurized.get(String(o["def"]), false)
 			var mid := (cell_to_world(cell) + cell_to_world(other)) * 0.5
 			var xf := Transform3D(Basis() if step.x == 1 else Basis(Vector3.UP, PI / 2), mid)
-			if look == Look.OK:
-				solid.append([ModuleArt.link_mesh(pres), xf])
-				continue
-			var mi := MeshInstance3D.new()
-			mi.mesh = ModuleArt.link_mesh(pres)
-			mi.transform = xf
-			mi.material_override = _ghost_mats[look]
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_links_root.add_child(mi)
+			_add_link(solid, ModuleArt.link_mesh(pres), xf, look)
+			for side in [[e, cell], [o, other]]:
+				var se: Dictionary = side[0]
+				var sc: Vector2i = side[1]
+				var sk := "%d:%s" % [int(se["id"]), str(sc)]
+				if not se.has("cells") or spurs.has(sk):
+					continue
+				spurs[sk] = true
+				_add_spur(solid, se, sc, look)
 	# Birlesik ag yalniz kalici parcalar degisince yeniden kurulur: tasarimda
 	# arac secmek ya da taslak modul koymak onu degistirmez. Degisince (insaat
 	# bitti, modul sokuldu) birlestirme birkac kareye bolunur; o arada eski ag
@@ -610,6 +618,37 @@ func set_ship_time_scale(s: float) -> void:
 	_traffic.time_scale = s
 
 
+func _add_link(solid: Array, mesh: ArrayMesh, xf: Transform3D, look: int) -> void:
+	if look == Look.OK:
+		solid.append([mesh, xf])
+		return
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.transform = xf
+	mi.material_override = _ghost_mats[look]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_links_root.add_child(mi)
+
+
+## Cok hucreli modulun kenar hucresine gelen baglantinin modelin icine giden
+## kolu: hucre merkezinden modelin uzun eksenine dik bir tunel (ya da kafes)
+## ve kosede bir dirsek. Kol govdenin icinde biter, ucu gorunmez.
+func _add_spur(solid: Array, e: Dictionary, cell: Vector2i, look: int) -> void:
+	var f: Dictionary = e["foot"]
+	var center := (cell_to_world(Vector2i(int(f["x0"]), int(f["y0"]))) + cell_to_world(Vector2i(int(f["x1"]), int(f["y1"])))) * 0.5
+	var axis := Basis(Vector3.UP, float(e.get("yaw", 0.0))) * Vector3(0, 0, 1)
+	var p := cell_to_world(cell)
+	var on_axis := center + axis * (p - center).dot(axis)
+	var v := on_axis - p
+	var pres: bool = _pressurized.get(String(e["def"]), false)
+	_add_link(solid, ModuleArt.link_joint_mesh(pres), Transform3D(Basis(), p), look)
+	if v.length() < 0.5:
+		return
+	var ang := atan2(-v.z, v.x)
+	var b := Basis(Vector3.UP, ang) * Basis.from_scale(Vector3(v.length() / CELL, 1.0, 1.0))
+	_add_link(solid, ModuleArt.link_mesh(pres), Transform3D(b, p + v * 0.5), look)
+
+
 ## Modulun dunya donusumu. Boy basamaklari (docs/15) tabanin modelini
 ## olcekler: tek hucreli tabaninki alanin ortasina oturur.
 func _module_xf(e: Dictionary, cell: Vector2i, turn: Basis) -> Transform3D:
@@ -623,6 +662,8 @@ func _module_xf(e: Dictionary, cell: Vector2i, turn: Basis) -> Transform3D:
 	if e.has("foot"):
 		var f: Dictionary = e["foot"]
 		pos = (cell_to_world(Vector2i(int(f["x0"]), int(f["y0"]))) + cell_to_world(Vector2i(int(f["x1"]), int(f["y1"])))) * 0.5
+	# Govde ekseni tunellerle ayni yukseklikte kalsin (olcek eksenden).
+	pos.y -= ModuleArt.AXIS * (s - 1.0)
 	return Transform3D(turn.scaled(Vector3.ONE * s), pos)
 
 

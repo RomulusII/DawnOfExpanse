@@ -2457,6 +2457,11 @@ func _entry(m: Sim.StationModule, look: int) -> Dictionary:
 			var bfoot := content.get_module(md.base_id()).footprint
 			e["scale"] = float(md.footprint) / float(maxi(bfoot, 1))
 			e["center"] = bfoot <= 0
+		if md.multicell:
+			# Cok hucreli: alanin her hucresi modulun; baglantilar kenar
+			# hucrelerine hizalanir, modelin sabit yan agizlari yoktur.
+			e["art"] = md.base_id() + "@big"
+			e["cells"] = (st() if not design else _dst()).module_cells(m)
 	var berths := content.get_module(m.def_id).berths
 	var nea := (st() if not design else _dst()).site != ""
 	if berths > 0 and content.get_module(m.def_id).port_area == 0 \
@@ -3009,13 +3014,14 @@ func _valid_cells() -> Array:
 	var seen := {}
 	var here := _dst()
 	for m in here.modules:
-		for dir in Fixed.DIRS:
-			var c := Vector2i(m.x + Fixed.dir_delta_x(dir), m.y + Fixed.dir_delta_y(dir))
-			if seen.has(c) or here.module_at(c.x, c.y) != null:
-				continue
-			seen[c] = true
-			if not _attach_action_for(c, _tool).is_empty():
-				out.append(c)
+		for mc in here.module_cells(m):
+			for dir in Fixed.DIRS:
+				var c := Vector2i(mc.x + Fixed.dir_delta_x(dir), mc.y + Fixed.dir_delta_y(dir))
+				if seen.has(c) or here.module_at(c.x, c.y) != null:
+					continue
+				seen[c] = true
+				if not _attach_action_for(c, _tool).is_empty():
+					out.append(c)
 	return out
 
 

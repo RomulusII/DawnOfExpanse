@@ -6,7 +6,7 @@ extends TestCase
 
 
 func expected_stages() -> Array[String]:
-	return ["turetme", "kilit", "yerlesim", "kapasite", "etki", "sokum", "kayit", "alan"]
+	return ["turetme", "kilit", "yerlesim", "kapasite", "etki", "sokum", "kayit", "alan", "cok_hucre"]
 
 
 func run() -> void:
@@ -19,6 +19,7 @@ func run() -> void:
 	_test_replace()
 	_test_save()
 	_test_staging()
+	_test_multicell()
 
 
 func _test_derive(db: ContentDb) -> void:
@@ -121,6 +122,49 @@ func _test_place() -> void:
 				blocked += 1
 	eq(blocked, 8, "alanin hucrelerine modul kondu")
 	stage_done("yerlesim")
+
+
+## Buyuk boy cok hucrelidir: alanin her hucresi modulun, cevresindeki her
+## hucreye baglanilabilir; bu baglar sokum ve bolunme denetiminde sayilir.
+func _test_multicell() -> void:
+	var sim := Sim.new(_open_db())
+	var big := _built(sim, "habitat_2")
+	var cells := sim.module_cells(big)
+	eq(cells.size(), 4, "2x2 hucre sayisi")
+	for c in cells:
+		check(sim.module_at(c.x, c.y) == big, "hucre modulun degil: %s" % str(c))
+	var r := sim.module_rect(big)
+	var open := 0
+	var far := Vector2i(1 << 30, 0)
+	for y in range(int(r["y0"]) - 1, int(r["y1"]) + 2):
+		for x in range(int(r["x0"]) - 1, int(r["x1"]) + 2):
+			var inside: bool = Sim._rect_has(r, x, y)
+			var corner: bool = (x < int(r["x0"]) or x > int(r["x1"])) and (y < int(r["y0"]) or y > int(r["y1"]))
+			if inside or corner or sim.module_at(x, y) != null:
+				continue
+			if sim.can_place(x, y, "habitat"):
+				open += 1
+				# Kurulu hucreye bitismeyen bir kenar hucresi sec.
+				if absi(x - big.x) + absi(y - big.y) > 1 and far.x == 1 << 30:
+					far = Vector2i(x, y)
+	check(open >= 5, "buyuk modulun cevresine yasam modulu konamiyor: %d" % open)
+	check(far.x != 1 << 30, "kurulu hucreden uzak kenar yok")
+	if far.x == 1 << 30:
+		return
+	check(sim.apply_action({ "type": "place", "x": far.x, "y": far.y, "module": "habitat" }), "uzak kenara konamadi")
+	var small := sim.module_at(far.x, far.y)
+	check(small != null and sim.module_neighbors(small).has(big.id), "uzak kenar baga sayilmadi")
+	check(sim.linked_neighbors(far.x, far.y, "habitat").has(big.id), "baglanti listesi")
+	eq(sim.remove_error(big.id), Sim.RemoveError.SPLITS_STATION, "buyuk sokulunce kucuk kopmali")
+	var back := Sim.from_dict(sim.content, sim.to_dict())
+	for c in cells:
+		check(back.module_at(c.x, c.y) != null and back.module_at(c.x, c.y).id == big.id, "kayitta hucre kayboldu")
+	check(back.can_remove(small.id), "kayittan sonra kucuk sokulemiyor")
+	check(sim.can_remove(small.id) and sim.apply_action({ "type": "remove", "module": small.id }), "kucuk sokulemedi")
+	check(sim.apply_action({ "type": "remove", "module": big.id }), "buyuk sokulemedi")
+	for c in cells:
+		check(sim.module_at(c.x, c.y) == null, "sokulen modulun hucresi kaldi")
+	stage_done("cok_hucre")
 
 
 func _test_capacity() -> void:
