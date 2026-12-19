@@ -187,8 +187,28 @@ func _process(_delta: float) -> bool:
 	for a in OS.get_cmdline_user_args():
 		if frame == 9 and String(a).begins_with("aygun="):
 			main._map.epoch_jd += float(String(a).substr(6))
+	# "gok=yaw,pitch,elong": kamera goge bakar, Ay elong derecede (3B gok testi).
+	for a in OS.get_cmdline_user_args():
+		if frame >= 12 and String(a).begins_with("gok="):
+			var g := String(a).substr(4).split(",")
+			main.view.set_moon_elong(float(g[2]))
+			main.view.yaw = float(g[0])
+			main.view.pitch = float(g[1])
+			main.view._update_camera()
+	# "tick=N": sim saati N'ye (yorunge evresi; gok, gunes, Ay).
+	for a in OS.get_cmdline_user_args():
+		if frame == 3 and String(a).begins_with("tick="):
+			main.sim.tick = int(String(a).substr(5))
+			main.sim.sunlit = Fixed.is_sunlit(main.sim.tick)
 	if frame == 10 and OS.get_cmdline_user_args().has("aysec"):
 		main._on_map_node("moon")
+	for a in OS.get_cmdline_user_args():
+		if frame == 11 and String(a).begins_with("aymz="):
+			main._map._u_goal = MapView.U_NONE
+			main._map.set_u(main._map._moon_idx() - float(String(a).substr(5)) / MapView.MZ_K)
+		if frame == 12 and String(a).begins_with("aylon="):
+			main._map._moon_lon = deg_to_rad(float(String(a).substr(6)))
+			main._map._layout_moon()
 	if frame == 5 and (nea or asteroid):
 		_nea_world()
 	if frame == 20 and OS.get_cmdline_user_args().has("pil"):

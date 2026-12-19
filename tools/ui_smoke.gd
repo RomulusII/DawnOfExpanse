@@ -150,10 +150,23 @@ func _check_map() -> void:
 	_check(main._map.node_at(main._map.node_rect("moon")[0]) == "moon", "Ay'a dokunus Ay'i bulmadi")
 	# Ay'a dokununca buyuk Ay acilir (oyun tarihindeki evre); ona dokunmak kapatir.
 	main._on_map_node("moon")
-	_check(main._map._moon_goal == 1.0 and main._map._moon_disc != null, "Ay'a dokununca buyuk Ay acilmadi")
-	main._map._moon_t = 1.0
-	main._map._layout_moon()
+	_check(main._map._u_goal < main._map._moon_idx() and main._map._moon_disc != null, "Ay'a dokununca Ay'a yakinlasma baslamadi")
+	for k in 120:
+		main._map._process(0.05)
+	_check(absf(main._map._mz - 1.0) < 0.01 and main._map._moon_disc.visible, "Ay odagi tamamlanmadi: %.2f" % main._map._mz)
 	_check(main._map._moon_cap.visible and main._map._moon_cap.text.contains("aydınlık"), "Ay evresi yazisi yok")
+	var rad0 := float(main._map.node_rect("moon")[1])
+	# Teker: daha yakina (Ay buyur), sonra geri.
+	var wh := InputEventMouseButton.new()
+	wh.button_index = MOUSE_BUTTON_WHEEL_UP
+	wh.pressed = true
+	main._map._gui_input(wh)
+	for k in 60:
+		main._map._process(0.05)
+	_check(float(main._map.node_rect("moon")[1]) > rad0 * 1.1, "Ay odaginda daha yakina gidilmedi")
+	_check(main._map.level == MapView.Level.MOON, "Ay odaginda seviye kaydi")
+	_check(main._map._moon_lon > 0.1, "Ay ekrani doldurunca etrafinda donulmuyor")
+	_check(not main._map._moon_cap.visible, "Ay'in etrafinda donerken Dunya'dan gorunen evre yazisi kaldi")
 	var ev := InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_LEFT
 	ev.position = main._map._moon_disc.get_rect().get_center()
@@ -162,7 +175,10 @@ func _check_map() -> void:
 	ev = ev.duplicate()
 	ev.pressed = false
 	main._map._gui_input(ev)
-	_check(main._map._moon_goal == 0.0, "buyuk Ay'a dokununca kapanmadi")
+	for k in 120:
+		main._map._process(0.05)
+	_check(main._map._mz == 0.0 and not main._map._moon_disc.visible and main._map._moon_shut, "buyuk Ay'a dokununca haritaya donulmedi")
+	_check(main._map._moon_lon == 0.0, "Ay simge olunca donus acisi sifirlanmadi")
 	main._map_selected = ""
 	main._refresh_map()
 	# Bilinen evreler: 2030-01-04 yeni ay, 2030-01-19 dolunay (+-1 gun).
@@ -522,7 +538,8 @@ func _check_nea() -> void:
 	main._on_map_node(t.id)
 	_check(not main.map_open and main._focus == 1, "asteroit istasyonuna gecilmedi")
 	_check(main._title.text.begins_with(t.name), "ust panel asteroit adini gostermiyor")
-	_check(main.view._rock.visible and not main.view._backdrop.visible, "asteroitte Dunya zemini gorunuyor")
+	_check(main.view._rock.visible and float(main.view._earth_mat.get_shader_parameter("altitude")) > 1e5,
+		"asteroitte Dunya zemini gorunuyor (yildizlar kalir, Dunya uzak nokta)")
 	main._refresh()
 	_check(not main._order_row.visible, "asteroitte Dunya siparis dugmeleri gorunuyor")
 	main._enter_design()

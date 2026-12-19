@@ -24,6 +24,7 @@ uniform sampler2D day_tex : source_color, filter_linear_mipmap, repeat_enable, h
 uniform sampler2D cloud_tex : filter_linear_mipmap, repeat_enable, hint_default_black;
 uniform sampler2D night_tex : filter_linear_mipmap, repeat_enable, hint_default_black;
 uniform sampler2D star_tex : source_color, filter_linear, repeat_enable, hint_default_black;
+uniform sampler2D moon_tex : source_color, filter_linear_mipmap, hint_default_white;
 // Kucuk, oyunda uretilen gurultu: tam asagi bakinca 4K serit ~10 km/piksel
 // kalir; ayrinti kara yuzeyine doku, bulut kenarlarina keskinlik verir.
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable, hint_default_white;
@@ -36,6 +37,12 @@ uniform float altitude = 400.0;        // km
 uniform float spin = 0.0;              // yer izinin kaymasi (radyan)
 uniform float cloud_drift = 0.0;
 uniform float daylight : hint_range(0.0, 1.0) = 1.0;   // 0 = Dunya'nin golgesinde
+// Gok yorungeyle doner: yildizlar yorunge normali (z) etrafinda sky_turn kadar
+// (gunesle birlikte; gunes yonu disaridan gelir). Ay: yonu ve aci yaricapi.
+uniform float sky_turn = 0.0;
+uniform bool moon_on = false;
+uniform vec3 moon_dir = vec3(0.0, 1.0, 0.0);
+uniform float moon_r = 0.03;
 
 
 // Boylam dikisinde (u 1 -> 0) turev sicrar ve en kucuk mipmap secilir: ince
@@ -101,9 +108,12 @@ void fragment() {
 
 		float ndl = dot(N, L);
 		// Yumusak terminator: atmosfer isigi gece tarafina biraz tasir.
-		float lit = smoothstep(-0.06, 0.22, ndl) * daylight;
+		// Gunes artik gokte doner: golgedeyken de ufukta gunesli Dunya gorunur
+		// (pozlama dusuk).
+		float ex = mix(0.35, 1.0, daylight);
+		float lit = smoothstep(-0.06, 0.22, ndl) * ex;
 		float dif = max(ndl, 0.0) * 0.85 + 0.15 * smoothstep(-0.06, 0.3, ndl);
-		dif *= daylight;
+		dif *= ex;
 		// Deniz: mavisi baskin; yalniz orada gunes yansimasi.
 		float water = clamp((surf.b - max(surf.r, surf.g)) * 14.0, 0.0, 1.0);
 		surf *= 1.0 + nd * mix(0.45, 0.12, water);
@@ -118,7 +128,7 @@ void fragment() {
 			lights = sample_smooth(night_tex, uv, gx, gy).r;
 			lights = smoothstep(0.12, 0.85, lights);
 		}
-		float sp = pow(max(dot(N, normalize(L + V)), 0.0), 120.0) * 0.8 * water * (1.0 - cl) * daylight;
+		float sp = pow(max(dot(N, normalize(L + V)), 0.0), 120.0) * 0.8 * water * (1.0 - cl) * ex;
 		col = surf * dif * 1.9 + sp * vec3(1.0, 0.92, 0.8);
 		col = mix(col, vec3(0.95) * (dif * 1.15 + 0.004), cl * 0.92);
 		// Gece tarafinda sehir isiklari; bulut altinda sonuk.
@@ -132,8 +142,11 @@ void fragment() {
 	} else {
 		// --- Uzay: yildiz haritasi + ufukta atmosfer halkasi. Kamera gunesli
 		// istasyona pozlanir: gunesteyken yildizlar sonuk, golgede belirgin.
-		float slat = asin(clamp(d.y, -1.0, 1.0));
-		vec2 suv = vec2(atan(d.x, -d.z) / TAU + 0.5, (1.5707963 - slat) / (1.5707963 - star_low));
+		// Gok sky_turn kadar donmus: haritadaki yon R(-sky_turn) d.
+		float ct = cos(sky_turn), stn = sin(sky_turn);
+		vec3 ds = vec3(ct * d.x - stn * d.y, stn * d.x + ct * d.y, d.z);
+		float slat = asin(clamp(ds.y, -1.0, 1.0));
+		vec2 suv = vec2(atan(ds.x, -ds.z) / TAU + 0.5, (1.5707963 - slat) / (1.5707963 - star_low));
 		vec3 st = texture(star_tex, suv).rgb;
 		float gain = mix(1.0, 0.22, daylight) * (1.0 - 0.9 * daylight * smoothstep(0.9, 1.0, dot(d, L)));
 		col = st * gain;
@@ -142,11 +155,31 @@ void fragment() {
 		vec3 limb = mix(vec3(0.25, 0.5, 1.0), vec3(0.7, 0.85, 1.0), exp(-max(hgt, 0.0) / 5.0));
 		col = mix(col, vec3(0.0), clamp(g, 0.0, 1.0) * 0.6);
 		col += limb * g * (0.15 + 0.85 * day) * 0.8;
+		// Gunes diski: Dunya'nin arkasina batar.
+		float sd0 = max(dot(d, L), 0.0);
+		col += vec3(1.0, 0.97, 0.9) * pow(sd0, 1600.0) * 40.0 * daylight;
+		// Ay: kucuk kure, gercek gunes yonuyle aydinlanir (evre kendiliginden).
+		if (moon_on && dot(d, moon_dir) > cos(moon_r)) {
+			vec3 up = abs(moon_dir.z) < 0.95 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+			vec3 t1 = normalize(cross(moon_dir, up));
+			vec3 t2 = cross(t1, moon_dir);
+			float sr = sin(moon_r);
+			float mx = dot(d, t1) / sr, my = dot(d, t2) / sr;
+			float rr = mx * mx + my * my;
+			if (rr < 1.0) {
+				float mz = sqrt(1.0 - rr);
+				vec3 n = mx * t1 + my * t2 - mz * moon_dir;
+				vec2 muv = vec2(atan(mx, mz) / TAU + 0.5, 0.5 - asin(clamp(my, -1.0, 1.0)) / PI);
+				vec3 alb = use_layers ? texture(moon_tex, muv).rgb * 1.25 : vec3(0.5);
+				vec3 mcol = alb * (max(dot(n, L), 0.0) * 1.15 + 0.012);
+				col = mix(col, mcol, smoothstep(1.0, 0.9, rr));
+			}
+		}
 	}
 
-	// Gunes diski — golgede gorunmez.
+	// Gunes parlamasi — golgede gorunmez.
 	float sd = max(dot(d, L), 0.0);
-	col += vec3(1.0, 0.97, 0.9) * (pow(sd, 1600.0) * 40.0 + pow(sd, 60.0) * 0.06) * daylight;
+	col += vec3(1.0, 0.97, 0.9) * pow(sd, 60.0) * 0.06 * daylight;
 
 	ALBEDO = col;
 }

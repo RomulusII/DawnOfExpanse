@@ -99,6 +99,9 @@ var _timelapse := false
 var _timelapse_light := 1.0
 var _sunlit_now := true
 var _track := -1.0                    ## yer izi konumu (tick)
+var _sky_tick := -1.0                 ## gok icin ham tick (kesirli)
+var _sky_ang := SKY_A0                ## gunesin yorunge duzlemindeki acisi (0 = tepe)
+var _moon_elong := -1.0               ## Ay'in gunesten acisi (derece); <0 bilinmiyor
 var _track_last := -1.0
 var _sky_daylight := 1.0
 
@@ -702,6 +705,8 @@ func _set_earth_layers(on: bool) -> void:
 	_earth_mat.set_shader_parameter("use_layers", on)
 	_earth_mat.set_shader_parameter("cloud_tex", load(SPACE_DIR + "earth_clouds.png") if on else null)
 	_earth_mat.set_shader_parameter("night_tex", load(SPACE_DIR + "earth_night.png") if on else null)
+	_earth_mat.set_shader_parameter("moon_tex", load(SPACE_DIR + "moon_color.png") if on else null)
+	_earth_mat.set_shader_parameter("moon_r", MOON_R)
 
 
 var _merged_key := ""
@@ -1481,7 +1486,8 @@ static func world_to_cell(p: Vector3) -> Vector2i:
 func set_site(kind: String) -> void:
 	_site = kind
 	var nea := kind == "nea"
-	_backdrop.visible = not nea
+	# Asteroitte de yildizlar: Dunya uzakta bir nokta.
+	_earth_mat.set_shader_parameter("altitude", 1.5e6 if nea or in_space() else 400.0)
 	_rock.visible = nea
 	_earthshine.visible = not nea
 
@@ -1520,13 +1526,14 @@ const TRACK_TIMELAPSE_STEP := 0.12    ## time-lapse'ta yer izi esitleme basina e
 ## tick kesirlidir: sunum iki tick arasini kareye gore ara degerler, yoksa
 ## Dunya saniyede 2-8 kez sicrayarak kayar.
 func set_ground_track(tick: float) -> void:
+	_sky_tick = tick
 	var d := tick - _track_last
 	if _track < 0.0 or d < 0.0 or (not _timelapse and d > 30.0):
 		_track = tick
 	else:
 		_track += minf(d, TRACK_TIMELAPSE_STEP) if _timelapse else d
 	_track_last = tick
-	_spin = _track * 0.00117    # 2026-12: 0.0035'ten 1/3'e (cok hizli kayiyordu)
+	_spin = _track * 0.0003     # 2026-12: 0.00117'den ~1/4'e; gok artik donuyor
 
 
 func focus_on(cell: Vector2i) -> void:
@@ -1566,6 +1573,7 @@ func _process(delta: float) -> void:
 	_env.ambient_light_energy = lerpf(0.22, 0.55, _daylight)
 	_earth_mat.set_shader_parameter("daylight", _daylight)
 	_earth_mat.set_shader_parameter("spin", _spin)
+	_turn_sky(delta)
 	_earth_mat.set_shader_parameter("cloud_drift", _spin * 0.25)
 	# Yansima goku yalnizca belirgin degisimde guncellenir (kup harita pahali).
 	if absf(_sky_daylight - _daylight) > 0.2 or (_daylight != _sky_daylight and (_daylight == 0.0 or _daylight == 1.0)):
@@ -1610,6 +1618,51 @@ func _update_camera() -> void:
 	_camera.look_at_from_position(pos, target, up)
 	_camera.v_offset = _frame_dy * dist * tan(deg_to_rad(_camera.fov) * 0.5) if ship_mode else 0.0
 	_fit_backdrop()
+
+
+## Gok: yorungede gunes, yildizlar ve Ay yorunge normali (z) etrafinda doner.
+## Gunes gercek yorunge evresinde: 90 tick'in gunesli 55'inde ufkun ustunde,
+## golgeye girerken Dunya'nin kenarina batar. Egim (beta) eski sabit gunes
+## yonunden: aci SKY_A0'dayken gunes eskisiyle ayni yerde. Akis rejiminde,
+## asteroitte ve bos uzayda gok durur (SKY_A0).
+const SKY_BETA := 0.594                ## asin(SUN_DIR.z), yorunge duzlemine egim
+const SKY_A0 := -0.7257                ## atan2(SUN_DIR.x, SUN_DIR.y)
+const MOON_R := 0.03                   ## Ay'in gorunen yaricapi (radyan; gercegin ~3 kati)
+
+
+static func sky_sun(a: float) -> Vector3:
+	return Vector3(sin(a) * cos(SKY_BETA), cos(a) * cos(SKY_BETA), sin(SKY_BETA))
+
+
+## Ay'in gokteki yonu: gunesten elong derece, yorunge yonunde geride (buyuyen
+## hilal gunesten sonra batar).
+static func sky_moon(sun: Vector3, elong_deg: float) -> Vector3:
+	var k := (Vector3(0, 0, 1) - sun * sun.z).normalized()
+	var e := deg_to_rad(elong_deg)
+	return (sun * cos(e) + k.cross(sun) * sin(e)).normalized()
+
+
+func set_moon_elong(deg: float) -> void:
+	_moon_elong = deg
+
+
+func _sky_goal() -> float:
+	if _timelapse or _site == "nea" or in_space() or _sky_tick < 0.0:
+		return SKY_A0
+	var half := PI * float(Fixed.ORBIT_SUNLIT_TICKS) / float(Fixed.ORBIT_TICKS)
+	return -half + fposmod(_sky_tick, float(Fixed.ORBIT_TICKS)) / float(Fixed.ORBIT_TICKS) * TAU
+
+
+func _turn_sky(delta: float) -> void:
+	_sky_ang = lerp_angle(_sky_ang, _sky_goal(), clampf(delta * 8.0, 0.0, 1.0))
+	var sun := sky_sun(_sky_ang)
+	_sun.basis = Basis.looking_at(-sun, Vector3.UP)
+	_earth_mat.set_shader_parameter("sun_dir", sun)
+	_earth_mat.set_shader_parameter("sky_turn", _sky_ang - SKY_A0)
+	var moon := _moon_elong >= 0.0 and _site != "nea" and not in_space()
+	_earth_mat.set_shader_parameter("moon_on", moon)
+	if moon:
+		_earth_mat.set_shader_parameter("moon_dir", sky_moon(sun, _moon_elong))
 
 
 ## Dunya levhasi uzak duzleme yakin durur ve gorus alanini tam kaplar.
@@ -1981,8 +2034,7 @@ func _set_space(on: bool) -> void:
 		(n as Node3D).visible = station
 	_rock.visible = station and _site == "nea"
 	# Bos uzayda yildizlar kalir; Dunya cok uzakta, kucuk bir nokta.
-	_backdrop.visible = on or _site != "nea"
-	_earth_mat.set_shader_parameter("altitude", 1.5e6 if on else 400.0)
+	_earth_mat.set_shader_parameter("altitude", 1.5e6 if on or _site == "nea" else 400.0)
 	_earthshine.visible = station and _site != "nea"
 	_space_root.visible = on
 	if not on:

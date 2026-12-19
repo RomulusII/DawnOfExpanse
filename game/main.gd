@@ -306,6 +306,7 @@ var _start_box: Control                ## yeni oyun: baslangic duzeni secimi
 var _continue_info: Label
 var _fullscreen_button: Button         ## yalniz tarayicida gorunur
 var _deorbit_shown := false
+var _moon_key := ""                 ## gokteki Ay en son hangi tick/takvim icin
 
 var _confirm: Control                ## evet/hayir onayi (tasarimi at, yeni oyun)
 var _confirm_title: Label
@@ -2224,6 +2225,10 @@ func _sync_view(force := false) -> void:
 		else float(Fixed.ORBIT_SUNLIT_TICKS) / Fixed.ORBIT_TICKS)
 	view.set_sunlit(st().sunlit)
 	view.set_ground_track(sim.tick + _tick_fraction())
+	var mk := "%d|%s" % [sim.tick, _start_date()]
+	if mk != _moon_key:
+		_moon_key = mk
+		view.set_moon_elong(float(MapView.moon_phase(MapView.jd_of(_start_date()) + sim.tick / 1440.0)["elong"]))
 	view.set_ship_clock(sim.tick + _tick_fraction(), content.scenario.dock_ticks)
 	view.set_shake(_shake_strength())
 	_sync_work()

@@ -125,9 +125,21 @@ var _late_labels: Array = []
 ## Ay'a dokununca buyuyen Ay (moon_disc.gdshader): oyun tarihindeki evre.
 var _moon_disc: ColorRect
 var _moon_cap: Label
-var _moon_t := 0.0              ## acilis gecisi 0..1
-var _moon_goal := 0.0
+## Ay odagi: Ay secilince harita Ay seviyesinden de yakinlasir. Birlesik
+## yakinlik u: u >= Ay sirasi normal harita; altinda kamera Ay'a dalar
+## (_mz 0..MZ_MAX; 1'de Ay gorunen alani MOON_FILL kadar doldurur).
+var _mz := 0.0
+var _u_goal := U_NONE
 var _moon_shut := false         ## buyuk Ay'a dokunup kapatildi (secim degisene dek)
+var _close_after := false       ## odaktan cikis bitince _moon_shut
+## Ay ekrani doldurunca etrafinda doneriz (MOON_ORBIT_SEC'de bir tur);
+## uzaklasirken aci kalir, Ay simge olunca sifirlanir.
+var _moon_lon := 0.0
+const MOON_ORBIT_SEC := 60.0
+const U_NONE := -100.0
+const MZ_K := 0.6               ## bir yakinlik sirasi basina _mz
+const MZ_MAX := 1.18            ## en yakin: Ay alanin ~2 kati
+const U_RATE := 6.0
 const MOON_DISK := 0.8          ## shader: disk yaricapi / dortgen yari boyu
 const MOON_FILL := 0.62         ## diskin capi / gorunen alanin dar kenari
 
@@ -147,13 +159,63 @@ func _ready() -> void:
 func set_state(nodes: Dictionary, edges: Array, sel: String) -> void:
 	_nodes = nodes
 	_edges = edges
+	var was := selected
 	if sel != selected:
 		_moon_shut = false
+		_close_after = false
 	selected = sel
-	_moon_goal = 1.0 if selected == "moon" and shown("moon") and not _moon_shut else 0.0
-	if _moon_goal > 0.0:
-		_ensure_moon()
+	if sel != was:
+		if sel == "moon" and _focus_ok():
+			# Ay'a dokunus: harita adim adim Ay'a dalar.
+			_ensure_moon()
+			_zoom_goal = -1.0
+			_u_goal = _moon_idx() - 1.0 / MZ_K
+		elif was == "moon" and _mz > 0.0:
+			_u_goal = _moon_idx()
 	queue_redraw()
+
+
+func _moon_idx() -> int:
+	return levels.find(Level.MOON)
+
+
+func _focus_ok() -> bool:
+	return selected == "moon" and (not _moon_shut or _close_after) and _moon_idx() >= 0 and _nodes.has("moon")
+
+
+## Birlesik yakinlik (Ay odagi dahil).
+func _u() -> float:
+	return zoom - _mz / MZ_K
+
+
+## Kistirma: Ay odagi aciksa birlesik yakinlik, degilse harita yakinligi.
+func _zoom_to(z: float) -> void:
+	if _focus_ok():
+		set_u(maxf(z, _moon_idx() - MZ_MAX / MZ_K))
+	else:
+		apply_zoom(z)
+
+
+func set_u(u: float) -> void:
+	var mi := _moon_idx()
+	if mi >= 0 and u < mi and _focus_ok():
+		if absf(zoom - mi) > 0.0001:
+			apply_zoom(mi)
+		_mz = minf((mi - u) * MZ_K, MZ_MAX)
+		_ensure_moon()
+	else:
+		_mz = 0.0
+		apply_zoom(u)
+	_layout_moon()
+	queue_redraw()
+
+
+## Ay odaginda buyutme: Ay'in gercek boyu _mz=1'de alani MOON_FILL kadar doldurur.
+func _moon_mag() -> float:
+	if _mz <= 0.0 or level != Level.MOON:
+		return 1.0
+	var fill := minf(_rect().size.x, _rect().size.y) * MOON_FILL * 0.5
+	return pow(maxf(fill / (MOON_KM * _scale0()), 1.0), _mz)
 
 
 ## Seviyeye hemen gecer: tam sira, buyutme yok, merkezde.
@@ -162,6 +224,9 @@ func set_level(l: int) -> void:
 	if i < 0:
 		return
 	_zoom_goal = -1.0
+	_u_goal = U_NONE
+	_mz = 0.0
+	_layout_moon()
 	_pan_home = false
 	_pan_shift = Vector2.ZERO
 	zoom = i
@@ -201,6 +266,10 @@ func set_levels(ls: Array) -> void:
 
 ## Kaydirma cubugu: o seviyeye yumusakca gider ve merkezler.
 func go_level_index(i: int) -> void:
+	if _mz > 0.0 or _u_goal > U_NONE:
+		_u_goal = clampf(i, 0, levels.size() - 1)
+		_pan_home = true
+		return
 	_zoom_goal = clampf(i, 0, levels.size() - 1)
 	_pan_home = true
 
@@ -288,9 +357,24 @@ func _radial_exp() -> float:
 
 func _process(delta: float) -> void:
 	var f := clampf(delta * 9.0, 0.0, 1.0)
-	if _moon_disc != null and (_moon_t != _moon_goal or _moon_disc.visible):
-		_moon_t = move_toward(_moon_t, _moon_goal, delta / 0.3)
+	if _u_goal > U_NONE:
+		var u := lerpf(_u(), _u_goal, clampf(delta * U_RATE, 0.0, 1.0))
+		if absf(u - _u_goal) < 0.003:
+			u = _u_goal
+			_u_goal = U_NONE
+			if _close_after:
+				_close_after = false
+				_moon_shut = true
+		set_u(u)
+	elif _mz > 0.0:
 		_layout_moon()
+	if _mz <= 0.0:
+		_moon_lon = 0.0
+	else:
+		var spin := smoothstep(1.0, 1.12, _mz)
+		if spin > 0.0:
+			_moon_lon = fposmod(_moon_lon + delta * TAU / MOON_ORBIT_SEC * spin, TAU)
+			_layout_moon()
 	if _zoom_goal >= 0.0:
 		var z := lerpf(zoom, _zoom_goal, clampf(delta * ZOOM_RATE, 0.0, 1.0))
 		if absf(z - _zoom_goal) < 0.003:
@@ -423,26 +507,30 @@ func _ensure_moon() -> void:
 
 ## Buyuk Ay: haritadaki yerinden gorunen alanin ortasina buyur; alti evre yazisi.
 func _layout_moon() -> void:
-	var on := _moon_t > 0.0
+	if _moon_disc == null:
+		return
+	var nr: Array = node_rect("moon")
+	var rad := float(nr[1])
+	var on := _mz > 0.0 and rad > 3.0
 	_moon_disc.visible = on
-	_moon_cap.visible = _moon_t >= 1.0
+	_moon_cap.visible = on and _mz >= 0.85
 	if not on:
 		return
 	var r := _rect()
-	var d := minf(r.size.x, r.size.y) * MOON_FILL
-	var goal_c := r.get_center() - Vector2(0.0, FONT_EDGE * 1.6)
-	var from: Array = node_rect("moon")
-	var k := ease(_moon_t, -2.0)
-	var c := (from[0] as Vector2).lerp(goal_c, k) if float(from[1]) > 0.0 else goal_c
-	var dd := lerpf(maxf(float(from[1]) * 2.0, 8.0), d, k)
-	var q := dd / MOON_DISK
+	var c: Vector2 = nr[0]
+	var q := 2.0 * rad / MOON_DISK
 	_moon_disc.position = c - Vector2(q, q) * 0.5
 	_moon_disc.size = Vector2(q, q)
 	var ph := moon_phase(jd_now())
 	var mat := _moon_disc.material as ShaderMaterial
-	mat.set_shader_parameter("light_dir", ph["light"])
+	# Ay'in cevresinde donunce gunes de gorus uzayinda doner: L_v = R_y(-lon) L.
+	var lw: Vector3 = ph["light"]
+	var cl := cos(_moon_lon)
+	var sl := sin(_moon_lon)
+	mat.set_shader_parameter("light_dir", Vector3(lw.x * cl - lw.z * sl, lw.y, lw.x * sl + lw.z * cl))
+	mat.set_shader_parameter("view_lon", _moon_lon)
 	mat.set_shader_parameter("earthshine", 0.012 + 0.03 * (1.0 - float(ph["illum"])))
-	mat.set_shader_parameter("reveal", clampf(_moon_t * 2.0, 0.0, 1.0))
+	mat.set_shader_parameter("reveal", smoothstep(3.0, 14.0, rad))
 	var next := "Dolunaya %s" % _days(float(ph["to_full"])) if float(ph["elong"]) < 180.0 \
 		else "Yeni Ay'a %s" % _days(float(ph["to_new"]))
 	if String(ph["name"]) == "Dolunay" or String(ph["name"]) == "Yeni Ay":
@@ -450,7 +538,10 @@ func _layout_moon() -> void:
 	_moon_cap.text = "%s · %%%d aydınlık%s" % [ph["name"], roundi(float(ph["illum"]) * 100.0),
 		"" if next == "" else "\n" + next]
 	_moon_cap.size = Vector2(r.size.x, 0.0)
-	_moon_cap.position = Vector2(r.position.x, c.y + d * 0.5 + 14.0)
+	_moon_cap.position = Vector2(r.position.x, c.y + rad + 14.0)
+	# Evre yazisi Dunya'dan gorunen yuz icin: donmusken yazilmaz.
+	_moon_cap.visible = _moon_cap.visible and _moon_cap.position.y + 60.0 < r.end.y \
+		and absf(wrapf(_moon_lon, -PI, PI)) < 0.15
 
 
 static func _days(d: float) -> String:
@@ -463,12 +554,29 @@ func _rect() -> Rect2:
 	return view_rect if view_rect.size.x > 10.0 and view_rect.size.y > 10.0 else Rect2(Vector2.ZERO, size)
 
 
-func _center() -> Vector2:
+func _center0() -> Vector2:
 	return _rect().get_center() + _auto_pan() + pan
 
 
-func _scale() -> float:
+func _scale0() -> float:
 	return _base_scale(level) * mag
+
+
+## Ay odaginda harita Ay'in cevresinde buyur ve Ay ortaya kayar.
+func _center() -> Vector2:
+	var c0 := _center0()
+	var m := _moon_mag()
+	if m == 1.0:
+		return c0
+	var md := moon_dir(jd_now())
+	var f := c0 + Vector2(md.x, -md.y) * MOON_DIST_KM * _scale0()
+	var goal := _rect().get_center() - Vector2(0.0, FONT_EDGE * 1.6)
+	var g := f.lerp(goal, smoothstep(0.0, 0.35, _mz))
+	return g + (c0 - f) * m
+
+
+func _scale() -> float:
+	return _scale0() * _moon_mag()
 
 
 ## Seviyenin olcegi: EARTH/MOON'da km basina, digerlerinde AU basina piksel.
@@ -743,6 +851,9 @@ func _draw_node(font: Font, id: String) -> void:
 	var r: Array = node_rect(id)
 	var c: Vector2 = r[0]
 	var rad := float(r[1])
+	# Ay odaginda buyuk Ay (shader) simgenin, halkanin ve adin yerini alir.
+	if id == "moon" and _mz > 0.0 and rad > 10.0:
+		return
 	var big := level == Level.EARTH and id == "earth"
 	match id:
 		"earth":
@@ -852,6 +963,10 @@ func _draw_ship(font: Font, id: String) -> void:
 func _label(font: Font, text: String, at: Vector2, font_size: int, col: Color) -> bool:
 	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	var r := _rect()
+	# Kenara yakinsa iceri itilir; cok disaridaysa (Ay odaginda uzaga kayan
+	# Dunya) hic cizilmez.
+	if at.x < r.position.x - tw or at.x > r.end.x + tw:
+		return false
 	at.x = clampf(at.x, r.position.x + tw * 0.5 + 4.0, maxf(r.end.x - tw * 0.5 - 4.0, r.position.x + tw * 0.5 + 4.0))
 	var box := Rect2(at.x - tw * 0.5, at.y - font_size * 0.8, tw, font_size * 0.95)
 	for b in _labels:
@@ -897,8 +1012,9 @@ func _gui_input(event: InputEvent) -> void:
 			_pinching = true
 			_dragged = true
 			_pinch_d0 = maxf((ps[0] as Vector2).distance_to(ps[1]), 1.0)
-			_pinch_z0 = zoom
+			_pinch_z0 = _u() if _focus_ok() else zoom
 			_zoom_goal = -1.0
+			_u_goal = U_NONE
 		elif _touches.is_empty():
 			_pinching = false
 		accept_event()
@@ -909,18 +1025,27 @@ func _gui_input(event: InputEvent) -> void:
 		if _pinching and _touches.size() >= 2:
 			var ps: Array = _touches.values()
 			var d := maxf((ps[0] as Vector2).distance_to(ps[1]), 1.0)
-			apply_zoom(_pinch_z0 - log(d / _pinch_d0) / log(PINCH_PER_LEVEL))
+			_zoom_to(_pinch_z0 - log(d / _pinch_d0) / log(PINCH_PER_LEVEL))
 		accept_event()
 		return
 	if event is InputEventMagnifyGesture:
 		var mg := event as InputEventMagnifyGesture
 		_zoom_goal = -1.0
-		apply_zoom(zoom - log(maxf(mg.factor, 0.01)) / log(PINCH_PER_LEVEL))
+		_u_goal = U_NONE
+		_zoom_to((_u() if _focus_ok() else zoom) - log(maxf(mg.factor, 0.01)) / log(PINCH_PER_LEVEL))
 		accept_event()
 		return
 	var mb := event as InputEventMouseButton
 	if mb != null:
 		if mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			var step := -WHEEL_STEP if mb.button_index == MOUSE_BUTTON_WHEEL_UP else WHEEL_STEP
+			if _focus_ok():
+				# Ay seciliyken yakinlik Ay'in icine kadar surer.
+				var fu := _u_goal if _u_goal > U_NONE else _u()
+				_zoom_goal = -1.0
+				_u_goal = clampf(fu + step, _moon_idx() - MZ_MAX / MZ_K, levels.size() - 1.0)
+				accept_event()
+				return
 			# Hedef birikir, harita ona ~0,1 sn'de adim adim gider.
 			var from := _zoom_goal if _zoom_goal >= 0.0 else zoom
 			_zoom_goal = clampf(from + (-WHEEL_STEP if mb.button_index == MOUSE_BUTTON_WHEEL_UP else WHEEL_STEP),
@@ -937,11 +1062,11 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		var tap := _pressing and not _dragged and not _pinching
 		_pressing = false
-		if tap and _moon_goal > 0.0 and _moon_disc != null \
+		if tap and _mz > 0.2 and _moon_disc != null and _moon_disc.visible \
 				and mb.position.distance_to(_moon_disc.get_rect().get_center()) < _moon_disc.size.x * 0.5 * MOON_DISK:
-			# Buyuk Ay'a dokunmak onu kapatir (secim kalir).
-			_moon_shut = true
-			_moon_goal = 0.0
+			# Buyuk Ay'a dokunmak haritaya geri uzaklasir (secim kalir).
+			_close_after = true
+			_u_goal = _moon_idx()
 			return
 		if tap:
 			var id := node_at(mb.position)
@@ -952,7 +1077,7 @@ func _gui_input(event: InputEvent) -> void:
 	if mm != null and _pressing and not _pinching:
 		if not _dragged and mm.position.distance_to(_press_pos) > DRAG_SLOP:
 			_dragged = true
-		if _dragged:
+		if _dragged and _mz <= 0.0:
 			pan += mm.relative
 			_pan_home = false
 			_pan_shift = Vector2.ZERO
