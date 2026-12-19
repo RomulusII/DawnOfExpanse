@@ -91,6 +91,29 @@ func _process(_delta: float) -> bool:
 	# "yenioyun": ana menude baslangic secimi acik ("anamenu" ile).
 	if frame == 2 and OS.get_cmdline_user_args().has("yenioyun"):
 		main._show_start_choice(true)
+	# "firlatma=<s>": ana menuden roket kalkisi, o saniyede durdurulmus.
+	for a in OS.get_cmdline_user_args():
+		if String(a).begins_with("firlatma="):
+			if frame == 2:
+				main._menu_center.visible = false
+				main._ground.start_launch(Callable())
+			main._ground.t = float(String(a).substr(9))
+	# "egitim=<baslangic>[:adim]": o zorlukta yeni oyun, rehber acik; adim
+	# "bilgi" bilgi penceresini rehberin istedigi sekmede acar.
+	for a in OS.get_cmdline_user_args():
+		if String(a).begins_with("egitim="):
+			var parts := String(a).substr(7).split(":")
+			if frame == 3:
+				main.tutorial = true
+				main._after_launch(parts[0])
+				main._tutorial._advance("")
+			if frame == 5 and parts.size() > 1 and parts[1] == "bilgi":
+				main._open_info("enerji")
+			if frame == 5 and parts.size() > 1 and parts[1] == "depo":
+				main._open_info("depo")
+			if frame == 5 and parts.size() > 1 and parts[1] == "kur":
+				main._open_info("yorunge")
+				main._quick_build_go("thruster")
 	if frame == 2:
 		for a in OS.get_cmdline_user_args():
 			if String(a).begins_with("olcek="):

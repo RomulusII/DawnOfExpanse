@@ -429,6 +429,8 @@ func _init(content_db: ContentDb, outpost_site: String = "", world: Sim = null,
 	if sd == null:
 		return
 	robots_built = mini(sd.robots, robot_slots())
+	if sd.credits > 0:
+		credits = sd.credits
 	# Baslangic stogu kapasite hesaplandiktan SONRA konur, yoksa kirpilir.
 	for rid in sd.store.keys():
 		store[rid] = mini(int(sd.store[rid]), capacity_of(rid))
@@ -4491,7 +4493,15 @@ func _step_crew() -> void:
 ## (borca) kredi limitine kadar iner; bedeli bunu asan islem yapilmaz.
 func spendable() -> int:
 	var w := world()
-	return w.credits + content.scenario.credit_limit
+	return w.credits + w.credit_limit()
+
+
+## Esnek hesap limiti: baslangic duzeninin (zorluk) ya da senaryonun.
+func credit_limit() -> int:
+	var sd: ContentDb.StartDef = content.scenario.starts.get(world().start_id)
+	if sd != null and sd.credit_limit > 0:
+		return sd.credit_limit
+	return content.scenario.credit_limit
 
 
 ## Kredi hatti faizi: her dakikanin borcu birikir, gun sonunda yillik orandan

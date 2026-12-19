@@ -105,6 +105,57 @@ func _check_main_menu() -> void:
 	_check(not main._main_menu.visible, "Devam et menuyu kapatmadi")
 
 
+## Zorluk: her baslangicin parasi ve esnek hesabi. Rehber: karsilama, eksik
+## itici icin irtifa satiri -> Yorunge sekmesi -> "+ İtici"; kurunca malzeme
+## adimi, sonra otomatik siparis (Depo sekmesi -> anahtar), sonra siradaki eksik.
+func _check_tutorial() -> void:
+	main._after_launch("easy")
+	_check(main.sim.credits == 400000 and main.sim.credit_limit() == 2000000,
+		"kolay baslangic parasi/esnek hesabi: %d / %d" % [main.sim.credits, main.sim.credit_limit()])
+	main.tutorial = true
+	main._after_launch("hard")
+	_check(main.sim.credits == main.content.scenario.start_credits and main.sim.credit_limit() == main.content.scenario.credit_limit,
+		"zor baslangic senaryonun parasiyla baslamadi")
+	var tut = main._tutorial
+	_check(tut.phase == "intro", "yeni oyunda rehber karsilamadi")
+	var s: Array = tut._current()
+	_check(s[2] == null and String(s[3]).begins_with("Başla"), "karsilama balonu: '%s'" % s[3])
+	(s[4] as Callable).call()
+	s = tut._current()
+	_check(tut.goal == "thruster" and s[2] == main._clock, "ilk eksik itici degil ya da irtifa satiri isaretli degil: %s" % tut.goal)
+	main._open_info("enerji")
+	s = tut._current()
+	_check(s[2] == main._info_tab_buttons["yorunge"], "rehber Yorunge sekmesini isaretlemedi")
+	main._show_info_tab("yorunge")
+	s = tut._current()
+	_check(s[2] is Button and (s[2] as Button).text.begins_with("+ "), "rehber '+ İtici' dugmesini isaretlemedi")
+	main._quick_build_go("thruster")
+	s = tut._current()
+	_check(tut.phase == "after" and String(s[3]).begins_with("Devam"), "kurunca malzeme adimina gecilmedi")
+	tut.auto_taught = false
+	(s[4] as Callable).call()
+	s = tut._current()
+	_check(tut.phase == "auto" and s[2] == main._info_tab_buttons["depo"], "otomatik siparis adimi Depo sekmesini gostermedi")
+	main._show_info_tab("depo")
+	s = tut._current()
+	_check(s[2] == main._auto_comp_button, "otomatik siparis anahtari isaretli degil")
+	(s[4] as Callable).call()
+	tut._current()
+	_check(tut.auto_taught and tut.phase == "find" and tut.goal == "solar", "siradaki eksik panel degil: %s %s" % [tut.phase, tut.goal])
+	# Balon, pencere acikken gorunur; ana menude gizli.
+	tut._process(0.016)
+	_check(tut.visible and tut._reason.text != "", "rehber balonu gorunmuyor")
+	main._close_info()
+	main._open_main_menu()
+	tut._process(0.016)
+	_check(not tut.visible, "ana menude rehber balonu gorunuyor")
+	main._on_continue_pressed()
+	tut.finish()
+	_check(not main.tutorial and not tut.visible, "Eğitimi bitir rehberi kapatmadi")
+	for c in main._tut_checks:
+		_check(not (c as CheckBox).button_pressed, "rehber kapaninca anahtar acik kaldi")
+
+
 ## Harita (docs/09 §4): acilir, istasyon cubugunu gizler; Dunya seviyesinde
 ## Ay yok, kontrati dugmeyle yapilir, sonra Ay seviyesi acilir ve su siparisi
 ## en ucuz hatta (Ay) gecer. Spektroskopi I'den sonra asteroit aranir; bulununca
@@ -1133,6 +1184,7 @@ func _count(mid: String) -> String:
 func _drive() -> void:
 	# Yeni oyun kosuyu degistirir; sim ondan sonra alinir.
 	_check_main_menu()
+	_check_tutorial()
 	_check_map()
 	main._start_new_game()
 	_check_return()

@@ -235,6 +235,8 @@ const INFO_TAB_NAMES := { "kasa": "Kasa", "enerji": "Güç ve Isı", "yorunge": 
 const QUICK_KASA := ["docking", "ship_port", "o2_transfer", "fuel_depot", "tug"]
 const QUICK_ENERGY := ["solar", "battery", "radiator"]
 const QUICK_ORBIT := ["thruster"]
+## Uretim sekmesindeki kategoriler (rehber modulun sekmesini bulur).
+const PRODUCTION_CATS := ["process", "mining", "refining", "manufacture", "industry", "sink", "crew", "science"]
 ## Uretim sekmesi: baslik -> kategoriler (o kategorideki her modul bir satir).
 const PRODUCTION_GROUPS := [
 	["Üretim", ["process", "mining", "refining", "manufacture", "industry", "sink"]],
@@ -317,6 +319,14 @@ var _main_menu: Control
 var _version_label: Label            ## ana menude surum + build (meta/build_info.gd)
 var _continue_button: Button
 var _menu_box: Control                 ## ana menunun dugmeleri
+var _menu_center: Control              ## ana menu kutusu (firlatmada gizlenir)
+var _ground: Control                  ## ana menunun arka plani: yer istasyonu
+var _design_bar_button: Button         ## izleme cubugundaki "Tasarım" (rehber isaretler)
+var _tutorial: Control                 ## egitim rehberi (game/tutorial.gd)
+## Egitim rehberi acik mi (ayar): yeni oyunda karsilar, kayitli oyunda kaldigi yerden.
+var tutorial := true
+var _tut_auto_taught := false          ## ayardan; rehber kurulunca ona gecer
+var _tut_checks: Array[CheckBox] = []  ## ana menu ve yeni oyun ekranindaki "Eğitim rehberi"
 var _start_box: Control                ## yeni oyun: baslangic duzeni secimi
 var _continue_info: Label
 var _fullscreen_button: Button         ## yalniz tarayicida gorunur
@@ -487,6 +497,8 @@ var _flow_clock := 0.0
 
 ## Kaydirmali pencerelerin surukleyerek kaydirilmasi (game/drag_scroll.gd).
 const DragScrollScript := preload("res://game/drag_scroll.gd")
+const TutorialScript := preload("res://game/tutorial.gd")
+const GroundSceneScript := preload("res://game/ground_scene.gd")
 var _drag_scroll: Node
 
 # Baslik listesi: istasyonlar ve gemiler (dokununca oraya gecilir).
@@ -547,6 +559,8 @@ func _ready() -> void:
 	_new_run()
 	if persist:
 		_load_settings()
+	else:
+		tutorial = false    # testler ve ekran goruntuleri rehbersiz (gerekirse acarlar)
 	_build_ui()
 	if not _scale_saved:
 		ui_scale = _default_ui_scale()
@@ -725,6 +739,11 @@ func _build_ui() -> void:
 	_build_ship_info()
 	_build_confirm()    # en ustte: ana menudeki "Yeni oyun" onayi da bunu kullanir
 	_build_help()
+	_tutorial = TutorialScript.new()
+	_tutorial.main = self
+	_tutorial.auto_taught = _tut_auto_taught
+	_ui.add_child(_tutorial)
+	_tutorial.build()
 	_drag_scroll = DragScrollScript.new()
 	_drag_scroll.root = _ui
 	add_child(_drag_scroll)
@@ -837,6 +856,8 @@ func _load_settings() -> void:
 	antialias = bool(cfg.get_value("grafik", "kenar_yumusatma", true))
 	low_gfx = bool(cfg.get_value("grafik", "dusuk", false))
 	_fold_open = cfg.get_value("arayuz", "acik_bolumler", {})
+	tutorial = bool(cfg.get_value("egitim", "acik", true))
+	_tut_auto_taught = bool(cfg.get_value("egitim", "oto_siparis", false))
 
 
 func _save_settings() -> void:
@@ -846,6 +867,8 @@ func _save_settings() -> void:
 	cfg.set_value("grafik", "kenar_yumusatma", antialias)
 	cfg.set_value("grafik", "dusuk", low_gfx)
 	cfg.set_value("arayuz", "acik_bolumler", _fold_open)
+	cfg.set_value("egitim", "acik", tutorial)
+	cfg.set_value("egitim", "oto_siparis", _tutorial.auto_taught if _tutorial != null else _tut_auto_taught)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -1238,6 +1261,7 @@ func _build_view_bar() -> Control:
 	var r2 := _grid_row(5, 3)
 	vb.add_child(r2)
 	var design_b := _button("Tasarım modu", _enter_design)
+	_design_bar_button = design_b
 	_narrow_texts.append([design_b, "Tasarım modu", "Tasarım"])
 	design_b.theme_type_variation = "PrimaryButton"
 	design_b.tooltip_text = "Oyun durur, kamera tepeye geçer; modül ekle/sök, sonra ✓ ile kabul et."
@@ -1267,10 +1291,14 @@ func _build_main_menu() -> void:
 	_main_menu.mouse_filter = Control.MOUSE_FILTER_STOP
 	_main_menu.visible = false
 	_ui.add_child(_main_menu)
+	_ground = GroundSceneScript.new()
+	_ground.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_main_menu.add_child(_ground)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_main_menu.add_child(center)
+	_menu_center = center
 	var panel := _panel()
 	panel.custom_minimum_size = Vector2(760, 0)
 	_fit_panels.append([panel, 760, 32])
@@ -1342,6 +1370,7 @@ func _build_main_menu() -> void:
 	_low_check.button_pressed = low_gfx
 	_low_check.toggled.connect(_set_low_gfx)
 	low_row.add_child(_low_check)
+	box.add_child(_tutorial_check())
 	if telemetry != null and telemetry.enabled:
 		# Test kaydi icin cihaz adi: kayitlar rastgele bir kimlikle gelir;
 		# hangisinin kimin cihazi oldugunu bu ad soyler.
@@ -1380,29 +1409,83 @@ func _build_main_menu() -> void:
 	box.add_child(src)
 
 
-## Yeni oyun: baslangic duzenleri (scenario.json "starts"), her biri dugme ve
-## altinda ne kurulu geldigi. Onerilen duzen birincil dugmedir.
+## Yeni oyun (yer istasyonu): once gorev ozeti, sonra zorluk. Her zorlugun
+## baslangic parasi, esnek hesabi ve ne kurulu geldigi; onerilen birincil dugme.
+## Secilince roket kalkar, istasyona gecilir ve rehber (aciksa) karsilar.
 func _build_start_choice() -> Control:
 	var box := _vbox(10)
 	var title := _label(FONT_TITLE)
-	title.text = "Yeni oyun"
+	title.text = "Yer istasyonu · Görev"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
+	var brief := _label(FONT_BASE)
+	brief.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	brief.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	brief.text = "Alçak yörüngede kalıcı bir üs kur, kasayı dengede tut."
+	box.add_child(_with_help(brief, "Görev", "Şafak İstasyonu ~410 km'de, alçak Dünya yörüngesinde. "
+		+ "Hava sürtünmesi onu her gün biraz alçaltır: itici ve yakıt olmadan sonunda düşer.\n\n"
+		+ "Önce güç (panel, batarya), ısı (radyatör), itki ve yakıt üretimi gelir. Yapı taşları Dünya'dan roketle ısmarlanır; "
+		+ "her şeyin bedeli kasadan çıkar.\n\n"
+		+ "Esnek hesap: bakiye bu limite kadar eksiye inebilir; borcun faizi işler ve borç kendiliğinden kapanmaz. "
+		+ "Kalıcı olmak için gelir (yakıt satışı, hizmetler, bilim) gideri karşılamalı."))
 	for stid in content.scenario.start_order:
 		var sd: ContentDb.StartDef = content.scenario.starts[stid]
-		var b := _button(sd.display_name, _on_start_chosen.bind(stid), Vector2(0, TOUCH_HEIGHT + 16))
+		var cash := sd.credits if sd.credits > 0 else content.scenario.start_credits
+		var limit := sd.credit_limit if sd.credit_limit > 0 else content.scenario.credit_limit
+		var b := _button("%s · %s" % [sd.display_name, _money_short(cash)], _on_start_chosen.bind(stid), Vector2(0, TOUCH_HEIGHT + 16))
+		b.tooltip_text = sd.description
 		if stid == content.scenario.default_start:
 			b.theme_type_variation = "PrimaryButton"
 		box.add_child(b)
 		var desc := _label(FONT_SMALL, C_DIM)
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc.text = sd.description
+		desc.text = "esnek hesap %s · %s" % [_money_short(limit), sd.summary]
+		desc.tooltip_text = sd.description
+		desc.mouse_filter = Control.MOUSE_FILTER_PASS
 		box.add_child(desc)
+	box.add_child(_tutorial_check())
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 8)
 	box.add_child(gap)
 	box.add_child(_button("Geri", _show_start_choice.bind(false), Vector2(0, TOUCH_HEIGHT)))
 	return box
+
+
+## "Eğitim rehberi" anahtari (ana menude ve yeni oyun ekraninda; ikisi ayni ayar).
+func _tutorial_check() -> Control:
+	var row := _hbox(0)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var c := CheckBox.new()
+	c.text = "Eğitim rehberi"
+	c.tooltip_text = "Eksik kilit modülleri ve ayarları adım adım gösterir; basılacak düğme turuncu çerçevede."
+	c.add_theme_font_size_override("font_size", FONT_BASE)
+	c.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+	c.button_pressed = tutorial
+	c.toggled.connect(_set_tutorial)
+	row.add_child(c)
+	_tut_checks.append(c)
+	return row
+
+
+func _set_tutorial(on: bool) -> void:
+	if on and not tutorial and _tutorial != null:
+		_tutorial.resume()
+	tutorial = on
+	for c in _tut_checks:
+		c.set_pressed_no_signal(on)
+	if persist:
+		_save_settings()
+
+
+## Rehber "Eğitimi bitir" ile kapandi.
+func _tutorial_closed() -> void:
+	_set_tutorial(false)
+	_toast_msg("Eğitim kapandı · Menü'den yeniden açılır")
+
+
+func _tutorial_saved() -> void:
+	if persist:
+		_save_settings()
 
 
 func _show_start_choice(on: bool) -> void:
@@ -2401,6 +2484,10 @@ func _button(text: String, cb: Callable, min_size := Vector2(0, TOUCH_HEIGHT)) -
 
 func _process(delta: float) -> void:
 	_pace_frames(delta)
+	# Ana menude yer istasyonu ekrani kaplar: 3B sahne cizilmez.
+	var no3d := _main_menu != null and _main_menu.visible
+	if get_viewport().disable_3d != no3d:
+		get_viewport().disable_3d = no3d
 	_watch_frame_rate(delta)
 	_long_press_tick(delta)
 	_map_keep_visible()
@@ -5351,6 +5438,8 @@ func _open_main_menu() -> void:
 	_on_speed_selected(0)
 	_close_inspector()
 	_show_start_choice(false)
+	_menu_center.visible = true
+	_ground.reset()
 	_refresh_fullscreen()
 	_continue_button.visible = _has_run and not sim.deorbited
 	_continue_info.visible = _has_run or sim.deorbited
@@ -5403,11 +5492,29 @@ func _on_new_game_pressed() -> void:
 
 func _on_start_chosen(start_id: String) -> void:
 	if not _has_run:
-		_start_new_game(start_id)
+		_launch_new_game(start_id)
 		return
 	_ask("Yeni oyun başlasın mı?",
 		"Şu anki koşuya geri dönülemez.",
-		"Yeni oyun", _start_new_game.bind(start_id))
+		"Yeni oyun", _launch_new_game.bind(start_id))
+
+
+## Yer istasyonundan roket kalkar; bitince (ya da dokununca) yeni oyun baslar.
+## Testlerde (persist kapali) beklemeden baslar.
+func _launch_new_game(start_id: String) -> void:
+	if not persist:
+		_after_launch(start_id)
+		return
+	_menu_center.visible = false
+	_ground.start_launch(_after_launch.bind(start_id))
+
+
+func _after_launch(start_id: String) -> void:
+	_menu_center.visible = true
+	_ground.reset()
+	_start_new_game(start_id)
+	if tutorial and _tutorial != null:
+		_tutorial.begin()
 
 
 ## Yeni kosu hemen kaydedilir: boylece bir sonraki acilista o yuklenir.
@@ -5681,7 +5788,7 @@ func _set_status_chips(flags: Array) -> void:
 
 
 func _credit_line_text() -> String:
-	var limit := content.scenario.credit_limit
+	var limit := sim.credit_limit()
 	if limit <= 0:
 		return ""
 	var used := maxi(-sim.credits, 0)
@@ -5715,7 +5822,7 @@ func _ask_if_heavy(what: String, bill: Dictionary, ok_text: String, go: Callable
 		short += "Borç ~%d günde kapanır." % Fixed.div_ceil(-after0, net0)
 	else:
 		short += "%s Borç kendiliğinden kapanmaz." % SYM_WARN
-	if -after0 > content.scenario.credit_limit:
+	if -after0 > sim.credit_limit():
 		short += "\n%s Kredi limiti aşılıyor." % SYM_WARN
 	var lines: Array[String] = ["%s için yaklaşık %s ₢ yapı taşı alınacak." % [what, _thousands(int(b["cash"]))]]
 	var bal := "Bakiye %s ₢" % _thousands(sim.credits)
@@ -5733,7 +5840,7 @@ func _ask_if_heavy(what: String, bill: Dictionary, ok_text: String, go: Callable
 		lines.append("Henüz düzenli işletme geliri yok: borç kendiliğinden kapanmaz.")
 	lines.append("Hepsi alınınca bakiye %s ₢, kredi faizi günde ~%s ₢." % [_thousands(after),
 		_thousands(sim.daily_interest(debt * Fixed.TICKS_PER_DAY))])
-	if debt > content.scenario.credit_limit:
+	if debt > sim.credit_limit():
 		lines.append("Kredi limitini aşıyor: inşaat para gelene dek malzeme bekler.")
 	_ask("Büyük harcama", short, ok_text, go, "\n".join(lines))
 

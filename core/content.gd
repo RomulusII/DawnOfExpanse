@@ -520,9 +520,13 @@ class StartDef extends RefCounted:
 	var id: String
 	var display_name: String
 	var description: String = ""
+	var summary: String = ""          ## zorluk ekraninda tek satir: ne kurulu gelir
 	var store: Dictionary = {}        ## kaynak_id -> baslangic miktari
 	var fill: Array[String] = []      ## depoyu tam dolduran kaynaklar
 	var robots: int = 0               ## robot istasyonunda hazir robot
+	## Zorluk: baslangic parasi ve esnek hesap limiti; 0 ise senaryonunki.
+	var credits: int = 0
+	var credit_limit: int = 0
 	## Sirayla kurulu eklenen moduller: { parent (modul id), dir, module }.
 	var layout: Array = []
 

@@ -198,10 +198,13 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		st.id = String(entry.get("id", ""))
 		st.display_name = String(entry.get("name", st.id))
 		st.description = String(entry.get("description", ""))
+		st.summary = String(entry.get("summary", ""))
 		st.store = _int_map(entry.get("store", {}))
 		for rid in entry.get("fill", []):
 			st.fill.append(String(rid))
 		st.robots = int(entry.get("robots", 0))
+		st.credits = int(entry.get("credits", 0))
+		st.credit_limit = int(entry.get("credit_limit", 0))
 		for e in entry.get("layout", []):
 			st.layout.append({ "parent": int(e.get("parent", 0)), "dir": String(e.get("dir", "")),
 				"module": String(e.get("module", "")) })

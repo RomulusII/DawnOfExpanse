@@ -110,6 +110,9 @@
   "starts": [
     {
       "id": "easy",
+      "summary": "yakıt üretimi kurulu",
+      "credits": 400000,
+      "credit_limit": 2000000,
       "name": "Kolay",
       "description": "Yakıt üretimi dahil her şey kurulu: paneller, bataryalar, radyatörler, tanklar, elektroliz, yakıt işleme, itici ve robot istasyonu. Yakıt ve su depoları dolu.",
       "store": { "water": 5000, "struct": 40, "mech": 8, "elec": 8 },
@@ -143,6 +146,9 @@
     },
     {
       "id": "normal",
+      "summary": "temel kurulu, yakıtı sen kurarsın",
+      "credits": 250000,
+      "credit_limit": 1500000,
       "name": "Normal",
       "description": "Kontrol, dok, robot istasyonu, bir güneş paneli, bir batarya, bir radyatör, itici ve dolu yakıt deposu. Yakıt üretimini sen kurarsın.",
       "store": { "water": 5000, "struct": 40, "mech": 8, "elec": 8 },
@@ -162,6 +168,7 @@
     },
     {
       "id": "hard",
+      "summary": "yalnız kontrol ve dok",
       "name": "Zor",
       "description": "Yalnızca kontrol ve dok. Enerji, itki ve yakıt üretimini baştan sen kurarsın; istasyon birkaç günde yörüngeden düşer.",
       "store": { "water": 5000, "struct": 40, "mech": 8, "elec": 8 },
