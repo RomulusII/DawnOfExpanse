@@ -1636,23 +1636,24 @@ func _update_camera() -> void:
 
 
 ## Gok: yorungede gunes, yildizlar ve Ay yorunge normali (z) etrafinda doner.
-## Gunes gercek yorunge evresinde: 90 tick'in gunesli 55'inde ufkun ustunde,
-## golgeye girerken Dunya'nin kenarina batar. Egim (beta) eski sabit gunes
+## Us doguya (+x, pusulada sag) ucar: gunes onde, doguda (+x) dogar, batida
+## (-x) batar. Gunes gercek yorunge evresinde: 90 tick'in gunesli 55'inde
+## ufkun ustunde, golgeye girerken Dunya'nin kenarina batar. Egim (beta) eski sabit gunes
 ## yonunden: aci SKY_A0'dayken gunes eskisiyle ayni yerde. Akis rejiminde,
 ## asteroitte ve bos uzayda gok durur (SKY_A0).
 const SKY_BETA := 0.594                ## asin(SUN_DIR.z), yorunge duzlemine egim
-const SKY_A0 := -0.7257                ## atan2(SUN_DIR.x, SUN_DIR.y)
+const SKY_A0 := 0.7257                 ## atan2(-SUN_DIR.x, SUN_DIR.y)
 const MOON_R := 0.03                   ## Ay'in gorunen yaricapi (radyan; gercegin ~3 kati)
 
 
 static func sky_sun(a: float) -> Vector3:
-	return Vector3(sin(a) * cos(SKY_BETA), cos(a) * cos(SKY_BETA), sin(SKY_BETA))
+	return Vector3(-sin(a) * cos(SKY_BETA), cos(a) * cos(SKY_BETA), sin(SKY_BETA))
 
 
 ## Ay'in gokteki yonu: gunesten elong derece, yorunge yonunde geride (buyuyen
 ## hilal gunesten sonra batar).
 static func sky_moon(sun: Vector3, elong_deg: float) -> Vector3:
-	var k := (Vector3(0, 0, 1) - sun * sun.z).normalized()
+	var k := (Vector3(0, 0, -1) + sun * sun.z).normalized()
 	var e := deg_to_rad(elong_deg)
 	return (sun * cos(e) + k.cross(sun) * sin(e)).normalized()
 
@@ -1685,7 +1686,8 @@ func _turn_sky(delta: float) -> void:
 	_sun.basis = Basis.looking_at(-sun, Vector3.UP)
 	_turn_wings(sun)
 	_earth_mat.set_shader_parameter("sun_dir", sun)
-	_earth_mat.set_shader_parameter("sky_turn", _sky_ang - SKY_A0)
+	# Gok +z etrafinda doner; yildiz haritasindaki yon R(-donus) d.
+	_earth_mat.set_shader_parameter("sky_turn", SKY_A0 - _sky_ang)
 	var moon := _moon_elong >= 0.0 and _site != "nea" and not in_space()
 	_earth_mat.set_shader_parameter("moon_on", moon)
 	if moon:

@@ -93,9 +93,10 @@ void fragment() {
 		float t = b - sqrt(disc);
 		vec3 P = d * t;
 		vec3 N = normalize(P - C);
-		// Yer kuresi koordinati: ussun alti ekvatorda, spin dogu-bati kaydirir.
-		float lon = atan(N.x, N.y) + spin;
-		float lat = asin(clamp(N.z, -1.0, 1.0));
+		// Yer kuresi koordinati, istasyonun pusulasiyla: dogu +x, kuzey -z
+		// (cell_to_world). Us doguya (+x) ucar; spin yeri batiya kaydirir.
+		float lon = atan(-N.x, N.y) + spin;
+		float lat = asin(clamp(-N.z, -1.0, 1.0));
 		vec2 uv = vec2(lon / TAU + 0.5, clamp((band - lat) / (2.0 * band), 0.0, 1.0));
 		vec2 gx, gy;
 		seam_grad(uv, gx, gy);
@@ -140,15 +141,16 @@ void fragment() {
 		col += vec3(0.015, 0.035, 0.08) * dif;
 		col = mix(col, air * (lit * 0.9 + 0.02 * day), clamp(hz * 0.75 + 0.07, 0.0, 1.0));
 	} else {
-		// --- Uzay: yildiz haritasi + ufukta atmosfer halkasi. Kamera gunesli
-		// istasyona pozlanir: gunesteyken yildizlar sonuk, golgede belirgin.
+		// --- Uzay: yildiz haritasi + ufukta atmosfer halkasi.
 		// Gok sky_turn kadar donmus: haritadaki yon R(-sky_turn) d.
 		float ct = cos(sky_turn), stn = sin(sky_turn);
 		vec3 ds = vec3(ct * d.x - stn * d.y, stn * d.x + ct * d.y, d.z);
 		float slat = asin(clamp(ds.y, -1.0, 1.0));
 		vec2 suv = vec2(atan(ds.x, -ds.z) / TAU + 0.5, (1.5707963 - slat) / (1.5707963 - star_low));
 		vec3 st = texture(star_tex, suv).rgb;
-		float gain = mix(1.0, 0.22, daylight) * (1.0 - 0.9 * daylight * smoothstep(0.9, 1.0, dot(d, L)));
+		// Yildizlar her yerde (yorunge, asteroit, yoldaki gemi; gunes ya da
+		// golge) ayni parlaklikta; yalniz gunesin cevresi parlamada kaybolur.
+		float gain = 0.85 * (1.0 - 0.9 * daylight * smoothstep(0.9, 1.0, dot(d, L)));
 		col = st * gain;
 		float hgt = (b > 0.0) ? closest - R : length(C) - R;
 		float g = exp(-max(hgt, 0.0) / 16.0) * 0.9 + exp(-max(hgt, 0.0) / 4.0) * 0.6;
