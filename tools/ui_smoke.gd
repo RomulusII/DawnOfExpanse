@@ -75,6 +75,9 @@ func _check_palette() -> void:
 ## menuyu kapatir; "Ana menu" oyunu durdurup geri acar ve "Devam et" sunar.
 func _check_main_menu() -> void:
 	_check(main._main_menu.visible, "acilista ana menu acik degil")
+	var msc := main._menu_center as ScrollContainer
+	_check(msc != null and msc.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED
+		and msc.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED, "ana menu dikey kaydirilamiyor")
 	_check(not main._continue_button.visible, "kosu yokken Devam et gorunuyor")
 	var version := String(ProjectSettings.get_setting("application/config/version", ""))
 	_check(version != "" and main._version_label.text.begins_with("Sürüm " + version),

@@ -1494,11 +1494,18 @@ func _build_main_menu() -> void:
 	_ground = GroundSceneScript.new()
 	_ground.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_main_menu.add_child(_ground)
+	# Ekrana sigmazsa dikey kaydirilir (cubuk ya da parmakla); sigarsa ortada.
+	# Genislik ekrana gore daralir: yatay kaydirma yok.
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_main_menu.add_child(scroll)
+	_menu_center = scroll
 	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_main_menu.add_child(center)
-	_menu_center = center
+	scroll.add_child(center)
 	var panel := _panel()
 	panel.custom_minimum_size = Vector2(760, 0)
 	_fit_panels.append([panel, 760, 32])
@@ -1597,11 +1604,13 @@ func _build_main_menu() -> void:
 	var gap2 := Control.new()
 	gap2.custom_minimum_size = Vector2(0, 12)
 	box.add_child(gap2)
-	_version_label = _label(FONT_SMALL, C_DIM)
+	# Surum: "Devam et"in hemen ustunde, okunur boyda.
+	_version_label = _label(FONT_BASE, C_DIM)
 	_version_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_version_label.text = BuildInfo.label()
 	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_version_label)
+	box.move_child(_version_label, _continue_button.get_index())
 	# Gorsel kaynaklari (docs/uzay-kaynaklari.md); bulut dokusu CC BY 4.0.
 	var src := _label(FONT_SMALL - 6, C_DIM)
 	src.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
