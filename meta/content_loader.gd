@@ -68,6 +68,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.maint_work = int(entry.get("maint_work", 0))
 		m.robots = int(entry.get("robots", 0))
 		m.robot_slots = int(entry.get("robot_slots", 0))
+		m.observers = int(entry.get("observers", 0))
 		m.crew_capacity = int(entry.get("crew_capacity", 0))
 		var sreq: Dictionary = entry.get("site_requires", {})
 		for site in sreq.keys():

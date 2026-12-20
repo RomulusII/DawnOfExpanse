@@ -3414,11 +3414,9 @@ func _open_inspector(module_id: int) -> void:
 			_inspect_actions.add_child(rb)
 	if m != null and d.is_root and st().site_kind() == "leo":
 		_altitude_actions(module_id)
-	# Asteroit ara: kontrol ve gozlemevinden (Spektroskopi I'den sonra).
-	if m != null and m.is_built() and st().site_kind() == "leo" and (d.is_root or m.def_id == "observatory"):
-		var sb := _search_button()
-		if sb != null:
-			_inspect_actions.add_child(sb)
+	# Gozlemevi: taramanin ve calisanlarin oldugu Kesif sekmesine.
+	if m != null and d.observers > 0:
+		_inspect_actions.add_child(_flow_button("Keşif ▸", _open_science_tab.bind("K")))
 	if m != null and m.is_built() and _fuel_module(m.def_id) and st().site_kind() == "leo":
 		_fuel_button = _flow_button("Hazır Yakıt", _on_fuel_pressed)
 		_inspect_actions.add_child(_fuel_button)
@@ -4599,26 +4597,6 @@ func _game_date() -> String:
 	return _date_of(sim.tick)
 
 
-## Asteroit arama dugmesi (harita, kontrol, gozlemevi); arama yoksa null.
-func _search_button() -> Button:
-	match sim.asteroid_search_blocker():
-		"":
-			return _flow_button("Asteroit ara (%s)" % _span_text(content.nea.search_ticks), _on_search_asteroids)
-		"searching":
-			var b := _flow_button("Asteroit aranıyor… %%%d" % (sim.asteroid_search_permille() / 10), func() -> void: pass)
-			b.disabled = true
-			return b
-	return null
-
-
-func _on_search_asteroids() -> void:
-	if _do({ "type": "search_asteroids" }):
-		_toast_msg("Asteroit taraması başladı: %s sürer" % _span_text(content.nea.search_ticks))
-	_map_key = ""
-	if _inspector.visible and _selected_module >= 0:
-		_open_inspector(_selected_module)
-
-
 func _on_moon_contract() -> void:
 	var cost := sim.invest_cost("moon")
 	if cost < 0:
@@ -4697,7 +4675,7 @@ func _refresh_map() -> void:
 		_map_selected = ""
 		sel_key = ""
 	var key := "%s|%s|%d|%d|%d|%d|%s|%d" % [str(nodes), sel_key, sim.credits, _map_level,
-		sim.asteroid_search_permille(), sim.invest_cost("moon"), sim.asteroid_search_blocker(), sim.tick / 60]
+		sim.visible_targets().size(), sim.invest_cost("moon"), sim.asteroid_search_blocker(), sim.tick / 60]
 	if key == _map_key:
 		return
 	_map_key = key
@@ -4727,11 +4705,9 @@ func _refresh_map() -> void:
 		if not sim.is_supplier_open("moon") and cost >= 0:
 			acts.append({ "text": "Ay kontratı — %s ₢" % _thousands(cost), "call": _on_moon_contract,
 				"primary": cost <= sim.spendable() })
-		var sb := _search_button()
-		if sb != null:
-			acts.append({ "text": sb.text, "call": _on_search_asteroids,
-				"disabled": sb.disabled, "primary": not sb.disabled })
-			sb.free()
+		if not sim.asteroids_known() and sim.asteroid_search_blocker() != "research":
+			acts.append({ "text": "Asteroit taraması ▸", "call": _open_science_tab.bind("K"),
+				"primary": sim.asteroid_search_blocker() != "" })
 	_map_help_btn.visible = _map_help != ""
 	_set_map_actions(acts)
 
@@ -4880,11 +4856,20 @@ func _check_unlocks() -> void:
 	if not fresh_ships.is_empty():
 		says.append("+ Yeni gemi: " + ", ".join(fresh_ships))
 		says_more.append("Kızakta artık inşa edilebilir: " + ", ".join(fresh_ships))
-	if sim.asteroids_found and not _announced.has("asteroids"):
+	var first_nea := sim.asteroids_known() and not _announced.has("asteroids")
+	for id in sim.nea_found:
+		if not _announced.has("nea:" + String(id)):
+			_announced["nea:" + String(id)] = true
+			if _unlocks_seeded and not first_nea:
+				var t := content.get_target(String(id))
+				news.append("☄ Yeni asteroit: %s" % t.name)
+				details.append("Gözlemevleri yeni bir aday buldu: %s (%s-tipi)%s. Bilim ▸ Keşif'te ve haritada."
+					% [t.name, t.kind, " · üzerinde bir anomali var" if content.anomaly_at(t.id) != null else ""])
+	if first_nea:
 		_announced["asteroids"] = true
 		if _unlocks_seeded:
-			news.append("☄ %d asteroit adayı bulundu" % sim.visible_targets().size())
-			details.append("Asteroit taraması bitti: %d aday bulundu. Haritada kuşak görünümünde." % sim.visible_targets().size())
+			news.append("☄ İlk asteroit bulundu")
+			details.append("Gözlemevleri ilk adayı buldu. Haritada kuşak görünümünde; tarama sıradaki adayı arıyor.")
 			_map_level = MapView.Level.BELT
 			_map.set_levels(_map_levels())
 			_map.set_level(_map_level)
@@ -5067,7 +5052,7 @@ func _ship_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> void:
 				lines.append("Geri çağrılamaz: dönecek yakıt yok")
 		elif sh.at == 0 and sh.state >= Sim.ShipState.READY and sh.state != Sim.ShipState.TRANSIT:
 			lines.append("Bir adaya dokun, gönder.")
-		acts.append({ "text": "Bilim ▸", "call": _open_science_tab.bind("G"), "tag": "science" })
+		acts.append({ "text": "Bilim ▸", "call": _open_science_tab.bind("K"), "tag": "science" })
 	elif sd.crew > 0:
 		var here := sim.get_station(sh.at)
 		if here != null and here.ship_works_at(sh, sh.at):
@@ -5214,7 +5199,7 @@ func _filter_palette() -> void:
 func _inspector_key(module_id: int) -> String:
 	var here := st()
 	return "%s|%d|%d|%d|%d|%d|%s|%d|%d" % [_slipway_key(module_id), here.robots_built, here.robots_queued, here.robot_slots(),
-		here.crew, here.crew_on_way(), here.build_first, sim.credits / 1000, sim.asteroid_search_permille() / 10]
+		here.crew, here.crew_on_way(), here.build_first, sim.credits / 1000, sim.observers()]
 
 
 ## Istasyonun is gucu satiri: "2 robot · 6 kişi · 3 iş".
@@ -6492,7 +6477,7 @@ func _fmt(value: int, rid: String) -> String:
 # agaci gri gorunur ve kutu "Laboratuvar yok" deyip kurma yolunu gosterir.
 
 const SciTreeView := preload("res://game/sci_tree.gd")
-const SCI_TAB_NAMES := { "D": "Dünya", "Y": "Yörünge", "G": "Gemi" }
+const SCI_TAB_NAMES := { "D": "Dünya", "Y": "Yörünge", "K": "Keşif" }
 const SCI_BUDGET_STEP := 100
 
 
@@ -6651,7 +6636,8 @@ func _refresh_science() -> void:
 		sim.institute_level, sim.institute_budget, sim.institute_upgrade_at, sim.institute_unpaid,
 		sim.credits / 1000, sim.has_rd_core(), str(sim.rd_bonus_fields()), str(sim.research_rate),
 		",".join(ships), sim.orbit_points(), str(sim.anomalies_solved), str(sim.anomaly_progress),
-		sim.known_anomalies().size()] + "|w%d" % int(_sci_avail_width() / 40.0)
+		sim.known_anomalies().size()] + "|w%d" % int(_sci_avail_width() / 40.0) \
+		+ ("|" + _sci_scan_key() if _sci_tab == "K" else "")
 	if key == _sci_key:
 		if _sci_live_tick != sim.tick:
 			_sci_live_tick = sim.tick
@@ -6667,12 +6653,12 @@ func _refresh_science() -> void:
 	_sci_status.text = "%s\npuan/sa: Dünya %d · Yörünge %d · anomali %d/%d" % [_clock_text(sim.tick),
 		int(rate.get("D", 0)), int(rate.get("Y", 0)), sim.anomalies_solved.size(), content.anomaly_order.size()]
 	_clear(_sci_body)
-	var lab := _sci_lab_box()
-	if _sci_tab == "G":
-		# Geminin agaci yok: anomaliler ve neyin kilidini actiklari.
-		_sci_anomaly_list(lab)
+	if _sci_tab == "K":
+		# Kesfin agaci yok: tarama, gozlemevleri, bulunan adaylar, anomaliler.
+		_sci_discovery()
 		_sci_refresh_detail()
 		return
+	var lab := _sci_lab_box()
 	_sci_queue_box()
 	var tree := _sci_tree_view()
 	_sci_body.add_child(tree)
@@ -6876,6 +6862,12 @@ func _sci_add_fill(b: Button, nid: String) -> void:
 			return
 		sb.bg_color.a = 0.0
 		b.add_theme_stylebox_override(k, sb)
+	_add_fill_under(b, _sci_fill_frac.bind(nid))
+
+
+## Kontrolun zeminine kart altligi ve ilerleme dolgusu cizer (bilim kartlari,
+## insaat sirasi, tarama). frac 0..1 doner; tazelemek icin "SciFill".queue_redraw().
+func _add_fill_under(c: Control, frac: Callable) -> Control:
 	var base := _sci_base_style()
 	var fill_box := base.duplicate() as StyleBoxFlat
 	fill_box.bg_color = C_SCI_FILL
@@ -6888,13 +6880,25 @@ func _sci_add_fill(b: Button, nid: String) -> void:
 	under.show_behind_parent = true
 	under.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	under.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	b.add_child(under)
+	c.add_child(under)
 	under.draw.connect(func() -> void:
 		var r := Rect2(Vector2.ZERO, under.size)
 		under.draw_style_box(base, r)
-		var f := _sci_fill_frac(nid)
+		var f: float = frac.call()
 		if f > 0.0:
 			under.draw_style_box(fill_box, Rect2(r.position, Vector2(maxf(r.size.x * f, 12.0), r.size.y))))
+	return under
+
+
+## Yazinin zeminine ilerleme dolgusu; yaziya kart gibi ic bosluk verir.
+func _fill_label(l: Label, frac: Callable) -> Control:
+	var pad := StyleBoxEmpty.new()
+	pad.content_margin_left = 14
+	pad.content_margin_right = 14
+	pad.content_margin_top = 8
+	pad.content_margin_bottom = 8
+	l.add_theme_stylebox_override("normal", pad)
+	return _add_fill_under(l, frac)
 
 
 ## Temanin dugme zemini (bilim karti dolgusunun altligi).
@@ -7148,11 +7152,17 @@ func _ship_anomaly_text(sh: Sim.Ship) -> String:
 
 
 ## Gemi sekmesi: bilinen anomaliler, gereken alet, ilerleme, actigi dugumler.
-func _sci_anomaly_list(lab: bool) -> void:
+func _sci_anomaly_list() -> void:
 	var known := sim.known_anomalies()
-	var h := _label(FONT_SMALL, C_DIM)
-	h.text = "Bilinen anomaliler"
+	var h := _label(FONT_BASE)
+	h.text = "✦ Anomaliler (%d)" % known.size()
 	_sci_body.add_child(h)
+	var lab := _sci_lab_box()
+	if known.is_empty():
+		var none := _label(FONT_SMALL, C_DIM)
+		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		none.text = "Henüz anomali bulunmadı."
+		_sci_body.add_child(none)
 	var box := _vbox(10)
 	_sci_body.add_child(box)
 	if not lab:
@@ -7179,9 +7189,127 @@ func _sci_anomaly_list(lab: bool) -> void:
 	var hidden := content.anomaly_order.size() - known.size()
 	var foot := _label(FONT_SMALL, C_DIM)
 	foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	foot.text = "NEA taraması ve spektroskopi menzilindeki ilerlemeler yeni anomali adaylarının bulunmasını sağlayabilir."
+	foot.text = "Anomaliler de gözlemevleriyle bulunur: tarama yeni asteroit buldukça üzerindeki anomali de ortaya çıkar."
 	foot.visible = hidden > 0
 	_sci_body.add_child(foot)
+
+
+## Kesif sekmesi: once asteroit taramasi, altinda gozlemevi kur ve sayisi,
+## sonra bulunan asteroitler, en altta anomaliler.
+func _sci_discovery() -> void:
+	var h := _label(FONT_BASE)
+	h.text = "☄ Asteroit taraması"
+	_sci_body.add_child(h)
+	var scan := _label(FONT_SMALL)
+	scan.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	scan.text = _sci_scan_text()
+	var fill := _fill_label(scan, func() -> float:
+		return sim.asteroid_search_permille() / 1000.0 if sim.asteroid_search_blocker() == "" else 0.0)
+	_sci_live.append(func() -> void:
+		scan.text = _sci_scan_text()
+		fill.queue_redraw())
+	_sci_body.add_child(_with_help(scan, "Asteroit taraması",
+		"Gözlemevleri gökyüzünü tarar ve adayları tek tek bulur. Taramaya Spektroskopi I: Su araştırması ve en az bir gözlemevi gerekir.\n"
+		+ "Bir gözlemevinde 5 insan ya da 5 robot çalışabilir; çalışan her kişi ya da robot taramayı hızlandırır. Tam kadrolu bir gözlemevi bir adayı %s içinde bulur, iki gözlemevi yarı sürede.\n" % _span_text(content.nea.search_ticks)
+		+ "Gözlemevine önce ekip, sonra robotlar geçer; gözlemevindekiler inşaat ve bakımda çalışmaz. Gözlemevini kapatırsan çalışanlar inşaata döner.\n"
+		+ "Kaç aday bulunabileceğini keşif araştırmaları belirler (gözlem menzili, Spektroskopi II)."))
+	var obs := _hbox(10)
+	_sci_body.add_child(obs)
+	var ol := _label(FONT_SMALL)
+	ol.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ol.text = _sci_obs_text()
+	obs.add_child(ol)
+	var b := _flow_button("+ Gözlemevi kur", _quick_build.bind("observatory"))
+	b.add_theme_font_size_override("font_size", FONT_SMALL)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if sim.observatory_count() == 0 and _sci_obs_pending() == 0:
+		b.theme_type_variation = "PrimaryButton"
+	obs.add_child(b)
+	var found := sim.visible_targets()
+	var fh := _label(FONT_BASE)
+	fh.text = "Bulunan asteroitler (%d)" % found.size()
+	_sci_body.add_child(fh)
+	if found.is_empty():
+		var none := _label(FONT_SMALL, C_DIM)
+		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		none.text = "Henüz asteroit bulunmadı."
+		_sci_body.add_child(none)
+	var list := _vbox(8)
+	_sci_body.add_child(list)
+	for t in found:
+		var target: ContentDb.NeaTarget = t
+		var ab := _flow_button(_sci_target_text(target), _sci_show_target.bind(target.id))
+		ab.add_theme_font_size_override("font_size", FONT_SMALL)
+		ab.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		ab.tooltip_text = "Haritada göster"
+		list.add_child(ab)
+	_sci_anomaly_list()
+
+
+## Kesif sekmesi yeniden kurulsun mu: tarama durumu, gozlemevleri, adaylar.
+func _sci_scan_key() -> String:
+	return "%s|%s|%d|%d" % [sim.asteroid_search_blocker(), _sci_obs_text(), sim.visible_targets().size(), _sci_obs_pending()]
+
+
+func _sci_scan_text() -> String:
+	var found := sim.visible_targets().size()
+	match sim.asteroid_search_blocker():
+		"research":
+			return "Tarama için Spektroskopi I: Su araştırılmalı (Yörünge sekmesi)."
+		"done":
+			return "Araştırmanın izin verdiği adayların hepsi bulundu (%d). Keşif araştırmaları yenilerini açar." % found
+		"none":
+			return "Gözlemevi yok: tarama için en az bir gözlemevi kur."
+		"staff":
+			return "Gözlemevinde çalışan yok: ekip getir ya da robot üret."
+	return "Sıradaki aday aranıyor: %%%d · ~%s kaldı" % [sim.asteroid_search_permille() / 10,
+		_span_text(maxi(sim.nea_search_eta(), 1))]
+
+
+## Tum istasyonlarin gozlemevi ozeti: sayi, insaatta olanlar, calisanlar.
+func _sci_obs_text() -> String:
+	var n := 0
+	var seats := 0
+	var crew := 0
+	var robots := 0
+	for stn in sim.all_stations():
+		var s: Dictionary = stn.observatory_staff()
+		n += int(s["count"])
+		seats += int(s["seats"])
+		crew += int(s["crew"])
+		robots += int(s["robots"])
+	var pending := _sci_obs_pending()
+	var t := "%s Gözlemevi: %d" % [_module_symbol("observatory"), n]
+	if pending > 0:
+		t += " · %d inşaatta" % pending
+	if n > 0:
+		t += "\nÇalışan %d / %d · %s %d insan · %s %d robot" % [crew + robots, seats, SYM_CREW, crew, SYM_ROBOT, robots]
+	return t
+
+
+## Insaat sirasindaki (kurulmamis) gozlemevleri.
+func _sci_obs_pending() -> int:
+	var n := 0
+	for stn in sim.all_stations():
+		for m in (stn as Sim).modules:
+			if not m.is_built() and content.get_module(m.def_id).observers > 0:
+				n += 1
+	return n
+
+
+## Bulunan adayin satiri: ad, sinif, cap, bileşim; anomali ve istasyon isareti.
+func _sci_target_text(t: ContentDb.NeaTarget) -> String:
+	var comp := "su %%%d · karbon %%%d" % [t.water_permille / 10, t.carbon_permille / 10] if t.kind != "M" \
+		else "Fe-Ni %%%d" % (t.metal_permille / 10)
+	var marks: Array[String] = []
+	var an := content.anomaly_at(t.id)
+	if an != null:
+		marks.append("✦ anomali" + (" ✓" if sim.anomaly_solved(an.id) else ""))
+	if sim.outpost_at(t.id) != null:
+		marks.append("istasyon")
+	return "☄ %s · %s-tipi · Ø %d m\n%s%s" % [t.name, t.kind, t.diameter_m, comp,
+		"" if marks.is_empty() else " · " + " · ".join(marks)]
 
 
 func _sci_show_target(target_id: String) -> void:
@@ -10229,6 +10357,8 @@ func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> 
 			tip += "\nAlınacak malzemenin bugünkü fiyatı ~%s ₢" % _thousands(left)
 	text.text = "%d. %s %s\n%s" % [i + 1, _module_symbol(m.def_id), d.display_name, state]
 	text.tooltip_text = tip
+	var frac := 0.0 if d.build_work <= 0 else clampf(float(m.build_progress) / d.build_work, 0.0, 1.0)
+	_fill_label(text, func() -> float: return frac)
 	text.mouse_filter = Control.MOUSE_FILTER_PASS
 	line.add_child(text)
 	var small := Vector2(TOUCH_HEIGHT - 8, TOUCH_HEIGHT - 8)

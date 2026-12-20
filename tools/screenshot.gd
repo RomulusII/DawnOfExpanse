@@ -22,7 +22,7 @@ extends SceneTree
 ## surum, "kapali" ile govde kapaklari kapali.
 ## "lojistik" ile (nea) Lojistik ekrani: sinirlar, otomatik tanker.
 ## "asteroit": ayni dunyada asteroit istasyonuna gecer (kazici, rafineri, silo).
-## "bilim" / "bilim=Y" / "bilim=G": bilim ekranini o sekmede acar ("kaydir=<px>"
+## "bilim" / "bilim=Y" / "bilim=K": bilim ekranini o sekmede acar ("kaydir=<px>"
 ## listeyi kaydirir). "lab" ile
 ## enstitu kurulur, bir cekirdek ve eklenti eklenir, birkac dugum ilerletilir.
 ## "insaat": birkac modul insaat sirasina girer; "insaat=liste" listeyi acar
@@ -442,11 +442,36 @@ func _process(_delta: float) -> bool:
 	if frame == 8 and OS.get_cmdline_user_args().has("bakim"):
 		main._open_builds()
 	if frame == 8 and builds_list:
+		# "ilerle": siradaki ilk iki modul insaatta (%45 ve %10), zemin dolgusu gorunur.
+		if OS.get_cmdline_user_args().has("ilerle"):
+			var bq: Array = main.sim.build_queue()
+			for k in mini(bq.size(), 2):
+				var bm: Sim.StationModule = bq[k]
+				bm.state = Sim.ModuleState.BUILDING
+				bm.build_progress = main.content.get_module(bm.def_id).build_work * [45, 10][k] / 100
 		main._open_builds()
 		main._toggle_builds_total()
 		var q: Array = main.sim.build_queue()
 		main._toggle_build_row((q[q.size() - 1] as Sim.StationModule).id)
-	if frame == 5 and science != "":
+	# "kesif": Spektroskopi I, kadrolu bir gozlemevi ve bulunmus iki aday.
+	if frame == 4 and OS.get_cmdline_user_args().has("kesif"):
+		var ks: Sim = main.sim
+		ks.research["kes_spec_water"] = 1
+		for r in range(1, 8):
+			var done := false
+			for y in range(-r, r + 1):
+				for x in range(-r, r + 1):
+					if not done and ks.place_error(x, y, "observatory") == Sim.PlaceError.OK:
+						ks.apply_action({ "type": "place", "x": x, "y": y, "module": "observatory" })
+						ks.apply_action({ "type": "commit" })
+						ks.module_at(x, y).state = Sim.ModuleState.IDLE
+						done = true
+			if done:
+				break
+		ks.robots_built = ks.robot_slots()
+		for k in 2:
+			ks.nea_found.append(ks.next_nea_target())
+		ks.nea_search_pts = ks.nea_search_need() * 37 / 100
 		if lab:
 			_science_world()
 		main._sci_tab = science
@@ -456,7 +481,7 @@ func _process(_delta: float) -> bool:
 			if String(a).begins_with("roket="):
 				main._sci_ground.launch_backdrop()
 				main._sci_ground.t = float(String(a).substr(6))
-		if lab and science != "G":
+		if lab and science != "K":
 			main._select_sci("kim_electro" if science == "D" else "kim_bubble")
 		# "secim=<dugum>": ayrintida bu dugum acik.
 		for a in OS.get_cmdline_user_args():

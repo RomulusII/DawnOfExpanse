@@ -85,20 +85,47 @@ func _tanker_world(db: ContentDb) -> Sim:
 func _test_targets(db: ContentDb) -> void:
 	var targets := db.nea_targets()
 	eq(targets.size(), db.nea.count + db.nea.extra + db.nea.m_count, "aday sayisi tutmuyor")
-	# Adaylar aranmadan gorunmez (docs/09 §4); arama Spektroskopi I ister.
+	# Adaylar gozlemevi bulmadan gorunmez (docs/09 §4); tarama Spektroskopi I
+	# ve calisanli bir gozlemevi ister, adaylari tek tek bulur.
 	var s0 := Sim.new(db)
 	eq(s0.visible_targets().size(), 0, "aranmadan aday gorundu")
-	check(not s0.apply_action({ "type": "search_asteroids" }), "spektroskopisiz asteroit arandi")
+	eq(s0.asteroid_search_blocker(), "research", "spektroskopisiz tarama")
 	s0.research["kes_spec_water"] = 1
-	check(s0.apply_action({ "type": "search_asteroids" }), "asteroit aramasi baslamadi")
-	check(not s0.apply_action({ "type": "search_asteroids" }), "arama suruyorken yeniden basladi")
-	s0.run_ticks(db.nea.search_ticks - 1)
-	eq(s0.visible_targets().size(), 0, "arama bitmeden aday gorundu")
-	check(s0.asteroid_search_permille() > 900, "arama ilerlemesi yanlis")
+	eq(s0.asteroid_search_blocker(), "none", "gozlemevisiz tarama")
+	s0.run_ticks(60)
+	eq(s0.nea_search_pts, 0, "gozlemevisiz tarama ilerledi")
+	check(_place_built(s0, "observatory") != null, "gozlemevi konamadi")
+	if s0.observers() == 0:
+		eq(s0.asteroid_search_blocker(), "staff", "calisansiz gozlemevi taradi")
+		check(_place_built(s0, "robot_station") != null, "robot istasyonu konamadi")
+		s0.robots_built = 4
+	var staff := s0.observers()
+	check(staff > 0 and staff <= 5, "gozlemevi kadrosu yanlis: %d" % staff)
+	s0.step()
+	eq(s0.work_robots, s0.robot_count() - int(s0.observatory_staff()["robots"]), "gozlemevindeki robot insaatta da calisti")
+	var need := ceili(float(s0.nea_search_need() - s0.nea_search_pts) / staff)
+	s0.run_ticks(need - 1)
+	eq(s0.visible_targets().size(), 0, "tarama bitmeden aday gorundu")
+	check(s0.asteroid_search_permille() > 900, "tarama ilerlemesi yanlis")
 	s0.run_ticks(1)
-	check(s0.asteroids_found, "arama bitmedi")
-	eq(s0.visible_targets().size(), db.nea.count, "aramadan sonra gorunen aday sayisi tutmuyor")
-	eq(Sim.from_dict(db, s0.to_dict()).visible_targets().size(), db.nea.count, "kayit bulunan adaylari unuttu")
+	eq(s0.visible_targets().size(), 1, "ilk aday bulunmadi")
+	check(s0.asteroids_known(), "bulunan aday bilinmiyor")
+	eq(Sim.from_dict(db, s0.to_dict()).visible_targets().size(), 1, "kayit bulunan adaylari unuttu")
+	var guard := 0
+	while s0.asteroid_search_blocker() == "" and guard < 100000:
+		s0.step()
+		guard += 1
+	eq(s0.asteroid_search_blocker(), "done", "tarama bitmedi")
+	eq(s0.visible_targets().size(), db.nea.count, "taramadan sonra gorunen aday sayisi tutmuyor")
+	# Ikinci gozlemevi (yeterli calisanla) taramayi hizlandirir.
+	var s1 := Sim.new(db)
+	s1.research["kes_spec_water"] = 1
+	_place_built(s1, "observatory")
+	s1.crew = 8                       # adim atilmadan: yasam birimi gerekmez
+	s1.crew_supplied = true
+	var one := s1.observers()
+	_place_built(s1, "observatory")
+	check(s1.observers() > one, "ikinci gozlemevi kadro almadi: %d" % s1.observers())
 	var again := ContentLoader.new().load_all().nea_targets()
 	for i in targets.size():
 		var a: ContentDb.NeaTarget = targets[i]
@@ -836,3 +863,17 @@ func _test_rules(db: ContentDb) -> void:
 	eq(sh.state, Sim.ShipState.TRANSIT, "yakiti hizliya yetmeyen hizli rota ekonomik kalkmadi")
 	eq(sh.arrive_tick - sh.depart_tick, t.transit_eco, "geri dusulen kalkis ekonomik degil")
 	stage_done("kurallar")
+
+
+## Modulu ilk uygun hucreye koyar ve kurulmus sayar (testin konusu insaat degil).
+func _place_built(sim: Sim, def_id: String) -> Sim.StationModule:
+	for r in range(1, 8):
+		for y in range(-r, r + 1):
+			for x in range(-r, r + 1):
+				if sim.place_error(x, y, def_id) == Sim.PlaceError.OK:
+					sim.apply_action({ "type": "place", "x": x, "y": y, "module": def_id })
+					sim.apply_action({ "type": "commit" })
+					var m := sim.module_at(x, y)
+					m.state = Sim.ModuleState.IDLE
+					return m
+	return null

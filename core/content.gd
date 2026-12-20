@@ -107,6 +107,7 @@ class ModuleDef extends RefCounted:
 	var maint_work: int = 0          ## bir bakimin isi
 	var robots: int = 0              ## modulle gelen yerlesik robotlar
 	var robot_slots: int = 0         ## uretilen robotlarin yuvasi
+	var observers: int = 0           ## gozlemevi: calisabilen insan ya da robot
 	var crew_capacity: int = 0       ## kalici ekip yeri (yasam birimi)
 	## Yer -> o yerde kurulabilmesi icin istasyonda BULUNMASI gereken modul
 	## (asteroitte yasam birimi siginak ister).

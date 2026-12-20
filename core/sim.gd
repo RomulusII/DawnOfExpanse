@@ -394,9 +394,12 @@ var outpost_limits: Dictionary = {}
 var limits_own: bool = false
 ## Otomatik alimlar (yalniz dunyada): [[tick, kredi], ...], son 30 gun.
 var auto_log: Array = []
-## Asteroit arama (docs/09 §4): adaylar ancak aranip bulununca haritada gorunur.
-var asteroids_found: bool = false
-var asteroid_search_end: int = 0     ## arama suruyorsa bitis tick'i
+## Asteroit taramasi (docs/09 §4): adaylar gozlemevleri bulunca haritada
+## gorunur. Gozlemevinde calisan her kisi/robot tick basina bir puan verir;
+## search_ticks * observers puanda bir aday bulunur.
+var asteroids_found: bool = false    ## eski kayit/test: izinli adaylarin hepsi gorunur
+var nea_found: Array = []            ## bulunan adaylar, bulunma sirasiyla
+var nea_search_pts: int = 0
 ## Son tick'te havuzun gucu (gosterim): robot ve insan sayisi.
 var work_robots: int = 0
 var work_crew: int = 0
@@ -536,8 +539,6 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_purge(int(action.get("module", 0)))
 		"invest":
 			ok = _do_invest(String(action.get("supplier", "")))
-		"search_asteroids":
-			ok = _do_search_asteroids()
 		"buy_license":
 			ok = _do_buy_license(String(action.get("license", "")))
 		"found_institute":
@@ -2269,31 +2270,111 @@ func _rebuild_effects() -> void:
 
 ## Haritada gorunen aday sayisi: taban + kesif arastirmalari.
 ## "Asteroit ara" neden yapilamaz ("" = yapilabilir).
+## "" = taranıyor; "research" Spektroskopi I yok; "done" arastirmanin izin
+## verdigi adaylarin hepsi bulundu; "none" gozlemevi yok; "staff" gozlemevinde
+## calisan yok.
 func asteroid_search_blocker() -> String:
-	if asteroids_found:
-		return "found"
-	if asteroid_search_end > 0:
-		return "searching"
-	if research_level("kes_spec_water") < 1:
+	var w := world()
+	if w.research_level("kes_spec_water") < 1:
 		return "research"
+	if w.next_nea_target() == "":
+		return "done"
+	if w.observatory_count() <= 0:
+		return "none"
+	if w.observers() <= 0:
+		return "staff"
 	return ""
 
 
-func _do_search_asteroids() -> bool:
-	if _world != null or asteroid_search_blocker() != "":
-		return false
-	asteroid_search_end = tick + content.nea.search_ticks
-	return true
+## Bulunmus aday var mi (harita kusagi acilir).
+func asteroids_known() -> bool:
+	return world().asteroids_found or not world().nea_found.is_empty()
 
 
-## Aramanin ilerlemesi, binde (aranmiyorsa 0, bulunduysa 1000).
+## Bir aday icin gereken tarama puani.
+func nea_search_need() -> int:
+	return maxi(content.nea.search_ticks * OBS_STAFF, 1)
+
+
+const OBS_STAFF := 5   ## puan olcegi: tam kadrolu bir gozlemevi
+
+
+## Siradaki adayin taramasi, binde.
 func asteroid_search_permille() -> int:
-	if asteroids_found:
-		return 1000
-	if asteroid_search_end <= 0:
-		return 0
-	var span := maxi(content.nea.search_ticks, 1)
-	return clampi(1000 - (asteroid_search_end - tick) * 1000 / span, 0, 999)
+	return clampi(world().nea_search_pts * 1000 / nea_search_need(), 0, 999)
+
+
+## Siradaki aday kac tick sonra bulunur (taranmiyorsa -1).
+func nea_search_eta() -> int:
+	var obs := world().observers()
+	if asteroid_search_blocker() != "" or obs <= 0:
+		return -1
+	return (nea_search_need() - world().nea_search_pts + obs - 1) / obs
+
+
+## Arastirmanin izin verdigi adaylar, bulunma sirasiyla (once C, sonra M).
+func nea_candidates() -> Array:
+	var out: Array = []
+	var n := visible_target_count()
+	var c_total := content.c_target_total()
+	var m_n := effect("nea_m_targets", "*")
+	var all := content.nea_targets()
+	for i in all.size():
+		if (i < n) if i < c_total else (i - c_total < m_n):
+			out.append((all[i] as ContentDb.NeaTarget).id)
+	return out
+
+
+## Siradaki bulunacak aday ("" = kalmadi).
+func next_nea_target() -> String:
+	var w := world()
+	if w.asteroids_found:
+		return ""
+	for id in w.nea_candidates():
+		if not w.nea_found.has(id):
+			return id
+	return ""
+
+
+## Kurulu gozlemevi sayisi (tum istasyonlar).
+func observatory_count() -> int:
+	var n := 0
+	for stn in all_stations():
+		n += int(stn.observatory_staff()["count"])
+	return n
+
+
+## Gozlemevlerinde calisanlarin toplami (tum istasyonlar).
+func observers() -> int:
+	var n := 0
+	for stn in all_stations():
+		var s: Dictionary = stn.observatory_staff()
+		n += int(s["crew"]) + int(s["robots"])
+	return n
+
+
+## Bu istasyonun gozlemevi kadrosu: once insanlar, sonra robotlar; her
+## gozlemevine en cok observers kadar. { count, seats, crew, robots }.
+func observatory_staff() -> Dictionary:
+	var count := 0
+	var seats := 0
+	for m in modules:
+		var d := content.get_module(m.def_id)
+		if d.observers > 0 and m.is_built() and m.enabled and condition(m) != Condition.BROKEN:
+			count += 1
+			seats += d.observers
+	var c := mini(crew_working(), seats)
+	var r := mini(robot_count(), seats - c)
+	return { "count": count, "seats": seats, "crew": c, "robots": r }
+
+
+func _step_nea_search() -> void:
+	if asteroid_search_blocker() != "":
+		return
+	nea_search_pts += observers()
+	if nea_search_pts >= nea_search_need():
+		nea_search_pts = 0
+		nea_found.append(next_nea_target())
 
 
 func visible_target_count() -> int:
@@ -2312,7 +2393,7 @@ func visible_targets() -> Array:
 	for i in all.size():
 		var t: ContentDb.NeaTarget = all[i]
 		var seen := i < n if i < c_total else i - c_total < m_n
-		if (seen and world().asteroids_found) or outpost_at(t.id) != null or _ship_targets(t.id):
+		if (seen and (world().asteroids_found or world().nea_found.has(t.id))) or outpost_at(t.id) != null or _ship_targets(t.id):
 			out.append(t)
 	return out
 
@@ -4273,9 +4354,7 @@ func step() -> void:
 		_step_payroll()
 		_step_interest()
 		_step_research()
-		if asteroid_search_end > 0 and tick >= asteroid_search_end:
-			asteroid_search_end = 0
-			asteroids_found = true
+		_step_nea_search()
 		_note_built()
 
 
@@ -4629,8 +4708,9 @@ func _step_work() -> void:
 		if m.is_built() and m.enabled and iv > 0:
 			m.wear = mini(m.wear + 1, iv * 3)
 	var tasks := _work_tasks()
-	work_robots = robot_count()
-	work_crew = crew_working()
+	var staff := observatory_staff()
+	work_robots = robot_count() - int(staff["robots"])
+	work_crew = crew_working() - int(staff["crew"])
 	if tasks.is_empty():
 		return
 	var s := content.scenario
@@ -4654,9 +4734,10 @@ func work_now() -> Dictionary:
 	var tasks := _work_tasks()
 	if tasks.is_empty():
 		return out
-	if robot_count() > 0:
+	var staff := observatory_staff()
+	if robot_count() > int(staff["robots"]):
 		out["robot"] = _task_ref(tasks[_pick_task(tasks, false)])
-	if crew_working() > 0:
+	if crew_working() > int(staff["crew"]):
 		out["crew"] = _task_ref(tasks[_pick_task(tasks, true)])
 	return out
 
@@ -6545,7 +6626,8 @@ func to_dict() -> Dictionary:
 		"limits_own": limits_own,
 		"auto_log": auto_log.duplicate(true),
 		"asteroids_found": asteroids_found,
-		"asteroid_search_end": asteroid_search_end,
+		"nea_found": nea_found.duplicate(),
+		"nea_search_pts": nea_search_pts,
 		"work_robots": work_robots,
 		"work_crew": work_crew,
 	}
@@ -6764,7 +6846,9 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		s.comp_wait[String(k)] = int(cw[k])
 	# Aramadan onceki kayitlarda adaylar hep gorunurdu.
 	s.asteroids_found = bool(d.get("asteroids_found", true))
-	s.asteroid_search_end = int(d.get("asteroid_search_end", 0))
+	for id in d.get("nea_found", []):
+		s.nea_found.append(String(id))
+	s.nea_search_pts = int(d.get("nea_search_pts", 0))
 	s.work_robots = int(d.get("work_robots", 0))
 	s.work_crew = int(d.get("work_crew", 0))
 	s._next_station_id = int(d.get("_next_station_id", s._next_station_id))

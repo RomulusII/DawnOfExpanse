@@ -387,24 +387,35 @@ func _check_map() -> void:
 	_check(main._supplier_for(["water"]) == "moon", "su en ucuz acik hattan (Ay) alinmiyor")
 	_check(main._block_supplier() == "earth", "yapi taslari Dunya'dan alinmiyor")
 
-	# Asteroit ara: Spektroskopi I ister; surer; bitince kusak seviyesi.
-	_check(_map_button_named("Asteroit ara") == null, "spektroskopisiz asteroit ara dugmesi var")
+	# Asteroit taramasi: Spektroskopi I ister; harita Kesif sekmesine yonlendirir;
+	# gozlemevi bulunca kusak seviyesi.
+	_check(_map_button_named("Asteroit taraması") == null, "spektroskopisiz tarama dugmesi var")
 	main.sim.research["kes_spec_water"] = 1
-	var sb := _map_button_named("Asteroit ara")
-	_check(sb != null and not sb.disabled, "spektroskopiden sonra asteroit ara dugmesi yok")
-	main._open_inspector(main.sim.modules[0].id)
-	var in_ctrl := false
-	for b in main._inspect_actions.get_children():
-		in_ctrl = in_ctrl or (b as Button).text.begins_with("Asteroit ara")
-	_check(in_ctrl, "kontrol modulunde asteroit ara dugmesi yok")
+	var sb := _map_button_named("Asteroit taraması")
+	_check(sb != null, "spektroskopiden sonra tarama dugmesi yok")
+	_check(main.sim.asteroid_search_blocker() == "none" and main._sci_scan_text().begins_with("Gözlemevi yok"),
+		"Kesif gozlemevi olmadigini soylemiyor")
+	var obs := _place_built_main("observatory")
+	_check(obs != null, "gozlemevi konamadi")
+	if main.sim.observers() == 0:
+		_place_built_main("robot_station")
+		main.sim.robots_built = 4
+	_check(main._sci_scan_text().begins_with("Sıradaki aday aranıyor") and main._sci_obs_text().contains("Gözlemevi: 1"),
+		"Kesif taramayi ya da gozlemevi sayisini gostermiyor")
+	main._open_inspector(obs.id)
+	_check(_button_with(main._inspect_actions, "Keşif") != null, "gozlemevi denetcisinde Kesif dugmesi yok")
 	main._close_inspector()
-	if sb != null:
-		sb.pressed.emit()
-	var busy := _map_button_named("Asteroit aranıyor")
-	_check(busy != null and busy.disabled, "arama suruyor gorunmuyor")
-	main.sim.run_ticks(main.content.nea.search_ticks)
+	main._open_map()
+	var guard := 0
+	while not main.sim.asteroids_known() and guard < 20000:
+		main.sim.step()
+		guard += 1
 	main._refresh()
-	_check(main.sim.asteroids_found and main._map_level == MapView.Level.BELT, "arama bitince harita kusaga gecmedi")
+	_check(main.sim.asteroids_known() and main._map_level == MapView.Level.BELT, "ilk aday bulununca harita kusaga gecmedi")
+	_check(main.sim.visible_targets().size() == 1, "tarama adaylari tek tek bulmuyor")
+	main.sim.asteroids_found = true    # gerisi icin hepsi gorunsun
+	main._map_key = ""
+	main._refresh()
 	var t0: ContentDb.NeaTarget = main.sim.visible_targets()[0]
 	_check(main._map.shown(t0.id) and main._map.node_at(main._map.node_rect(t0.id)[0]) == t0.id, "kusakta adaya dokunulamadi")
 	_check(main._map.node_at(main._map.node_rect("earth")[0]) == "earth", "kusakta Dunya simgesine dokunulamadi")
@@ -861,9 +872,16 @@ func _check_science() -> void:
 		_check(main.design and main._tool == "rd_core" and not main._sci_open, "cekirdek dugmesi tasarima gecmedi")
 		main._cancel_design()
 	main._open_science()
-	main._set_sci_tab("G")
+	main._set_sci_tab("K")
 	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("Laboratuvar yok")),
-		"gemi sekmesinde laboratuvar yok mesaji yok")
+		"kesif sekmesinde laboratuvar yok mesaji yok")
+	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("☄ Asteroit taraması")),
+		"kesif sekmesinde tarama basligi yok")
+	_check(_button_with(main._sci_body, "+ Gözlemevi kur") != null, "Kesifte gozlemevi kur dugmesi yok")
+	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("Bulunan asteroitler")),
+		"Kesifte bulunan asteroitler yok")
+	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("✦ Anomaliler")),
+		"Kesifte anomaliler yok")
 	main._close_science()
 	_check(main.view.visible and main._view_bar.visible, "bilim kapaninca istasyon donmedi")
 
@@ -2136,3 +2154,18 @@ func _dump_hits(n: Node, p: Vector2, depth: int) -> void:
 		if ctl.get_global_rect().has_point(p):
 			print("  ".repeat(depth), ctl.get_class(), " ", ctl.name, " filter=", ctl.mouse_filter, " ", ctl.get_global_rect())
 			_dump_hits(ctl, p, depth + 1)
+
+
+## Ana istasyona modulu ilk uygun hucreye koyar ve kurulmus sayar.
+func _place_built_main(def_id: String) -> Sim.StationModule:
+	var sim: Sim = main.sim
+	for r in range(1, 8):
+		for y in range(-r, r + 1):
+			for x in range(-r, r + 1):
+				if sim.place_error(x, y, def_id) == Sim.PlaceError.OK:
+					sim.apply_action({ "type": "place", "x": x, "y": y, "module": def_id })
+					sim.apply_action({ "type": "commit" })
+					var m := sim.module_at(x, y)
+					m.state = Sim.ModuleState.IDLE
+					return m
+	return null
