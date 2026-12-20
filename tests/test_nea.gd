@@ -6,16 +6,33 @@ extends TestCase
 const LIMIT := 40000
 
 
+## Paket uc parcada kosar (paralel kosuda ayri surecler): "zincir" bu dosya,
+## "hedef" test_nea_hedef.gd, "tanker" test_nea_tanker.gd.
+func part() -> String:
+	return "zincir"
+
+
 func expected_stages() -> Array[String]:
-	return ["adaylar", "feni", "pgm", "gemi_tasarimi", "yer_kurallari", "gemi_insasi", "cekirdek", "asteroit_uretim",
-		"b5_kilidi", "tanker", "kayit", "kurallar"]
+	match part():
+		"hedef":
+			return ["adaylar", "feni", "pgm", "gemi_tasarimi", "kurallar"]
+		"tanker":
+			return ["tanker"]
+	return ["yer_kurallari", "gemi_insasi", "cekirdek", "asteroit_uretim", "b5_kilidi", "kayit"]
 
 
 func run() -> void:
 	var db := ContentLoader.new().load_all()
 	# Bu paket gunlerce kosar; yorungeden dusme (test_economy) konusu degil.
 	db.scenario.drag_factor_milli = 0
-	_test_targets(db)
+	match part():
+		"hedef":
+			_test_targets(db)
+			_test_rules(db)
+			return
+		"tanker":
+			_test_tanker(db, _tanker_world(db))
+			return
 	var sim := _test_ship_build(db)
 	if sim == null:
 		return
@@ -24,9 +41,45 @@ func run() -> void:
 		return
 	_test_outpost(db, sim)
 	_test_b5(db, sim)
-	_test_tanker(db, sim)
 	_test_save(db, sim)
-	_test_rules(db)
+
+
+## Tanker parcasi icin kisa yoldan dunya: kizak ve liman hazir kurulu,
+## cekirdek gemisi aninda biter ve hizli rotayla adaya gidip istasyon kurar.
+## Tanker insaati gemi yoldayken baslar (zincirdeki uzun beklemeler yok).
+## Donuste getirilecek su ve karbon asteroit deposuna konur.
+func _tanker_world(db: ContentDb) -> Sim:
+	var sim := Sim.new(db)
+	sim.credits = 10000000
+	sim.research["kes_spec_water"] = 1
+	check(sim.apply_action({ "type": "buy_license", "license": "shipbuilding" }), "lisans alinamadi")
+	sim._spawn_built("truss", 1, 0)
+	sim._spawn_built("slipway", 2, 0)
+	sim._recalc_station()
+	give_port(sim)
+	for rid in ["struct", "mech", "elec"]:
+		sim.store[rid] = sim.capacity_of(rid)
+	var slip := sim.module_at(2, 0)
+	check(sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "core_ship" }),
+		"cekirdek gemisi insasi baslamadi")
+	sim.step()
+	var sh: Sim.Ship = sim.ships[0]
+	sh.progress = sim.ship_work(sh)
+	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.READY)
+	var target: ContentDb.NeaTarget = db.nea_targets()[0]
+	for rid in ["struct", "mech", "elec"]:
+		sim.store[rid] = sim.capacity_of(rid)
+	check(sim.apply_action({ "type": "launch", "ship": sh.id, "target": target.id, "fast": true,
+		"deliver": { "struct": 30, "mech": 20, "elec": 12 } }), "cekirdek gemisi firlatilamadi")
+	sh.fuel = db.get_ship("core_ship").fuel_capacity
+	_run_until(sim, func() -> bool: return sh.slipway == 0 and sh.state == Sim.ShipState.TRANSIT)
+	_run_until(sim, func() -> bool: return not sim.outposts.is_empty())
+	check(not sim.outposts.is_empty(), "tanker dunyasinda asteroit istasyonu kurulmadi")
+	if not sim.outposts.is_empty():
+		var o: Sim = sim.outposts[0]
+		for rid in ["water", "carbon"]:
+			o.store[rid] = o.capacity_of(rid)
+	return sim
 
 
 func _test_targets(db: ContentDb) -> void:

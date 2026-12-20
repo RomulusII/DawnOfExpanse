@@ -7,7 +7,15 @@ extends TestCase
 const LIMIT := 20000
 
 
+## Paket iki parcada kosar (paralel kosuda ayri surecler): "ana" bu dosya,
+## "donus" test_science_donus.gd (geri cagirma ve acil yakit).
+func part() -> String:
+	return "ana"
+
+
 func expected_stages() -> Array[String]:
+	if part() == "donus":
+		return ["donus"]
 	return ["icerik", "enstitu", "kuyruk", "seviyeler", "yorunge", "asamalar", "etkiler",
 		"kilitler", "anomali", "kayit"]
 
@@ -16,6 +24,10 @@ func run() -> void:
 	var db := ContentLoader.new().load_all()
 	# Bu paket gunlerce kosar; yorungeden dusme (test_economy) konusu degil.
 	db.scenario.drag_factor_milli = 0
+	if part() == "donus":
+		var s2 := _fly(db)
+		_test_recall(db, s2, s2.ships[0], s2.visible_targets()[0])
+		return
 	_test_content(db)
 	_test_institute(db)
 	_test_queue(db)
@@ -375,6 +387,15 @@ func _test_locks(db: ContentDb) -> void:
 
 
 func _test_ship(db: ContentDb) -> Sim:
+	var sim := _fly(db)
+	var sh: Sim.Ship = sim.ships[0]
+	var t: ContentDb.NeaTarget = sim.visible_targets()[0]
+	_test_anomaly(db, sim, sh, t)
+	return sim
+
+
+## Arastirma gemisini kurar ve ilk adaya hizli yollar; hedefte bekler.
+func _fly(db: ContentDb) -> Sim:
 	var sim := _rich(db)
 	sim.apply_action({ "type": "buy_license", "license": "shipbuilding" })
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
@@ -422,10 +443,14 @@ func _test_ship(db: ContentDb) -> Sim:
 	eq(sh.at, -1, "gemi hedefte degil")
 	eq(sh.state, Sim.ShipState.WAITING, "gemi hedefte beklemiyor")
 	eq(sim.research_ships().size(), 1, "hedefteki gemi sayilmadi")
+	return sim
+
+
+func _test_anomaly(db: ContentDb, sim: Sim, sh: Sim.Ship, t: ContentDb.NeaTarget) -> void:
 	var an := db.anomaly_at(t.id)
 	check(an != null and an.instrument == "science_deck", "ilk adayda Bilim Guvertesi anomalisi yok")
 	if an == null:
-		return sim
+		return
 	eq(sim.research_blocker("kes_volatiles"), "anomaly", "anomalisiz dugum engellenmedi")
 	check(not sim.apply_action({ "type": "queue_research", "node": "yok" }), "tanimsiz dugum")
 	# Yanlis alet: ilerleme yok (anomali gecici olarak gemide olmayan bir alet ister).
@@ -448,6 +473,11 @@ func _test_ship(db: ContentDb) -> Sim:
 	sim.apply_action({ "type": "queue_research", "node": "kes_volatiles" })
 	_hours(sim, 600 / 50)
 	eq(sim.research_level("kes_volatiles"), 1, "anomaliyle acilan dugum arastirilamadi")
+	stage_done("anomali")
+
+
+## Geri cagirma, yolda donus, acil yakit, "hemen kalk" (hedefte bekleyen gemiyle).
+func _test_recall(db: ContentDb, sim: Sim, sh: Sim.Ship, t: ContentDb.NeaTarget) -> void:
 	# Geri cagirma: donus penceresinde kalkar, Safak'a varinca bos kalir.
 	check(sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "geri cagrilamadi")
 	check(not sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "ikinci geri cagirma")
@@ -548,8 +578,7 @@ func _test_ship(db: ContentDb) -> Sim:
 	eq(sh.state, Sim.ShipState.TRANSIT, "biraz eksik yakitli gemi kalkmadi")
 	eq(sh.fuel, 0, "eksik yakitli gemi tum yakitini kullanmadi")
 	check(sh.arrive_tick - sh.depart_tick > trip_full, "eksik yakitla yolculuk uzamadi")
-	stage_done("anomali")
-	return sim
+	stage_done("donus")
 
 
 func _test_save(db: ContentDb, sim: Sim) -> void:

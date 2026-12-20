@@ -1330,12 +1330,9 @@ func _set_warn_open(on: bool) -> void:
 		return
 	_status.visible = on
 	_warn_toggle.icon = Icons.tex("fold" if on else "unfold")
-	# Kapaliyken kutunun zemini ve cercevesi gorunmez; renk + dugmesinde.
+	# Renk yalniz -/+ dugmesinde; kutunun zemini sade, kapaliyken hic yok.
 	for st in ["normal", "hover", "pressed", "hover_pressed"]:
-		if on:
-			_warn_toggle.remove_theme_stylebox_override(st)
-		else:
-			_warn_toggle.add_theme_stylebox_override(st, _warn_btn_style)
+		_warn_toggle.add_theme_stylebox_override(st, _warn_btn_style)
 	if on:
 		_warn_panel.remove_theme_stylebox_override("panel")
 		_warn_panel.add_theme_stylebox_override("panel", _warn_style)
@@ -1356,8 +1353,8 @@ func _sync_warn(delta: float) -> void:
 	_warn_panel.visible = show
 	if not show:
 		return
-	# Acikken zemin sabit (kirmizi ya da sari); kapaliyken yalniz + dugmesi
-	# renkli, kirmizi uyari varsa kirmizi-pembe yanip soner.
+	# Yalniz -/+ dugmesi renkli (kirmizi ya da sari); kapaliyken kirmizi
+	# uyari varsa kirmizi-pembe yanip soner.
 	var bg := Color(0.42, 0.3, 0.03, 0.88)
 	var border := Color(1.0, 0.78, 0.3, 0.85)
 	if _warn_bad:
@@ -1368,9 +1365,8 @@ func _sync_warn(delta: float) -> void:
 			var k := 0.5 + 0.5 * sin(_warn_clock * TAU * 0.8)
 			bg = bg.lerp(Color(0.82, 0.32, 0.5, 0.88), k)
 			border = border.lerp(Color(1.0, 0.65, 0.8, 0.9), k)
-	var style := _warn_style if warn_open else _warn_btn_style
-	style.bg_color = bg
-	style.border_color = border
+	_warn_btn_style.bg_color = bg
+	_warn_btn_style.border_color = border
 
 
 ## Dokununca bilgi penceresini o sekmede acar.
