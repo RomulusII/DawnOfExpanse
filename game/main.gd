@@ -277,6 +277,8 @@ var _info_tab_buttons := {}
 var _info_pages := {}
 var _info_scroll: ScrollContainer
 var _energy_summary: Label
+var _energy_bars := {}
+var _energy_quick: VBoxContainer
 var _energy_help := ""
 var _energy_grid: GridContainer
 var _orbit_summary: Label
@@ -8811,7 +8813,7 @@ func _build_info() -> void:
 	_build_orbit_page(_info_pages["yorunge"])
 	_build_store_page(_info_pages["depo"])
 	_add_quick(_info_pages["kasa"], "Ticaret ve lojistik modülü kur", QUICK_KASA)
-	_add_quick(_info_pages["enerji"], "Güç ve ısı modülü kur", QUICK_ENERGY)
+	_add_quick(_energy_quick, "Güç ve ısı modülü kur", QUICK_ENERGY)
 	_add_quick(_info_pages["yorunge"], "İtici kur", QUICK_ORBIT)
 	# Depo kurma dugmeleri doluluk cubuklarinin saginda (_refresh_store_page).
 	_info_pages["depo"].add_child(_supply_box)
@@ -9165,9 +9167,26 @@ func _set_table(g: GridContainer, rows: Array, wrap_col := 0) -> void:
 # --- Guc ve isi sekmesi
 
 func _build_energy_page(box: VBoxContainer) -> void:
-	_energy_summary = _label(FONT_BASE)
+	# Dort satir, her biri yazi + cubuk: anlik guc, tam yuk, pil, isi.
+	var sum := _vbox(4)
+	sum.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_energy_summary = _label(FONT_SMALL, C_DIM)
 	_energy_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_with_help(_energy_summary, "Güç ve ısı", func() -> String: return _energy_help))
+	sum.add_child(_energy_summary)
+	for k in ["now", "max", "batt", "heat"]:
+		var val := _label(FONT_SMALL)
+		val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var pb := ProgressBar.new()
+		pb.show_percentage = false
+		pb.custom_minimum_size = Vector2(0, 14)
+		pb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sum.add_child(val)
+		sum.add_child(pb)
+		_energy_bars[k] = [val, pb]
+	box.add_child(_with_help(sum, "Güç ve ısı", func() -> String: return _energy_help))
+	# Kurma dugmeleri ozetin hemen altinda, ayrinti en altta.
+	_energy_quick = _vbox(8)
+	box.add_child(_energy_quick)
 	box = _fold(box, "enerji", "Modül modül tüketim ve üretim")
 	_energy_grid = _info_grid(4)
 	box.add_child(_energy_grid)
@@ -9191,11 +9210,18 @@ func _refresh_energy_page() -> void:
 	var batt_pct := 0 if here.battery_capacity <= 0 else here.battery_charge * 100 / here.battery_capacity
 	var p_ok: bool = cap["use"] <= orbit_avg
 	var h_ok: bool = cap["heat"] <= cap["reject"]
-	_energy_summary.text = "%s %s / %s · ▮%%%d · tam yükte %s\n%s %s / %s · tam yükte %s" % [
-		SYM_POWER, _kw(here.power_used).trim_suffix(" kW"), _kw(here.power_generated), batt_pct,
-		(SYM_OK + " yeter") if p_ok else (SYM_BAD + " yetmez"),
-		SYM_HEAT, _kw(here.heat_generated).trim_suffix(" kW"), _kw(here.heat_capacity),
-		(SYM_OK + " atılır") if h_ok else (SYM_BAD + " atılamaz")]
+	var gen_now := here.power_generated
+	_energy_summary.text = "Güneşte, panel üretiyor" if gen_now > 0 else "Gölgede: panel üretmiyor, pil besliyor"
+	_set_energy_bar("now", "%s Şimdi: tüketim %s / üretim %s" % [SYM_POWER, _kw(here.power_used), _kw(gen_now)],
+		here.power_used, gen_now, here.power_used <= gen_now or here.battery_charge > 0)
+	_set_energy_bar("max", "%s Tam yükte: tüketim %s / ort. üretim %s  %s" % [SYM_POWER, _kw(cap["use"]), _kw(orbit_avg),
+		SYM_OK if p_ok else SYM_BAD + " yetmez"], cap["use"], orbit_avg, p_ok)
+	_set_energy_bar("batt", "▮ Pil: %s / %s · %%%d" % [_kwh(here.battery_charge), _kwh(here.battery_capacity), batt_pct],
+		here.battery_charge, here.battery_capacity, batt_pct >= 20, true)
+	_set_energy_bar("heat", "%s Isı: üretim %s / atım %s · tam yükte %s / %s %s" % [SYM_HEAT,
+		_kw(here.heat_generated), _kw(here.heat_capacity), _kw(cap["heat"]), _kw(cap["reject"]),
+		SYM_OK if h_ok else SYM_BAD], here.heat_generated, here.heat_capacity,
+		h_ok and here.heat_generated <= here.heat_capacity)
 	_energy_help = "Şimdi: tüketim %s · üretim %s · batarya %%%d (%s / %s)\nTam kapasite: tüketim %s · güneşte üretim %s · yörünge ortalaması %s%s\nIsı şimdi: üretim %s / atım %s · tam kapasitede %s / %s%s" % [
 		_kw(here.power_used), _kw(here.power_generated), batt_pct, _kwh(here.battery_charge), _kwh(here.battery_capacity),
 		_kw(cap["use"]), _kw(sun), _kw(orbit_avg), "  ✗ yetmez" if cap["use"] > orbit_avg else "  ✓",
@@ -9203,8 +9229,6 @@ func _refresh_energy_page() -> void:
 		"  ✗ atılamaz" if cap["heat"] > cap["reject"] else "  ✓"]
 	_energy_help += "\n\n\"Tam yükte\": bütün modüller aynı anda çalışırsa. Panel yalnızca güneşte üretir; gölgede batarya besler. " \
 		+ "Enerji yetmezse modüller yavaşlar, batarya biterse karartma olur. Isı atılamazsa modüller ısınıp yavaşlar."
-	_energy_summary.add_theme_color_override("font_color",
-		C_WARN if cap["use"] > orbit_avg or cap["heat"] > cap["reject"] else Color(0.91, 0.93, 0.96))
 	# Tip basina adet ve katki.
 	var count := {}
 	for m in built:
@@ -9244,6 +9268,35 @@ func _refresh_energy_page() -> void:
 	rows.append([["Radyatör", "adet", "", "ısı atımı"], C_ACCENT])
 	rows.append_array(rads if not rads.is_empty() else [[["  yok", "", "", ""], C_DIM]])
 	_set_table(_energy_grid, rows)
+
+
+func _set_energy_bar(key: String, text: String, v: int, mx: int, ok: bool, fill_good := false) -> void:
+	# Cubuk v/mx; asim kirmizi. Pilde dolu olmak iyidir (fill_good), digerlerinde kapasiteye yakinlik.
+	var r: Array = _energy_bars[key]
+	var l := r[0] as Label
+	var pb := r[1] as ProgressBar
+	l.text = text
+	l.add_theme_color_override("font_color", Color(0.91, 0.93, 0.96) if ok else C_WARN)
+	pb.max_value = maxi(mx, 1)
+	pb.value = mini(v, maxi(mx, 1)) if mx > 0 else (0 if v <= 0 else 1)
+	var frac := float(v) / float(maxi(mx, 1)) if mx > 0 else (0.0 if v <= 0 else 2.0)
+	var col := Color(0.4, 0.8, 0.5)
+	if fill_good:
+		col = Color(0.4, 0.8, 0.5) if frac >= 0.5 else (Color(0.95, 0.75, 0.3) if frac >= 0.2 else Color(0.95, 0.4, 0.35))
+	else:
+		col = Color(0.4, 0.8, 0.5) if frac <= 0.8 else (Color(0.95, 0.75, 0.3) if frac <= 1.0 else Color(0.95, 0.4, 0.35))
+	if not ok and not fill_good:
+		col = Color(0.95, 0.4, 0.35)
+	elif not fill_good and frac > 1.0:
+		col = Color(0.95, 0.75, 0.3)  # asim ama pil karsiliyor
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(4)
+	pb.add_theme_stylebox_override("fill", sb)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(1, 1, 1, 0.08)
+	bg.set_corner_radius_all(4)
+	pb.add_theme_stylebox_override("background", bg)
 
 
 func _num(t: String) -> int:
