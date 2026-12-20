@@ -178,7 +178,8 @@ func _find_step(mid: String) -> Array:
 			break
 	if btn == null:
 		# Depo sayfasinin kurma dugmeleri sayfa ilk acilinca olusur.
-		tab = "depo" if d.category == "storage" else ("uretim" if K.PRODUCTION_CATS.has(d.category) else "")
+		tab = "depo" if d.category == "storage" else ("yakit" if K.FUEL_MODS.has(mid)
+			else ("uretim" if K.PRODUCTION_CATS.has(d.category) else ""))
 	if tab == "":
 		return [reason, "Tasarım ekranında %s ekle." % d.display_name, main._design_bar_button, "Düğmeyi göster", _on_go]
 	var tab_name := String(K.INFO_TAB_NAMES[tab])
@@ -199,7 +200,10 @@ func _find_step(mid: String) -> Array:
 	if btn == null:
 		return [reason, "Sayfada \"+ %s\" düğmesini bul." % d.short_name, null, "Düğmeyi göster", _on_go]
 	if not btn.is_visible_in_tree() and d.tier != main._info_tier:
-		var tabs: Dictionary = main._store_tier_tabs if tab == "depo" else main._info_tier_tabs
+		var tabs: Dictionary = main._info_tier_tabs
+		for v in main._store_views:
+			if (v["box"] as Control).is_ancestor_of(btn) and not (v["tabs"] as Dictionary).is_empty():
+				tabs = v["tabs"]
 		return [reason, "Boy sekmesini değiştir.", tabs.get(d.tier), "Düğmeyi göster", _on_go]
 	return [reason, "\"+ %s\" düğmesine bas: modül inşaat sırasına girer." % d.short_name, btn, "Düğmeyi göster", _on_go]
 

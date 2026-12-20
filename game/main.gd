@@ -248,9 +248,15 @@ var _badges: Dictionary = {}           ## dugme -> sag ustteki ● (yeni bir sey
 ## Kasa penceresi (Kredi satirina dokununca): bakiye, kredi hatti, sabit
 ## giderler, son 7 gunun gelir/gider dokumu.
 var _info: Control
-const INFO_TABS := ["kasa", "enerji", "yorunge", "depo", "uretim"]
+const INFO_TABS := ["kasa", "enerji", "yorunge", "depo", "yakit", "uretim"]
 const INFO_TAB_NAMES := { "kasa": "Kasa", "enerji": "Güç ve Isı", "yorunge": "Yörünge", "depo": "Depo",
-	"uretim": "Üretim" }
+	"yakit": "Yakıt/O₂", "uretim": "Üretim" }
+## Yakit ve O2 sekmesi: su ayristirma ve yakit isleme modulleri (Uretim
+## sekmesinden ayri) ve ilgili depolar.
+const FUEL_MODS := ["electrolyzer", "propellant_plant", "methane_plant", "o2_vent"]
+const FUEL_RIDS := ["water", "o2", "h2", "propellant", "methalox"]
+## Uretim sekmesinin altindaki depolar: ham madde ve aritilmis metal.
+const PROD_RIDS := ["regolith", "carbon", "feni", "metal", "pgm", "ree"]
 ## Tasarim ekranina girmeden kurulabilen moduller, sekme sekme (omurga otomatik).
 const QUICK_KASA := ["docking", "ship_port", "o2_transfer", "fuel_depot", "tug"]
 const QUICK_ENERGY := ["solar", "battery", "radiator"]
@@ -277,10 +283,14 @@ var _orbit_down: Button
 var _orbit_up: Button
 var _store_grid: GridContainer
 var _store_bars: VBoxContainer
-var _store_bar_rows := {}
-var _store_tier_tabs := {}
-var _store_counts := {}               ## modul id -> [kurulu Label, insaatta Label, satir]            ## Depo sayfasinda boy -> sekme dugmesi
-var _store_key := ""
+## Depo gorunumleri (doluluk cubuklari + depo kurma dugmeleri): Depo
+## sekmesindeki tam liste ve baska sekmelerdeki suzulmus kopyalar. Her biri
+## { box, only (bos: hepsi), tiers (boy sekmeleri gosterilsin mi), key, rows,
+## counts, tabs }. Depo sekmesininkinin sozlukleri asagidaki adlarla da erisilir.
+var _store_views: Array = []
+var _store_bar_rows := {}             ## kaynak -> [Label, ProgressBar] (Depo sekmesi)
+var _store_tier_tabs := {}            ## boy -> sekme dugmesi (Depo sekmesi)
+var _store_counts := {}               ## modul id -> [kurulu Label, insaatta Label, satir] (Depo sekmesi)
 ## Depo sekmesinde bilesenler: otomatik alis/satis secenekleri ve sinir cubuklari.
 var _comp_box: VBoxContainer
 var _comp_info: Label
@@ -8668,7 +8678,7 @@ func _build_info() -> void:
 	center.add_child(panel)
 	var box := _vbox(12)
 	panel.add_child(_margin(box, 28, 24))
-	var tabs := _grid_row(5, 3)
+	var tabs := _grid_row(6, 3)
 	box.add_child(tabs)
 	for t in INFO_TABS:
 		var b := _button(String(INFO_TAB_NAMES[t]), _show_info_tab.bind(t))
@@ -8710,6 +8720,7 @@ func _build_info() -> void:
 	# Depo kurma dugmeleri doluluk cubuklarinin saginda (_refresh_store_page).
 	_info_pages["depo"].add_child(_supply_box)
 	_info_pages["depo"].move_child(_supply_box, 0)
+	_build_fuel_page(_info_pages["yakit"])
 	_build_production_page(_info_pages["uretim"])
 	box.add_child(_button("Kapat ×", _close_info))
 
@@ -8728,7 +8739,8 @@ func _show_info_tab(tab: String) -> void:
 		(_info_tab_buttons[t] as Button).set_pressed_no_signal(t == tab)
 	_info_scroll.scroll_vertical = 0
 	_cash_key = ""
-	_store_key = ""
+	for v in _store_views:
+		v["key"] = ""
 	_refresh_info()
 
 
@@ -8746,7 +8758,12 @@ func _refresh_info() -> void:
 		"enerji": _refresh_energy_page()
 		"yorunge": _refresh_orbit_page()
 		"depo": _refresh_store_page()
-		"uretim": _refresh_production_page()
+		"yakit":
+			_refresh_production_page()
+			_refresh_store_views()
+		"uretim":
+			_refresh_production_page()
+			_refresh_store_views()
 	_refresh_info_tiers()
 	_refresh_quick()
 
@@ -8828,7 +8845,10 @@ func _refresh_info_tiers() -> void:
 				break
 	# Depo sayfasinda boy sekmeleri kurma dugmelerinin ustunde durur.
 	_info_tier_row.visible = filled.size() > 1 and _info_tab != "depo"
-	for tabs in [_info_tier_tabs, _store_tier_tabs]:
+	var all_tabs: Array = [_info_tier_tabs]
+	for v in _store_views:
+		all_tabs.append(v["tabs"])
+	for tabs in all_tabs:
 		for t in tabs.keys():
 			var tb := tabs[t] as Button
 			if not is_instance_valid(tb):
@@ -8915,32 +8935,48 @@ func _build_production_page(box: VBoxContainer) -> void:
 	for g in PRODUCTION_GROUPS:
 		var ids: Array = []
 		for mid in content.module_order:
-			if (g[1] as Array).has(content.get_module(mid).category):
+			if (g[1] as Array).has(content.get_module(mid).category) and not FUEL_MODS.has(mid):
 				ids.append(mid)
-		var head := _label(FONT_SMALL, C_ACCENT)
-		head.text = String(g[0])
-		box.add_child(head)
-		_prod_heads.append([head, ids])
-		for mid in ids:
-			var row := _hbox(12)
-			var l := _label(FONT_SMALL)
-			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			l.mouse_filter = Control.MOUSE_FILTER_PASS
-			row.add_child(l)
-			# Yalniz lisansi eksikse "+ Kur"un onunde lisans alma dugmesi.
-			var lic := _button("", _offer_unlock.bind(content.get_module(mid)))
-			lic.add_theme_font_size_override("font_size", FONT_SMALL - 6)
-			lic.theme_type_variation = "PrimaryButton"
-			lic.clip_text = false
-			lic.custom_minimum_size.x = 150
-			lic.visible = false
-			row.add_child(lic)
-			var b := _quick_button(mid, "+ Kur")
-			b.custom_minimum_size.x = 120
-			row.add_child(b)
-			box.add_child(row)
-			_prod_rows.append([l, mid, row, lic])
+		_add_prod_group(box, String(g[0]), ids)
+	_add_store_view(box, PROD_RIDS, false, "Depolar")
+
+
+## Yakit ve O2 sekmesi: ayristirma/yakit modulleri, altinda ilgili depolar.
+func _build_fuel_page(box: VBoxContainer) -> void:
+	var ids: Array = []
+	for mid in content.module_order:
+		if FUEL_MODS.has(mid):
+			ids.append(mid)
+	_add_prod_group(box, "Su ayrıştırma ve yakıt", ids)
+	_add_store_view(box, FUEL_RIDS, false, "Depolar")
+
+
+## Uretim satirlari: basligi ve her modul icin ad, adet, fatura, "+ Kur".
+func _add_prod_group(box: VBoxContainer, title: String, ids: Array) -> void:
+	var head := _label(FONT_SMALL, C_ACCENT)
+	head.text = title
+	box.add_child(head)
+	_prod_heads.append([head, ids])
+	for mid in ids:
+		var row := _hbox(12)
+		var l := _label(FONT_SMALL)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(l)
+		# Yalniz lisansi eksikse "+ Kur"un onunde lisans alma dugmesi.
+		var lic := _button("", _offer_unlock.bind(content.get_module(mid)))
+		lic.add_theme_font_size_override("font_size", FONT_SMALL - 6)
+		lic.theme_type_variation = "PrimaryButton"
+		lic.clip_text = false
+		lic.custom_minimum_size.x = 150
+		lic.visible = false
+		row.add_child(lic)
+		var b := _quick_button(mid, "+ Kur")
+		b.custom_minimum_size.x = 120
+		row.add_child(b)
+		box.add_child(row)
+		_prod_rows.append([l, mid, row, lic])
 
 
 func _refresh_production_page() -> void:
@@ -9250,8 +9286,11 @@ func _build_store_page(box: VBoxContainer) -> void:
 	lb.add_theme_font_size_override("font_size", FONT_SMALL)
 	lrow.add_child(lb)
 	lrow.add_child(_help_btn("Sınırlar", "Alış, satış ve taşıma sınırları (en az / en çok) Lojistik ekranında, istasyon başına ayarlanır."))
-	_store_bars = _vbox(8)
-	box.add_child(_store_bars)
+	_store_bars = _add_store_view(box, [], true, "Doluluk")["box"]
+	var main_view: Dictionary = _store_views[_store_views.size() - 1]
+	_store_bar_rows = main_view["rows"]
+	_store_counts = main_view["counts"]
+	_store_tier_tabs = main_view["tabs"]
 	_store_grid = _info_grid(3)
 	_fold(box, "depolar", "Kurulu depolar").add_child(_store_grid)
 
@@ -9281,49 +9320,85 @@ func _refresh_store_page() -> void:
 			waits.append(t)
 	_comp_info.text = "\n".join(waits)
 	_comp_info.visible = not waits.is_empty()
-	# Doluluk cubuklari: ana ekrandaki gibi; yapi degisince kurulur. Ayni
-	# depoda duran kaynaklar bir grupta, grubun depo kurma dugmeleri sagda.
-	var groups := _store_groups(here)
+	_refresh_store_views()
+
+
+## Depo gorunumu ekler (bos kutu; ilk yenilemede kurulur). only: gosterilecek
+## kaynaklar (bos: hepsi); tiers: boy sekmeleri basligin saginda mi.
+func _add_store_view(box: VBoxContainer, only: Array, tiers: bool, title: String) -> Dictionary:
+	var vb := _vbox(8)
+	box.add_child(vb)
+	var v := { "box": vb, "only": only, "tiers": tiers, "title": title, "key": "",
+		"rows": {}, "counts": {}, "tabs": {} }
+	_store_views.append(v)
+	return v
+
+
+## Gorunur sayfadaki depo gorunumlerini yeniler.
+func _refresh_store_views() -> void:
+	var here := st()
+	for v in _store_views:
+		if (v["box"] as Control).get_parent().is_visible_in_tree():
+			_refresh_store_view(v, here)
+
+
+## Doluluk cubuklari: ana ekrandaki gibi; yapi degisince kurulur. Ayni
+## depoda duran kaynaklar bir grupta, grubun depo kurma dugmeleri sagda.
+## Suzulmus gorunumde yalniz istenen kaynaklar (depo dugmeleri ayni kurallarla).
+func _refresh_store_view(v: Dictionary, here: Sim) -> void:
+	var only: Array = v["only"]
+	var groups: Array = []
+	for g in _store_groups(here):
+		var rids: Array = (g["rids"] as Array).filter(func(r: String) -> bool:
+			return only.is_empty() or only.has(r))
+		if not rids.is_empty():
+			groups.append({ "rids": rids, "mods": g["mods"] })
+	var bars: VBoxContainer = v["box"]
+	var rows: Dictionary = v["rows"]
+	var counts: Dictionary = v["counts"]
+	var tier_tabs: Dictionary = v["tabs"]
 	var key := str(groups) + here.site_kind()
-	if key != _store_key:
-		_store_key = key
+	if key != String(v["key"]):
+		v["key"] = key
 		_quick_buttons = _quick_buttons.filter(func(e: Array) -> bool:
-			return is_instance_valid(e[0]) and not _store_bars.is_ancestor_of(e[0]))
-		for c in _store_bars.get_children():
-			_store_bars.remove_child(c)
+			return is_instance_valid(e[0]) and not bars.is_ancestor_of(e[0]))
+		for c in bars.get_children():
+			bars.remove_child(c)
 			c.queue_free()
-		_store_bar_rows.clear()
-		_store_tier_tabs.clear()
-		_store_counts.clear()
+		rows.clear()
+		tier_tabs.clear()
+		counts.clear()
 		var top := _hbox(12)
-		_store_bars.add_child(top)
+		bars.add_child(top)
 		var head := _label(FONT_SMALL, C_ACCENT)
-		head.text = "Doluluk"
+		head.text = String(v["title"])
 		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(head)
-		var tabs := _hbox(6)
-		top.add_child(tabs)
-		for t in range(1, TIER_TABS.size() + 1):
-			var tb := _flow_button(String(TIER_TABS[t - 1]), _set_info_tier.bind(t))
-			tb.add_theme_font_size_override("font_size", FONT_SMALL - 2)
-			tb.toggle_mode = true
-			tabs.add_child(tb)
-			_store_tier_tabs[t] = tb
+		bars.visible = not groups.is_empty()
+		if bool(v["tiers"]):
+			var tabs := _hbox(6)
+			top.add_child(tabs)
+			for t in range(1, TIER_TABS.size() + 1):
+				var tb := _flow_button(String(TIER_TABS[t - 1]), _set_info_tier.bind(t))
+				tb.add_theme_font_size_override("font_size", FONT_SMALL - 2)
+				tb.toggle_mode = true
+				tabs.add_child(tb)
+				tier_tabs[t] = tb
 		for g in groups:
 			var row := _hbox(12)
-			_store_bars.add_child(row)
-			var bars := _vbox(4)
-			bars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			row.add_child(bars)
+			bars.add_child(row)
+			var col := _vbox(4)
+			col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(col)
 			for rid in g["rids"]:
 				var val := _label(FONT_SMALL)
 				val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				var pb := ProgressBar.new()
 				pb.show_percentage = false
 				pb.custom_minimum_size = Vector2(0, 14)
-				bars.add_child(val)
-				bars.add_child(pb)
-				_store_bar_rows[rid] = [val, pb]
+				col.add_child(val)
+				col.add_child(pb)
+				rows[rid] = [val, pb]
 			var btns := _vbox(6)
 			btns.custom_minimum_size.x = STORE_BUTTON_W
 			btns.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -9347,7 +9422,7 @@ func _refresh_store_page() -> void:
 					var pl := _label(FONT_SMALL - 6, C_OK)
 					cnt.add_child(nl)
 					cnt.add_child(pl)
-					_store_counts[String(vid)] = [nl, pl, cnt]
+					counts[String(vid)] = [nl, pl, cnt]
 	var built := {}
 	var pending := {}
 	for m in here.modules:
@@ -9355,16 +9430,16 @@ func _refresh_store_page() -> void:
 			continue
 		var into := built if m.is_built() else pending
 		into[m.def_id] = int(into.get(m.def_id, 0)) + 1
-	for mid in _store_counts.keys():
-		var c: Array = _store_counts[mid]
+	for mid in counts.keys():
+		var c: Array = counts[mid]
 		var n := int(built.get(mid, 0))
 		var p := int(pending.get(mid, 0))
 		(c[0] as Label).text = str(n)
 		(c[1] as Label).text = "+%d" % p
 		(c[1] as Label).visible = p > 0
 		(c[2] as Control).visible = n + p > 0
-	for rid in _store_bar_rows.keys():
-		var r: Array = _store_bar_rows[rid]
+	for rid in rows.keys():
+		var r: Array = rows[rid]
 		var capv := here.capacity_of(rid)
 		var amount := here.amount_of(rid)
 		(r[0] as Label).text = "%s  %s / %s · %%%d" % [_res_name(rid), _fmt_short(amount, rid), _fmt_short(capv, rid),

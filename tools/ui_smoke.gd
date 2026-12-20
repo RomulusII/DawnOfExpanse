@@ -997,6 +997,30 @@ func _check_auto_water() -> void:
 			sim._do_remove(sim.modules[sim.modules.size() - 1].id)
 	main._show_info_tab("uretim")
 	_check(not main._prod_rows.is_empty(), "uretim sekmesi bos")
+	# Yakit ve O2 sekmesi: ayristirma/yakit modulleri burada, Uretim'de degil;
+	# altinda yalniz su/gaz/yakit depolari, depo kurma dugmeleriyle.
+	var in_prod := false
+	for e in main._prod_rows:
+		if String(e[1]) == "electrolyzer" and (main._info_pages["uretim"] as Control).is_ancestor_of(e[2]):
+			in_prod = true
+	_check(not in_prod, "elektroliz hala Uretim sekmesinde")
+	main._show_info_tab("yakit")
+	var fv: Dictionary = {}
+	for v in main._store_views:
+		if (main._info_pages["yakit"] as Control).is_ancestor_of(v["box"]):
+			fv = v
+	_check(not fv.is_empty() and (fv["rows"] as Dictionary).has("water") and (fv["rows"] as Dictionary).has("o2")
+		and not (fv["rows"] as Dictionary).has("struct"), "yakit sekmesinin depo listesi suzulmemis: %s" % str((fv.get("rows", {}) as Dictionary).keys()))
+	var fq := false
+	for e in main._quick_buttons:
+		if String(e[1]) == "tank_water" and (fv["box"] as Control).is_ancestor_of(e[0]):
+			fq = true
+	_check(fq, "yakit sekmesinde su tanki kurma dugmesi yok")
+	var el := false
+	for e in main._prod_rows:
+		if String(e[1]) == "electrolyzer" and (main._info_pages["yakit"] as Control).is_ancestor_of(e[2]):
+			el = (e[2] as Control).visible
+	_check(el, "yakit sekmesinde elektroliz satiri yok")
 	main._show_info_tab("depo")
 	main._close_info()
 	_check(not main._info.visible, "bilgi penceresi kapanmadi")
