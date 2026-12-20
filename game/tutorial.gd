@@ -182,6 +182,8 @@ func _find_step(mid: String) -> Array:
 	if tab == "":
 		return [reason, "Tasarım ekranında %s ekle." % d.display_name, main._design_bar_button, "Düğmeyi göster", _on_go]
 	var tab_name := String(K.INFO_TAB_NAMES[tab])
+	if not main._info.visible and not main.ib_open:
+		return [reason, "Bilgi kutusunu aç.", main._ib_toggle, "Düğmeyi göster", _on_go]
 	if not main._info.visible:
 		var opener: Control = main._credits
 		var how := "Kredi satırına dokun: bilgi penceresi açılır."
@@ -229,6 +231,8 @@ func _after_step() -> Array:
 func _auto_step() -> Array:
 	var reason := "Yapı taşlarını otomatik sipariş edebilirsin: eksik kalınca kendiliğinden ısmarlanır."
 	var done := _advance_auto
+	if not main._info.visible and not main.ib_open:
+		return [reason, "Bilgi kutusunu aç.", main._ib_toggle, "Düğmeyi göster", _on_go]
 	if not main._info.visible:
 		return [reason, "Kredi satırına dokun: bilgi penceresi açılır.", main._credits, "Düğmeyi göster", _on_go]
 	if main._info_tab != "depo":

@@ -105,6 +105,19 @@ func _check_main_menu() -> void:
 	_check(not main._main_menu.visible, "Devam et menuyu kapatmadi")
 
 
+## Bilgi kutusu tek satira iner: govde gizli, kutu daralir, baslik kuculur.
+func _check_info_box() -> void:
+	main._ib_toggle.pressed.emit()
+	_check(not main.ib_open and not main._ib_body.visible and not main._details_button.is_visible_in_tree(),
+		"bilgi kutusu kapanmadi")
+	_check(main._stats_panel.custom_minimum_size.x == 0.0, "kapali bilgi kutusu daralmadi")
+	_check(main._title.text.begins_with("Şafak ") and main._title.icon != null, "baslik ya da simge yok: " + main._title.text)
+	main._ib_toggle.pressed.emit()
+	_check(main.ib_open and main._ib_body.visible and main._details_button.is_visible_in_tree()
+		and main._stats_panel.custom_minimum_size.x > 0.0, "bilgi kutusu acilmadi")
+	_check(main._map_button.icon != null and main._map_button.text == "", "alt cubuk simgesiz")
+
+
 ## Zorluk: her baslangicin parasi ve esnek hesabi. Rehber: karsilama, eksik
 ## itici icin irtifa satiri -> Yorunge sekmesi -> "+ İtici"; kurunca malzeme
 ## adimi, sonra otomatik siparis (Depo sekmesi -> anahtar), sonra siradaki eksik.
@@ -188,7 +201,7 @@ func _check_map() -> void:
 	var moon: ContentDb.SupplierDef = main.content.get_supplier("moon")
 	main.sim.tick = moon.opens_tick
 	main._refresh()
-	_check(main._map_button.text.ends_with("●"), "pencere acilinca Harita dugmesi isaretlenmedi")
+	_check(main.has_badge(main._map_button), "pencere acilinca Harita dugmesi isaretlenmedi")
 	var mb := _map_button_named("Ay kontratı")
 	_check(mb != null and not mb.disabled, "pencere acikken Ay kontrati dugmesi yok")
 	if mb != null:
@@ -566,7 +579,7 @@ func _check_nea() -> void:
 	main._refresh()
 	_check(sh.state == Sim.ShipState.READY, "cekirdek gemisi bitmedi")
 	_check(main._inspect_label.text.contains("hazır"), "denetci hazir gemiyi soylemiyor")
-	_check(main._map_button.text.ends_with("●"), "hazir gemi Harita dugmesini isaretlemedi")
+	_check(main.has_badge(main._map_button), "hazir gemi Harita dugmesini isaretlemedi")
 	sim.asteroids_found = true
 	main._map_level = MapView.Level.BELT
 	main._show_ship(sh.id)
@@ -1187,6 +1200,7 @@ func _drive() -> void:
 	# Yeni oyun kosuyu degistirir; sim ondan sonra alinir.
 	_check_main_menu()
 	_check_tutorial()
+	_check_info_box()
 	_check_map()
 	main._start_new_game()
 	_check_return()
@@ -1773,9 +1787,8 @@ func _check_ship_screen(main: Node, sim: Sim, port_id: int, cell: Vector2i) -> v
 	main._sync_view(true)
 	main._title.pressed.emit()
 	_check(main._pick_menu.visible, "baslik listesi acilmadi")
-	var item := _button_with(main._pick_box, "%s  %s #%d" % [main.SHIP_TYPE_SYMBOLS["tanker"],
-		sim.ship_def(sh).short_name, sh.id])
-	_check(item != null and _button_with(main._pick_box, "⌂  " + main._station_name(0)) != null,
+	var item := _button_with(main._pick_box, main._ship_label(sh))
+	_check(item != null and _button_with(main._pick_box, main._station_name(0)) != null,
 		"listede istasyon ya da gemi yok: %s" % str(_texts(main._pick_box)))
 	if item == null:
 		sim.ships.erase(sh)
@@ -1785,7 +1798,7 @@ func _check_ship_screen(main: Node, sim: Sim, port_id: int, cell: Vector2i) -> v
 		and not main._pick_menu.visible, "gemi ekrani acilmadi")
 	_check(main.view.ship_mode and not main._station_body.visible and main._ship_line.visible,
 		"gemi ekraninda istasyon kutusu gorunuyor")
-	_check(main._title.text.begins_with(sim.ship_def(sh).display_name), "baslik gemi adini yazmiyor: " + main._title.text)
+	_check(main._title.text.begins_with(main._ship_label(sh)), "baslik gemi adini yazmiyor: " + main._title.text)
 	main._sync_view()
 	var ps: Dictionary = main.view._port_ships.get(cell, {})
 	_check(not main.view.in_space() and not ps.is_empty() and main.view._follow.get("root") == ps.get("root"),

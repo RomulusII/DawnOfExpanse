@@ -91,6 +91,9 @@ func _process(_delta: float) -> bool:
 	# "yenioyun": ana menude baslangic secimi acik ("anamenu" ile).
 	if frame == 2 and OS.get_cmdline_user_args().has("yenioyun"):
 		main._show_start_choice(true)
+	# "kutu=kapali": istasyon bilgi kutusu tek satir (ayar kaydedilmez).
+	if frame == 2:
+		main._set_ib_open(not OS.get_cmdline_user_args().has("kutu=kapali"))
 	# "firlatma=<s>": ana menuden roket kalkisi, o saniyede durdurulmus.
 	for a in OS.get_cmdline_user_args():
 		if String(a).begins_with("firlatma="):

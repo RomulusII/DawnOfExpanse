@@ -225,6 +225,11 @@ var _status_sig := ""
 var _status_text := ""                  ## rozetlerin yazisi (testler ve telemetri icin)
 var _details: Control                ## istatistik kutusunun acilir kismi
 var _details_button: Button
+var _stats_panel: Control
+var _ib_body: Control                  ## bilgi kutusunun basliktan sonraki kismi
+var _ib_toggle: Button                 ## bilgi kutusunu tek satira indirir / acar
+var ib_open := true
+var _badges: Dictionary = {}           ## dugme -> sag ustteki ● (yeni bir sey var)
 ## Kasa penceresi (Kredi satirina dokununca): bakiye, kredi hatti, sabit
 ## giderler, son 7 gunun gelir/gider dokumu.
 var _info: Control
@@ -499,6 +504,7 @@ var _flow_clock := 0.0
 const DragScrollScript := preload("res://game/drag_scroll.gd")
 const TutorialScript := preload("res://game/tutorial.gd")
 const GroundSceneScript := preload("res://game/ground_scene.gd")
+const Icons := preload("res://game/icons.gd")
 var _drag_scroll: Node
 
 # Baslik listesi: istasyonlar ve gemiler (dokununca oraya gecilir).
@@ -643,6 +649,7 @@ func _build_ui() -> void:
 	_top_ui = top_margin
 	_stats_box = _build_stats()
 	top.add_child(_stats_box)
+	_set_ib_open(ib_open)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -770,6 +777,8 @@ func _fit_widths() -> void:
 				# Istasyon kutusu: sagdaki sutun (duraklat, hiz, pusula, tarih) + kenar bosluklari.
 				reserve = (_speed_tools.get_combined_minimum_size().x if _speed_tools != null else TOUCH_HEIGHT + 12.0) + 16.0 * 3
 			panel.custom_minimum_size.x = minf(float(e[1]), maxf(w - reserve, 200.0))
+			if panel == _stats_panel and not ib_open:
+				panel.custom_minimum_size.x = 0.0
 	for e in _fit_grids:
 		var g: GridContainer = e[0]
 		if is_instance_valid(g):
@@ -857,6 +866,7 @@ func _load_settings() -> void:
 	low_gfx = bool(cfg.get_value("grafik", "dusuk", false))
 	_fold_open = cfg.get_value("arayuz", "acik_bolumler", {})
 	tutorial = bool(cfg.get_value("egitim", "acik", true))
+	ib_open = bool(cfg.get_value("arayuz", "bilgi_kutusu", true))
 	_tut_auto_taught = bool(cfg.get_value("egitim", "oto_siparis", false))
 
 
@@ -868,6 +878,7 @@ func _save_settings() -> void:
 	cfg.set_value("grafik", "dusuk", low_gfx)
 	cfg.set_value("arayuz", "acik_bolumler", _fold_open)
 	cfg.set_value("egitim", "acik", tutorial)
+	cfg.set_value("arayuz", "bilgi_kutusu", ib_open)
 	cfg.set_value("egitim", "oto_siparis", _tutorial.auto_taught if _tutorial != null else _tut_auto_taught)
 	cfg.save(SETTINGS_PATH)
 
@@ -1019,24 +1030,36 @@ func _build_stats() -> Control:
 	# Sagdaki hiz dugmeleri kadar yer birakir (-1: genislik _fit_widths'te olculur).
 	_fit_panels.append([panel, STATS_WIDTH, -1])
 	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_stats_panel = panel
 	var box := _vbox(4)
 	panel.add_child(_margin(box, 24, 16))
 
 	var head := _hbox(12)
 	box.add_child(head)
+	# Ac/kapa: kapaliyken kutu yalniz bu dugme ve istasyon adi kadar.
+	_ib_toggle = _icon_button("fold", _toggle_ib, Vector2(TOUCH_HEIGHT - 24, TOUCH_HEIGHT - 24), 30)
+	_ib_toggle.tooltip_text = "Bilgi kutusunu kapat / aç"
+	_ib_toggle.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(_ib_toggle)
+	_ib_body = _vbox(4)
+	box.add_child(_ib_body)
 	_ship_line = _label(FONT_SMALL, C_DIM)
 	_ship_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_ship_line.visible = false
-	box.add_child(_ship_line)
+	_ib_body.add_child(_ship_line)
 	# Gemi bilgi satirlari: yakit, yukler, suren is (cubuklu).
 	_ship_info = _vbox(3)
 	_ship_info.visible = false
-	box.add_child(_ship_info)
+	_ib_body.add_child(_ship_info)
 	_station_body = _vbox(4)
-	box.add_child(_station_body)
+	_ib_body.add_child(_station_body)
 	_title = Button.new()
 	_title.text = content.scenario.station_name + " ▾"
+	_title.icon = Icons.tex("base")
+	_title.expand_icon = false
 	_title.add_theme_font_size_override("font_size", FONT_TITLE)
+	_title.add_theme_constant_override("icon_max_width", FONT_TITLE)
+	_title.add_theme_constant_override("h_separation", 12)
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_title.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1063,15 +1086,20 @@ func _build_stats() -> Control:
 	_mode_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_mode_tag.visible = false
 	head.add_child(_mode_tag)
-	_details_button = _button("⋯", _toggle_details, Vector2(TOUCH_HEIGHT - 12, TOUCH_HEIGHT - 12))
-	_details_button.tooltip_text = "Depolar ve ayrıntılar"
-	head.add_child(_details_button)
-
+	# Irtifa satiri; sagda depolar ve ayrintilar (▾ / ▴).
+	var crow := _hbox(8)
+	_station_body.add_child(crow)
 	_clock = _label(FONT_SMALL, C_DIM)
 	_clock.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_clock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_clock.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_clock.set_meta("uzun_bas", true)
 	_tap_info(_clock, "yorunge")
-	_station_body.add_child(_clock)
+	crow.add_child(_clock)
+	_details_button = _button("▾", _toggle_details, Vector2(TOUCH_HEIGHT - 24, TOUCH_HEIGHT - 32))
+	_details_button.tooltip_text = "Depolar ve ayrıntılar"
+	_details_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	crow.add_child(_details_button)
 
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -1166,8 +1194,8 @@ func _build_stats() -> Control:
 	var shead := _label(FONT_SMALL, C_ACCENT)
 	shead.text = "Sipariş"
 	_supply_box.add_child(_with_help(shead, "Sipariş", "Dünya'dan yapı taşı (▦ yapı elemanı, ❂ mekanizma, ⌁ elektronik) ve su ısmarlanır; "
-		+ "roketle gelir, iskeleye yanaşıp depoya iner.\nOto bileşen: stok %20'nin altına inince ya da inşaata eksik kalınca kendiliğinden ısmarlanır. "
-		+ "Oto su: su %20'ye inince.\nAlttaki satır: depodaki / inşaatların istediği, (−n) eksik; ➶ yolda, ⚓ dokta / iskele."))
+		+ "roketle gelir, iskeleye yanaşıp depoya iner.\nOtomatik sipariş — Bileşen ✓: stok %20'nin altına inince ya da inşaata eksik kalınca kendiliğinden ısmarlanır. "
+		+ "Su ✓: su %20'ye inince.\nAlttaki satır: depodaki / inşaatların istediği, (−n) eksik; ➶ yolda, ⚓ dokta / iskele."))
 	var r1 := _grid_row(2, 2)
 	_supply_box.add_child(r1)
 	_order_row = r1
@@ -1176,6 +1204,9 @@ func _build_stats() -> Control:
 	_water_button = _button("Su Siparişi", _on_water_pressed)
 	r1.add_child(_water_button)
 	# Otomatik siparis anahtarlari (yeni oyunda ikisi de acik).
+	var auto_head := _label(FONT_SMALL, C_DIM)
+	auto_head.text = "Otomatik sipariş ver:"
+	_supply_box.add_child(auto_head)
 	_auto_row = _grid_row(2, 2)
 	_supply_box.add_child(_auto_row)
 	_auto_comp_button = _button("", _toggle_auto_comp)
@@ -1258,33 +1289,86 @@ func _stat_row(grid: GridContainer, name: String) -> Label:
 
 func _toggle_details() -> void:
 	_details.visible = not _details.visible
-	_details_button.text = "▴" if _details.visible else "⋯"
+	_details_button.text = "▴" if _details.visible else "▾"
+
+
+## Bilgi kutusu: acik (tum satirlar) ya da tek satir (ac/kapa + ad).
+func _toggle_ib() -> void:
+	_set_ib_open(not ib_open)
+	_save_settings()
+
+
+func _set_ib_open(on: bool) -> void:
+	ib_open = on
+	if _ib_body == null:
+		return
+	_ib_body.visible = on
+	_ib_toggle.icon = Icons.tex("fold" if on else "unfold")
+	var fs := FONT_TITLE if on else FONT_BASE
+	_title.add_theme_font_size_override("font_size", fs)
+	_title.add_theme_constant_override("icon_max_width", fs)
+	# Tek satirda ad sarilmaz: kutu adin genisligine iner.
+	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if on else TextServer.AUTOWRAP_OFF
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_SHRINK_BEGIN
+	_stats_panel.reset_size()
+	_fit_widths()
+
+
+## Yalniz simgeli dugme; px: simgenin ekrandaki kenari.
+func _icon_button(icon: String, cb: Callable, min_size := Vector2(0, TOUCH_HEIGHT), px := 44) -> Button:
+	var b := _button("", cb, min_size)
+	b.icon = Icons.tex(icon)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.add_theme_constant_override("icon_max_width", px)
+	return b
+
+
+## Dugmenin sag ust kosesinde turuncu nokta: bakilacak yeni bir sey var.
+func _set_badge(b: Button, on: bool) -> void:
+	var dot: Label = _badges.get(b)
+	if dot == null:
+		if not on:
+			return
+		dot = _label(FONT_SMALL - 6, C_ACCENT)
+		dot.text = "●"
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dot.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		dot.position += Vector2(-22, 2)
+		b.add_child(dot)
+		_badges[b] = dot
+	dot.visible = on
+
+
+func has_badge(b: Button) -> bool:
+	var dot: Label = _badges.get(b)
+	return dot != null and dot.visible
 
 
 ## Izleme modu cubugu: tedarik ve tasarima gecis.
 func _build_view_bar() -> Control:
 	_view_bar = _panel()
-	var vb := _vbox(8)
-	_view_bar.add_child(_margin(vb, 20, 14))
-	var r2 := _grid_row(5, 3)
-	vb.add_child(r2)
-	var design_b := _button("Tasarım modu", _enter_design)
+	# Genis ekranda ortada, en cok 640; dar ekranda ekran boyu.
+	_view_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_fit_panels.append([_view_bar, 640, 32])
+	var r2 := _hbox(10)
+	_view_bar.add_child(_margin(r2, 14, 8))
+	var h := TOUCH_HEIGHT - 16
+	var design_b := _icon_button("design", _enter_design, Vector2(0, h))
+	design_b.tooltip_text = "Tasarım"
 	_design_bar_button = design_b
-	_narrow_texts.append([design_b, "Tasarım modu", "Tasarım"])
 	design_b.theme_type_variation = "PrimaryButton"
 	design_b.tooltip_text = "Oyun durur, kamera tepeye geçer; modül ekle/sök, sonra ✓ ile kabul et."
 	r2.add_child(design_b)
-	_map_button = _button("Harita", _open_map)
+	_map_button = _icon_button("map", _open_map, Vector2(0, h))
 	_map_button.tooltip_text = "Delta-v haritası: Dünya, istasyon ve Ay hattı."
 	r2.add_child(_map_button)
-	_sci_button = _button("Bilim", _open_science)
+	_sci_button = _icon_button("science", _open_science, Vector2(0, h))
 	_sci_button.tooltip_text = "Araştırma: Dünya enstitüsü, yörünge laboratuvarı, araştırma gemisi."
 	r2.add_child(_sci_button)
-	_logi_button = _button("Lojistik", _open_logistics)
+	_logi_button = _icon_button("logistics", _open_logistics, Vector2(0, h))
 	_logi_button.tooltip_text = "İstasyon sınırları, satın alma, satış ve taşıyıcılar."
 	r2.add_child(_logi_button)
-	var menu_b := _button("☰ Ana menü", _on_main_menu_pressed)
-	_narrow_texts.append([menu_b, "☰ Ana menü", "☰ Menü"])
+	var menu_b := _icon_button("menu", _on_main_menu_pressed, Vector2(0, h))
 	menu_b.tooltip_text = "Koşuyu kaydeder ve ana menüye döner."
 	r2.add_child(menu_b)
 	return _view_bar
@@ -3768,8 +3852,8 @@ func _refresh_supply() -> void:
 	var outpost := _focus != 0
 	_order_row.visible = not outpost
 	_auto_row.visible = not outpost
-	_auto_comp_button.text = "Oto bileşen: " + ("Açık ✓" if st().auto_comp_buy else "Kapalı")
-	_auto_water_button.text = "Oto su: " + ("Açık ✓" if st().auto_water else "Kapalı")
+	_auto_comp_button.text = "Bileşen " + ("✓" if st().auto_comp_buy else "✗")
+	_auto_water_button.text = "Su " + ("✓" if st().auto_water else "✗")
 	_hud_order_row.visible = not outpost and not (st().auto_comp_buy and st().auto_water)
 	var bill := st().pending_bill()
 	var short := st().shortfall()
@@ -4781,10 +4865,10 @@ func _check_windows() -> void:
 		if not _announced.has(k):
 			_announced[k] = true
 			_toast_msg("⌂ %s kuruldu" % _station_name(o.station_id), "Asteroit istasyonu kuruldu. Haritadan ya da istasyon adından ona geçebilirsin.")
-	_map_button.text = "Harita ●" if pending else "Harita"
-	_sci_button.text = "Bilim ●" if _science_idle() else "Bilim"
+	_set_badge(_map_button, pending)
+	_set_badge(_sci_button, _science_idle())
 	_logi_button.visible = not sim.outposts.is_empty()
-	_logi_button.text = "Lojistik ●" if _logistics_warn() else "Lojistik"
+	_set_badge(_logi_button, _logistics_warn())
 	if _logi.visible:
 		_refresh_logistics()
 
@@ -9751,11 +9835,19 @@ func _refresh_title() -> void:
 	if _title == null:
 		return
 	var name := _station_name(_focus)
+	var icon := "base" if _focus == 0 else "outpost"
 	if _ship_open != 0:
 		var sh := sim.get_ship(_ship_open)
 		if sh != null:
-			name = "%s #%d" % [sim.ship_def(sh).display_name, sh.id]
+			name = _ship_label(sh)
+			icon = Icons.ship(sh.def_id)
 	_title.text = name + " ▾"
+	_title.icon = Icons.tex(icon)
+
+
+## Gemi adi listede ve baslikta: "Tanker #3", "Çekirdek #2" ("Gemisi" yazilmaz).
+func _ship_label(sh: Sim.Ship) -> String:
+	return "%s #%d" % [sim.ship_def(sh).short_name.replace(" Gemisi", ""), sh.id]
 
 
 func _build_pick_menu() -> void:
@@ -9787,7 +9879,7 @@ func _toggle_pick_menu() -> void:
 	for o in sim.outposts:
 		ids.append(o.station_id)
 	for id in ids:
-		var b := _pick_item("%s  %s" % ["⌂" if id == 0 else "☄", _station_name(id)], _pick_station.bind(id))
+		var b := _pick_item(_station_name(id), _pick_station.bind(id), "base" if id == 0 else "outpost")
 		b.set_pressed_no_signal(_ship_open == 0 and _focus == id)
 		_pick_box.add_child(b)
 	var head2 := _label(FONT_SMALL, C_DIM)
@@ -9795,8 +9887,8 @@ func _toggle_pick_menu() -> void:
 	_pick_box.add_child(head2)
 	for sh in sim.ships:
 		var sd := sim.ship_def(sh)
-		var b := _pick_item("%s  %s #%d · %s" % [SHIP_TYPE_SYMBOLS.get(sh.def_id, "◆"), sd.short_name, sh.id,
-			_ship_where(sh)], _pick_ship.bind(sh.id))
+		var b := _pick_item(_ship_label(sh), _pick_ship.bind(sh.id), Icons.ship(sh.def_id))
+		b.tooltip_text = "%s · %s" % [sd.display_name, _ship_where(sh)]
 		b.set_pressed_no_signal(_ship_open == sh.id)
 		_pick_box.add_child(b)
 	if sim.ships.is_empty():
@@ -9822,11 +9914,15 @@ func _place_pick_menu() -> void:
 	_pick_menu.position = Vector2(clampf(tr.position.x - 12.0, 16.0, maxf(16.0, screen.x - w - 16.0)), y)
 
 
-func _pick_item(text: String, cb: Callable) -> Button:
+func _pick_item(text: String, cb: Callable, icon := "") -> Button:
 	var b := _button(text, cb)
 	b.toggle_mode = true
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.add_theme_font_size_override("font_size", FONT_SMALL)
+	if icon != "":
+		b.icon = Icons.tex(icon)
+		b.add_theme_constant_override("icon_max_width", FONT_SMALL + 8)
+		b.add_theme_constant_override("h_separation", 12)
 	return b
 
 
