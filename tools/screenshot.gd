@@ -451,6 +451,11 @@ func _process(_delta: float) -> bool:
 			_science_world()
 		main._sci_tab = science
 		main._open_science()
+		# "roket=<sn>": Dunya sekmesinin arka planinda kalkis o saniyede.
+		for a in OS.get_cmdline_user_args():
+			if String(a).begins_with("roket="):
+				main._sci_ground.launch_backdrop()
+				main._sci_ground.t = float(String(a).substr(6))
 		if lab and science != "G":
 			main._select_sci("kim_electro" if science == "D" else "kim_bubble")
 		# "secim=<dugum>": ayrintida bu dugum acik.

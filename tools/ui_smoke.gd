@@ -758,6 +758,27 @@ func _check_science() -> void:
 	main._open_science()
 	_check(main._sci_open and not main.view.visible, "bilim ekrani acilmadi")
 	main._set_sci_tab("D")
+	_check(main._sci_ground.visible and main._sci_shade.visible, "Dunya sekmesinde firlatma merkezi yok")
+	# Dunya'dan kapsul istenince roket kalkar; 2 dk dolmadan ikincisi kalkmaz; oyuna dokunmaz.
+	main._sci_ground.size = Vector2(540, 1170)
+	main._watch_launches()
+	main._launch_last_ms = -10000000
+	var tick0: int = sim.tick
+	var cr0: int = sim.credits
+	main._do({ "type": "order", "supplier": "earth", "items": { "struct": 1 } })
+	var cr1: int = sim.credits
+	main._watch_launches()
+	_check(main._sci_ground.launching and main._sci_ground._cam() == 0.0, "kapsul isteyince roket kalkmadi ya da kamera izliyor")
+	for i in 400:
+		main._sci_ground._backdrop_step(0.05)
+	_check(not main._sci_ground.launching and sim.tick == tick0 and sim.credits == cr1 and cr1 < cr0,
+		"roket kadrajdan cikip rampa yenilenmedi ya da oyun etkilendi")
+	main._do({ "type": "order", "supplier": "earth", "items": { "struct": 1 } })
+	main._watch_launches()
+	_check(not main._sci_ground.launching, "2 dk dolmadan ikinci roket kalkti")
+	main._set_sci_tab("Y")
+	_check(not main._sci_ground.visible, "firlatma merkezi Dunya disinda gorunuyor")
+	main._set_sci_tab("D")
 	var tree := main._sci_body.get_child(main._sci_body.get_child_count() - 1) as Control
 	_check(tree.modulate.a < 0.9, "laboratuvarsiz agac gri degil")
 	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("Laboratuvar yok")),

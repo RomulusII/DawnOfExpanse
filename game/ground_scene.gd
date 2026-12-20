@@ -17,6 +17,12 @@ var _stars: Array = []     ## [Vector2 (0..1), parlaklik, boy]
 var _smoke: Array = []     ## [pos (dunya), hiz, yaricap, yas, omur]
 var _rng := RandomNumberGenerator.new()
 var _spawn := 0.0
+## Arka plan kipi (Bilim > Dunya): kamera sabit, geri sayim ve kararma yok;
+## roket ekranin ustunden cikar, duman dagilinca rampaya yenisi belirir.
+var backdrop := false
+var _ra := 1.0             ## roketin saydamligi (yenisi belirirken)
+const BACK_AGAIN := 2.5    ## roket kadrajdan cikip yenisinin belirmesine (s)
+var _gone := -1.0          ## roket kadrajdan ciktigindan beri (s); -1 yolda
 
 
 func _ready() -> void:
@@ -45,8 +51,19 @@ func reset() -> void:
 	queue_redraw()
 
 
+## Arka planda bir kalkis; suruyorsa yok sayilir.
+func launch_backdrop() -> bool:
+	if launching or _gone >= 0.0 or _ra < 1.0:
+		return false
+	launching = true
+	t = 0.0
+	_gone = -1.0
+	_smoke.clear()
+	return true
+
+
 func _gui_input(event: InputEvent) -> void:
-	if not launching:
+	if backdrop or not launching:
 		return
 	if (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed):
 		t = maxf(t, FADE_AT)
@@ -57,6 +74,10 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_clock += delta
+	if backdrop:
+		_backdrop_step(minf(delta, 0.05))
+		queue_redraw()
+		return
 	if launching:
 		t += minf(delta, 0.05)
 		_step_smoke(minf(delta, 0.05))
@@ -66,6 +87,25 @@ func _process(delta: float) -> void:
 			if done.is_valid():
 				done.call()
 	queue_redraw()
+
+
+func _backdrop_step(dt: float) -> void:
+	if _ra < 1.0:
+		_ra = minf(_ra + dt / 0.8, 1.0)
+	if not launching:
+		return
+	t += dt
+	_step_smoke(dt)
+	var off := _rise() > _ground_y() + _rocket_h() * 1.1 or t > 8.0
+	if off and _gone < 0.0:
+		_gone = 0.0
+	if _gone >= 0.0:
+		_gone += dt
+		if _gone >= BACK_AGAIN and _smoke.is_empty():
+			launching = false
+			t = 0.0
+			_gone = -1.0
+			_ra = 0.0
 
 
 # ------------------------------------------------------------- yerlesim ---
@@ -92,7 +132,10 @@ func _rise() -> float:
 
 
 ## Kamera: roket ekranin ortasini gecince onu izler (sahne asagi kayar).
+## Arka plan kipinde kamera sabittir.
 func _cam() -> float:
+	if backdrop:
+		return 0.0
 	return maxf(0.0, _rise() - size.y * 0.30)
 
 
@@ -103,7 +146,7 @@ func _step_smoke(dt: float) -> void:
 	var x := _rocket_x()
 	var rh := _rocket_h()
 	_spawn += dt
-	var firing := t > 0.4
+	var firing := t > 0.4 and _gone < 0.0
 	while firing and _spawn > 0.018:
 		_spawn -= 0.018
 		if t < IGNITE + 1.2:
@@ -152,10 +195,11 @@ func _draw() -> void:
 	_draw_building(w, h, gy)
 	_draw_smoke(cam)
 	_draw_tower(gy)
-	_draw_rocket(gy - _rise(), gy)
-	if launching and t < IGNITE:
+	if _gone < 0.0:
+		_draw_rocket(gy - _rise(), gy)
+	if launching and t < IGNITE and not backdrop:
 		_draw_countdown(w, h)
-	if launching and t > FADE_AT:
+	if launching and t > FADE_AT and not backdrop:
 		var a := clampf((t - FADE_AT) / (FADE_END - FADE_AT), 0.0, 1.0)
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, a))
 
@@ -269,8 +313,8 @@ func _draw_rocket(base_y: float, gy: float) -> void:
 	var nozzle := 12.0 * u
 	var body_bottom := base_y - nozzle
 	var body_top := base_y - rh * 0.80
-	var white := Color(0.93, 0.94, 0.97)
-	var shadow := Color(0.74, 0.76, 0.82)
+	var white := Color(0.93, 0.94, 0.97, _ra)
+	var shadow := Color(0.74, 0.76, 0.82, _ra)
 	# Alev (once, govdenin arkasinda).
 	if launching and t > 0.4:
 		var power := clampf((t - 0.4) / 1.0, 0.25, 1.0)
@@ -284,17 +328,17 @@ func _draw_rocket(base_y: float, gy: float) -> void:
 		draw_circle(Vector2(x, base_y + 4.0 * u), bw * 0.9 * power, Color(1.0, 0.7, 0.3, 0.25))
 	# Motor nozulu.
 	draw_colored_polygon(PackedVector2Array([Vector2(x - bw * 0.30, body_bottom), Vector2(x + bw * 0.30, body_bottom),
-		Vector2(x + bw * 0.42, base_y), Vector2(x - bw * 0.42, base_y)]), Color(0.28, 0.29, 0.34))
+		Vector2(x + bw * 0.42, base_y), Vector2(x - bw * 0.42, base_y)]), Color(0.28, 0.29, 0.34, _ra))
 	# Kanatlar.
 	var fin_h := rh * 0.16
 	for s in [-1.0, 1.0]:
 		draw_colored_polygon(PackedVector2Array([Vector2(x + s * bw * 0.5, body_bottom - fin_h),
-			Vector2(x + s * bw * 1.15, body_bottom + 2.0 * u), Vector2(x + s * bw * 0.5, body_bottom)]), Color(0.20, 0.22, 0.30))
+			Vector2(x + s * bw * 1.15, body_bottom + 2.0 * u), Vector2(x + s * bw * 0.5, body_bottom)]), Color(0.20, 0.22, 0.30, _ra))
 	# Govde: sol yari aydinlik, sag yari golgede (gunes solda).
 	draw_rect(Rect2(x - bw * 0.5, body_top, bw * 0.5, body_bottom - body_top), white)
 	draw_rect(Rect2(x, body_top, bw * 0.5, body_bottom - body_top), shadow)
-	draw_rect(Rect2(x - bw * 0.5, body_top + (body_bottom - body_top) * 0.58, bw, 12.0 * u), ACCENT)
-	draw_rect(Rect2(x - bw * 0.5, body_top + (body_bottom - body_top) * 0.22, bw, 3.0 * u), Color(0.20, 0.22, 0.30))
+	draw_rect(Rect2(x - bw * 0.5, body_top + (body_bottom - body_top) * 0.58, bw, 12.0 * u), Color(ACCENT, _ra))
+	draw_rect(Rect2(x - bw * 0.5, body_top + (body_bottom - body_top) * 0.22, bw, 3.0 * u), Color(0.20, 0.22, 0.30, _ra))
 	# Burun konisi.
 	var tip := body_top - rh * 0.20
 	draw_colored_polygon(PackedVector2Array([Vector2(x - bw * 0.5, body_top), Vector2(x, body_top),

@@ -440,6 +440,13 @@ var _speed_tools: Control             ## sagdaki hiz dugmeleri
 var _map_extra_sig := ""
 ## Bilim ekrani (docs/14): yer sekmeleri, laboratuvar kutusu, kuyruk, agac.
 var _sci: Control
+## Bilim > Dunya sekmesinin arka plani: firlatma merkezi (soluk, sabit kamera).
+## Dunya'dan kapsul istenince buradan roket kalkar, en az LAUNCH_GAP_MS arayla.
+var _sci_ground: Control
+var _sci_shade: ColorRect
+var _launch_seen := 0                 ## gorulen en buyuk Dunya siparis kimligi
+var _launch_last_ms := -10000000
+const LAUNCH_GAP_MS := 120000
 var _sci_open := false
 var _sci_tab := "D"
 var _sci_selected := ""
@@ -2867,6 +2874,7 @@ func _process(delta: float) -> void:
 	_long_press_tick(delta)
 	_sync_warn(delta)
 	_map_keep_visible()
+	_watch_launches()
 	# Simulasyon delta ALMAZ. Gercek zaman yalnizca burada, kac tick'in
 	# isletilecegine karar vermek icin kullanilir (docs/02, §3.3).
 	var t0 := Time.get_ticks_usec()
@@ -6492,6 +6500,14 @@ func _build_science() -> void:
 	panel.visible = false
 	_ui.add_child(panel)
 	_sci = panel
+	_sci_ground = GroundSceneScript.new()
+	_sci_ground.backdrop = true
+	_sci_ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(_sci_ground)
+	_sci_shade = ColorRect.new()
+	_sci_shade.color = Color(0.02, 0.03, 0.06, 0.62)
+	_sci_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(_sci_shade)
 	var vb := _vbox(12)
 	panel.add_child(_margin(vb, 24, 28))
 	var head := _hbox(12)
@@ -6541,6 +6557,26 @@ func _build_science() -> void:
 	var row := _hbox(10)
 	vb.add_child(row)
 	row.add_child(_button("◂ İstasyon", _close_science))
+
+
+## Dunya'dan yeni kapsul istendiyse Bilim > Dunya arka planinda roket kalkar.
+## Yalnizca gosterim: oyun durumuna dokunmaz. Gorunmezken kalkis harcanmaz.
+func _watch_launches() -> void:
+	if sim == null or _sci_ground == null:
+		return
+	var newest := 0
+	for o in sim.orders:
+		if (o as Sim.Order).supplier_id == content.supplier_order[0]:
+			newest = maxi(newest, (o as Sim.Order).id)
+	if newest <= _launch_seen:
+		# Yeni oyun ya da yukleme: kimlikler bastan baslar.
+		_launch_seen = mini(_launch_seen, newest) if newest > 0 else _launch_seen
+		return
+	_launch_seen = newest
+	var now := Time.get_ticks_msec()
+	if _sci_ground.is_visible_in_tree() and now - _launch_last_ms >= LAUNCH_GAP_MS:
+		if _sci_ground.launch_backdrop():
+			_launch_last_ms = now
 
 
 func _open_science() -> void:
@@ -6600,6 +6636,8 @@ func _science_idle() -> bool:
 
 
 func _refresh_science() -> void:
+	_sci_ground.visible = _sci_tab == "D"
+	_sci_shade.visible = _sci_ground.visible
 	var ships: Array[String] = []
 	for sh in sim.ships:
 		if sim.is_research_ship(sh):
