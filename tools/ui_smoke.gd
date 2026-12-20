@@ -1004,6 +1004,11 @@ func _check_auto_water() -> void:
 		if String(e[1]) == "electrolyzer" and (main._info_pages["uretim"] as Control).is_ancestor_of(e[2]):
 			in_prod = true
 	_check(not in_prod, "elektroliz hala Uretim sekmesinde")
+	var split_ok := false
+	for e in main._prod_rows:
+		if String(e[1]) == "refinery":
+			split_ok = (main._info_pages["maden"] as Control).is_ancestor_of(e[2])
+	_check(split_ok, "rafineri Maden sekmesinde degil")
 	main._show_info_tab("yakit")
 	var fv: Dictionary = {}
 	for v in main._store_views:

@@ -248,14 +248,14 @@ var _badges: Dictionary = {}           ## dugme -> sag ustteki ● (yeni bir sey
 ## Kasa penceresi (Kredi satirina dokununca): bakiye, kredi hatti, sabit
 ## giderler, son 7 gunun gelir/gider dokumu.
 var _info: Control
-const INFO_TABS := ["kasa", "enerji", "yorunge", "depo", "yakit", "uretim"]
+const INFO_TABS := ["kasa", "enerji", "yorunge", "depo", "yakit", "maden", "uretim"]
 const INFO_TAB_NAMES := { "kasa": "Kasa", "enerji": "Güç ve Isı", "yorunge": "Yörünge", "depo": "Depo",
-	"yakit": "Yakıt/O₂", "uretim": "Üretim" }
+	"yakit": "Yakıt/O₂", "maden": "Maden", "uretim": "İmalat" }
 ## Yakit ve O2 sekmesi: su ayristirma ve yakit isleme modulleri (Uretim
 ## sekmesinden ayri) ve ilgili depolar.
 const FUEL_MODS := ["electrolyzer", "propellant_plant", "methane_plant", "o2_vent"]
 const FUEL_RIDS := ["water", "o2", "h2", "propellant", "methalox"]
-## Uretim sekmesinin altindaki depolar: ham madde ve aritilmis metal.
+## Maden sekmesinin altindaki depolar: ham madde ve aritilmis metal.
 const PROD_RIDS := ["regolith", "carbon", "feni", "metal", "pgm", "ree"]
 ## Tasarim ekranina girmeden kurulabilen moduller, sekme sekme (omurga otomatik).
 const QUICK_KASA := ["docking", "ship_port", "o2_transfer", "fuel_depot", "tug"]
@@ -263,11 +263,14 @@ const QUICK_ENERGY := ["solar", "battery", "radiator"]
 const QUICK_ORBIT := ["thruster"]
 ## Uretim sekmesindeki kategoriler (rehber modulun sekmesini bulur).
 const PRODUCTION_CATS := ["process", "mining", "refining", "manufacture", "industry", "sink", "crew", "science"]
-## Uretim sekmesi: baslik -> kategoriler (o kategorideki her modul bir satir).
+## Uretim sekmeleri: [sekme, baslik, kategoriler] (o kategorideki her modul
+## bir satir). Maden: kazma ve aritma; Imalat (anahtari "uretim"): imalat,
+## sanayi, ekip ve bilim.
 const PRODUCTION_GROUPS := [
-	["Üretim", ["process", "mining", "refining", "manufacture", "industry", "sink"]],
-	["Ekip", ["crew"]],
-	["Bilim", ["science"]],
+	["maden", "Kazma ve arıtma", ["mining", "refining"]],
+	["uretim", "İmalat", ["process", "manufacture", "industry", "sink"]],
+	["uretim", "Ekip", ["crew"]],
+	["uretim", "Bilim", ["science"]],
 ]
 var _info_tab := "kasa"
 var _info_tab_buttons := {}
@@ -8678,11 +8681,16 @@ func _build_info() -> void:
 	center.add_child(panel)
 	var box := _vbox(12)
 	panel.add_child(_margin(box, 28, 24))
-	var tabs := _grid_row(6, 3)
+	# Sekmeler yazi genisliginde, satira sigdikca akar (telefonda iki satir).
+	var tabs := HFlowContainer.new()
+	tabs.add_theme_constant_override("h_separation", 8)
+	tabs.add_theme_constant_override("v_separation", 8)
 	box.add_child(tabs)
 	for t in INFO_TABS:
 		var b := _button(String(INFO_TAB_NAMES[t]), _show_info_tab.bind(t))
 		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.clip_text = false
 		b.toggle_mode = true
 		tabs.add_child(b)
 		_info_tab_buttons[t] = b
@@ -8721,7 +8729,7 @@ func _build_info() -> void:
 	_info_pages["depo"].add_child(_supply_box)
 	_info_pages["depo"].move_child(_supply_box, 0)
 	_build_fuel_page(_info_pages["yakit"])
-	_build_production_page(_info_pages["uretim"])
+	_build_production_page()
 	box.add_child(_button("Kapat ×", _close_info))
 
 
@@ -8761,7 +8769,7 @@ func _refresh_info() -> void:
 		"yakit":
 			_refresh_production_page()
 			_refresh_store_views()
-		"uretim":
+		"maden", "uretim":
 			_refresh_production_page()
 			_refresh_store_views()
 	_refresh_info_tiers()
@@ -8930,15 +8938,15 @@ func _quick_build_go(mid: String) -> void:
 		_toast_msg("%s için yer yok" % d.short_name, "Kurallara uyan boş yer bulunamadı: tasarım modunda yer aç.")
 
 
-## Uretim sekmesi: uretim, ekip ve bilim modullerinin tipleri, sayilari ve "+".
-func _build_production_page(box: VBoxContainer) -> void:
+## Maden ve Imalat sekmeleri: modullerin tipleri, sayilari ve "+"; Maden altinda depolar.
+func _build_production_page() -> void:
 	for g in PRODUCTION_GROUPS:
 		var ids: Array = []
 		for mid in content.module_order:
-			if (g[1] as Array).has(content.get_module(mid).category) and not FUEL_MODS.has(mid):
+			if (g[2] as Array).has(content.get_module(mid).category) and not FUEL_MODS.has(mid):
 				ids.append(mid)
-		_add_prod_group(box, String(g[0]), ids)
-	_add_store_view(box, PROD_RIDS, false, "Depolar")
+		_add_prod_group(_info_pages[String(g[0])], String(g[1]), ids)
+	_add_store_view(_info_pages["maden"], PROD_RIDS, false, "Depolar")
 
 
 ## Yakit ve O2 sekmesi: ayristirma/yakit modulleri, altinda ilgili depolar.

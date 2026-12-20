@@ -179,7 +179,8 @@ func _find_step(mid: String) -> Array:
 	if btn == null:
 		# Depo sayfasinin kurma dugmeleri sayfa ilk acilinca olusur.
 		tab = "depo" if d.category == "storage" else ("yakit" if K.FUEL_MODS.has(mid)
-			else ("uretim" if K.PRODUCTION_CATS.has(d.category) else ""))
+			else ("maden" if ["mining", "refining"].has(d.category)
+			else ("uretim" if K.PRODUCTION_CATS.has(d.category) else "")))
 	if tab == "":
 		return [reason, "Tasarım ekranında %s ekle." % d.display_name, main._design_bar_button, "Düğmeyi göster", _on_go]
 	var tab_name := String(K.INFO_TAB_NAMES[tab])
