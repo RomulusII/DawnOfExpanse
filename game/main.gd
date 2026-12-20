@@ -1899,27 +1899,30 @@ func _build_design_bar() -> Control:
 func _palette_tile(symbol: String, title: String, cb: Callable, color := Color(0.91, 0.93, 0.96)) -> Button:
 	var b := _button("", cb, Vector2(0, 124))
 	b.toggle_mode = true
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(center)
+	b.clip_contents = true
+	# Ust uste: sembol, ad, secili modul. Dar ekranda yedi dugme yan yana
+	# sigsin diye her satir dugme genisliginde kirpilir ("…").
 	var col := _vbox(0)
+	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	col.offset_left = 2
+	col.offset_right = -2
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.add_child(col)
-	var row := _hbox(8)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(row)
-	var sym := _label(FONT_TITLE, color)
+	b.add_child(col)
+	var sym := _label(FONT_BASE, color)
 	sym.text = symbol
-	sym.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(sym)
-	var name := _label(FONT_SMALL, color)
+	sym.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(sym)
+	var name := _label(FONT_SMALL - 6, color)
 	name.text = title
-	name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(name)
-	var sub := _label(FONT_SMALL - 4, C_DIM)
+	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name.clip_text = true
+	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	col.add_child(name)
+	var sub := _label(FONT_SMALL - 7, C_DIM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.clip_text = true
+	sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	col.add_child(sub)
 	b.set_meta("sub", sub)
 	return b
@@ -2170,7 +2173,8 @@ func _group_of(tool: String) -> String:
 func _update_group_button(gid: String) -> void:
 	var mid: String = _group_choice[gid]
 	var b: Button = _group_buttons[gid]
-	(b.get_meta("sub") as Label).text = "%s %s" % [_module_symbol(mid), content.get_module(mid).short_name]
+	# Dar dugmede sembol yer yer: yalniz kisa ad (grup sembolu zaten ustte).
+	(b.get_meta("sub") as Label).text = content.get_module(mid).short_name
 	b.set_pressed_no_signal(_open_group == gid if _open_group != "" else _tool == mid)
 
 
