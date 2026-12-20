@@ -257,6 +257,8 @@ func _process(_delta: float) -> bool:
 		if frame == 12 and a == "aydunya":
 			main._map._view_goal = 1.0
 			main._map._view_k = 1.0
+			main._map._layout_moon()
+			main._map.queue_redraw()
 		if frame == 12 and a == "aygercek":
 			main._map.toggle_real_date()
 			main._map._date_k = 1.0

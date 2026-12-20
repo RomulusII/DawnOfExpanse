@@ -139,6 +139,11 @@ var _close_after := false       ## odaktan cikis bitince _moon_shut
 ## olunca sifirlanir. Kullanicinin donusu, temel bakisin ustune (kamera
 ## cercevesinde).
 var _moon_off := Quaternion.IDENTITY
+## Buyuk Ay kamerasinin ekran eksenleri (Ay'a sabit cercevede) ve Gunes yonu:
+## Gunes ve Dunya oklari bunlarla izdusurulur (bakis donunce onlar da doner).
+var _cam_right := Vector3.RIGHT
+var _cam_up := Vector3.UP
+var _sun_moon := Vector3.FORWARD
 ## Temel bakis: 0 ustten (harita gibi, kuzeyden; Gunes yandan), 1 Dunya'dan.
 var _view_k := 0.0
 var _view_goal := 0.0
@@ -577,12 +582,16 @@ func _ensure_moon() -> void:
 	_moon_cap.add_theme_constant_override("outline_size", 6)
 	_moon_cap.visible = false
 	add_child(_moon_cap)
+	# Yapiskan dugmeler: basiliyken secili gorunur, yazi degismez.
 	_btn_view = _moon_button(func() -> void: _view_goal = 0.0 if _view_goal > 0.5 else 1.0)
+	_btn_view.text = "Dünyadan görünüm"
 	_btn_date = _moon_button(toggle_real_date)
+	_btn_date.text = "Gerçek tarih"
 
 
 func _moon_button(cb: Callable) -> Button:
 	var b := Button.new()
+	b.toggle_mode = true
 	b.add_theme_font_size_override("font_size", FONT_EDGE)
 	b.focus_mode = Control.FOCUS_NONE
 	b.visible = false
@@ -621,6 +630,7 @@ func _layout_moon() -> void:
 	_moon_camera(mat, r, c, rad)
 	# Isik Ay'a sabit cercevede (yakin yuz +z): kamera dondukce gunes yerinde kalir.
 	mat.set_shader_parameter("light_dir", ph["light"])
+	_sun_moon = ph["light"]
 	mat.set_shader_parameter("earthshine", 0.012 + 0.03 * (1.0 - float(ph["illum"])))
 	mat.set_shader_parameter("reveal", smoothstep(3.0, 14.0, rad))
 	var next := "Dolunaya %s" % _days(float(ph["to_full"])) if float(ph["elong"]) < 180.0 \
@@ -644,8 +654,8 @@ func _layout_moon() -> void:
 	for b in [_btn_view, _btn_date]:
 		(b as Button).visible = ok
 	if ok:
-		_btn_view.text = "Üstten görünüm" if _view_goal > 0.5 else "Dünyadan görünüm"
-		_btn_date.text = "Oyun tarihi" if _date_goal > 0.5 else "Gerçek tarih"
+		_btn_view.set_pressed_no_signal(_view_goal > 0.5)
+		_btn_date.set_pressed_no_signal(_date_goal > 0.5)
 		var y := r.position.y + 12.0
 		for b in [_btn_view, _btn_date]:
 			var bt := b as Button
@@ -668,6 +678,7 @@ func orbit_moon(rel: Vector2) -> void:
 	_moon_off = (_moon_off * Quaternion(Vector3.UP, -rel.x * ORBIT_RATE)
 		* Quaternion(Vector3.RIGHT, -rel.y * ORBIT_RATE)).normalized()
 	_layout_moon()
+	queue_redraw()
 
 
 ## Ay kamerasi (Ay yaricapi birimi, Ay'a sabit cerceve: +z yakin yuz, +y kuzey).
@@ -707,6 +718,8 @@ func _moon_camera(mat: ShaderMaterial, r: Rect2, c: Vector2, rad: float) -> void
 	var f2 := f1 * cos(_look.y) + up * sin(_look.y)
 	var u2 := up * cos(_look.y) - f1 * sin(_look.y)
 	var ctr := c.lerp(r.get_center(), smoothstep(0.0, 0.3, q))
+	_cam_right = r1
+	_cam_up = u2
 	mat.set_shader_parameter("cam_pos", cdir * d)
 	mat.set_shader_parameter("cam_right", r1)
 	mat.set_shader_parameter("cam_up", u2)
@@ -892,6 +905,12 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	_labels.clear()
 	_late_labels.clear()
+	# Buyuk Ay Dunya'dan (ya da donmus) bakarken duz harita katmani (yorunge,
+	# hatlar, dugumler) o bakisa uymaz: gizlenir; Gunes ve Dunya yonu
+	# kameradan izdusurulen oklarla gosterilir.
+	if _mz > 0.5 and (_view_k > 0.15 or _moon_off.get_angle() > 0.05):
+		_draw_moon_dirs(font)
+		return
 	match level:
 		Level.EARTH:
 			_draw_earth_big(font)
@@ -944,9 +963,30 @@ func _draw_moon_level(font: Font) -> void:
 	# Ay buyuyunce isigi zaten gosterir; yazi evre yazisiyla cakismasin.
 	if _mz > 0.5:
 		return
-	var r := _rect().grow(-34.0)
 	var sa := _sun_ang()
-	var dir := Vector2(cos(sa), -sin(sa))
+	_draw_dir_arrow(font, Vector2(cos(sa), -sin(sa)), "Güneş", Color(1.0, 0.86, 0.45, 0.85))
+
+
+## Buyuk Ay'da Gunes ve Dunya yonleri: Ay'a sabit cercevedeki yon kameranin
+## ekran eksenlerine izdusurulur. Yon bakis ekseninde kalirsa (Dunya'dan
+## bakista Dunya arkada) ok cizilmez.
+func _draw_moon_dirs(font: Font) -> void:
+	for e in [[_sun_moon, "Güneş", Color(1.0, 0.86, 0.45, 0.85)],
+			[Vector3(0.0, 0.0, 1.0), "Dünya", Color(0.55, 0.78, 1.0, 0.85)]]:
+		var v: Vector3 = e[0]
+		var d := Vector2(v.dot(_cam_right), -v.dot(_cam_up))
+		if d.length() < 0.2:
+			continue
+		# Gorunen alan dar olabilir (yan cubuklar): oklar haritanin saginin
+		# kenarina kadar gider, buyuk Ay'in altinda kalmaz.
+		var vr := _rect()
+		_draw_dir_arrow(font, d.normalized(), String(e[1]), e[2],
+			Rect2(vr.position, Vector2(size.x - vr.position.x - 8.0, vr.size.y)))
+
+
+## Gorunen alanin kenarinda, merkezden dir yonunde ok ve yazi.
+func _draw_dir_arrow(font: Font, dir: Vector2, label: String, col: Color, area := Rect2()) -> void:
+	var r := (_rect() if area.size == Vector2.ZERO else area).grow(-34.0)
 	var c := r.get_center()
 	var t := INF
 	if absf(dir.x) > 0.001:
@@ -954,13 +994,15 @@ func _draw_moon_level(font: Font) -> void:
 	if absf(dir.y) > 0.001:
 		t = minf(t, (r.size.y * 0.5) / absf(dir.y))
 	var tip := c + dir * t
-	var col := Color(1.0, 0.86, 0.45, 0.85)
 	var side := Vector2(-dir.y, dir.x)
 	draw_colored_polygon(PackedVector2Array([tip + dir * 12.0, tip - dir * 8.0 + side * 10.0,
 		tip - dir * 8.0 - side * 10.0]), col)
-	var label := "Güneş"
+	# Yazi okun yaninda (yatay okta ustunde, dikeyde solunda): ortadaki
+	# buyuk Ay'in altinda kalmaz.
 	var ts := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_EDGE)
-	var lp := tip - dir * (24.0 + ts.length() * 0.5) - ts * 0.5 + Vector2(0.0, ts.y * 0.75)
+	var mid := tip - dir * 4.0 + (Vector2(0.0, -ts.y) if absf(dir.x) >= absf(dir.y) else Vector2(-ts.x * 0.5 - 22.0, 0.0))
+	mid.x = clampf(mid.x, r.position.x + ts.x * 0.5, r.end.x - ts.x * 0.5)
+	var lp := mid - ts * 0.5 + Vector2(0.0, ts.y * 0.75)
 	draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_EDGE, col)
 
 

@@ -284,7 +284,9 @@ func _check_map() -> void:
 	_check(main._map._date_k == 1.0 and main._map._view_k == 1.0 and main._map._moon_off == Quaternion.IDENTITY,
 		"gercek tarihe/Dunya'dan bakisa gecilmedi")
 	_check(main._map._moon_cap.text.begins_with("Bugün"), "gercek tarihte evre yazisi bugunu gostermiyor")
-	_check(main._map._btn_date.text == "Oyun tarihi", "tarih dugmesi geri donus yazmiyor")
+	_check(main._map._btn_date.text == "Gerçek tarih" and main._map._btn_date.button_pressed
+		and main._map._btn_view.text == "Dünyadan görünüm" and main._map._btn_view.button_pressed,
+		"gorunum/tarih dugmeleri secili degil ya da yazisi degisti")
 	main._map._btn_date.pressed.emit()
 	main._map._btn_view.pressed.emit()
 	for i in 50:
