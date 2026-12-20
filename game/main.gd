@@ -9179,6 +9179,11 @@ func _build_energy_page(box: VBoxContainer) -> void:
 	_energy_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sum.add_child(_energy_summary)
 	for k in ["now", "max", "batt", "heat"]:
+		if k == "batt" or k == "heat":
+			# Elektrik, pil ve isi gruplari arasinda bosluk.
+			var gap := Control.new()
+			gap.custom_minimum_size = Vector2(0, 18)
+			sum.add_child(gap)
 		var val := _label(FONT_SMALL)
 		val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var pb := ProgressBar.new()
