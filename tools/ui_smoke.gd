@@ -82,6 +82,11 @@ func _check_main_menu() -> void:
 	var version := String(ProjectSettings.get_setting("application/config/version", ""))
 	_check(version != "" and main._version_label.text.begins_with("Sürüm " + version),
 		"ana menude surum yazmiyor: '%s'" % main._version_label.text)
+	_check(main._update_button != null and main._update_button.get_index() == main._continue_button.get_index() - 1,
+		"guncelleme dugmesi Devam et'in ustunde degil")
+	_check(main.update_verdict(192, 192, true).begins_with("Güncel") and main.update_verdict(192, 193, true).begins_with("Yeni sürüm")
+		and main.update_verdict(0, 193, false).contains("193") and main.update_verdict(5, 0, true).contains("okunamadı"),
+		"guncelleme karari yanlis")
 	main._on_new_game_pressed()
 	_check(main._main_menu.visible and main._start_box.visible and not main._menu_box.visible,
 		"Yeni oyun baslangic secimini acmadi")

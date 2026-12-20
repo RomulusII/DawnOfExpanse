@@ -350,6 +350,9 @@ var _speed_before_design := 0        ## tasarimdan cikinca geri gelen hiz
 
 var _main_menu: Control
 var _version_label: Label            ## ana menude surum + build (meta/build_info.gd)
+var _update_button: Button           ## ana menude "Guncellemeleri kontrol et"
+var _update_http: HTTPRequest
+const UPDATE_URL := "https://akinayan.de/dawn/version.txt"
 var _continue_button: Button
 var _menu_box: Control                 ## ana menunun dugmeleri
 var _menu_center: Control              ## ana menu kutusu (firlatmada gizlenir)
@@ -977,6 +980,87 @@ func _pwa_watch() -> void:
 			"Yenile", func() -> void:
 				_autosave()
 				JavaScriptBridge.pwa_update()))
+
+
+## Ana menudeki dugme: sunucudaki version.txt'yi (onbellege bakmadan) okur,
+## build numarasini bu kopyayla karsilastirir; yeniyse oyunu kaydedip yeni
+## surumu yukler.
+func _check_update() -> void:
+	if _update_http == null:
+		_update_http = HTTPRequest.new()
+		_update_http.timeout = 15.0
+		add_child(_update_http)
+		_update_http.request_completed.connect(_on_update_info)
+	_update_http.cancel_request()
+	var url := UPDATE_URL
+	if OS.has_feature("web"):
+		var here: Variant = JavaScriptBridge.eval("new URL('version.txt', location.href).href", true)
+		if here != null and String(here).begins_with("http"):
+			url = String(here)
+	_update_button.text = "Kontrol ediliyor…"
+	_update_button.disabled = true
+	var err := _update_http.request("%s?t=%d" % [url, Time.get_ticks_usec()],
+		PackedStringArray(["Cache-Control: no-cache"]))
+	if err != OK:
+		_update_done("Sunucuya ulaşılamadı")
+
+
+func _on_update_info(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		_update_done("Sunucuya ulaşılamadı")
+		return
+	var latest := 0
+	for line in body.get_string_from_utf8().split("\n"):
+		if line.strip_edges().begins_with("build="):
+			latest = int(line.strip_edges().substr(6))
+	var mine := int(BuildInfo.info()["build"])
+	var r := update_verdict(mine, latest, OS.has_feature("web"))
+	_update_done(r)
+	if r.begins_with("Yeni sürüm"):
+		_apply_update()
+
+
+## Karar metni (testte de kullanilir): web'de yeni build varsa yukleme baslar.
+static func update_verdict(mine: int, latest: int, web: bool) -> String:
+	if latest <= 0:
+		return "Sürüm bilgisi okunamadı"
+	if mine > 0 and latest <= mine:
+		return "Güncel ✓ (build %d)" % mine
+	if not web:
+		return "Sunucuda build %d var" % latest
+	return "Yeni sürüm: build %d · yükleniyor…" % latest
+
+
+func _update_done(text: String) -> void:
+	_update_button.text = text
+	_update_button.disabled = text.begins_with("Yeni sürüm")
+	if not _update_button.disabled:
+		get_tree().create_timer(4.0).timeout.connect(func() -> void:
+			if is_instance_valid(_update_button) and not _update_button.disabled:
+				_update_button.text = "Güncellemeleri kontrol et")
+
+
+## Oyunu kaydeder; PWA guncellemesi hazirsa ona gecer, degilse kayitli
+## service worker'lari ve onbellegi silip sayfayi yeniler (dosyalar
+## sunucudan yeniden iner).
+func _apply_update() -> void:
+	_autosave(true)
+	if JavaScriptBridge.pwa_needs_update():
+		JavaScriptBridge.pwa_update()
+		return
+	JavaScriptBridge.eval("""(async function(){
+		try {
+			if ('serviceWorker' in navigator) {
+				const rs = await navigator.serviceWorker.getRegistrations();
+				for (const r of rs) { await r.unregister(); }
+			}
+			if (window.caches) {
+				const ks = await caches.keys();
+				for (const k of ks) { await caches.delete(k); }
+			}
+		} catch (e) {}
+		location.reload();
+	})()""", true)
 
 
 func _input(event: InputEvent) -> void:
@@ -1620,6 +1704,10 @@ func _build_main_menu() -> void:
 	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_version_label)
 	box.move_child(_version_label, _continue_button.get_index())
+	_update_button = _button("Güncellemeleri kontrol et", _check_update, Vector2(0, TOUCH_HEIGHT))
+	_update_button.add_theme_font_size_override("font_size", FONT_SMALL)
+	box.add_child(_update_button)
+	box.move_child(_update_button, _continue_button.get_index())
 	# Gorsel kaynaklari (docs/uzay-kaynaklari.md); bulut dokusu CC BY 4.0.
 	var src := _label(FONT_SMALL - 6, C_DIM)
 	src.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
