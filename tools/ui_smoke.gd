@@ -116,6 +116,27 @@ func _check_info_box() -> void:
 	_check(main.ib_open and main._ib_body.visible and main._details_button.is_visible_in_tree()
 		and main._stats_panel.custom_minimum_size.x > 0.0, "bilgi kutusu acilmadi")
 	_check(main._map_button.icon != null and main._map_button.text == "", "alt cubuk simgesiz")
+	# Uyari kutusu: yeni oyunda kirmizi uyari var; -/+ ile kuculur.
+	main._refresh()
+	main._sync_warn(0.1)
+	_check(main._warn_panel.visible and not main._warn_bad and main._status.get_child_count() > 0,
+		"uyari kutusu gorunmuyor ya da sari degil: " + main._status_text)
+	var yellow: Color = main._warn_style.bg_color
+	main._set_status_chips([["⬇ Deneme", true, "", Callable()]])
+	main._sync_warn(0.3)
+	_check(main._warn_bad and main._warn_style.bg_color != yellow and main._warn_style.bg_color.r > main._warn_style.bg_color.g,
+		"kirmizi uyari kutuyu kirmizi yapmadi")
+	main._set_status_chips([])
+	main._sync_warn(0.1)
+	_check(not main._warn_panel.visible, "uyari yokken kutu gorunuyor")
+	main._status_sig = ""
+	main._refresh()
+	_check(not main._station_body.is_ancestor_of(main._status), "uyarilar hala bilgi kutusunda")
+	main._warn_toggle.pressed.emit()
+	_check(not main.warn_open and not main._status.visible and main._warn_panel.custom_minimum_size.x == 0.0,
+		"uyari kutusu kuculmedi")
+	main._warn_toggle.pressed.emit()
+	_check(main.warn_open and main._status.visible, "uyari kutusu acilmadi")
 
 
 ## Zorluk: her baslangicin parasi ve esnek hesabi. Rehber: karsilama, eksik

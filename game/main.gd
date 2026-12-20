@@ -221,6 +221,13 @@ var _power: Label
 var _heat: Label
 var _work: Label
 var _status: HFlowContainer            ## uyari rozetleri
+var _warn_panel: PanelContainer        ## uyari kutusu: bilgi kutusunun altinda, ayri
+var _warn_toggle: Button
+var _warn_style: StyleBoxFlat
+var warn_open := true
+var _warn_has := false
+var _warn_bad := false                 ## kirmizi uyari var: kutu yanip soner
+var _warn_clock := 0.0
 var _status_sig := ""
 var _status_text := ""                  ## rozetlerin yazisi (testler ve telemetri icin)
 var _details: Control                ## istatistik kutusunun acilir kismi
@@ -647,9 +654,17 @@ func _build_ui() -> void:
 	top_margin.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_ui.add_child(top_margin)
 	_top_ui = top_margin
+	# Sol sutun: bilgi kutusu, altinda uyari kutusu.
+	var left := _vbox(10)
+	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	top.add_child(left)
 	_stats_box = _build_stats()
-	top.add_child(_stats_box)
+	_stats_box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	left.add_child(_stats_box)
+	left.add_child(_build_warn())
 	_set_ib_open(ib_open)
+	_set_warn_open(warn_open)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -777,6 +792,8 @@ func _fit_widths() -> void:
 				# Istasyon kutusu: sagdaki sutun (duraklat, hiz, pusula, tarih) + kenar bosluklari.
 				reserve = (_speed_tools.get_combined_minimum_size().x if _speed_tools != null else TOUCH_HEIGHT + 12.0) + 16.0 * 3
 			panel.custom_minimum_size.x = minf(float(e[1]), maxf(w - reserve, 200.0))
+			if panel == _warn_panel and not warn_open:
+				panel.custom_minimum_size.x = 0.0
 			if panel == _stats_panel and not ib_open:
 				panel.custom_minimum_size.x = 0.0
 	for e in _fit_grids:
@@ -867,6 +884,7 @@ func _load_settings() -> void:
 	_fold_open = cfg.get_value("arayuz", "acik_bolumler", {})
 	tutorial = bool(cfg.get_value("egitim", "acik", true))
 	ib_open = bool(cfg.get_value("arayuz", "bilgi_kutusu", true))
+	warn_open = bool(cfg.get_value("arayuz", "uyari_kutusu", true))
 	_tut_auto_taught = bool(cfg.get_value("egitim", "oto_siparis", false))
 
 
@@ -879,6 +897,7 @@ func _save_settings() -> void:
 	cfg.set_value("arayuz", "acik_bolumler", _fold_open)
 	cfg.set_value("egitim", "acik", tutorial)
 	cfg.set_value("arayuz", "bilgi_kutusu", ib_open)
+	cfg.set_value("arayuz", "uyari_kutusu", warn_open)
 	cfg.set_value("egitim", "oto_siparis", _tutorial.auto_taught if _tutorial != null else _tut_auto_taught)
 	cfg.save(SETTINGS_PATH)
 
@@ -1155,11 +1174,6 @@ func _build_stats() -> Control:
 	_build_box.visible = false
 	_station_body.add_child(_build_box)
 
-	# Uyarilar: kisa sembollu rozetler; dokununca nedeni ve cozumu.
-	_status = _flow()
-	_status.add_theme_constant_override("h_separation", 6)
-	_status.add_theme_constant_override("v_separation", 6)
-	_station_body.add_child(_status)
 
 	_details = _vbox(6)
 	_details.visible = false
@@ -1263,6 +1277,69 @@ func _build_stats() -> Control:
 			_open_stalled())
 	_station_body.add_child(_stalled_line)
 	return panel
+
+
+## Uyari kutusu: solda -/+ ile kuculur (yalniz + kalir). Kirmizi uyari varsa
+## kutu kirmizi-pembe yanip soner, yalniz sari varsa sari durur; uyari yoksa
+## gorunmez.
+func _build_warn() -> Control:
+	_warn_panel = PanelContainer.new()
+	_warn_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_warn_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_warn_style = _box(C_PANEL, Color(1, 1, 1, 0.1), 24)
+	_warn_style.content_margin_left = 16
+	_warn_style.content_margin_right = 16
+	_warn_style.content_margin_top = 12
+	_warn_style.content_margin_bottom = 12
+	_warn_panel.add_theme_stylebox_override("panel", _warn_style)
+	_fit_panels.append([_warn_panel, STATS_WIDTH, -1])
+	_warn_panel.visible = false
+	var row := _hbox(10)
+	_warn_panel.add_child(row)
+	_warn_toggle = _icon_button("fold", _toggle_warn, Vector2(TOUCH_HEIGHT - 24, TOUCH_HEIGHT - 24), 30)
+	_warn_toggle.tooltip_text = "Uyarıları küçült / aç"
+	_warn_toggle.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(_warn_toggle)
+	# Uyarilar: kisa sembollu rozetler; dokununca nedeni ve cozumu.
+	_status = _flow()
+	_status.add_theme_constant_override("h_separation", 6)
+	_status.add_theme_constant_override("v_separation", 6)
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_status)
+	return _warn_panel
+
+
+func _toggle_warn() -> void:
+	_set_warn_open(not warn_open)
+	_save_settings()
+
+
+func _set_warn_open(on: bool) -> void:
+	warn_open = on
+	if _warn_panel == null:
+		return
+	_status.visible = on
+	_warn_toggle.icon = Icons.tex("fold" if on else "unfold")
+	_warn_panel.reset_size()
+	_fit_widths()
+
+
+## Gorunurluk ve renk (her kare): istasyon kutusu gorunurken ve uyari varken.
+func _sync_warn(delta: float) -> void:
+	if _warn_panel == null:
+		return
+	var show := _warn_has and _stats_box.visible and _ship_open == 0
+	_warn_panel.visible = show
+	if not show:
+		return
+	if _warn_bad:
+		_warn_clock += delta
+		var k := 0.5 + 0.5 * sin(_warn_clock * TAU * 0.8)
+		_warn_style.bg_color = Color(0.5, 0.06, 0.06, 0.88).lerp(Color(0.82, 0.32, 0.5, 0.88), k)
+		_warn_style.border_color = Color(1.0, 0.35, 0.3, 0.9).lerp(Color(1.0, 0.65, 0.8, 0.9), k)
+	else:
+		_warn_style.bg_color = Color(0.42, 0.3, 0.03, 0.88)
+		_warn_style.border_color = Color(1.0, 0.78, 0.3, 0.85)
 
 
 ## Dokununca bilgi penceresini o sekmede acar.
@@ -2588,6 +2665,7 @@ func _process(delta: float) -> void:
 		get_viewport().disable_3d = no3d
 	_watch_frame_rate(delta)
 	_long_press_tick(delta)
+	_sync_warn(delta)
 	_map_keep_visible()
 	# Simulasyon delta ALMAZ. Gercek zaman yalnizca burada, kac tick'in
 	# isletilecegine karar vermek icin kullanilir (docs/02, §3.3).
@@ -5867,7 +5945,8 @@ func _set_status_chips(flags: Array) -> void:
 	for f in flags:
 		names.append(String(f[0]))
 	_status_text = " · ".join(names)
-	_status.visible = not flags.is_empty()
+	_warn_has = not flags.is_empty()
+	_warn_bad = flags.any(func(f: Array) -> bool: return bool(f[1]))
 	if _status_text == _status_sig:
 		return
 	_status_sig = _status_text
