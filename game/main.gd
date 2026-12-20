@@ -49,6 +49,13 @@ const C_ACCENT := Color(1.0, 0.48, 0.1)
 const C_DIM := Color(0.62, 0.68, 0.76)
 const C_WARN := Color(1.0, 0.55, 0.47)
 const C_OK := Color(0.5, 0.89, 0.66)
+const C_DOT_BAD := Color(1.0, 0.3, 0.27)      ## eksik malzeme noktasi
+const C_SPEC_WATER := Color(0.35, 0.62, 0.95)
+const C_SPEC_CARBON := Color(0.28, 0.28, 0.3)
+const C_SPEC_METAL := Color(0.72, 0.74, 0.78)
+const C_SPEC_SLAG := Color(0.55, 0.43, 0.3)
+const C_WIN_GOOD := Color(0.3, 0.82, 0.5)     ## takvim: ucuz pencere
+const C_WIN_BAD := Color(0.85, 0.24, 0.2)     ## takvim: pahali
 const C_TEXT := Color(0.92, 0.94, 0.97)
 
 ## Tasarim paleti: moduller gruplara ayrilir, her grup kendi minik menusunde
@@ -2265,7 +2272,7 @@ const BLOCK_SYMBOLS := { "struct": "▦", "mech": "❂", "elec": "⌁" }
 const LONG_PRESS_SEC := 0.55
 var _help: Control
 var _help_title: Label
-var _help_text: Label
+var _help_text: RichTextLabel
 var _help_go: Button
 var _help_action: Callable
 var _fold_open: Dictionary = {}       ## katlanir bolum anahtari -> acik mi (ayarlarda saklanir)
@@ -2303,8 +2310,15 @@ func _build_help() -> void:
 	_help_title = _label(FONT_TITLE - 4, C_ACCENT)
 	_help_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_help_title)
-	_help_text = _label(FONT_BASE - 2, C_TEXT)
+	# Zengin metin: aciklamalarda renk adi yerine renkli isaret (_swatch).
+	_help_text = RichTextLabel.new()
+	_help_text.bbcode_enabled = true
+	_help_text.fit_content = true
+	_help_text.scroll_active = false
 	_help_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_help_text.add_theme_font_size_override("normal_font_size", FONT_BASE - 2)
+	_help_text.add_theme_color_override("default_color", C_TEXT)
+	_help_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(_help_text)
 	var row := _hbox(12)
 	box.add_child(row)
@@ -2329,6 +2343,11 @@ func _show_help(title: String, text: String, go_text := "", go := Callable()) ->
 	_help_action = go
 	_help.visible = true
 	_help.get_parent().move_child(_help, -1)
+
+
+## Aciklama metninde renkli isaret: renk adini yazmak yerine rengin kendisi.
+func _swatch(c: Color, ch := "●") -> String:
+	return "[color=#%s]%s[/color]" % [c.to_html(false), ch]
 
 
 func _close_help() -> void:
@@ -4239,16 +4258,11 @@ func _km_s(m_s: int) -> String:
 	return "%d,%d km/s" % [m_s / 1000, (m_s % 1000) / 100]
 
 
-## Acik yakinlik seviyeleri (docs/09 §4): Dunya hep; Ay kontrati yapilinca
-## Dunya ve Ay; asteroitler bulununca kusak ve butun Gunes sistemi.
+## Yakinlik seviyeleri: oyunun basindan hepsi acik (Dunya, Dunya ve Ay,
+## asteroit kusagi, Gunes sistemi). Kapali hatlar ve bulunmamis adaylar
+## soluk ya da hic cizilmez.
 func _map_levels() -> Array:
-	var out: Array = [MapView.Level.EARTH]
-	if sim.is_supplier_open("moon"):
-		out.append(MapView.Level.MOON)
-	if sim.asteroids_found or not sim.outposts.is_empty():
-		out.append(MapView.Level.BELT)
-		out.append(MapView.Level.SYSTEM)
-	return out
+	return [MapView.Level.EARTH, MapView.Level.MOON, MapView.Level.BELT, MapView.Level.SYSTEM]
 
 
 ## Seviye acik degilse ondan kucuk en yakin acik seviye.
@@ -4418,7 +4432,7 @@ func _on_moon_contract() -> void:
 		return
 	_ask("Ay kontratı yapılsın mı?",
 		"Tek seferlik %s ₢ · Ay'dan ucuz su." % _thousands(cost),
-		"Kontrat yap", _invest.bind("moon"), "Kontrat yapılınca Ay'dan ucuz su alınır; harita Ay'ı da gösterecek kadar uzaklaşır.")
+		"Kontrat yap", _invest.bind("moon"), "Kontrat yapılınca Ay'dan ucuz su alınır.")
 
 
 ## Harita durumu ve alt cubuk. Yalnizca bir sey degistiyse yeniden cizer.
@@ -4454,8 +4468,7 @@ func _refresh_map() -> void:
 	_map.set_view_rect(vr)
 	nodes["station"] = { "label": content.scenario.station_name, "sub": "alçak yörünge", "state": "home" }
 	for sid in content.supplier_order:
-		if sid != home and not sim.is_supplier_open(sid):
-			continue    # kapali hat haritada yok; kontrati dugmeyle yapilir
+		# Kapali hat da gorunur (soluk); kontrati alt cubuktaki dugmeyle yapilir.
 		var s := content.get_supplier(sid)
 		var key := "earth" if sid == home else sid
 		nodes[key] = { "label": s.display_name, "sub": "" if sid == home else _supplier_sub(sid),
@@ -4554,7 +4567,7 @@ func _map_level_text() -> String:
 			var t := "%s alçak yörüngede Dünya'nın çevresinde döner (90 dk; gölgede 35 dk). İstasyona girmek için ona dokun. %s" % [name, credits]
 			if not sim.is_supplier_open("moon"):
 				var s := content.get_supplier("moon")
-				t += "\nAy kontratı yapılınca Ay da haritada görünür." if sim.invest_cost("moon") >= 0 \
+				t += "\nAy kontratı yapılınca Ay'dan ucuz su alınır." if sim.invest_cost("moon") >= 0 \
 					else "\nAy kontratı penceresi %s sonra açılır." % _span_text(s.opens_tick - sim.tick)
 			return t
 		MapView.Level.MOON:
@@ -4714,13 +4727,15 @@ func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 			if sim.research_level("kes_spec_pgm") > 0:
 				comp += " · PGM ‰%d · NTE ‰%d" % [t.pgm_permille, t.ree_permille]
 		lines.append(comp)
-		_map_help = "Spektrometre analizi: su %s · karbon %s%s.\nŞerit: mavi su, koyu karbon, gri Fe-Ni, gerisi cüruf.\n" % [
+		_map_help = "Spektrometre analizi: su %s · karbon %s%s.\nŞerit: %s su · %s karbon · %s Fe-Ni · %s cüruf\n" % [
 			_pct_permille(t.water_permille), _pct_permille(t.carbon_permille),
-			"" if t.kind != "M" else " · Fe-Ni %s" % _pct_permille(t.metal_permille)]
+			"" if t.kind != "M" else " · Fe-Ni %s" % _pct_permille(t.metal_permille),
+			_swatch(C_SPEC_WATER, "■"), _swatch(C_SPEC_CARBON.lightened(0.25), "■"), _swatch(C_SPEC_METAL, "■"), _swatch(C_SPEC_SLAG, "■")]
 	else:
 		lines.append("Bileşim ? (Spektroskopi I)")
 		_map_help = "Bileşim bilinmiyor: Spektroskopi I araştırması gerekir.\n"
-	_map_help += "Alttaki takvim: yeşil ucuz kalkış penceresi; kırmızı koyulaştıkça yol pahalanır (Δv). Sol uç şimdi.\n" \
+	_map_help += "Alttaki takvim: %s ucuz kalkış penceresi · %s pahalı, koyulaştıkça Δv artar. Sol uç şimdi.\n" % [
+		_swatch(C_WIN_GOOD, "■"), _swatch(C_WIN_BAD, "■")] \
 		+ "C-tipi su ve karbon, M-tipi metal (Fe-Ni) zengindir."
 	lines.append(_rock_size_text(t))
 	_strip_target = t.id
@@ -4795,15 +4810,15 @@ func _draw_spec() -> void:
 		return
 	var w := _spec.size.x
 	var h := _spec.size.y
-	var parts := [[t.water_permille, Color(0.35, 0.62, 0.95)], [t.carbon_permille, Color(0.28, 0.28, 0.3)]]
+	var parts := [[t.water_permille, C_SPEC_WATER], [t.carbon_permille, C_SPEC_CARBON]]
 	if t.kind == "M":
-		parts.append([t.metal_permille, Color(0.72, 0.74, 0.78)])
+		parts.append([t.metal_permille, C_SPEC_METAL])
 	var x := 0.0
 	for p in parts:
 		var pw := w * int(p[0]) / 1000.0
 		_spec.draw_rect(Rect2(x, 0.0, pw, h), p[1])
 		x += pw
-	_spec.draw_rect(Rect2(x, 0.0, w - x, h), Color(0.55, 0.43, 0.3))
+	_spec.draw_rect(Rect2(x, 0.0, w - x, h), C_SPEC_SLAG)
 
 
 ## Secili gemi: durum, yakit, kargo; tankerde rota ve yuk secimi.
@@ -5589,10 +5604,10 @@ func _draw_strip() -> void:
 	var cw := w / n
 	for i in n:
 		var at := sim.tick + horizon * i / n
-		var col := Color(0.3, 0.82, 0.5)
+		var col := C_WIN_GOOD
 		if not t.is_green(at):
 			var f := clampf(float(t.dv_at(at) - t.dv_min) / maxf(float(t.dv_span), 1.0), 0.0, 1.0)
-			col = Color(0.62, 0.5, 0.22).lerp(Color(0.85, 0.24, 0.2), f)
+			col = Color(0.62, 0.5, 0.22).lerp(C_WIN_BAD, f)
 		_strip.draw_rect(Rect2(i * cw, 0.0, cw + 1.0, bar_h), col)
 	_strip.draw_rect(Rect2(0.0, 0.0, 4.0, bar_h + 6.0), Color.WHITE)
 	_strip.draw_string(font, Vector2(0.0, bar_h + 26.0), "şimdi", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, C_DIM)
@@ -8072,7 +8087,7 @@ func _build_builds() -> void:
 	_builds_summary.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	supply.add_child(_builds_summary)
 	supply.add_child(_help_btn("İnşaat sırası", "Modüller sırayla kurulur; yapı taşı (▦ yapı elemanı, ❂ mekanizma, ⌁ elektronik) depoya gelince inşaat başlar.\n"
-		+ "● yeşil: malzeme tamam (yolda olanlar dahil) · ● turuncu: eksik var; dokun, eksik listesi ve sipariş düğmesi açılır.\n"
+		+ "%s malzeme tamam (yolda olanlar dahil) · %s eksik var: dokun, eksik listesi ve sipariş düğmesi açılır.\n" % [_swatch(C_OK), _swatch(C_DOT_BAD)]
 		+ "⇈ ▲ ▼ sırayı değiştirir, × inşaatı kaldırır (yapı taşları depoya döner).\n"
 		+ "%s inşa ediliyor · ➶ yapı taşı yolda · %s önündekileri bekliyor · ~₢ alınacak malzemenin bugünkü fiyatı." % [SYM_BUILD, SYM_WAIT]))
 	var detail := _vbox(8)
@@ -9538,7 +9553,7 @@ func _dot_button(cb: Callable) -> Button:
 
 
 func _set_dot(b: Button, ok: bool) -> void:
-	var c := C_OK if ok else Color(1.0, 0.3, 0.27)
+	var c := C_OK if ok else C_DOT_BAD
 	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(k, c)
 	b.tooltip_text = "Yapı taşları tamam ya da yolda" if ok else "Eksik yapı taşı var — dokun, listeyi gör"

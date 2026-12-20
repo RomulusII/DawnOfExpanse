@@ -214,10 +214,11 @@ func _check_map() -> void:
 	main._open_map()
 	main._refresh()
 	_check(main.map_open and main._map.visible and not main._view_bar.visible, "harita acilmadi")
-	_check(main._map_level == MapView.Level.EARTH and main._map_levels().size() == 1, "baslangicta harita Dunya seviyesinde degil")
-	_check(not main._map.shown("moon") and main._map.shown("station"), "kontratsiz Ay haritada")
+	_check(main._map_level == MapView.Level.EARTH and main._map_levels().size() == 4, "baslangicta harita Dunya seviyesinde degil ya da seviyeler kapali")
+	_check(main._map.shown("station") and main._map._nodes.has("moon") and String(main._map._nodes["moon"]["state"]) != "open",
+		"kontratsiz Ay haritada yok ya da acik gorunuyor")
 	_check(main._map.node_at(main._map.node_rect("station")[0]) == "station", "istasyona dokunus istasyonu bulmadi")
-	_check(main._map_zoom_bar.visible and main._map.levels.size() == 1, "yakinlik cubugu yok ya da seviye fazla")
+	_check(main._map_zoom_bar.visible and main._map.levels.size() == 4, "yakinlik cubugu yok ya da seviyeler kapali")
 	_check(_map_button_named("Ay kontratı") == null, "pencere kapaliyken Ay kontrati dugmesi var")
 	var moon: ContentDb.SupplierDef = main.content.get_supplier("moon")
 	main.sim.tick = moon.opens_tick
@@ -309,7 +310,7 @@ func _check_map() -> void:
 	var pf: Dictionary = MapView.moon_phase(MapView.jd_of("2030-01-19"))
 	_check(float(pn["illum"]) < 0.05, "yeni ayda aydinlik: %.2f" % float(pn["illum"]))
 	_check(float(pf["illum"]) > 0.95, "dolunayda aydinlik: %.2f" % float(pf["illum"]))
-	_check(is_equal_approx(main._map_slider.max_value, 1.0) and is_equal_approx(main._map_slider.value, 0.0),
+	_check(is_equal_approx(main._map_slider.max_value, 3.0) and is_equal_approx(main._map_slider.value, 2.0),
 		"Ay seviyesinde yakinlik cubugu yanlis")
 	main._map_zoom(-1)
 	_check(main._map_level == MapView.Level.EARTH, "yakinlas Dunya'ya donmedi")

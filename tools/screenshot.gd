@@ -193,20 +193,21 @@ func _process(_delta: float) -> bool:
 		main.sim.apply_action({ "type": "order", "supplier": "earth", "items": { "water": 100000 } })
 		main.sim.run_ticks(main.content.get_supplier("earth").transit_ticks + main.content.scenario.dock_ticks + 2)
 	# "harita": Ay penceresi acik, kontrat dugmesi; "harita=ay|kusak|sistem":
-	# Ay hatti acik (ve asteroitler bulunmus), o seviyede.
+	# Ay hatti acik (ve asteroitler bulunmus), o seviyede; "harita=kontratsiz":
+	# Ay seviyesi, hat kapali.
 	if frame == 5 and map:
 		main.sim.tick = main.content.get_supplier("moon").opens_tick + 377
 		var lv := ""
 		for a in OS.get_cmdline_user_args():
 			if String(a).begins_with("harita="):
 				lv = String(a).substr(7)
-		if lv != "":
+		if lv != "" and lv != "kontratsiz":
 			main.sim.credits += 100000
 			main.sim.apply_action({ "type": "invest", "supplier": "moon" })
 		if lv == "kusak" or lv == "sistem":
 			main.sim.asteroids_found = true
 			main._announced["asteroids"] = true
-		main._map_level = { "ay": 1, "kusak": 2, "sistem": 3 }.get(lv, 0)
+		main._map_level = { "ay": 1, "kontratsiz": 1, "kusak": 2, "sistem": 3 }.get(lv, 0)
 		main._open_map()
 	# "aysec": haritada Ay'a dokunulur (buyuk Ay, evre); "aygun=N" haritanin
 	# takvimini N gun kaydirir (baska evre).
@@ -221,6 +222,14 @@ func _process(_delta: float) -> bool:
 			main.view.yaw = float(g[0])
 			main.view.pitch = float(g[1])
 			main.view._update_camera()
+	# "yardim": insaat sirasini acip "?" dugmesine basar (renkli aciklama).
+	if frame == 12 and OS.get_cmdline_user_args().has("yardim"):
+		main._open_builds()
+	if frame == 14 and OS.get_cmdline_user_args().has("yardim"):
+		for b in main._builds.find_children("*", "Button", true, false):
+			if (b as Button).text == "?" and (b as Button).is_visible_in_tree():
+				(b as Button).pressed.emit()
+				break
 	if frame == 2 and OS.get_cmdline_user_args().has("olcek3b"):
 		main.get_viewport().scaling_3d_scale = 0.4
 	# "kesir=F": duraklatilmis saatin tick kesri (yer izi/gok ara degeri).
