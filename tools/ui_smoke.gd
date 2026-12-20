@@ -1116,7 +1116,8 @@ func _check_builds() -> void:
 		main.content.get_module("truss").short_name), "kutucuk suren insaati gostermiyor: %s" % main._build_box.text)
 	main._open_builds()
 	_check(main._builds.visible, "insaat listesi acilmadi")
-	_check(main._builds_summary.text.begins_with("Eksik"), "eksik yapi tasi ozeti yok")
+	_check(main._builds_summary.text.begins_with("Eksik") and (main._builds_summary.text.contains("sipariş ver")
+		or main._builds_summary.text.contains("otomatik")), "eksik yapi tasi ozeti ne yapilacagini soylemiyor: " + main._builds_summary.text)
 	main._toggle_builds_total()
 	_check(main._builds_detail.visible and main._builds_order.visible, "eksik listesi ve siparis dugmesi acilmadi")
 	var q: Array = sim.build_queue()
@@ -1132,7 +1133,7 @@ func _check_builds() -> void:
 		"kirmizi nokta eksik yapi taslarini acmadi")
 	main._order_from_builds()
 	main._refresh_builds()
-	_check(main._builds_summary.text.begins_with("Yapı taşları tamam"), "siparisten sonra nokta yesile donmedi")
+	_check(main._builds_summary.text.begins_with("➶ Yapı taşları yolda"), "siparisten sonra ozet 'yolda' demiyor: " + main._builds_summary.text)
 	# x: insaati siradan kaldirir; ustune baska modul bagliysa kaldirmaz.
 	_check(_button_with(main._builds_list, "×") != null, "insaat satirinda x dugmesi yok")
 	var outer0 := sim.module_at(2, 0)

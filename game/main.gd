@@ -9585,7 +9585,7 @@ func _set_dot(b: Button, ok: bool) -> void:
 	var c := C_OK if ok else C_DOT_BAD
 	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(k, c)
-	b.tooltip_text = "Yapı taşları tamam ya da yolda" if ok else "Eksik yapı taşı var — dokun, listeyi gör"
+	b.tooltip_text = "Yapı taşları depoda ya da yolda" if ok else "Eksik yapı taşı var — dokun, listeyi gör"
 
 
 ## Suren insaat: is havuzunun ilk isi; yoksa sirada ilk bekleyen.
@@ -9703,8 +9703,7 @@ func _refresh_builds() -> void:
 	_builds_title.text = "İnşaat sırası · %s" % _station_name(_focus)
 	var ok := short.is_empty()
 	_set_dot(_builds_dot, ok)
-	_builds_summary.text = "Yapı taşları tamam %s" % SYM_OK if ok else \
-		"Eksik %s · ~%s" % [_blocks_short(short), _money_short(here.blocks_value(short))]
+	_builds_summary.text = _builds_summary_text(here, q, needs, short)
 	_builds_detail.visible = _builds_show_total
 	if _builds_show_total:
 		var pending := here.pending_bill()
@@ -9740,6 +9739,28 @@ func _refresh_builds() -> void:
 		_builds_list.add_child(l)
 	for i in q.size():
 		_builds_list.add_child(_build_row(q[i], i, q.size(), needs))
+
+
+## Insaat sirasinin ilk satiri: sira bos / eksik var (kim ismarlar) / yapi
+## taslari yolda / hepsi depoda.
+func _builds_summary_text(here: Sim, q: Array, needs: Dictionary, short: Dictionary) -> String:
+	if q.is_empty() and here.robots_queued == 0:
+		return "Sırada inşaat yok"
+	var coming := 0
+	for k in needs:
+		if not ((needs[k] as Dictionary).get("coming", {}) as Dictionary).is_empty():
+			coming += 1
+	var way := " · ➶ %d inşaatın taşı yolda" % coming if coming > 0 else ""
+	if not short.is_empty():
+		var head := "Eksik %s" % _blocks_short(short)
+		if here.site_kind() != "leo":
+			return head + " · tankerle gelmeli" + way
+		if here.auto_comp_buy:
+			return head + " · otomatik ısmarlanacak" + way
+		return head + " · ~%s · sipariş ver (●'ye dokun)" % _money_short(here.blocks_value(short)) + way
+	if coming > 0:
+		return "➶ Yapı taşları yolda · %d inşaat bekliyor" % coming
+	return "Yapı taşları depoda %s" % SYM_OK
 
 
 ## Bakim sekmesi: zamani gelen moduller sim'in calistigi sirada (en cok
