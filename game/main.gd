@@ -179,6 +179,9 @@ var _mobile_web := false
 var _idle_t := 0.0
 var antialias := true
 var _aa_check: CheckBox
+## Tasarimda secilen modul kendiliginden en iyi yere konur (ayarlarda saklanir).
+var auto_place := false
+var _auto_check: CheckBox
 ## Dusuk grafik: golge, kaynak isigi, puskurtme ve kenar yumusatma kapali.
 ## Us ekraninda kare hizi uzun sure dusuk kalirsa kendiliginden acilir.
 var low_gfx := false
@@ -916,6 +919,7 @@ func _load_settings() -> void:
 	ib_open = bool(cfg.get_value("arayuz", "bilgi_kutusu", true))
 	warn_open = bool(cfg.get_value("arayuz", "uyari_kutusu", true))
 	_tut_auto_taught = bool(cfg.get_value("egitim", "oto_siparis", false))
+	auto_place = bool(cfg.get_value("tasarim", "otomatik_yerlestir", false))
 
 
 func _save_settings() -> void:
@@ -928,6 +932,7 @@ func _save_settings() -> void:
 	cfg.set_value("egitim", "acik", tutorial)
 	cfg.set_value("arayuz", "bilgi_kutusu", ib_open)
 	cfg.set_value("arayuz", "uyari_kutusu", warn_open)
+	cfg.set_value("tasarim", "otomatik_yerlestir", auto_place)
 	cfg.set_value("egitim", "oto_siparis", _tutorial.auto_taught if _tutorial != null else _tut_auto_taught)
 	cfg.save(SETTINGS_PATH)
 
@@ -1839,7 +1844,21 @@ func _build_design_bar() -> Control:
 	_design_bill = _label(FONT_SMALL, C_DIM)
 	_design_bill.mouse_filter = Control.MOUSE_FILTER_PASS
 	_design_bill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	db.add_child(_design_bill)
+	var bill_row := _hbox(8)
+	db.add_child(bill_row)
+	_design_bill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bill_row.add_child(_design_bill)
+	_auto_check = CheckBox.new()
+	_auto_check.text = "Oto. yerleştir"
+	_auto_check.tooltip_text = "Seçilen modül kendiliğinden en uygun yere konur, kamera ona kayar"
+	_auto_check.add_theme_font_size_override("font_size", FONT_SMALL)
+	_auto_check.focus_mode = Control.FOCUS_NONE
+	_auto_check.button_pressed = auto_place
+	_auto_check.toggled.connect(func(on: bool) -> void:
+		auto_place = on
+		_save_settings())
+	_auto_check.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bill_row.add_child(_auto_check)
 	# Palet: Sok + her grup icin bir dugme. Grup dugmesi kendi minik menusunu
 	# acar; menu satirinda sembol, ad ve fatura vardir.
 	_palette = _hbox(8)
@@ -2255,6 +2274,32 @@ func _pick_module(mid: String) -> void:
 		return
 	_set_tool(mid)
 	_close_group_menu()
+	if design and auto_place:
+		_auto_place(mid)
+
+
+## Otomatik yerlestir: hizli kurmanin yer secimi taslakta; gerekirse omurgayla.
+## Kamera yeni modulun hucresine 0,3 sn'de kayar.
+func _auto_place(mid: String) -> bool:
+	var d := content.get_module(mid)
+	if _dst().quick_block(mid) != Sim.PlaceError.OK:
+		_toast_msg(_why_not(Vector2i(-9999, -9999), mid))
+		return false
+	var spot := _dst().quick_spot(mid)
+	if spot.is_empty():
+		_toast_msg("%s için yer yok" % d.short_name, "Kurallara uyan boş yer bulunamadı: elle yer aç.")
+		return false
+	var ops: Array = []
+	for t in spot.get("truss", []):
+		var c: Vector2i = t
+		ops.append(_at({ "type": "place", "x": c.x, "y": c.y, "module": "truss" }))
+	var at: Vector2i = spot["at"]
+	ops.append(_at({ "type": "place", "x": at.x, "y": at.y, "module": mid }))
+	if not _push_change(_ops + ops):
+		_toast_msg("%s yerleştirilemedi" % d.short_name)
+		return false
+	view.glide_to(at)
+	return true
 
 
 ## Kilitli modulun nedeni (docs/13): eksik lisans ya da kilometre tasi.

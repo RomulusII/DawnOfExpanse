@@ -1565,6 +1565,20 @@ func focus_on(cell: Vector2i) -> void:
 	_update_camera()
 
 
+var _glide: Tween
+
+## Kamera hucreye yumusak bir hareketle kayar (varsayilan 0,3 sn).
+func glide_to(cell: Vector2i, sec := 0.3) -> void:
+	if _glide != null and _glide.is_valid():
+		_glide.kill()
+	var goal := cell_to_world(cell)
+	_glide = create_tween()
+	_glide.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_glide.tween_method(func(p: Vector3) -> void:
+		target = p
+		_update_camera(), target, goal, sec)
+
+
 func reset_north() -> void:
 	yaw = 0.0
 	_update_camera()

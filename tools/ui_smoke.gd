@@ -734,6 +734,19 @@ func _check_nea() -> void:
 	_check(main._focus == 0 and not main.view._rock.visible, "Safak'a donulmedi")
 	main._enter_design()
 	_check(not (main._palette_buttons["regolith_digger"] as Control).visible, "Safak'ta kazici palette")
+	# Otomatik yerlestir: secilen modul taslakta en iyi yere konur, kamera kayar.
+	var auto0: bool = main.auto_place
+	main._auto_check.button_pressed = true
+	var n0: int = main._dst().modules.size()
+	main._pick_module("radiator")
+	var placed: Dictionary = main._ops[main._ops.size() - 1] if not main._ops.is_empty() else {}
+	_check(main._dst().modules.size() > n0 and String(placed.get("module", "")) == "radiator",
+		"otomatik yerlestir modulu koymadi")
+	_check(main.view._glide != null and main.view._glide.is_valid(), "kamera kayma hareketi baslamadi")
+	main.view._glide.custom_step(1.0)
+	_check(main.view.target.distance_to(main.view.cell_to_world(Vector2i(int(placed.get("x", 0)), int(placed.get("y", 0))))) < 0.01,
+		"kamera yeni module kaymadi")
+	main._auto_check.button_pressed = auto0
 	main._cancel_design()
 
 
