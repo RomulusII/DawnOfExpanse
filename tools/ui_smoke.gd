@@ -126,6 +126,18 @@ func _check_info_box() -> void:
 	main._sync_warn(0.3)
 	_check(main._warn_bad and main._warn_style.bg_color != yellow and main._warn_style.bg_color.r > main._warn_style.bg_color.g,
 		"kirmizi uyari kutuyu kirmizi yapmadi")
+	# Acikken zemin yanip sonmez; kapaliyken yalniz + dugmesi yanip soner.
+	var c0: Color = main._warn_style.bg_color
+	main._sync_warn(0.3)
+	_check(main._warn_style.bg_color == c0, "acik uyari kutusu yanip soniyor")
+	main._warn_toggle.pressed.emit()
+	main._sync_warn(0.3)
+	var b0: Color = main._warn_btn_style.bg_color
+	main._sync_warn(0.3)
+	var pst := main._warn_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	_check(main._warn_btn_style.bg_color != b0 and pst.bg_color.a == 0.0 and pst.border_color.a == 0.0,
+		"kapali uyari kutusunda + yanip sonmuyor ya da zemin gorunuyor")
+	main._warn_toggle.pressed.emit()
 	main._set_status_chips([])
 	main._sync_warn(0.1)
 	_check(not main._warn_panel.visible, "uyari yokken kutu gorunuyor")

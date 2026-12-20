@@ -94,6 +94,7 @@ func _process(_delta: float) -> bool:
 	# "kutu=kapali": istasyon bilgi kutusu tek satir (ayar kaydedilmez).
 	if frame == 2:
 		main._set_ib_open(not OS.get_cmdline_user_args().has("kutu=kapali"))
+		main._set_warn_open(not OS.get_cmdline_user_args().has("uyari=kapali"))
 	# "firlatma=<s>": ana menuden roket kalkisi, o saniyede durdurulmus.
 	for a in OS.get_cmdline_user_args():
 		if String(a).begins_with("firlatma="):
