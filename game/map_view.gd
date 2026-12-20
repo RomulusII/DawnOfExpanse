@@ -19,6 +19,8 @@ extends Control
 signal node_tapped(id: String)
 ## Fare tekerlegi ya da parmak hareketi seviye degistirdi.
 signal level_changed(level: int)
+## Gosterilen tarih oyun/gercek arasinda degisti (bilgi kutusu yazisi icin).
+signal date_changed(real: bool)
 ## Surekli yakinlik degisti (kaydirma cubugu icin).
 signal zoom_changed(zoom: float)
 
@@ -613,6 +615,17 @@ func _moon_button(cb: Callable) -> Button:
 ## saati, yolculuklar ve evre hesabi (main sim.tick'ten) hic etkilenmez.
 func toggle_real_date() -> void:
 	_date_goal = 0.0 if _date_goal > 0.5 else 1.0
+	date_changed.emit(_date_goal > 0.5)
+
+
+## Bilgisayarin saatine gore bugun: "20 Aralık 2026".
+static func real_date_text() -> String:
+	var t := Time.get_date_dict_from_system()
+	return "%d %s %d" % [t["day"], MONTHS[int(t["month"]) - 1], t["year"]]
+
+
+func showing_real_date() -> bool:
+	return _date_goal > 0.5
 
 
 ## Oyun tarihine hemen doner (istasyona/gemiye gecince, harita kapaninca).
@@ -621,6 +634,7 @@ func reset_date() -> void:
 		return
 	_date_k = 0.0
 	_date_goal = 0.0
+	date_changed.emit(false)
 	if _mz > 0.0:
 		_layout_moon()
 	queue_redraw()
@@ -666,8 +680,7 @@ func _layout_moon() -> void:
 	_moon_cap.text = "%s · %%%d aydınlık%s" % [ph["name"], roundi(float(ph["illum"]) * 100.0),
 		"" if next == "" else "\n" + next]
 	if _date_goal > 0.5:
-		var t := Time.get_date_dict_from_system()
-		_moon_cap.text = "Bugün, %d %s %d\n%s" % [t["day"], MONTHS[int(t["month"]) - 1], t["year"], _moon_cap.text]
+		_moon_cap.text = "Bugün, %s\n%s" % [real_date_text(), _moon_cap.text]
 	_moon_cap.size = Vector2(r.size.x, 0.0)
 	_moon_cap.position = Vector2(r.position.x, c.y + rad + 14.0)
 	# Evre yazisi Dunya'dan gorunen yuz icin: donmusken yazilmaz.

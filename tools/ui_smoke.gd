@@ -334,14 +334,20 @@ func _check_map() -> void:
 	_check(main._map._moon_off == Quaternion.IDENTITY, "Ay simge olunca donus acisi sifirlanmadi")
 	_check(main._map._btn_date.visible and not main._map._btn_view.visible, "Ay disinda tarih dugmesi yok ya da Dunya'dan gorunum kaldi")
 	# Gercek tarih yalnizca goruntu: oyun saati ve sim degismez; istasyon secilince doner.
+	main._map_selected = ""
+	main._refresh_map()
 	var tick0: int = main.sim.tick
 	var jd0: float = main._map.jd_now()
 	main._map._btn_date.pressed.emit()
 	for i in 50:
 		main._map._process(0.05)
 	_check(main._map._date_k == 1.0 and main.sim.tick == tick0 and main._map.jd_now() == jd0, "gercek tarih oyunu etkiledi")
+	_check(main._map_title.text.ends_with("bugün, " + MapView.real_date_text()), "bilgi kutusu gercek tarihi yazmiyor: " + main._map_title.text)
 	main._map.set_state(main._map._nodes, main._map._edges, "station")
 	_check(main._map._date_k == 0.0 and main._map._date_goal == 0.0, "istasyona gecince oyun tarihine donulmedi")
+	main._map_selected = ""
+	main._refresh_map()
+	_check(main._map_title.text.ends_with(main._game_date()), "bilgi kutusu oyun tarihine donmedi")
 	main._map_selected = ""
 	main._refresh_map()
 	# Bilinen evreler: 2030-01-04 yeni ay, 2030-01-19 dolunay (+-1 gun).

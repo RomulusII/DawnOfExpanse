@@ -669,6 +669,10 @@ func _build_ui() -> void:
 	_map.node_tapped.connect(_on_map_node)
 	_map.level_changed.connect(_on_map_level_changed)
 	_map.zoom_changed.connect(_on_map_zoom_changed)
+	_map.date_changed.connect(func(_real: bool) -> void:
+		_map_key = ""
+		if _map.is_visible_in_tree():
+			_refresh_map())
 	_ui.add_child(_map)
 	_build_map_zoom_bar()
 
@@ -4653,7 +4657,8 @@ func _refresh_map() -> void:
 	elif content.get_target(_map_selected) != null:
 		_map_target(content.get_target(_map_selected), acts)
 	elif _map_selected == "" or content.get_supplier(_map_selected) == null:
-		_map_title.text = "Harita · %s · %s" % [MapView.LEVEL_NAMES[_map_level], _game_date()]
+		_map_title.text = "Harita · %s · %s" % [MapView.LEVEL_NAMES[_map_level],
+			("bugün, " + MapView.real_date_text()) if _map.showing_real_date() else _game_date()]
 		_map_text.text = _map_level_short()
 		_map_help = _map_level_text()
 	else:
