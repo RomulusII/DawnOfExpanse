@@ -945,7 +945,7 @@ func _check_auto_water() -> void:
 	main._quick_build("warehouse")
 	main._refresh_info()
 	var wc: Array = main._store_counts["warehouse"]
-	_check((wc[0] as Label).text == str(have_wh) and (wc[1] as Label).visible and (wc[1] as Label).text == "+1",
+	_check((wc[0] as Label).text == "×%d" % have_wh and (wc[1] as Label).visible and (wc[1] as Label).text == "+1",
 		"depo dugmesinin altinda adet yok: %s %s" % [(wc[0] as Label).text, (wc[1] as Label).text])
 	_check((tq["warehouse"] as Control).visible and not (tq["warehouse_2"] as Control).visible,
 		"kucuk sekmede buyuk ambar gorunuyor")
@@ -1014,6 +1014,19 @@ func _check_auto_water() -> void:
 		if String(e[1]) == "refinery":
 			split_ok = (main._info_pages["maden"] as Control).is_ancestor_of(e[2])
 	_check(split_ok, "rafineri Maden sekmesinde degil")
+	main._show_info_tab("maden")
+	var mv: Dictionary = {}
+	for v in main._store_views:
+		if (main._info_pages["maden"] as Control).is_ancestor_of(v["box"]):
+			mv = v
+	for rid in (mv["rows"] as Dictionary).keys():
+		_check(sim.capacity_of(rid) > 0 or sim.amount_of(rid) > 0, "Maden sekmesinde deposuz satir: " + String(rid))
+	main._show_info_tab("kasa")
+	main._quick_build("docking")
+	main._refresh_info()
+	var dc: Array = main._quick_counts.get("docking", [])
+	_check(not dc.is_empty() and (dc[1] as Label).visible and (dc[1] as Label).text.begins_with("+"),
+		"Kasa sekmesindeki dugmenin altinda insaat adedi yok")
 	main._show_info_tab("yakit")
 	var fv: Dictionary = {}
 	for v in main._store_views:

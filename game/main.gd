@@ -8867,6 +8867,7 @@ func _refresh_info() -> void:
 # --- Hizli kurulum: "+ Modul" dugmeleri (tasarim ekranina girmeden)
 
 var _quick_buttons: Array = []        ## [Button, modul id]
+var _quick_counts := {}               ## modul id -> adet etiketleri (Kasa/Guc/Yorunge dugmeleri)
 var _info_tier := 1                   ## bilgi penceresinde secili boy (docs/15)
 var _info_tier_row: Control
 var _info_tier_tabs: Dictionary = {}  ## boy -> sekme dugmesi
@@ -8887,7 +8888,8 @@ func _add_quick(box: VBoxContainer, title: String, ids: Array) -> void:
 	# Boy basamaklari (docs/15) tabanin ardinda; boy sekmesi suzer.
 	for base in ids:
 		for mid in content.size_variants.get(String(base), [base]):
-			flow.add_child(_quick_button(String(mid), "+ " + content.get_module(String(mid)).short_name))
+			var b := _quick_button(String(mid), "+ " + content.get_module(String(mid)).short_name)
+			flow.add_child(_count_cell(b, String(mid), _quick_counts))
 
 
 func _quick_button(mid: String, text: String) -> Button:
@@ -8957,6 +8959,7 @@ func _refresh_info_tiers() -> void:
 ## ya da sinirdaki soluk, sebebi ipucunda.
 func _refresh_quick() -> void:
 	var here := st()
+	_refresh_counts(_quick_counts, here)
 	for e in _quick_buttons:
 		var b: Button = e[0]
 		var mid: String = e[1]
@@ -9034,7 +9037,7 @@ func _build_production_page() -> void:
 			if (g[2] as Array).has(content.get_module(mid).category) and not FUEL_MODS.has(mid):
 				ids.append(mid)
 		_add_prod_group(_info_pages[String(g[0])], String(g[1]), ids)
-	_add_store_view(_info_pages["maden"], PROD_RIDS, false, "Depolar")
+	_add_store_view(_info_pages["maden"], PROD_RIDS, false, "Depolar")["hide_empty"] = true
 
 
 ## Yakit ve O2 sekmesi: ayristirma/yakit modulleri, altinda ilgili depolar.
@@ -9446,7 +9449,8 @@ func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 	var groups: Array = []
 	for g in _store_groups(here):
 		var rids: Array = (g["rids"] as Array).filter(func(r: String) -> bool:
-			return only.is_empty() or only.has(r))
+			return (only.is_empty() or only.has(r)) and not (bool(v.get("hide_empty", false))
+				and here.capacity_of(r) <= 0 and here.amount_of(r) <= 0))
 		if not rids.is_empty():
 			groups.append({ "rids": rids, "mods": g["mods"] })
 	var bars: VBoxContainer = v["box"]
@@ -9506,34 +9510,8 @@ func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 					b.size_flags_horizontal = Control.SIZE_FILL
 					b.custom_minimum_size.x = STORE_BUTTON_W
 					b.add_theme_font_size_override("font_size", FONT_SMALL - 6)
-					# Dugme ve altinda adet: "3 +1" (kurulu, yesil insaatta).
-					var cell := _vbox(2)
-					btns.add_child(cell)
-					cell.add_child(b)
-					b.set_meta("cell", cell)
-					var cnt := _hbox(6)
-					cnt.alignment = BoxContainer.ALIGNMENT_CENTER
-					cell.add_child(cnt)
-					var nl := _label(FONT_SMALL - 6, C_DIM)
-					var pl := _label(FONT_SMALL - 6, C_OK)
-					cnt.add_child(nl)
-					cnt.add_child(pl)
-					counts[String(vid)] = [nl, pl, cnt]
-	var built := {}
-	var pending := {}
-	for m in here.modules:
-		if m.state == Sim.ModuleState.PLANNED:
-			continue
-		var into := built if m.is_built() else pending
-		into[m.def_id] = int(into.get(m.def_id, 0)) + 1
-	for mid in counts.keys():
-		var c: Array = counts[mid]
-		var n := int(built.get(mid, 0))
-		var p := int(pending.get(mid, 0))
-		(c[0] as Label).text = str(n)
-		(c[1] as Label).text = "+%d" % p
-		(c[1] as Label).visible = p > 0
-		(c[2] as Control).visible = n + p > 0
+					btns.add_child(_count_cell(b, String(vid), counts))
+	_refresh_counts(counts, here)
 	for rid in rows.keys():
 		var r: Array = rows[rid]
 		var capv := here.capacity_of(rid)
@@ -9546,6 +9524,42 @@ func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 
 
 const STORE_BUTTON_W := 190
+
+
+## Dugme ve altinda adet: "3 +1" (kurulu, yesil insaatta). Hucreyi doner;
+## dugmeyle birlikte gizlenir (_refresh_quick, "cell" meta).
+func _count_cell(b: Button, mid: String, counts: Dictionary) -> VBoxContainer:
+	var cell := _vbox(2)
+	cell.add_child(b)
+	b.set_meta("cell", cell)
+	var cnt := _hbox(6)
+	cnt.alignment = BoxContainer.ALIGNMENT_CENTER
+	cell.add_child(cnt)
+	var nl := _label(FONT_SMALL - 4, C_DIM)
+	var pl := _label(FONT_SMALL - 4, C_OK)
+	cnt.add_child(nl)
+	cnt.add_child(pl)
+	counts[mid] = [nl, pl, cnt]
+	return cell
+
+
+func _refresh_counts(counts: Dictionary, here: Sim) -> void:
+	var built := {}
+	var pending := {}
+	for m in here.modules:
+		if m.state == Sim.ModuleState.PLANNED:
+			continue
+		var into := built if m.is_built() else pending
+		into[m.def_id] = int(into.get(m.def_id, 0)) + 1
+	for mid in counts.keys():
+		var c: Array = counts[mid]
+		var n := int(built.get(mid, 0))
+		var p := int(pending.get(mid, 0))
+		(c[0] as Label).text = "×%d" % n
+		(c[1] as Label).text = "+%d" % p
+		(c[1] as Label).visible = p > 0
+		# Yer hep ayrilir: hic yoksa saydam (satir yukseklikleri esit kalir).
+		(c[2] as Control).modulate.a = 1.0 if n + p > 0 else 0.0
 
 
 ## Depo sayfasinin gruplari: [{ "rids": [kaynak...], "mods": [taban depo...] }].
