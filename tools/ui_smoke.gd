@@ -286,8 +286,13 @@ func _check_map() -> void:
 	main._map._btn_date.pressed.emit()
 	for i in 50:
 		main._map._process(0.05)
-	_check(main._map._date_k == 1.0 and main._map._view_k == 1.0 and main._map._moon_off == Quaternion.IDENTITY,
-		"gercek tarihe/Dunya'dan bakisa gecilmedi")
+	_check(main._map._date_k == 1.0 and main._map._view_k == 0.0, "gercek tarihe gecilmedi ya da bakis da degisti")
+	_check(absf(main._map.shown_jd() - MapView.real_jd()) < 0.01, "gosterilen tarih bugun degil")
+	main._map._btn_view.pressed.emit()
+	for i in 50:
+		main._map._process(0.05)
+	_check(main._map._view_k == 1.0 and main._map._moon_off == Quaternion.IDENTITY and main._map._date_k == 1.0,
+		"Dunya'dan bakisa gecilmedi")
 	_check(main._map._moon_cap.text.begins_with("Bugün"), "gercek tarihte evre yazisi bugunu gostermiyor")
 	_check(main._map._btn_date.text == "Gerçek tarih" and main._map._btn_date.button_pressed
 		and main._map._btn_view.text == "Dünyadan görünüm" and main._map._btn_view.button_pressed,
@@ -326,7 +331,17 @@ func _check_map() -> void:
 	for k in 120:
 		main._map._process(0.05)
 	_check(main._map._mz == 0.0 and not main._map._moon_disc.visible and main._map._moon_shut, "buyuk Ay'a dokununca haritaya donulmedi")
-	_check(main._map._moon_off == Quaternion.IDENTITY and main._map._date_goal == 0.0, "Ay simge olunca donus acisi sifirlanmadi")
+	_check(main._map._moon_off == Quaternion.IDENTITY, "Ay simge olunca donus acisi sifirlanmadi")
+	_check(main._map._btn_date.visible and not main._map._btn_view.visible, "Ay disinda tarih dugmesi yok ya da Dunya'dan gorunum kaldi")
+	# Gercek tarih yalnizca goruntu: oyun saati ve sim degismez; istasyon secilince doner.
+	var tick0: int = main.sim.tick
+	var jd0: float = main._map.jd_now()
+	main._map._btn_date.pressed.emit()
+	for i in 50:
+		main._map._process(0.05)
+	_check(main._map._date_k == 1.0 and main.sim.tick == tick0 and main._map.jd_now() == jd0, "gercek tarih oyunu etkiledi")
+	main._map.set_state(main._map._nodes, main._map._edges, "station")
+	_check(main._map._date_k == 0.0 and main._map._date_goal == 0.0, "istasyona gecince oyun tarihine donulmedi")
 	main._map_selected = ""
 	main._refresh_map()
 	# Bilinen evreler: 2030-01-04 yeni ay, 2030-01-19 dolunay (+-1 gun).

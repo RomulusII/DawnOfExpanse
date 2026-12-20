@@ -262,7 +262,7 @@ func _process(_delta: float) -> bool:
 		if frame == 12 and a == "aygercek":
 			main._map.toggle_real_date()
 			main._map._date_k = 1.0
-			main._map._view_k = 1.0
+			main._map.queue_redraw()
 		if frame >= 12 and String(a).begins_with("aybak="):
 			var lk := String(a).substr(6).split(",")
 			main._map._look = Vector2(deg_to_rad(float(lk[0])), deg_to_rad(float(lk[1])))

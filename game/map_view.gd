@@ -179,6 +179,14 @@ func _ready() -> void:
 	for i in 520:
 		_belt.append(Vector2(rng.randf_range(2.15, 3.3), rng.randf() * TAU))
 	resized.connect(queue_redraw)
+	# Gercek tarih her seviyede; Dunya'dan gorunum yalnizca buyuk Ay'da.
+	_btn_date = _moon_button(toggle_real_date)
+	_btn_date.text = "Gerçek tarih"
+	_btn_view = _moon_button(func() -> void: _view_goal = 0.0 if _view_goal > 0.5 else 1.0)
+	_btn_view.text = "Dünyadan görünüm"
+	visibility_changed.connect(func() -> void:
+		if not is_visible_in_tree():
+			reset_date())
 
 
 func set_state(nodes: Dictionary, edges: Array, sel: String) -> void:
@@ -188,6 +196,9 @@ func set_state(nodes: Dictionary, edges: Array, sel: String) -> void:
 	if sel != selected:
 		_moon_shut = false
 		_close_after = false
+		# Istasyona ya da gemiye gecince oyun tarihine donulur.
+		if sel == "station" or String(nodes.get(sel, {}).get("kind", "")) == "ship":
+			reset_date()
 	selected = sel
 	if sel != was:
 		if sel == "moon" and _focus_ok():
@@ -372,7 +383,7 @@ func _auto_pan() -> Vector2:
 			ie = k
 	if ie < 0 or ie + 1 >= levels.size() or zoom <= ie or zoom >= ie + 1:
 		return Vector2.ZERO
-	var ea := planet_pos(2, jd_now())
+	var ea := planet_pos(2, shown_jd())
 	var dir := Vector2(ea.x, -ea.y).normalized()
 	var o := dir * ea.length() * _base_scale(int(levels[ie + 1])) * smoothstep(0.0, 1.0, zoom - ie)
 	if level == Level.EARTH or level == Level.MOON:
@@ -408,22 +419,24 @@ func _process(delta: float) -> void:
 			if _look.length() < 0.002:
 				_look = Vector2.ZERO
 			_layout_moon()
-	if _mz > 0.0 and (_view_k != _view_goal or _date_k != _date_goal):
-		if _view_k != _view_goal:
-			_view_k = move_toward(_view_k, _view_goal, delta / VIEW_SEC)
-			# Bakis degisirken kullanicinin donusu de sifirlanir.
-			_moon_off = Quaternion.IDENTITY if _view_k == _view_goal \
-				else _moon_off.slerp(Quaternion.IDENTITY, clampf(delta * 4.0, 0.0, 1.0))
+	if _date_k != _date_goal:
 		_date_k = move_toward(_date_k, _date_goal, delta / DATE_SEC)
+		if _mz > 0.0:
+			_layout_moon()
+		queue_redraw()
+	if _mz > 0.0 and _view_k != _view_goal:
+		_view_k = move_toward(_view_k, _view_goal, delta / VIEW_SEC)
+		# Bakis degisirken kullanicinin donusu de sifirlanir.
+		_moon_off = Quaternion.IDENTITY if _view_k == _view_goal \
+			else _moon_off.slerp(Quaternion.IDENTITY, clampf(delta * 4.0, 0.0, 1.0))
 		_layout_moon()
 		queue_redraw()
 	if _mz <= 0.0:
 		_moon_off = Quaternion.IDENTITY
 		_view_k = 0.0
 		_view_goal = 0.0
-		_date_k = 0.0
-		_date_goal = 0.0
 		_look = Vector2.ZERO
+	_layout_buttons()
 	if _zoom_goal >= 0.0:
 		var z := lerpf(zoom, _zoom_goal, clampf(delta * ZOOM_RATE, 0.0, 1.0))
 		if absf(z - _zoom_goal) < 0.003:
@@ -582,30 +595,43 @@ func _ensure_moon() -> void:
 	_moon_cap.add_theme_constant_override("outline_size", 6)
 	_moon_cap.visible = false
 	add_child(_moon_cap)
-	# Yapiskan dugmeler: basiliyken secili gorunur, yazi degismez.
-	_btn_view = _moon_button(func() -> void: _view_goal = 0.0 if _view_goal > 0.5 else 1.0)
-	_btn_view.text = "Dünyadan görünüm"
-	_btn_date = _moon_button(toggle_real_date)
-	_btn_date.text = "Gerçek tarih"
 
 
+## Yapiskan dugme: basiliyken secili gorunur, yazi degismez.
 func _moon_button(cb: Callable) -> Button:
 	var b := Button.new()
 	b.toggle_mode = true
 	b.add_theme_font_size_override("font_size", FONT_EDGE)
 	b.focus_mode = Control.FOCUS_NONE
-	b.visible = false
 	b.pressed.connect(cb)
 	add_child(b)
 	return b
 
 
-## Gercek tarih ile oyun tarihi arasinda gecer; gercek tarihe gecerken
-## kamera Dunya'dan bakisa doner.
+## Gercek tarih ile oyun tarihi arasinda gecer. YALNIZCA GORUNTU: butun
+## gunes sistemi (gezegenler, Ay, Gunes yonu) gosterilen tarihe kayar; oyunun
+## saati, yolculuklar ve evre hesabi (main sim.tick'ten) hic etkilenmez.
 func toggle_real_date() -> void:
 	_date_goal = 0.0 if _date_goal > 0.5 else 1.0
-	if _date_goal > 0.5:
-		_view_goal = 1.0
+
+
+## Oyun tarihine hemen doner (istasyona/gemiye gecince, harita kapaninca).
+func reset_date() -> void:
+	if _date_k == 0.0 and _date_goal == 0.0:
+		return
+	_date_k = 0.0
+	_date_goal = 0.0
+	if _mz > 0.0:
+		_layout_moon()
+	queue_redraw()
+
+
+## Gosterilen tarih (Julyen gunu): oyun ile gercek tarih arasinda, gecis
+## boyunca gezegenler hizla yeni yerlerine akar.
+func shown_jd() -> float:
+	if _date_k <= 0.0:
+		return jd_now()
+	return lerpf(jd_now(), real_jd(), smoothstep(0.0, 1.0, _date_k))
 
 
 ## Buyuk Ay: haritadaki yerinden gorunen alanin ortasina buyur; alti evre yazisi.
@@ -647,21 +673,25 @@ func _layout_moon() -> void:
 	# Evre yazisi Dunya'dan gorunen yuz icin: donmusken yazilmaz.
 	_moon_cap.visible = _moon_cap.visible and _moon_cap.position.y + 60.0 < r.end.y \
 		and _moon_off.get_angle() < 0.15 and _moon_q() <= 0.0
-	# Dugmeler Ay yeterince buyukken; uzaklasinca oyun tarihine donulur.
-	var ok := moon_orbit_ok()
-	if not ok:
-		_date_goal = 0.0
-	for b in [_btn_view, _btn_date]:
-		(b as Button).visible = ok
-	if ok:
-		_btn_view.set_pressed_no_signal(_view_goal > 0.5)
-		_btn_date.set_pressed_no_signal(_date_goal > 0.5)
-		var y := r.position.y + 12.0
-		for b in [_btn_view, _btn_date]:
-			var bt := b as Button
-			bt.size = bt.get_combined_minimum_size()
-			bt.position = Vector2(r.end.x - bt.size.x - 12.0, y)
-			y += bt.size.y + 8.0
+	_layout_buttons()
+
+
+## Sag ustte: Gercek tarih her zaman, altinda Dunya'dan gorunum yalnizca buyuk Ay'da.
+func _layout_buttons() -> void:
+	if _btn_date == null:
+		return
+	var r := _rect()
+	var y := r.position.y + 12.0
+	_btn_view.visible = _mz > 0.0 and _moon_disc != null and _moon_disc.visible and moon_orbit_ok()
+	_btn_date.set_pressed_no_signal(_date_goal > 0.5)
+	_btn_view.set_pressed_no_signal(_view_goal > 0.5)
+	for b in [_btn_date, _btn_view]:
+		var bt := b as Button
+		if not bt.visible:
+			continue
+		bt.size = bt.get_combined_minimum_size()
+		bt.position = Vector2(r.end.x - bt.size.x - 12.0, y)
+		y += bt.size.y + 8.0
 
 
 ## Ay ekranin yeterince buyuk bir kismini kapliyor mu (etrafinda donulebilir)?
@@ -809,7 +839,7 @@ func _earth_screen() -> Vector2:
 	match level:
 		Level.EARTH, Level.MOON:
 			return _center()
-	var e := _au_to_screen(planet_pos(2, jd_now()))
+	var e := _au_to_screen(planet_pos(2, shown_jd()))
 	var c := _center()
 	var min_d := _icon() * 3.0
 	if e.distance_to(c) < min_d:
@@ -855,7 +885,7 @@ func node_rect(id: String) -> Array:
 			# Dunya'nin hizasinda (phase 0), yarim periyotta Gunes'in ardinda.
 			var ph := float(n.get("phase", 0.0))
 			var delta := (ph - (1.0 if ph > 0.5 else 0.0)) * TAU
-			var ep := planet_pos(2, jd_now())
+			var ep := planet_pos(2, shown_jd())
 			var ang := ep.angle() + delta
 			var a := 1.3 + 0.17 * int(n.get("slot", 0))
 			return [_au_to_screen(Vector2(cos(ang), sin(ang)) * a), ic * 0.85]
@@ -1009,7 +1039,7 @@ func _draw_dir_arrow(font: Font, dir: Vector2, label: String, col: Color, area :
 ## Gunes sistemi (BELT ve SYSTEM): Gunes, yorungeler, kusak, gezegenler.
 func _draw_solar(font: Font) -> void:
 	var c := _center()
-	var jd := jd_now()
+	var jd := shown_jd()
 	for i in PLANETS.size():
 		draw_arc(c, _radial(float(PLANETS[i]["el"][0])), 0.0, TAU, 160, C_ORBIT, 1.2, true)
 	for b in _belt:
