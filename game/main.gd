@@ -2376,8 +2376,7 @@ func _offer_research_for(nid: String, what: String) -> void:
 	var n := content.get_science(nid)
 	var place := String(content.science.places.get(sim.research_stage_of(nid).place, ""))
 	if sim.is_queued(nid):
-		_toast_msg("%s %s zaten araştırma sırasında" % [SYM_SCI, n.name],
-			"%s, %s araştırması bitince açılır. Bilim ▸ %s sekmesinde sırası görünür." % [what, n.name, place])
+		_show_research_wait(nid, what)
 		return
 	if sim.queue_blocker(nid) != "":
 		_toast_msg("%s %s gerekli" % [SYM_SCI, n.name],
@@ -2387,6 +2386,28 @@ func _offer_research_for(nid: String, what: String) -> void:
 		"%s için %s araştırması gerekli (%s · %s puan). Araştırma sırasının sonuna eklensin mi?" % [
 			what, n.name, place, _thousands(sim.research_cost(nid))],
 		"Sıraya ekle", _queue_unlock.bind(nid), n.description)
+
+
+## Acacak arastirma zaten sirada: adi, ilerlemesi ve sirasi bir pencerede.
+func _show_research_wait(nid: String, what: String) -> void:
+	var n := content.get_science(nid)
+	var stg := sim.research_stage_of(nid)
+	var pk: String = stg.place if stg != null else "D"
+	var place := String(content.science.places.get(pk, ""))
+	var cost := maxi(sim.research_cost(nid), 1)
+	var pts := mini(sim.research_points(nid), cost)
+	var q: Array = sim.world().research_queue.get(pk, [])
+	var pos := q.find(nid) + 1
+	var t := "%s, [b]%s[/b] araştırması bitince açılır.\n\n" % [what, n.name]
+	if n.levels > 1:
+		t += "Seviye %d / %d · " % [sim.research_level(nid) + 1, n.levels]
+	t += "%s · ilerleme %%%d (%s / %s puan)" % [place, pts * 100 / cost, _thousands(pts), _thousands(cost)]
+	var why := sim.research_blocker(nid)
+	if pos > 0:
+		t += " · şimdi araştırılıyor" if pos == 1 and why == "" else " · sırada %d." % pos
+	if why != "" and why != "done":
+		t += "\n\n[color=#%s]Şimdi ilerlemiyor: %s.[/color]" % [C_WARN.to_html(false), _blocker_text(nid)]
+	_show_help("%s %s sürüyor" % [SYM_WAIT, n.name], t, "Bilim ▸", _open_science_tab.bind(pk))
 
 
 func _queue_unlock(nid: String) -> void:
@@ -2524,6 +2545,18 @@ func _sci_icon(px: int, color := C_SCI) -> TextureRect:
 	return t
 
 
+## Arastirmayla acilan secenegin rengi: arastirma siradaysa turuncu, degilse mavi.
+func _sci_col(nid: String) -> Color:
+	return C_SCI_QUEUED if nid != "" and sim.is_queued(nid) else C_SCI
+
+
+## Arastirmayla acilan secenegin ikinci satiri: arastirmanin adi; siradaysa
+## "◷ ad" (suruyor).
+func _sci_line(nid: String) -> String:
+	var nm := content.get_science(nid).name
+	return "%s %s" % [SYM_WAIT, nm] if sim.is_queued(nid) else nm
+
+
 ## Sembol yazisi; bilim sembolu ise Erlenmeyer cizimi.
 func _sym_node(symbol: String, font: int, color: Color) -> Control:
 	if symbol == SYM_SCI:
@@ -2535,18 +2568,20 @@ func _sym_node(symbol: String, font: int, color: Color) -> Control:
 	return l
 
 
-## Dugmeye "arastirmayla acilir" gorunumu: Erlenmeyer simgesi ve bilim mavisi.
-func _mark_research(b: Button, on: bool) -> void:
+## Dugmeye "arastirmayla acilir" gorunumu: Erlenmeyer simgesi ve bilim mavisi;
+## acacak arastirma zaten siradaysa arastirma sirasinin turuncusu.
+func _mark_research(b: Button, on: bool, nid := "") -> void:
+	var col := _sci_col(nid)
 	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
 		if on:
-			b.add_theme_color_override(k, C_SCI)
+			b.add_theme_color_override(k, col)
 		else:
 			b.remove_theme_color_override(k)
 	b.icon = Icons.tex("science", 96) if on else null
 	if on:
 		b.add_theme_constant_override("icon_max_width", FONT_SMALL + 6)
 		for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color", "icon_disabled_color"]:
-			b.add_theme_color_override(k, C_SCI)
+			b.add_theme_color_override(k, col)
 const SYM_WAIT := "◷"
 ## Yapi taslari: Yapı Elemanı ▦, Mekanizma ❂, Elektronik ⌁ ("▦28 ❂2 ⌁3").
 const BLOCK_SYMBOLS := { "struct": "▦", "mech": "❂", "elec": "⌁" }
@@ -5271,18 +5306,19 @@ func _filter_palette() -> void:
 				nl.text = content.get_module(mid).short_name
 				if _menu_flasks.has(mid):
 					(_menu_flasks[mid] as Control).visible = sci != ""
+					(_menu_flasks[mid] as Control).modulate = _sci_col(sci)
 				if sci != "":
-					nl.add_theme_color_override("font_color", C_SCI)
+					nl.add_theme_color_override("font_color", _sci_col(sci))
 				else:
 					nl.remove_theme_color_override("font_color")
 			if _menu_costs.has(mid):
 				var cl: Label = _menu_costs[mid]
 				if sci != "":
-					cl.text = "araştır ▸"
+					cl.text = ("%s sürüyor" % SYM_WAIT) if sim.is_queued(sci) else "araştır ▸"
 				else:
 					cl.text = ("lisans %s ₢" % _thousands(content.get_license(content.get_module(mid).requires_license).credits)) \
 						if buy else _cost_text(content.get_module(mid))
-				cl.add_theme_color_override("font_color", C_SCI if sci != "" else (C_WARN if buy else C_DIM))
+				cl.add_theme_color_override("font_color", _sci_col(sci) if sci != "" else (C_WARN if buy else C_DIM))
 				cl.tooltip_text = content.get_science(sci).name if sci != "" else ""
 			b.tooltip_text = _module_tooltip(content.get_module(mid)) if open else \
 				_lock_reason(content.get_module(mid)) + "\n\n" + _module_tooltip(content.get_module(mid))
@@ -7347,8 +7383,8 @@ func _sci_discovery() -> void:
 		var b := _flow_button(text, _quick_build.bind(vd.id))
 		b.add_theme_font_size_override("font_size", FONT_SMALL)
 		if sci != "":
-			b.text = "%s\n%s" % [text, content.get_science(sci).name]
-			_mark_research(b, true)
+			b.text = "%s\n%s" % [text, _sci_line(sci)]
+			_mark_research(b, true, sci)
 		elif vd.tier == 1 and sim.observatory_count() == 0 and _sci_obs_pending() == 0:
 			b.theme_type_variation = "PrimaryButton"
 		kinds.add_child(b)
@@ -7415,7 +7451,7 @@ func _staff_box(here: Sim, m: Sim.StationModule) -> Control:
 				_offer_research_for.bind("rob_android", "Robot araştırmacılar"))
 			ab.add_theme_font_size_override("font_size", FONT_SMALL)
 			ab.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			_mark_research(ab, true)
+			_mark_research(ab, true, "rob_android")
 			box.add_child(ab)
 	return box
 
@@ -8350,16 +8386,16 @@ func _sd_refresh() -> void:
 		if sid == _sd_ship and content.get_ship(sid).variants.size() > 1:
 			vname = content.get_variant(sid, _sd_variant).name
 		if tsci != "":
-			vname = "araştır"
+			vname = ("%s sürüyor" % SYM_WAIT) if sim.is_queued(tsci) else "araştır"
 		(b.get_meta("sub") as Label).text = vname
-		(b.get_meta("sub") as Label).add_theme_color_override("font_color", C_SCI if tsci != "" else C_DIM)
-		(b.get_meta("name") as Label).add_theme_color_override("font_color", C_SCI if tsci != "" else Color(0.91, 0.93, 0.96))
+		(b.get_meta("sub") as Label).add_theme_color_override("font_color", _sci_col(tsci) if tsci != "" else C_DIM)
+		(b.get_meta("name") as Label).add_theme_color_override("font_color", _sci_col(tsci) if tsci != "" else Color(0.91, 0.93, 0.96))
 	for vid in _sd_variant_buttons.keys():
 		var b: Button = _sd_variant_buttons[vid]
 		b.set_pressed_no_signal(vid == _sd_variant)
 		var vsci := "" if sim.variant_unlocked(_sd_ship, vid) else sim.design_research_unlock(_sd_ship, vid)
 		b.modulate = Color(1, 1, 1, 1.0 if sim.variant_unlocked(_sd_ship, vid) or vsci != "" else 0.45)
-		_mark_research(b, vsci != "")
+		_mark_research(b, vsci != "", vsci)
 	var sv := content.get_variant(_sd_ship, _sd_variant)
 	for oid in _sd_option_buttons.keys():
 		var b: Button = _sd_option_buttons[oid]
@@ -8367,7 +8403,7 @@ func _sd_refresh() -> void:
 		b.visible = ContentDb.option_fits(sv, content.get_option(_sd_ship, oid))
 		var osci := "" if sim.variant_unlocked(_sd_ship, _sd_variant, [oid]) else sim.design_research_unlock(_sd_ship, _sd_variant, [oid])
 		b.modulate = Color(1, 1, 1, 1.0 if sim.variant_unlocked(_sd_ship, _sd_variant, [oid]) or osci != "" else 0.45)
-		_mark_research(b, osci != "")
+		_mark_research(b, osci != "", osci)
 	var design := content.option_design(_sd_ship, _sd_variant, _sd_opts)
 	if design != _sd_design:
 		_sd_part = -1
@@ -8385,9 +8421,10 @@ func _sd_refresh() -> void:
 	# Tek arastirma eksikse dugme arastirmayi siraya almayi sorar.
 	var sci := sim.design_research_unlock(_sd_ship, _sd_variant, _sd_opts) if why != "" else ""
 	_sd_build.disabled = why != "" and sci == ""
-	_sd_build.text = "İnşa et" if sci == "" else "Araştır: %s" % content.get_science(sci).name
+	_sd_build.text = "İnşa et" if sci == "" else ("%s %s" % [SYM_WAIT, content.get_science(sci).name] \
+		if sim.is_queued(sci) else "Araştır: %s" % content.get_science(sci).name)
 	_sd_build.theme_type_variation = "" if sci != "" else "PrimaryButton"
-	_mark_research(_sd_build, sci != "")
+	_mark_research(_sd_build, sci != "", sci)
 	_ship_view_key = ""
 
 
@@ -9455,8 +9492,8 @@ func _refresh_quick() -> void:
 			label = String(b.get_meta("label"))
 		b.text = label if price <= 0 else "%s\n%s" % [label, _money_short(price)]
 		if sci != "":
-			b.text = "%s\n%s" % [label, content.get_science(sci).name]
-		_mark_research(b, sci != "")
+			b.text = "%s\n%s" % [label, _sci_line(sci)]
+		_mark_research(b, sci != "", sci)
 		var tip := "%s · fatura %s" % [d.display_name, _cost_text(d)]
 		if price > 0:
 			tip += " · bugünkü fiyatı ~%s ₢ (depodaki yapı taşları önce kullanılır)" % _thousands(price)

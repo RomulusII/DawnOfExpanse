@@ -548,6 +548,21 @@ func _check_unlocks() -> void:
 			sim.world()._do_unqueue_research(nid)
 		else:
 			_check(main._tool != near and not main._confirm.visible, "laboratuvarsiz arastirma siraya sordu")
+		# Sirada (dogrudan siraya konur): turuncu, "◷ suruyor"; dokununca arastirmanin adi ve ilerlemesi.
+		var qk: String = sim.world().research_stage_of(nid).place
+		if not sim.world().is_queued(nid):
+			(sim.world().research_queue[qk] as Array).append(nid)
+		main._filter_palette()
+		_check((main._menu_flasks[near] as Control).modulate == main.C_SCI_QUEUED
+			and (main._menu_costs[near] as Label).text.contains("sürüyor"),
+			"siradaki arastirmayla acilan modul farkli gorunmuyor")
+		main._pick_module(near)
+		_check(main._tool != near and not main._confirm.visible and main._help.visible
+			and main._help_title.text.contains(main.content.get_science(nid).name)
+			and main._help_text.text.contains("ilerleme"),
+			"siradaki arastirma penceresi acilmadi: " + main._help_title.text)
+		main._close_help()
+		sim.world()._do_unqueue_research(nid)
 		main._filter_palette()
 	var credits := sim.credits
 	main._pick_module("slipway")

@@ -535,6 +535,18 @@ func _process(_delta: float) -> bool:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("boy="):
 				main._set_group_tier(gid, int(a.substr(4)))
+		# "sirada=<modul>": acacak arastirma sirada; menu turuncu, dokunus penceresi.
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("sirada="):
+				var mid := a.substr(7)
+				var w: Sim = main.sim.world()
+				w.ever_built[mid.trim_suffix("_2")] = true
+				var nid := w.research_unlock(mid)
+				if nid != "" and not w.is_queued(nid):
+					(w.research_queue[w.research_stage_of(nid).place] as Array).append(nid)
+				main._filter_palette()
+				if OS.get_cmdline_user_args().has("dokun"):
+					main._pick_module(mid)
 	# "parca=<id>" (tersane ile): o parcanin ekrandaki yerine gercek dokunus.
 	if frame == 45 and main._sd_slip != 0 and not OS.get_cmdline_user_args().has("yakin"):
 		for a in OS.get_cmdline_user_args():
