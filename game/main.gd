@@ -48,6 +48,8 @@ const C_PANEL := Color(0.027, 0.04, 0.07, 0.78)
 const C_ACCENT := Color(1.0, 0.48, 0.1)
 const C_DIM := Color(0.62, 0.68, 0.76)
 const C_WARN := Color(1.0, 0.55, 0.47)
+## Olacak sorun (turuncu uyari rozetiyle ayni): simdilik yetiyor, tam yukte yetmez.
+const C_CAUTION := Color(1.0, 0.72, 0.36)
 const C_OK := Color(0.5, 0.89, 0.66)
 const C_DOT_BAD := Color(1.0, 0.3, 0.27)      ## eksik malzeme noktasi
 const C_SPEC_WATER := Color(0.35, 0.62, 0.95)
@@ -4128,12 +4130,14 @@ func _refresh() -> void:
 	_batt_bar.value = here.battery_charge
 	_batt_bar.tooltip_text = "batarya %%%d" % battery_pct
 	_batt_row.visible = here.battery_capacity > 0
-	_power.add_theme_color_override("font_color", C_WARN if power_short else text)
+	var power_now_bad: bool = here.brownout or here.power_limited
+	_power.add_theme_color_override("font_color", C_WARN if power_now_bad else (C_CAUTION if power_short and not design else (C_WARN if power_short else text)))
 	var heat_ok: bool = cap["heat"] <= cap["reject"]
 	_heat.text = "%s / %s %s" % [_kw(cap["heat"]).trim_suffix(" kW"), _kw(cap["reject"]), SYM_OK if heat_ok else SYM_BAD]
 	_heat.tooltip_text = "Tam kapasitede ısı üretimi / atımı." if design else \
 		"Modüllerin tam kapasitede ısısı / radyatörlerin bugünkü atımı. Dokun: Güç ve Isı."
-	_heat.add_theme_color_override("font_color", C_OK if heat_ok else C_WARN)
+	var heat_now_bad: bool = here.overheat or here.heat_limited
+	_heat.add_theme_color_override("font_color", C_OK if heat_ok and not heat_now_bad else (C_WARN if heat_now_bad or design else C_CAUTION))
 
 	_work.text = _work_line(here)
 	_work.tooltip_text = "%s çalışan robot · %s çalışan insan · bekleyen iş (inşaat, bakım)" % [SYM_ROBOT, SYM_CREW]
