@@ -419,6 +419,9 @@ func _process(_delta: float) -> bool:
 			main.sim.run_ticks(300)
 			main._refresh()
 			main._open_info(String(a).substr(6))
+			for t in OS.get_cmdline_user_args():
+				if String(t).begins_with("boy="):
+					main._set_info_tier(int(String(t).substr(4)))
 	# "kaydir=N": bilgi penceresi N piksel asagi kaydirilir.
 	for a in OS.get_cmdline_user_args():
 		if frame == 7 and asteroid and String(a).begins_with("bilgi="):
@@ -509,6 +512,10 @@ func _process(_delta: float) -> bool:
 			if a.begins_with("menu="):
 				gid = a.substr(5)
 		main._open_group_menu(gid)
+		# "boy=<n>": menude o boy sekmesi secili.
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("boy="):
+				main._set_group_tier(gid, int(a.substr(4)))
 	# "parca=<id>" (tersane ile): o parcanin ekrandaki yerine gercek dokunus.
 	if frame == 45 and main._sd_slip != 0 and not OS.get_cmdline_user_args().has("yakin"):
 		for a in OS.get_cmdline_user_args():

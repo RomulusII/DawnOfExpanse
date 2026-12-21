@@ -2701,6 +2701,26 @@ func unlock_near(def_id: String) -> bool:
 	return true
 
 
+## Kilidi yalniz bir arastirma aciyor ve o arastirmanin on kosullari tamam
+## (sirada olabilir; laboratuvari eksik olabilir): arastirmanin id'si; degilse
+## "". Buyuk boylar dahil.
+func research_unlock(def_id: String) -> String:
+	var d := content.get_module(def_id)
+	if d == null or module_unlocked(def_id):
+		return ""
+	if d.requires_license != "" and not has_license(d.requires_license):
+		return ""
+	if d.requires_anywhere != "" and not has_built_anywhere(d.requires_anywhere):
+		return ""
+	var nid := d.requires_research
+	if nid == "" or research_level(nid) >= 1:
+		return ""
+	var w := world()
+	if w.is_queued(nid) or ["", "no_lab", "addon"].has(w.queue_blocker(nid)):
+		return nid
+	return ""
+
+
 ## Dunyadaki tum istasyonlarda kurulu modulleri kilometre tasi olarak kaydeder.
 func _note_built() -> void:
 	for st in all_stations():

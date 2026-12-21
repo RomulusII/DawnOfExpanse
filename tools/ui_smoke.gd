@@ -528,6 +528,27 @@ func _check_unlocks() -> void:
 		sim.world().ever_built.erase("warehouse")
 	main._set_group_tier(gid, 1)
 	main._filter_palette()
+	# Tek arastirmayla acilan modul bilim renginde ve isaretiyle gorunur;
+	# dokununca arastirmayi siraya almayi sorar.
+	# Buyuk radyator: radyator kurulu, Iki fazli sogutma (on kosulsuz) eksik.
+	sim.world().ever_built["radiator"] = true
+	main._filter_palette()
+	var near := "radiator_2"
+	_check(sim.world().research_unlock(near) == "isi_twophase", "buyuk radyator tek arastirmayla acilmiyor")
+	if near != "":
+		var nid: String = sim.world().research_unlock(near)
+		_check(bool(main._palette_ok.get(near, false)) and (main._menu_names[near] as Label).text.begins_with(main.SYM_SCI),
+			"arastirmayla acilan modul bilim isaretiyle gorunmuyor: %s" % near)
+		main._pick_module(near)
+		if sim.world().queue_blocker(nid) == "":
+			_check(main._tool != near and main._confirm.visible and main._confirm_title.text.contains("araştırılsın"),
+				"arastirmayla acilan modul siraya almayi sormadi")
+			main._on_confirm_ok()
+			_check(sim.world().is_queued(nid), "onay arastirmayi siraya almadi")
+			sim.world()._do_unqueue_research(nid)
+		else:
+			_check(main._tool != near and not main._confirm.visible, "laboratuvarsiz arastirma siraya sordu")
+		main._filter_palette()
 	var credits := sim.credits
 	main._pick_module("slipway")
 	_check(main._tool != "slipway", "kilitli kizak secilebildi")

@@ -351,6 +351,7 @@ var _group_tier_tabs: Dictionary = {}
 var _palette_ok: Dictionary = {}
 var _menu_counts: Dictionary = {}         ## modul id -> menu satirindaki sayi etiketi
 var _menu_costs: Dictionary = {}   ## modul id -> menu satirinin fatura etiketi
+var _menu_names: Dictionary = {}   ## modul id -> menu satirinin ad etiketi
 var _speed_before_design := 0        ## tasarimdan cikinca geri gelen hiz
 
 var _main_menu: Control
@@ -2103,6 +2104,7 @@ func _menu_item(mid: String) -> Button:
 	row.add_child(sym)
 	var name := _label(FONT_BASE)
 	name.text = d.short_name
+	_menu_names[mid] = name
 	name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name.size_flags_vertical = Control.SIZE_FILL
 	row.add_child(name)
@@ -2348,7 +2350,39 @@ func _offer_unlock(d: ContentDb.ModuleDef) -> void:
 			or sim.has_built_anywhere(d.requires_anywhere)):
 		_offer_license(lid)
 		return
+	var nid := sim.research_unlock(d.id)
+	if nid != "":
+		_offer_research(nid, d)
+		return
 	_toast_msg(_lock_reason(d))
+
+
+## Tek arastirmayla acilan modul secildi: arastirma sirasina eklensin mi?
+func _offer_research(nid: String, d: ContentDb.ModuleDef) -> void:
+	var n := content.get_science(nid)
+	var place := String(content.science.places.get(sim.research_stage_of(nid).place, ""))
+	if sim.is_queued(nid):
+		_toast_msg("%s %s zaten araştırma sırasında" % [SYM_SCI, n.name],
+			"%s, %s araştırması bitince açılır. Bilim ▸ %s sekmesinde sırası görünür." % [d.display_name, n.name, place])
+		return
+	if sim.queue_blocker(nid) != "":
+		_toast_msg("%s %s gerekli" % [SYM_SCI, n.name],
+			"%s için %s araştırması gerekli, ama şimdi sıraya alınamaz: %s." % [d.display_name, n.name, _queue_blocker_text(nid)])
+		return
+	_ask("%s araştırılsın mı?" % n.name,
+		"%s için %s araştırması gerekli (%s · %s puan). Araştırma sırasının sonuna eklensin mi?" % [
+			d.display_name, n.name, place, _thousands(sim.research_cost(nid))],
+		"Sıraya ekle", _queue_unlock.bind(nid), n.description)
+
+
+func _queue_unlock(nid: String) -> void:
+	if _do({ "type": "queue_research", "node": nid, "index": -1 }):
+		_toast_msg("%s %s sıraya eklendi" % [SYM_SCI, content.get_science(nid).name])
+	else:
+		_toast_msg("Sıraya eklenemedi: %s" % _queue_blocker_text(nid))
+	_sci_key = ""
+	if design:
+		_filter_palette()
 
 
 func _offer_license(lid: String) -> void:
@@ -5161,7 +5195,12 @@ func _filter_palette() -> void:
 			var ok := content.get_module(mid).allowed_at(kind) and (open or st().unlock_near(mid))
 			# Buyuk boylar (docs/15) acilmadan gorunmez: soluk on izleme yalniz
 			# kucuk boyda.
-			if content.get_module(mid).tier > 1 and not open:
+			# Tek arastirmayla acilan modul (buyuk boy dahil) bilim renginde ve
+			# isaretiyle gorunur; dokununca arastirmayi siraya almayi sorar.
+			var sci := "" if open else sim.research_unlock(mid)
+			if content.get_module(mid).allowed_at(kind) and sci != "":
+				ok = true
+			elif content.get_module(mid).tier > 1 and not open:
 				ok = false
 			_palette_ok[mid] = ok
 			var b := _palette_buttons[mid] as Button
@@ -5169,12 +5208,23 @@ func _filter_palette() -> void:
 			# Tek adim uzaktaki kilitli modul soluk gorunur (docs/13); yalniz
 			# lisansi eksikse normal gorunur, faturasi yerine lisans bedeli yazar.
 			var buy := not open and _license_only(content.get_module(mid))
-			b.modulate = Color.WHITE if open or buy else Color(1, 1, 1, 0.42)
+			b.modulate = Color.WHITE if open or buy or sci != "" else Color(1, 1, 1, 0.42)
+			if _menu_names.has(mid):
+				var nl: Label = _menu_names[mid]
+				nl.text = (SYM_SCI + " " if sci != "" else "") + content.get_module(mid).short_name
+				if sci != "":
+					nl.add_theme_color_override("font_color", C_SCI)
+				else:
+					nl.remove_theme_color_override("font_color")
 			if _menu_costs.has(mid):
 				var cl: Label = _menu_costs[mid]
-				cl.text = ("lisans %s ₢" % _thousands(content.get_license(content.get_module(mid).requires_license).credits)) \
-					if buy else _cost_text(content.get_module(mid))
-				cl.add_theme_color_override("font_color", C_WARN if buy else C_DIM)
+				if sci != "":
+					cl.text = "araştır ▸"
+				else:
+					cl.text = ("lisans %s ₢" % _thousands(content.get_license(content.get_module(mid).requires_license).credits)) \
+						if buy else _cost_text(content.get_module(mid))
+				cl.add_theme_color_override("font_color", C_SCI if sci != "" else (C_WARN if buy else C_DIM))
+				cl.tooltip_text = content.get_science(sci).name if sci != "" else ""
 			b.tooltip_text = _module_tooltip(content.get_module(mid)) if open else \
 				_lock_reason(content.get_module(mid)) + "\n\n" + _module_tooltip(content.get_module(mid))
 			if ok and open and first == "":
@@ -6854,6 +6904,7 @@ func _sci_card(nid: String, ghost := false) -> Button:
 
 const C_SCI_QUEUED := Color(1.0, 0.74, 0.45)
 const C_SCI_FILL := Color(0.14, 0.33, 0.56, 0.95)   ## arastirma ilerlemesi: koyu bilim mavisi
+const C_SCI := Color(0.55, 0.8, 1.0)                 ## arastirmayla acilacak modulun yazisi
 
 
 ## Kart zemini soldan saga arastirma yuzdesiyle dolar; biten dugum tam dolu.
@@ -7225,12 +7276,24 @@ func _sci_discovery() -> void:
 	ol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ol.text = _sci_obs_text()
 	obs.add_child(ol)
-	var b := _flow_button("+ Gözlemevi kur", _quick_build.bind("observatory"))
-	b.add_theme_font_size_override("font_size", FONT_SMALL)
-	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	if sim.observatory_count() == 0 and _sci_obs_pending() == 0:
-		b.theme_type_variation = "PrimaryButton"
-	obs.add_child(b)
+	var kinds := _vbox(6)
+	kinds.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	obs.add_child(kinds)
+	for mid in content.size_variants.get("observatory", ["observatory"]):
+		var vd := content.get_module(String(mid))
+		var sci := sim.research_unlock(vd.id)
+		if vd.tier > 1 and not sim.module_unlocked(vd.id) and sci == "":
+			continue
+		var text := "+ Gözlemevi kur" if vd.tier == 1 else "+ %s" % vd.short_name
+		var b := _flow_button(text, _quick_build.bind(vd.id))
+		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		if sci != "":
+			b.text = "%s %s\n%s" % [SYM_SCI, text, content.get_science(sci).name]
+			for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+				b.add_theme_color_override(k, C_SCI)
+		elif vd.tier == 1 and sim.observatory_count() == 0 and _sci_obs_pending() == 0:
+			b.theme_type_variation = "PrimaryButton"
+		kinds.add_child(b)
 	_sci_staff_list(func(d: ContentDb.ModuleDef) -> bool: return d.observers > 0)
 	var found := sim.visible_targets()
 	var fh := _label(FONT_BASE)
@@ -7255,7 +7318,8 @@ func _sci_discovery() -> void:
 
 ## Kesif sekmesi yeniden kurulsun mu: tarama durumu, gozlemevleri, adaylar.
 func _sci_scan_key() -> String:
-	return "%s|%d|%d|%d" % [sim.asteroid_search_blocker(), sim.observatory_count(), sim.visible_targets().size(), _sci_obs_pending()]
+	return "%s|%d|%d|%d|%s|%s" % [sim.asteroid_search_blocker(), sim.observatory_count(), sim.visible_targets().size(), _sci_obs_pending(),
+		str(sim.research_queue), str(sim.research)]
 
 
 ## Tahsis satirlari: filtreye uyan her kurulu modul (tum istasyonlar) icin
@@ -9238,6 +9302,8 @@ func _tier_shown(mid: String) -> bool:
 	if not d.allowed_at(here.site_kind()):
 		return false
 	if d.tier > 1 and not here.module_unlocked(mid):
+		if sim.research_unlock(mid) != "":
+			return true
 		for m in here.modules:
 			if m.def_id == mid:
 				return true
@@ -9292,10 +9358,20 @@ func _refresh_quick() -> void:
 			and d.tier == _info_tier and _tier_shown(mid)
 		if b.has_meta("cell"):
 			(b.get_meta("cell") as Control).visible = b.visible
-		b.disabled = why != Sim.PlaceError.OK
+		var sci := sim.research_unlock(mid) if why == Sim.PlaceError.LOCKED else ""
+		b.disabled = why != Sim.PlaceError.OK and sci == ""
 		var price := here.blocks_value(d.cost)
 		var label := "+ %s" % d.short_name
+		if b.has_meta("label"):
+			label = String(b.get_meta("label"))
 		b.text = label if price <= 0 else "%s\n%s" % [label, _money_short(price)]
+		if sci != "":
+			b.text = "%s %s\n%s" % [SYM_SCI, label, content.get_science(sci).name]
+			for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+				b.add_theme_color_override(k, C_SCI)
+		else:
+			for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+				b.remove_theme_color_override(k)
 		var tip := "%s · fatura %s" % [d.display_name, _cost_text(d)]
 		if price > 0:
 			tip += " · bugünkü fiyatı ~%s ₢ (depodaki yapı taşları önce kullanılır)" % _thousands(price)
@@ -9328,6 +9404,9 @@ func _quick_why(mid: String, why: int) -> String:
 func _quick_build(mid: String) -> void:
 	var d := content.get_module(mid)
 	var why := st().quick_block(mid)
+	if why == Sim.PlaceError.LOCKED and sim.research_unlock(mid) != "":
+		_offer_unlock(d)
+		return
 	if why != Sim.PlaceError.OK:
 		_toast_msg("%s kurulamaz: %s" % [d.display_name, _quick_why(mid, why)])
 		return
