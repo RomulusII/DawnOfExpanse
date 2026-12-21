@@ -9558,7 +9558,7 @@ func _build_production_page() -> void:
 	for g in PRODUCTION_GROUPS:
 		var ids: Array = []
 		for mid in content.module_order:
-			if (g[2] as Array).has(content.get_module(mid).category) and not FUEL_MODS.has(mid):
+			if (g[2] as Array).has(content.get_module(mid).category) and not FUEL_MODS.has(content.get_module(mid).base_id()):
 				ids.append(mid)
 		_add_prod_group(_info_pages[String(g[0])], String(g[1]), ids)
 	_add_store_view(_info_pages["maden"], PROD_RIDS, false, "Depolar")["hide_empty"] = true
@@ -9568,7 +9568,8 @@ func _build_production_page() -> void:
 func _build_fuel_page(box: VBoxContainer) -> void:
 	var ids: Array = []
 	for mid in content.module_order:
-		if FUEL_MODS.has(mid):
+		# Buyuk ve Dev boylari da (electrolyzer_2 ...) bu sekmede.
+		if FUEL_MODS.has(content.get_module(mid).base_id()):
 			ids.append(mid)
 	_add_prod_group(box, "Su ayrıştırma ve yakıt", ids)
 	_add_store_view(box, FUEL_RIDS, false, "Depolar")

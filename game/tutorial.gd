@@ -178,7 +178,7 @@ func _find_step(mid: String) -> Array:
 			break
 	if btn == null:
 		# Depo sayfasinin kurma dugmeleri sayfa ilk acilinca olusur.
-		tab = "depo" if d.category == "storage" else ("yakit" if K.FUEL_MODS.has(mid)
+		tab = "depo" if d.category == "storage" else ("yakit" if K.FUEL_MODS.has(d.base_id())
 			else ("maden" if ["mining", "refining"].has(d.category)
 			else ("uretim" if K.PRODUCTION_CATS.has(d.category) else "")))
 	if tab == "":

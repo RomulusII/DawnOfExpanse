@@ -1184,6 +1184,11 @@ func _check_auto_water() -> void:
 		if String(e[1]) == "electrolyzer" and (main._info_pages["yakit"] as Control).is_ancestor_of(e[2]):
 			el = (e[2] as Control).visible
 	_check(el, "yakit sekmesinde elektroliz satiri yok")
+	# Buyuk boylar da yakit sekmesinde, Imalat'ta degil.
+	for e in main._prod_rows:
+		if String(e[1]) == "electrolyzer_2":
+			_check((main._info_pages["yakit"] as Control).is_ancestor_of(e[2]),
+				"buyuk elektroliz yakit sekmesinde degil")
 	main._show_info_tab("depo")
 	main._close_info()
 	_check(not main._info.visible, "bilgi penceresi kapanmadi")
