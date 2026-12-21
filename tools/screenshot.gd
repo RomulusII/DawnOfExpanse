@@ -473,6 +473,25 @@ func _process(_delta: float) -> bool:
 			if done:
 				break
 		ks.robots_built = ks.robot_slots()
+		# "android": bir ARGE cekirdegi, iki arastirmaci ve android robotlar.
+		if OS.get_cmdline_user_args().has("android"):
+			ks.research["rob_android"] = 1
+			ks.crew = 3
+			ks.crew_supplied = true
+			for r2 in range(1, 8):
+				var put := false
+				for y in range(-r2, r2 + 1):
+					for x in range(-r2, r2 + 1):
+						if not put and ks.place_error(x, y, "rd_core") == Sim.PlaceError.OK:
+							ks.apply_action({ "type": "place", "x": x, "y": y, "module": "rd_core" })
+							ks.apply_action({ "type": "commit" })
+							var cm := ks.module_at(x, y)
+							cm.state = Sim.ModuleState.IDLE
+							cm.staff_crew = 2
+							cm.staff_robots = 1
+							put = true
+				if put:
+					break
 		for k in 2:
 			ks.nea_found.append(ks.next_nea_target())
 		ks.nea_search_pts = ks.nea_search_need() * 37 / 100

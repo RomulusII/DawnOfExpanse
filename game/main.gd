@@ -7200,7 +7200,7 @@ func _sci_lab_orbit(text: Label, acts: HFlowContainer) -> bool:
 		acts.add_child(b)
 		return false
 	var lines: Array[String] = ["Yörünge laboratuvarı · %d puan/sa" % sim.orbit_points()]
-	_sci_lab_help = "Puan: ARGE çekirdeği kendi başına saatte %d + tahsis edilen her araştırmacı %d (Büyük ve Dev çekirdekte araştırmacı başına %%10 ve %%20 fazla). Tahsis edilen ekip inşaat ve bakımda çalışmaz.\n" % [sc.autonomy_per_hour, sc.crew_per_hour] \
+	_sci_lab_help = "Puan: ARGE çekirdeği kendi başına saatte %d + tahsis edilen her araştırmacı %d (Büyük ve Dev çekirdekte araştırmacı başına %%10 ve %%20 fazla). Tahsis edilen ekip inşaat ve bakımda çalışmaz. Android robotlar araştırmasından sonra robot da tahsis edilir: insanın %%50'si, seviye başına %%25 daha fazla.\n" % [sc.autonomy_per_hour, sc.crew_per_hour] \
 		+ "Laboratuvarlar (✓ çekirdeğe basınçlı gövdeyle bağlı) kendi alanına +%%%d verir. Sırada araştırılacak yoksa puan boşa gider." % (sc.addon_bonus / 10)
 	var addons: Array[String] = []
 	for mid in content.module_order:
@@ -7399,8 +7399,20 @@ func _staff_box(here: Sim, m: Sim.StationModule) -> Control:
 	head.text = "%s %s #%d%s%s · verim %%%d" % [_module_symbol(m.def_id), d.short_name, m.id, where, off, d.staff_eff() / 10]
 	box.add_child(head)
 	box.add_child(_staff_slider(here, m, false))
-	if d.observers > 0:
+	if here._robots_may_staff(d):
 		box.add_child(_staff_slider(here, m, true))
+		if d.researchers > 0:
+			head.text += " · robot %%%d" % (here.android_eff() / 10)
+	elif d.researchers > 0:
+		# Android robotlar tek adimdaysa: arastirmayla acilir gorunumunde.
+		var w := sim.world()
+		if w.is_queued("rob_android") or ["", "no_lab", "addon"].has(w.queue_blocker("rob_android")):
+			var ab := _flow_button("Android robotlar: robotlar da araştırmacı olur",
+				_offer_research_for.bind("rob_android", "Robot araştırmacılar"))
+			ab.add_theme_font_size_override("font_size", FONT_SMALL)
+			ab.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			_mark_research(ab, true)
+			box.add_child(ab)
 	return box
 
 

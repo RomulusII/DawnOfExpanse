@@ -2001,6 +2001,7 @@ func orbit_points() -> int:
 				total += stn._effective(m, sc.autonomy_per_hour)
 				var a: Array = alloc.get(m.id, [0, 0])
 				total += int(a[0]) * sc.crew_per_hour * d.staff_eff() / 1000
+				total += int(a[1]) * sc.crew_per_hour * d.staff_eff() / 1000 * stn.android_eff() / 1000
 	return total
 
 
@@ -2420,12 +2421,30 @@ func staff_alloc() -> Dictionary:
 			continue
 		var c := mini(mini(m.staff_crew, seats), crew_left)
 		var r := 0
-		if d.observers > 0:
+		if _robots_may_staff(d):
 			r = mini(mini(m.staff_robots, seats - c), robots_left)
 		crew_left -= c
 		robots_left -= r
 		out[m.id] = [c, r]
 	return out
+
+
+## Bu modulde robot calisabilir mi: gozlemevi her zaman; ARGE cekirdegi
+## Android robotlar arastirmasindan sonra.
+func _robots_may_staff(d: ContentDb.ModuleDef) -> bool:
+	return d.observers > 0 or (d.researchers > 0 and android_level() > 0)
+
+
+## Android robotlar seviyesi (0 = arastirilmadi).
+func android_level() -> int:
+	return world().research_level("rob_android")
+
+
+## Android arastirmacinin verimi, binde (insan = 1000): seviye basina 250,
+## 1. seviyede 500.
+func android_eff() -> int:
+	var lv := android_level()
+	return 0 if lv <= 0 else mini(250 + 250 * lv, 1000)
 
 
 ## Istasyonda tahsisli [insan, robot] toplami.
@@ -2451,7 +2470,7 @@ func staff_room(module_id: int) -> Array:
 	var mine: Array = alloc.get(m.id, [0, 0])
 	var free_c := crew_working() - int(tot[0]) + int(mine[0])
 	var free_r := robot_count() - int(tot[1]) + int(mine[1])
-	return [mini(seats, free_c), mini(seats, free_r) if d.observers > 0 else 0]
+	return [mini(seats, free_c), mini(seats, free_r) if _robots_may_staff(d) else 0]
 
 
 func _do_assign_staff(module_id: int, crew_n: int, robots_n: int) -> bool:
@@ -2462,7 +2481,7 @@ func _do_assign_staff(module_id: int, crew_n: int, robots_n: int) -> bool:
 	var seats := staff_seats(m.def_id)
 	var room := staff_room(module_id)
 	m.staff_crew = clampi(crew_n, 0, mini(seats, int(room[0])))
-	m.staff_robots = clampi(robots_n, 0, mini(seats - m.staff_crew, int(room[1]))) if d.observers > 0 else 0
+	m.staff_robots = clampi(robots_n, 0, mini(seats - m.staff_crew, int(room[1]))) if _robots_may_staff(d) else 0
 	return true
 
 

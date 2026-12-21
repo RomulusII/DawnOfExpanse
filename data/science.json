@@ -331,6 +331,12 @@
       "description": "Yüzlerce robot birbirine çarpmadan, insan onayı beklemeden aynı yapıda çalışır. Depo, sanayi ve kazıcıların Dev boyu açılır."
     },
     {
+      "id": "rob_android", "name": "Android robotlar", "field": "rob", "kind": "A", "tier": 3, "levels": 3,
+      "stages": [{ "place": "D" }, { "place": "Y" }],
+      "requires": [{ "node": "rob_dexterity", "level": 1 }, { "node": "rob_autonomy", "level": 2 }],
+      "description": "İnsan biçimli, laboratuvar aletlerini kullanabilen robotlar. ARGE çekirdeğine robot da araştırmacı olarak tahsis edilebilir: araştırmacı insanın 1. seviyede %50'si, 2. seviyede %75'i, 3. seviyede tamamı kadar puan üretir."
+    },
+    {
       "id": "kim_intensify", "name": "Süreç yoğunlaştırma", "field": "kim", "kind": "K", "tier": 3,
       "stages": [{ "place": "D" }, { "place": "Y", "addon": "lab_process" }],
       "requires": [{ "node": "rob_truss", "level": 1 }],

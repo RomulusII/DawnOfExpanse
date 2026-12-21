@@ -270,6 +270,20 @@ func _test_orbit(db: ContentDb) -> void:
 	eq(sim.work_crew, sim.crew_working() - 2, "arastirmaci insaatta da calisti")
 	check(sim.apply_action({ "type": "assign_staff", "module": core.id, "crew": 0, "robots": 3 }), "tahsis sifirlanamadi")
 	eq(core.staff_robots, 0, "ARGE cekirdegine robot tahsis edildi")
+	# Android robotlar: robot da arastirmaci olur; 1. seviyede insanin yarisi.
+	sim.research["rob_android"] = 1
+	if sim.robot_count() < 2:
+		sim.robots_built = sim.robot_slots()
+	var bots := mini(sim.robot_count(), 2)
+	check(bots > 0, "androidi denemek icin robot yok")
+	check(sim.apply_action({ "type": "assign_staff", "module": core.id, "crew": 0, "robots": 2 }), "android tahsis edilemedi")
+	eq(core.staff_robots, bots, "android tahsisi")
+	eq(sim.orbit_points(), db.science.autonomy_per_hour + bots * db.science.crew_per_hour / 2, "android puani")
+	sim.research["rob_android"] = 3
+	eq(sim.orbit_points(), db.science.autonomy_per_hour + bots * db.science.crew_per_hour, "3. seviye android insan kadar degil")
+	sim.research.erase("rob_android")
+	eq(sim.orbit_points(), db.science.autonomy_per_hour, "androidsiz robot arastirdi")
+	sim.apply_action({ "type": "assign_staff", "module": core.id, "crew": 0, "robots": 0 })
 	sim.crew = 0
 	# Eklenti: cekirdege bitisikse alanina bonus; uzaksa yok.
 	sim.research["kim_electro"] = 1
