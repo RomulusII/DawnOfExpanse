@@ -714,21 +714,25 @@ func quick_block(def_id: String) -> int:
 const QUICK_TRUSS_PENALTY := 60       ## her eklenen omurga puandan duser
 const QUICK_GOOD_SCORE := -150        ## bundan iyi dogrudan yer varsa omurga aranmaz
 const GROWTH_LOSS_PENALTY := 150      ## basincli govdenin kaybettigi her buyume hucresi
-const GROWTH_MIN := 6                 ## govdenin bundan az buyume hucresi kalmasin
+const GROWTH_DEPTH := 3               ## buyume payi govdeden bu kadar adim olculur
+const GROWTH_MIN := 12                ## govdenin bundan az buyume hucresi kalmasin
 const GROWTH_SQUEEZE_PENALTY := 1000  ## payi alt sinirin altina indiren yer
 const GROWTH_GAIN_BONUS := 40         ## basincli modulun govdeye kattigi her buyume hucresi
 
 
-## Basincli govdenin buyume payi: basincli bir module bitisik, bos ve hicbir
-## kizak bolgesine, buyuk modul alanina ya da liman gemi alanina dusmeyen
-## hucreler. skip: dolu sayilacak hucre; extra: ayrica kapanacak alanlar.
+## Basincli govdenin buyume payi: govdeden bos hucreler uzerinden en cok
+## GROWTH_DEPTH adimda varilan hucreler (bitisik bos hucre 1. adim). Yalniz
+## bitisik hucreleri saymak yetmez: her yani kapali tek bos hucre govdeye bir
+## modul daha alir ama govde oradan buyuyemez. Kizak bolgesi, buyuk modul alani
+## ve liman gemi alani dolu sayilir. skip: dolu sayilacak hucre; extra: ayrica
+## kapanacak alanlar.
 func pressure_growth(skip := Vector2i(1 << 30, 0), extra: Array = []) -> int:
 	var rects: Array = build_zones()
 	rects.append_array(footprints())
 	rects.append_array(port_areas())
 	rects.append_array(extra)
 	var seen := {}
-	var n := 0
+	var frontier: Array[Vector2i] = []
 	for m in modules:
 		if not content.get_module(m.def_id).pressurized:
 			continue
@@ -737,16 +741,29 @@ func pressure_growth(skip := Vector2i(1 << 30, 0), extra: Array = []) -> int:
 			if seen.has(k):
 				continue
 			seen[k] = true
-			if c == skip:
-				continue
-			var blocked := false
-			for r in rects:
-				if _rect_has(r, c.x, c.y):
-					blocked = true
-					break
-			if not blocked:
-				n += 1
+			if c != skip and not _in_rects(rects, c):
+				frontier.append(c)
+	var n := frontier.size()
+	for depth in range(1, GROWTH_DEPTH):
+		var next: Array[Vector2i] = []
+		for c in frontier:
+			for nc in _cells_around(c):
+				var k := _key(nc.x, nc.y)
+				if seen.has(k):
+					continue
+				seen[k] = true
+				if nc != skip and not _in_rects(rects, nc):
+					next.append(nc)
+		n += next.size()
+		frontier = next
 	return n
+
+
+func _in_rects(rects: Array, c: Vector2i) -> bool:
+	for r in rects:
+		if _rect_has(r, c.x, c.y):
+			return true
+	return false
 
 
 ## En iyi yer: { at: Vector2i, truss: [Vector2i...] } ya da {}. Once omurgasiz

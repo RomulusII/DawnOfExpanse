@@ -6,7 +6,7 @@ extends TestCase
 
 
 func expected_stages() -> Array[String]:
-	return ["baslangic", "zincir", "lisans", "tek_adim", "kalici", "gemiler", "kayit", "hizli_kurulum"]
+	return ["baslangic", "zincir", "lisans", "tek_adim", "kalici", "gemiler", "kayit", "hizli_kurulum", "govde_payi"]
 
 
 func run() -> void:
@@ -19,6 +19,7 @@ func run() -> void:
 	_test_ships(db)
 	_test_save(db)
 	_test_quick_build()
+	_test_hull_room()
 
 
 ## Tasarim ekranina girmeden kurulum: her modul kurallara uyan bir yere (gerekirse
@@ -239,3 +240,28 @@ func _test_save(db: ContentDb) -> void:
 	check(loaded.module_unlocked("carbon_silo"), "kilometre tasi kayittan donmedi")
 	eq(loaded.fingerprint(), sim.fingerprint(), "yuklenen durum farkli")
 	stage_done("kayit")
+
+
+## Oyuncu gibi karisik hizli kurulum (once enerji ve yakit, sonra yasam):
+## basinczsiz moduller basincli govdenin cevresini kapatmamali; govdenin
+## yanindaki bos hucrelerden en az biri disari acilmali.
+func _test_hull_room() -> void:
+	var db := ContentLoader.new().load_all()
+	for mid in db.module_order:
+		var d := db.get_module(mid)
+		d.requires_license = ""
+		d.requires_research = ""
+		d.requires_anywhere = ""
+	var a := Sim.new(db)
+	var plan := ["solar", "solar", "battery", "radiator", "tank_water", "electrolyzer", "tank_gas",
+		"propellant_plant", "tank_cryo", "solar", "solar", "radiator", "radiator", "robot_station",
+		"battery", "electrolyzer", "propellant_plant", "tank_water", "tank_gas", "radiator", "radiator",
+		"solar", "solar", "o2_vent", "warehouse", "solar_2", "radiator_2", "battery", "tank_cryo"]
+	for mid in plan:
+		check(a.apply_action({ "type": "quick_build", "module": mid }), "%s hizli kurulamadi" % mid)
+	gte(a.pressure_growth(), Sim.GROWTH_MIN, "basincli govdenin cevresi kapandi")
+	# Yasam birimleri art arda: her biri govdeye bitisir.
+	for i in 4:
+		check(a.apply_action({ "type": "quick_build", "module": "habitat" }), "%d. yasam birimi kurulamadi" % (i + 1))
+	gte(a.pressure_growth(), Sim.GROWTH_MIN, "yasam birimlerinden sonra govde sikisti")
+	stage_done("govde_payi")
