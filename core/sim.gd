@@ -2930,6 +2930,39 @@ func variant_blocker(def_id: String, variant_id: String, opts: Array = []) -> St
 	return ""
 
 
+## Gemi tasarimini (tur, surum, secenekler, parcalar) yalniz TEK bir arastirma
+## kilitliyorsa ve onun on kosullari tamamsa o arastirma; degilse "".
+func design_research_unlock(def_id: String, variant_id: String, opts: Array = []) -> String:
+	var cls := content.get_ship(def_id)
+	var sv := content.get_variant(def_id, variant_id)
+	if cls == null or sv == null or variant_unlocked(def_id, variant_id, opts):
+		return ""
+	if cls.requires_license != "" and not has_license(cls.requires_license):
+		return ""
+	var need := {}
+	var reqs: Array = [[cls.requires_research, cls.requires_anywhere], [sv.requires_research, sv.requires_anywhere]]
+	for oid in opts:
+		var o := content.get_option(def_id, String(oid))
+		if o == null or not ContentDb.option_fits(sv, o):
+			return ""
+		reqs.append([o.requires_research, o.requires_anywhere])
+	for e in content.option_design(def_id, variant_id, opts):
+		var p := content.get_ship_part(String(e["p"]))
+		reqs.append([p.requires_research, p.requires_anywhere])
+	for r in reqs:
+		if String(r[1]) != "" and not has_built_anywhere(String(r[1])):
+			return ""
+		if String(r[0]) != "" and research_level(String(r[0])) < 1:
+			need[String(r[0])] = true
+	if need.size() != 1:
+		return ""
+	var nid: String = need.keys()[0]
+	var w := world()
+	if w.is_queued(nid) or ["", "no_lab", "addon"].has(w.queue_blocker(nid)):
+		return nid
+	return ""
+
+
 func variant_unlocked(def_id: String, variant_id: String, opts: Array = []) -> bool:
 	return variant_blocker(def_id, variant_id, opts) == ""
 

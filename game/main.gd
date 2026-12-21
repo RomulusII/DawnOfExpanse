@@ -69,7 +69,7 @@ const PALETTE_GROUPS := [
 	{ "id": "storage", "title": "Depo", "symbol": "⛁", "categories": ["storage"] },
 	{ "id": "process", "title": "Üretim", "symbol": "⚙", "categories": ["process", "sink", "mining", "refining", "manufacture"] },
 	{ "id": "trade", "title": "Ticaret", "symbol": "₢", "categories": ["trade", "service"] },
-	{ "id": "science", "title": "Bilim", "symbol": "⚛", "categories": ["science"] },
+	{ "id": "science", "title": "Bilim", "symbol": "⚗", "categories": ["science"] },
 ]
 const REMOVE_SYMBOL := "⊖"
 ## Tersanedeki tur dugmelerinin sembolleri (docs/11 G14).
@@ -77,7 +77,7 @@ const SHIP_TYPE_SYMBOLS := {
 	"core_ship": "⚓",
 	"tanker": "⛁",
 	"work_ship": "⚒",
-	"research_ship": "⚛",
+	"research_ship": "⚗",
 }
 const MODULE_SYMBOLS := {
 	"control": "◉",
@@ -121,7 +121,7 @@ const MODULE_SYMBOLS := {
 	"robot_station": "⚙",
 	"habitat": "⌂",
 	"shelter": "◘",
-	"rd_core": "⚛",
+	"rd_core": "⚗",
 	"lab_materials": "▧",
 	"lab_process": "⊗",
 	"lab_fluids": "∿",
@@ -352,6 +352,7 @@ var _palette_ok: Dictionary = {}
 var _menu_counts: Dictionary = {}         ## modul id -> menu satirindaki sayi etiketi
 var _menu_costs: Dictionary = {}   ## modul id -> menu satirinin fatura etiketi
 var _menu_names: Dictionary = {}   ## modul id -> menu satirinin ad etiketi
+var _menu_flasks: Dictionary = {}  ## modul id -> "arastirmayla acilir" simgesi
 var _speed_before_design := 0        ## tasarimdan cikinca geri gelen hiz
 
 var _main_menu: Control
@@ -1911,12 +1912,13 @@ func _palette_tile(symbol: String, title: String, cb: Callable, color := Color(0
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(col)
-	var sym := _label(FONT_BASE, color)
-	sym.text = symbol
-	sym.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var sym := _sym_node(symbol, FONT_BASE, color)
+	if sym is Label:
+		(sym as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(sym)
 	var name := _label(FONT_SMALL - 6, color)
 	name.text = title
+	b.set_meta("name", name)
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name.clip_text = true
 	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -2095,13 +2097,18 @@ func _menu_item(mid: String) -> Button:
 	row.offset_left = 14
 	row.offset_right = -18
 	b.add_child(row)
-	var sym := _label(FONT_TITLE)
-	sym.text = _module_symbol(mid)
-	sym.custom_minimum_size = Vector2(52, 0)
-	sym.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sym.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var sym := _sym_node(_module_symbol(mid), FONT_TITLE, C_TEXT)
+	sym.custom_minimum_size.x = 52
+	if sym is Label:
+		(sym as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		(sym as Label).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	sym.size_flags_vertical = Control.SIZE_FILL
 	row.add_child(sym)
+	var flask := _sci_icon(FONT_BASE)
+	flask.visible = false
+	flask.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(flask)
+	_menu_flasks[mid] = flask
 	var name := _label(FONT_BASE)
 	name.text = d.short_name
 	_menu_names[mid] = name
@@ -2359,19 +2366,24 @@ func _offer_unlock(d: ContentDb.ModuleDef) -> void:
 
 ## Tek arastirmayla acilan modul secildi: arastirma sirasina eklensin mi?
 func _offer_research(nid: String, d: ContentDb.ModuleDef) -> void:
+	_offer_research_for(nid, d.display_name)
+
+
+## Bir sey (modul, gemi, surum) tek arastirmayla aciliyor: siraya eklensin mi?
+func _offer_research_for(nid: String, what: String) -> void:
 	var n := content.get_science(nid)
 	var place := String(content.science.places.get(sim.research_stage_of(nid).place, ""))
 	if sim.is_queued(nid):
 		_toast_msg("%s %s zaten araştırma sırasında" % [SYM_SCI, n.name],
-			"%s, %s araştırması bitince açılır. Bilim ▸ %s sekmesinde sırası görünür." % [d.display_name, n.name, place])
+			"%s, %s araştırması bitince açılır. Bilim ▸ %s sekmesinde sırası görünür." % [what, n.name, place])
 		return
 	if sim.queue_blocker(nid) != "":
 		_toast_msg("%s %s gerekli" % [SYM_SCI, n.name],
-			"%s için %s araştırması gerekli, ama şimdi sıraya alınamaz: %s." % [d.display_name, n.name, _queue_blocker_text(nid)])
+			"%s için %s araştırması gerekli, ama şimdi sıraya alınamaz: %s." % [what, n.name, _queue_blocker_text(nid)])
 		return
 	_ask("%s araştırılsın mı?" % n.name,
 		"%s için %s araştırması gerekli (%s · %s puan). Araştırma sırasının sonuna eklensin mi?" % [
-			d.display_name, n.name, place, _thousands(sim.research_cost(nid))],
+			what, n.name, place, _thousands(sim.research_cost(nid))],
 		"Sıraya ekle", _queue_unlock.bind(nid), n.description)
 
 
@@ -2383,6 +2395,8 @@ func _queue_unlock(nid: String) -> void:
 	_sci_key = ""
 	if design:
 		_filter_palette()
+	if _sd_slip != 0:
+		_sd_refresh()
 
 
 func _offer_license(lid: String) -> void:
@@ -2491,7 +2505,46 @@ const SYM_DOWN := "⬇"
 const SYM_UP := "⬆"
 const SYM_SHIP := "➶"
 const SYM_DOCK := "⚓"
-const SYM_SCI := "⚛"
+## Bilim: yazida imbik (yazi tipinde Erlenmeyer yok); dugme ve menude alt
+## cubuktaki Erlenmeyer sisesi cizimi (_sci_icon).
+const SYM_SCI := "⚗"
+
+
+## Erlenmeyer sisesi simgesi (alt cubuktaki Bilim cizimi), px boyunda.
+func _sci_icon(px: int, color := C_SCI) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = Icons.tex("science", 96)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = Vector2(px, px)
+	t.modulate = color
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+
+## Sembol yazisi; bilim sembolu ise Erlenmeyer cizimi.
+func _sym_node(symbol: String, font: int, color: Color) -> Control:
+	if symbol == SYM_SCI:
+		var t := _sci_icon(font + 6, color)
+		t.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		return t
+	var l := _label(font, color)
+	l.text = symbol
+	return l
+
+
+## Dugmeye "arastirmayla acilir" gorunumu: Erlenmeyer simgesi ve bilim mavisi.
+func _mark_research(b: Button, on: bool) -> void:
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
+		if on:
+			b.add_theme_color_override(k, C_SCI)
+		else:
+			b.remove_theme_color_override(k)
+	b.icon = Icons.tex("science", 96) if on else null
+	if on:
+		b.add_theme_constant_override("icon_max_width", FONT_SMALL + 6)
+		for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color", "icon_disabled_color"]:
+			b.add_theme_color_override(k, C_SCI)
 const SYM_WAIT := "◷"
 ## Yapi taslari: Yapı Elemanı ▦, Mekanizma ❂, Elektronik ⌁ ("▦28 ❂2 ⌁3").
 const BLOCK_SYMBOLS := { "struct": "▦", "mech": "❂", "elec": "⌁" }
@@ -5211,7 +5264,9 @@ func _filter_palette() -> void:
 			b.modulate = Color.WHITE if open or buy or sci != "" else Color(1, 1, 1, 0.42)
 			if _menu_names.has(mid):
 				var nl: Label = _menu_names[mid]
-				nl.text = (SYM_SCI + " " if sci != "" else "") + content.get_module(mid).short_name
+				nl.text = content.get_module(mid).short_name
+				if _menu_flasks.has(mid):
+					(_menu_flasks[mid] as Control).visible = sci != ""
 				if sci != "":
 					nl.add_theme_color_override("font_color", C_SCI)
 				else:
@@ -7288,9 +7343,8 @@ func _sci_discovery() -> void:
 		var b := _flow_button(text, _quick_build.bind(vd.id))
 		b.add_theme_font_size_override("font_size", FONT_SMALL)
 		if sci != "":
-			b.text = "%s %s\n%s" % [SYM_SCI, text, content.get_science(sci).name]
-			for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-				b.add_theme_color_override(k, C_SCI)
+			b.text = "%s\n%s" % [text, content.get_science(sci).name]
+			_mark_research(b, true)
 		elif vd.tier == 1 and sim.observatory_count() == 0 and _sci_obs_pending() == 0:
 			b.theme_type_variation = "PrimaryButton"
 		kinds.add_child(b)
@@ -8253,6 +8307,10 @@ func _sd_frame() -> void:
 
 
 func _sd_build_ship() -> void:
+	var sci := sim.design_research_unlock(_sd_ship, _sd_variant, _sd_opts)
+	if sci != "":
+		_offer_research_for(sci, content.design_def(content.option_design(_sd_ship, _sd_variant, _sd_opts)).short_name)
+		return
 	var action := { "type": "build_ship", "at": _focus, "slipway": _sd_slip, "ship": _sd_ship, "variant": _sd_variant,
 		"options": _sd_opts.duplicate() }
 	if _do(action):
@@ -8269,21 +8327,31 @@ func _sd_refresh() -> void:
 	for sid in _sd_type_buttons.keys():
 		var b: Button = _sd_type_buttons[sid]
 		b.set_pressed_no_signal(sid == _sd_ship)
-		b.modulate = Color(1, 1, 1, 1.0 if sim.ship_unlocked(sid) else 0.45)
+		var tsci := "" if sim.ship_unlocked(sid) else \
+			sim.design_research_unlock(sid, (content.get_ship(sid).variants[0] as ContentDb.ShipVariant).id)
+		b.modulate = Color(1, 1, 1, 1.0 if sim.ship_unlocked(sid) or tsci != "" else 0.45)
 		var vname := ""
 		if sid == _sd_ship and content.get_ship(sid).variants.size() > 1:
 			vname = content.get_variant(sid, _sd_variant).name
+		if tsci != "":
+			vname = "araştır"
 		(b.get_meta("sub") as Label).text = vname
+		(b.get_meta("sub") as Label).add_theme_color_override("font_color", C_SCI if tsci != "" else C_DIM)
+		(b.get_meta("name") as Label).add_theme_color_override("font_color", C_SCI if tsci != "" else Color(0.91, 0.93, 0.96))
 	for vid in _sd_variant_buttons.keys():
 		var b: Button = _sd_variant_buttons[vid]
 		b.set_pressed_no_signal(vid == _sd_variant)
-		b.modulate = Color(1, 1, 1, 1.0 if sim.variant_unlocked(_sd_ship, vid) else 0.45)
+		var vsci := "" if sim.variant_unlocked(_sd_ship, vid) else sim.design_research_unlock(_sd_ship, vid)
+		b.modulate = Color(1, 1, 1, 1.0 if sim.variant_unlocked(_sd_ship, vid) or vsci != "" else 0.45)
+		_mark_research(b, vsci != "")
 	var sv := content.get_variant(_sd_ship, _sd_variant)
 	for oid in _sd_option_buttons.keys():
 		var b: Button = _sd_option_buttons[oid]
 		b.set_pressed_no_signal(_sd_opts.has(oid))
 		b.visible = ContentDb.option_fits(sv, content.get_option(_sd_ship, oid))
-		b.modulate = Color(1, 1, 1, 1.0 if sim.variant_unlocked(_sd_ship, _sd_variant, [oid]) else 0.45)
+		var osci := "" if sim.variant_unlocked(_sd_ship, _sd_variant, [oid]) else sim.design_research_unlock(_sd_ship, _sd_variant, [oid])
+		b.modulate = Color(1, 1, 1, 1.0 if sim.variant_unlocked(_sd_ship, _sd_variant, [oid]) or osci != "" else 0.45)
+		_mark_research(b, osci != "")
 	var design := content.option_design(_sd_ship, _sd_variant, _sd_opts)
 	if design != _sd_design:
 		_sd_part = -1
@@ -8298,7 +8366,12 @@ func _sd_refresh() -> void:
 		_sd_status.text = "%s — %s" % [v.short_name, sv.description]
 		_sd_status.add_theme_color_override("font_color", C_OK)
 	_sd_refresh_info(v, why)
-	_sd_build.disabled = why != ""
+	# Tek arastirma eksikse dugme arastirmayi siraya almayi sorar.
+	var sci := sim.design_research_unlock(_sd_ship, _sd_variant, _sd_opts) if why != "" else ""
+	_sd_build.disabled = why != "" and sci == ""
+	_sd_build.text = "İnşa et" if sci == "" else "Araştır: %s" % content.get_science(sci).name
+	_sd_build.theme_type_variation = "" if sci != "" else "PrimaryButton"
+	_mark_research(_sd_build, sci != "")
 	_ship_view_key = ""
 
 
@@ -9366,12 +9439,8 @@ func _refresh_quick() -> void:
 			label = String(b.get_meta("label"))
 		b.text = label if price <= 0 else "%s\n%s" % [label, _money_short(price)]
 		if sci != "":
-			b.text = "%s %s\n%s" % [SYM_SCI, label, content.get_science(sci).name]
-			for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-				b.add_theme_color_override(k, C_SCI)
-		else:
-			for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-				b.remove_theme_color_override(k)
+			b.text = "%s\n%s" % [label, content.get_science(sci).name]
+		_mark_research(b, sci != "")
 		var tip := "%s · fatura %s" % [d.display_name, _cost_text(d)]
 		if price > 0:
 			tip += " · bugünkü fiyatı ~%s ₢ (depodaki yapı taşları önce kullanılır)" % _thousands(price)

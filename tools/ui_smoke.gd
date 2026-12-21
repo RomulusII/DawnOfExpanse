@@ -537,7 +537,7 @@ func _check_unlocks() -> void:
 	_check(sim.world().research_unlock(near) == "isi_twophase", "buyuk radyator tek arastirmayla acilmiyor")
 	if near != "":
 		var nid: String = sim.world().research_unlock(near)
-		_check(bool(main._palette_ok.get(near, false)) and (main._menu_names[near] as Label).text.begins_with(main.SYM_SCI),
+		_check(bool(main._palette_ok.get(near, false)) and (main._menu_flasks[near] as Control).visible,
 			"arastirmayla acilan modul bilim isaretiyle gorunmuyor: %s" % near)
 		main._pick_module(near)
 		if sim.world().queue_blocker(nid) == "":
@@ -610,16 +610,23 @@ func _check_nea() -> void:
 	_check(main._sd_type_buttons.size() == main.content.ship_order.size(),
 		"tersanede %d tur var" % main._sd_type_buttons.size())
 	# Spektroskopi I yokken robotik kollu cekirdek gemisi kilitli.
+	# Tek arastirma eksik: dugme "Arastir: ..." olur, bilim renginde; insa etmez.
 	main._sd_pick_type("core_ship")
-	_check(main._sd_build.disabled and main._sd_status.text.contains("araştırması"),
-		"kilitli cekirdek gemisi kurulabiliyor: " + main._sd_status.text)
+	_check(main._sd_status.text.contains("araştırması") and main._sd_build.text.begins_with("Araştır:")
+		and main._sd_build.icon != null, "kilitli cekirdek gemisi arastirmaya yonlendirmiyor: " + main._sd_build.text)
+	var ships_before: int = main.sim.ships.size()
+	main._sd_build.pressed.emit()
+	_check(main.sim.ships.size() == ships_before, "kilitli cekirdek gemisi kizaga girdi")
+	if main._confirm.visible:
+		main._close_confirm()
 	# Surum dugmeleri: tankerde Mk1, Mk2, Metan; kilitli olan secilince insa kapali.
 	main._sd_pick_type("tanker")
 	_check(main._sd_variant_buttons.size() == main.content.get_ship("tanker").variants.size(),
 		"tanker surumleri dugme olmadi")
 	_check(main._sd_variant == "mk1", "acik son surum secili gelmedi: " + main._sd_variant)
 	main._sd_pick_variant("mk2")
-	_check(main._sd_build.disabled and main._sd_variant_buttons["mk2"].button_pressed, "kilitli Mk2 tanker kurulabiliyor")
+	_check((main._sd_build.disabled or main._sd_build.text.begins_with("Araştır:")) and main._sd_variant_buttons["mk2"].button_pressed,
+		"kilitli Mk2 tanker kurulabiliyor")
 	_check(main._sd_design == main.content.get_variant("tanker", "mk2").design, "kizakta secili surum gorunmuyor")
 	# Onizlemede parcaya dokunulur: kutu parcanin bilgisini gosterir, ikinci dokunus gemiye doner.
 	_check(main.view.pick_slip == main._sd_slip, "tersanede parca secimi acik degil")
