@@ -3193,6 +3193,10 @@ func _sync_view(force := false) -> void:
 		var zs: Array = (_dst() if design else st()).build_zones()
 		if design:
 			zs.append_array(_dst().port_areas())    # liman alanlari yalniz tasarimda (docs/11 G9)
+			# Basincli govdeye ayrilan alan: otomatik yerlestirme buraya basincsiz koymaz.
+			var hr := _dst().hull_reserve()
+			if not hr.is_empty():
+				zs.append(hr)
 		view.set_zones(zs)
 		view.show_layout(entries)
 		view.set_valid_cells(_valid_cells() if design else [])

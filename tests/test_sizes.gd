@@ -145,7 +145,9 @@ func _test_multicell() -> void:
 			if sim.can_place(x, y, "habitat"):
 				open += 1
 				# Kurulu hucreye bitismeyen bir kenar hucresi sec.
-				if absi(x - big.x) + absi(y - big.y) > 1 and far.x == 1 << 30:
+				# ve yalniz buyuk module bitisen (baska komsusu yok).
+				if absi(x - big.x) + absi(y - big.y) > 1 and far.x == 1 << 30 \
+						and sim.neighbors_of(x, y).size() == 1:
 					far = Vector2i(x, y)
 	check(open >= 5, "buyuk modulun cevresine yasam modulu konamiyor: %d" % open)
 	check(far.x != 1 << 30, "kurulu hucreden uzak kenar yok")

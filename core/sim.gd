@@ -718,6 +718,58 @@ const GROWTH_DEPTH := 3               ## buyume payi govdeden bu kadar adim olcu
 const GROWTH_MIN := 12                ## govdenin bundan az buyume hucresi kalmasin
 const GROWTH_SQUEEZE_PENALTY := 1000  ## payi alt sinirin altina indiren yer
 const GROWTH_GAIN_BONUS := 40         ## basincli modulun govdeye kattigi her buyume hucresi
+const HULL_RESERVE_HALF := 3          ## govde alaninin yari genisligi (genislik 7)
+const HULL_RESERVE_LEN := 10          ## govde alaninin kokten uzunlugu
+const HULL_RESERVE_PENALTY := 1500    ## basincsiz modul (ya da alani) govde alanina girerse
+const HULL_RESERVE_BONUS := 150       ## basincli modul govde alanindaysa
+
+
+## Basincli govdeye ayrilan alan (ileride Buyuk ve Dev basincli moduller icin):
+## kokten, limanin tersi yonunde 7 genis, 10 uzun dikdortgen. Otomatik
+## yerlestirme basincsiz modulu buraya koymaz (agir ceza), basincliyi buraya
+## ceker. Kok basincli degilse (asteroit) {}.
+func hull_reserve() -> Dictionary:
+	var rid := _root_id()
+	if rid == 0:
+		return {}
+	var rm := get_module(rid)
+	if not content.get_module(rm.def_id).pressurized:
+		return {}
+	var dir := Vector2i(0, 1)
+	for nid in neighbors_of(rm.x, rm.y):
+		var n := get_module(nid)
+		if content.get_module(n.def_id).port_area > 0:
+			dir = Vector2i(signi(rm.x - n.x), signi(rm.y - n.y))
+			break
+	var a := Vector2i(rm.x, rm.y) + dir
+	var b := Vector2i(rm.x, rm.y) + dir * HULL_RESERVE_LEN
+	var px := HULL_RESERVE_HALF if dir.x == 0 else 0
+	var py := HULL_RESERVE_HALF if dir.y == 0 else 0
+	return { "x0": mini(a.x, b.x) - px, "x1": maxi(a.x, b.x) + px,
+		"y0": mini(a.y, b.y) - py, "y1": maxi(a.y, b.y) + py, "hull": true }
+
+
+## Basincsiz modul c'ye konursa govde alanina girer mi (hucreleri, kizak
+## bolgesi, buyuk modul alani ya da liman alani).
+func _in_hull_reserve(c: Vector2i, d: ContentDb.ModuleDef, res: Dictionary) -> bool:
+	if res.is_empty():
+		return false
+	if d.multicell:
+		_temp_add(c.x, c.y, d.id)
+		var cells := module_cells(modules[modules.size() - 1])
+		_temp_pop()
+		for cc in cells:
+			if _rect_has(res, cc.x, cc.y):
+				return true
+	elif _rect_has(res, c.x, c.y):
+		return true
+	if d.has_zone() and _rects_overlap(res, zone_rect(c.x, c.y, slipway_dir(c.x, c.y), d)):
+		return true
+	if d.footprint > 0 and _rects_overlap(res, foot_rect(c.x, c.y, _foot_dir_for(c.x, c.y, d), d.footprint)):
+		return true
+	if d.port_area > 0 and _rects_overlap(res, port_rect(c.x, c.y, d)):
+		return true
+	return false
 
 
 ## Basincli govdenin buyume payi: govdeden bos hucreler uzerinden en cok
@@ -782,14 +834,16 @@ func quick_spot(def_id: String) -> Dictionary:
 	if not best.is_empty():
 		pick = { "at": best["at"], "truss": [] }
 		pick_score = int(best["score"])
+	var res := hull_reserve()
 	for t1 in _frontier():
 		if not can_place(t1.x, t1.y, "truss"):
 			continue
+		var p1 := QUICK_TRUSS_PENALTY + (HULL_RESERVE_PENALTY if _rect_has_safe(res, t1) else 0)
 		_temp_add(t1.x, t1.y, "truss")
 		var b := _best_cell(def_id, _cells_around(t1), base)
-		if not b.is_empty() and (pick.is_empty() or int(b["score"]) - QUICK_TRUSS_PENALTY > pick_score):
+		if not b.is_empty() and (pick.is_empty() or int(b["score"]) - p1 > pick_score):
 			pick = { "at": b["at"], "truss": [t1] }
-			pick_score = int(b["score"]) - QUICK_TRUSS_PENALTY
+			pick_score = int(b["score"]) - p1
 		_temp_pop()
 	if not pick.is_empty():
 		return pick
@@ -800,14 +854,20 @@ func quick_spot(def_id: String) -> Dictionary:
 		for t2 in _cells_around(t1):
 			if not can_place(t2.x, t2.y, "truss"):
 				continue
+			var p2 := 2 * QUICK_TRUSS_PENALTY + (HULL_RESERVE_PENALTY if _rect_has_safe(res, t1) else 0) \
+				+ (HULL_RESERVE_PENALTY if _rect_has_safe(res, t2) else 0)
 			_temp_add(t2.x, t2.y, "truss")
 			var b := _best_cell(def_id, _cells_around(t2), base)
-			if not b.is_empty() and (pick.is_empty() or int(b["score"]) - 2 * QUICK_TRUSS_PENALTY > pick_score):
+			if not b.is_empty() and (pick.is_empty() or int(b["score"]) - p2 > pick_score):
 				pick = { "at": b["at"], "truss": [t1, t2] }
-				pick_score = int(b["score"]) - 2 * QUICK_TRUSS_PENALTY
+				pick_score = int(b["score"]) - p2
 			_temp_pop()
 		_temp_pop()
 	return pick
+
+
+static func _rect_has_safe(r: Dictionary, c: Vector2i) -> bool:
+	return not r.is_empty() and _rect_has(r, c.x, c.y)
 
 
 ## Ussun bitisigindeki bos hucreler (y, x sirasinda; deterministik).
@@ -902,6 +962,14 @@ func _cell_score(c: Vector2i, def_id: String, base := -1) -> int:
 			s -= lost * GROWTH_LOSS_PENALTY
 			if after < GROWTH_MIN:
 				s -= GROWTH_SQUEEZE_PENALTY
+	# Govde alani: basincli modul buraya, basincsiz (ARGE eklentisi disinda) disari.
+	if base >= 0:
+		var res := hull_reserve()
+		if d.pressurized:
+			if _rect_has_safe(res, c):
+				s += HULL_RESERVE_BONUS
+		elif d.rd_addon.is_empty() and _in_hull_reserve(c, d, res):
+			s -= HULL_RESERVE_PENALTY
 	var free := Fixed.DIRS.size() - neighbors_of(c.x, c.y).size()
 	if d.needs_free_side:
 		s += free * 20

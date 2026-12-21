@@ -448,6 +448,8 @@ func show_layout(entries: Array) -> void:
 		_mark_cell(cell, look)
 		_modules_root.add_child(mi)
 	for z in _zones:
+		if z.get("hull", false):
+			continue  # govde alani bos bir plan: kamera sinirina girmez
 		var zr := Rect2i(int(z["x0"]), int(z["y0"]), int(z["x1"]) - int(z["x0"]) + 1, int(z["y1"]) - int(z["y0"]) + 1)
 		b = zr if first else b.merge(zr)
 		first = false
@@ -964,6 +966,8 @@ func set_zones(zones: Array) -> void:
 		pm.size = Vector2(hi.x - lo.x, hi.z - lo.z)
 		q.mesh = pm
 		var tint := Color(0.4, 0.7, 1.0) if z.get("port", false) else Color(1.0, 0.64, 0.22)
+		if z.get("hull", false):
+			tint = Color(0.45, 0.95, 0.6)   # basincli govde alani (yesil)
 		q.material_override = _flat_mat(Color(tint, 0.10))
 		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		q.position = (lo + hi) * 0.5 + Vector3(0, 0.01, 0)

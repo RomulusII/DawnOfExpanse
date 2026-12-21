@@ -260,8 +260,22 @@ func _test_hull_room() -> void:
 	for mid in plan:
 		check(a.apply_action({ "type": "quick_build", "module": mid }), "%s hizli kurulamadi" % mid)
 	gte(a.pressure_growth(), Sim.GROWTH_MIN, "basincli govdenin cevresi kapandi")
+	# Govde alani (Buyuk/Dev basincli moduller icin): basincsiz modul girmedi.
+	var res := a.hull_reserve()
+	check(not res.is_empty(), "govde alani yok")
+	for m in a.modules:
+		var md := db.get_module(m.def_id)
+		if md.pressurized or not md.rd_addon.is_empty():
+			continue
+		for c in a.module_cells(m):
+			check(not Sim._rect_has(res, c.x, c.y), "%s govde alanina girdi (%d,%d)" % [m.def_id, c.x, c.y])
 	# Yasam birimleri art arda: her biri govdeye bitisir.
 	for i in 4:
 		check(a.apply_action({ "type": "quick_build", "module": "habitat" }), "%d. yasam birimi kurulamadi" % (i + 1))
 	gte(a.pressure_growth(), Sim.GROWTH_MIN, "yasam birimlerinden sonra govde sikisti")
+	var in_res := 0
+	for m in a.modules:
+		if m.def_id == "habitat" and Sim._rect_has(res, m.x, m.y):
+			in_res += 1
+	eq(in_res, 4, "yasam birimleri govde alanina kurulmadi")
 	stage_done("govde_payi")
