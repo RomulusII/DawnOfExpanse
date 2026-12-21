@@ -69,6 +69,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.robots = int(entry.get("robots", 0))
 		m.robot_slots = int(entry.get("robot_slots", 0))
 		m.observers = int(entry.get("observers", 0))
+		m.researchers = int(entry.get("researchers", 0))
 		m.crew_capacity = int(entry.get("crew_capacity", 0))
 		var sreq: Dictionary = entry.get("site_requires", {})
 		for site in sreq.keys():
@@ -395,6 +396,10 @@ func _add_size_tiers(db: ContentDb, base: ContentDb.ModuleDef, family: String, c
 		m.robots = base.robots * f
 		m.robot_slots = base.robot_slots * f
 		m.crew_capacity = base.crew_capacity * f
+		m.observers = base.observers * f
+		m.researchers = base.researchers * f
+		m.rd_core = base.rd_core
+		m.rd_addon = base.rd_addon.duplicate()
 		m.site_requires = base.site_requires.duplicate()
 		m.max_instances = base.max_instances
 		m.cost = _scaled(base.cost, c)

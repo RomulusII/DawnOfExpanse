@@ -259,10 +259,17 @@ func _test_orbit(db: ContentDb) -> void:
 	check(sim.apply_action({ "type": "queue_research", "node": "mal_vacweld" }), "cekirdekle siraya alinmadi")
 	_to_hour(sim)
 	eq(sim.research_points("mal_vacweld"), db.science.autonomy_per_hour, "otonomi puani")
-	# Kalici ekip: kisi basina ek puan.
-	sim.crew = 2
+	# Ekip yalniz tahsis edilince arastirir; tahsisli insaatta calismaz.
+	sim.crew = 3
 	sim.crew_supplied = true
+	eq(sim.orbit_points(), db.science.autonomy_per_hour, "tahsissiz ekip puan verdi")
+	check(sim.apply_action({ "type": "assign_staff", "module": core.id, "crew": 2 }), "arastirmaci tahsis edilemedi")
 	eq(sim.orbit_points(), db.science.autonomy_per_hour + 2 * db.science.crew_per_hour, "ekip puani")
+	eq(sim.researchers_assigned(), 2, "arastirmaci sayisi")
+	sim._step_work()
+	eq(sim.work_crew, sim.crew_working() - 2, "arastirmaci insaatta da calisti")
+	check(sim.apply_action({ "type": "assign_staff", "module": core.id, "crew": 0, "robots": 3 }), "tahsis sifirlanamadi")
+	eq(core.staff_robots, 0, "ARGE cekirdegine robot tahsis edildi")
 	sim.crew = 0
 	# Eklenti: cekirdege bitisikse alanina bonus; uzaksa yok.
 	sim.research["kim_electro"] = 1

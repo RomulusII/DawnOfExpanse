@@ -53,7 +53,9 @@
       "radyator": [{ "size": 2, "research": "isi_twophase" }, { "size": 3, "research": "isi_droplet" }],
       "batarya": [{ "size": 2, "research": "enj_bus" }, { "size": 3, "research": "enj_supercond" }],
       "kazi": [{ "size": 6, "research": "mad_anchor" }, { "size": 8, "research": "rob_swarm" }],
-      "sanayi": [{ "size": 2, "research": "rob_truss" }, { "size": 3, "research": "rob_swarm" }]
+      "sanayi": [{ "size": 2, "research": "rob_truss" }, { "size": 3, "research": "rob_swarm" }],
+      "bilim": [{ "size": 2, "research": "mal_inflatable" }, { "size": 3, "research": "rob_swarm" }],
+      "gozlem": [{ "size": 2, "research": "kes_range" }, { "size": 3, "research": "kes_radar" }]
     }
   },
   "modules": [
@@ -949,16 +951,18 @@
     },
     {
       "id": "rd_core",
+      "sizes": "bilim",
       "class": "basincli",
       "display_name": "ARGE Çekirdeği",
       "short_name": "ARGE",
       "category": "science",
-      "description": "Yörünge laboratuvarı: mikroyerçekimi, vakum ve radyasyon isteyen araştırmalar burada yapılır. Kendi başına yavaş (otonomi) çalışır; istasyondaki kalıcı ekip onu çok hızlandırır. Bitişiğine kurulan eklentiler kendi alanına bonus verir.",
+      "description": "Yörünge laboratuvarı: mikroyerçekimi, vakum ve radyasyon isteyen araştırmalar burada yapılır. Kendi başına yavaş (otonomi) çalışır; tahsis edilen 4 araştırmacı onu çok hızlandırır (tahsisliler inşaatta çalışmaz). Bitişiğine kurulan eklentiler kendi alanına bonus verir.",
       "build_work": 15000,
       "work_tier": "karmasik",
       "maint_interval": 10080,
       "maint_work": 7500,
       "rd_core": true,
+      "researchers": 4,
       "mass": 14000000,
       "power_use": 800,
       "heat_out": 800,
@@ -1073,11 +1077,12 @@
     },
     {
       "id": "observatory",
+      "sizes": "gozlem",
       "class": "platform",
       "display_name": "Gözlemevi",
       "short_name": "Gözlemevi",
       "category": "science",
-      "description": "Atmosfersiz teleskop ve spektrometre. 5 insan ya da 5 robot çalışabilir; asteroit ve anomali arar, her gözlemevi aramayı hızlandırır. ARGE çekirdeğine bitişik kurulunca keşif ve madencilik araştırmalarına bonus verir.",
+      "description": "Atmosfersiz teleskop ve spektrometre. Dünya'dan kumandayla yavaş tarar; tahsis edilen 5 insan ya da robot taramayı hızlandırır (tahsisliler inşaatta çalışmaz). Asteroit ve anomali bulur. ARGE çekirdeğine bitişik kurulunca keşif ve madencilik araştırmalarına bonus verir.",
       "observers": 5,
       "build_work": 5000,
       "maint_interval": 14400,

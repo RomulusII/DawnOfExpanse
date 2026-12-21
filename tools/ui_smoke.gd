@@ -878,6 +878,28 @@ func _check_science() -> void:
 	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("☄ Asteroit taraması")),
 		"kesif sekmesinde tarama basligi yok")
 	_check(_button_with(main._sci_body, "+ Gözlemevi kur") != null, "Kesifte gozlemevi kur dugmesi yok")
+	# Tahsis: gozlemevi satirinda insan ve robot cubugu; + robot ayirir.
+	if main.sim.observatory_count() == 0:
+		_place_built_main("observatory")
+	main._sci_key = ""
+	main._refresh_science()
+	var sliders: Array = main._sci_body.find_children("*", "HSlider", true, false)
+	_check(sliders.size() >= 2, "Kesifte tahsis cubuklari yok")
+	var obs_m: Sim.StationModule = null
+	for m in main.sim.modules:
+		if main.content.get_module(m.def_id).observers > 0 and m.is_built():
+			obs_m = m
+	if obs_m != null and sliders.size() >= 2:
+		var before: int = obs_m.staff_robots
+		var plus: Button = null
+		for c in (sliders[1] as Node).get_parent().get_children():
+			if c is Button and (c as Button).text == "+":
+				plus = c
+		if plus != null and not plus.disabled:
+			plus.pressed.emit()
+			_check(obs_m.staff_robots == before + 1, "+ robot tahsis etmedi")
+			(sliders[1] as HSlider).value = 0
+			_check(obs_m.staff_robots == 0, "cubuk tahsisi sifirlamadi")
 	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("Bulunan asteroitler")),
 		"Kesifte bulunan asteroitler yok")
 	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("✦ Anomaliler")),

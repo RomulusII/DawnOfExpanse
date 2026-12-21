@@ -94,38 +94,43 @@ func _test_targets(db: ContentDb) -> void:
 	eq(s0.asteroid_search_blocker(), "none", "gozlemevisiz tarama")
 	s0.run_ticks(60)
 	eq(s0.nea_search_pts, 0, "gozlemevisiz tarama ilerledi")
-	check(_place_built(s0, "observatory") != null, "gozlemevi konamadi")
-	if s0.observers() == 0:
-		eq(s0.asteroid_search_blocker(), "staff", "calisansiz gozlemevi taradi")
-		check(_place_built(s0, "robot_station") != null, "robot istasyonu konamadi")
-		s0.robots_built = 4
+	var obs := _place_built(s0, "observatory")
+	check(obs != null, "gozlemevi konamadi")
+	# Kadrosuz gozlemevi Dunya'dan kumandayla bir calisan hizinda tarar.
+	eq(s0.asteroid_search_blocker(), "", "kadrosuz gozlemevi taramadi")
+	eq(s0.observe_rate(), Sim.OBS_REMOTE * 1000, "Dunya kumandasi hizi yanlis")
+	# Tahsis: robotlar yalniz gozlemevinde calisir, insaattan duser.
+	_place_built(s0, "robot_station")
+	s0.robots_built = 4
+	check(s0.apply_action({ "type": "assign_staff", "module": obs.id, "crew": 0, "robots": 9 }), "tahsis yapilamadi")
 	var staff := s0.observers()
 	check(staff > 0 and staff <= 5, "gozlemevi kadrosu yanlis: %d" % staff)
+	eq(obs.staff_robots, staff, "tahsis koltuk ya da robot sayisini asti")
 	s0.step()
-	eq(s0.work_robots, s0.robot_count() - int(s0.observatory_staff()["robots"]), "gozlemevindeki robot insaatta da calisti")
-	var need := ceili(float(s0.nea_search_need() - s0.nea_search_pts) / staff)
+	eq(s0.work_robots, s0.robot_count() - staff, "gozlemevindeki robot insaatta da calisti")
+	var rate := s0.observe_rate()
+	eq(rate, 1000 + staff * 1000, "tahsisli tarama hizi yanlis")
+	var need := (s0.nea_search_need() - s0.nea_search_pts + rate - 1) / rate
 	s0.run_ticks(need - 1)
 	eq(s0.visible_targets().size(), 0, "tarama bitmeden aday gorundu")
 	check(s0.asteroid_search_permille() > 900, "tarama ilerlemesi yanlis")
 	s0.run_ticks(1)
 	eq(s0.visible_targets().size(), 1, "ilk aday bulunmadi")
 	check(s0.asteroids_known(), "bulunan aday bilinmiyor")
-	eq(Sim.from_dict(db, s0.to_dict()).visible_targets().size(), 1, "kayit bulunan adaylari unuttu")
+	var back := Sim.from_dict(db, s0.to_dict())
+	eq(back.visible_targets().size(), 1, "kayit bulunan adaylari unuttu")
+	eq(back.get_module(obs.id).staff_robots, obs.staff_robots, "kayit tahsisi unuttu")
 	var guard := 0
 	while s0.asteroid_search_blocker() == "" and guard < 100000:
 		s0.step()
 		guard += 1
 	eq(s0.asteroid_search_blocker(), "done", "tarama bitmedi")
 	eq(s0.visible_targets().size(), db.nea.count, "taramadan sonra gorunen aday sayisi tutmuyor")
-	# Ikinci gozlemevi (yeterli calisanla) taramayi hizlandirir.
-	var s1 := Sim.new(db)
-	s1.research["kes_spec_water"] = 1
-	_place_built(s1, "observatory")
-	s1.crew = 8                       # adim atilmadan: yasam birimi gerekmez
-	s1.crew_supplied = true
-	var one := s1.observers()
-	_place_built(s1, "observatory")
-	check(s1.observers() > one, "ikinci gozlemevi kadro almadi: %d" % s1.observers())
+	# Buyuk gozlemevi 10 kat koltuk ve %10 verim.
+	var big := db.get_module("observatory_2")
+	check(big != null and big.observers == 50 and big.staff_eff() == 1100, "buyuk gozlemevi tanimi yanlis")
+	var core2 := db.get_module("rd_core_2")
+	check(core2 != null and core2.researchers == 40 and core2.rd_core, "buyuk ARGE cekirdegi tanimi yanlis")
 	var again := ContentLoader.new().load_all().nea_targets()
 	for i in targets.size():
 		var a: ContentDb.NeaTarget = targets[i]

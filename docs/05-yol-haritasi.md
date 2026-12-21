@@ -158,7 +158,7 @@ görüldüğünde.
 
 ### F. Denge
 - [ ] Bilim sayıları ilk değerler: puan oranları, bedeller, enstitü fiyatları oynanışla ayarlanacak (docs/14 §9).
-- [ ] Ekibin labda mı inşaatta mı çalışacağı şimdilik ayrı sayılıyor (docs/14 §2.2).
+- [x] Ekibin labda mı inşaatta mı çalışacağı: tahsisle karar verildi (2026-12-21, aşağıda).
 - [ ] Robot siparişi sıradayken mekanizma/elektronik isteyen modüller bekler; oynanışta sorun olursa öncelik oyuncuya bırakılabilir.
 
 ---
@@ -176,3 +176,18 @@ taşındı. Altlarında ısmarlanacak yapı taşları (Yapı Elemanı · Mekaniz
 Elektronik, stok/fatura), onun altında sipariş durumu (yolda, dokta, iskele,
 liman kilidi) ve gerekirse iade düğmesi. Ayrıntılar (▾) kapalıyken de görünür.
 Alt panelde yalnız Tasarım, Harita, Bilim ve Menü kaldı.
+
+**Tahsis ve büyüme yönü (2026-12-21).** Gözlemevi ve ARGE çekirdeğine insan
+(gözlemevine robot da) − / çubuk / + ile tahsis edilir. Tahsis edilen yalnız
+orada çalışır, inşaat ve bakıma katılmaz; varsayılan 0. Kadrosuz gözlemevi
+Dünya'dan kumandayla bir çalışan hızında tarar. Gözlemevi 5, çekirdek 4
+koltuk; Büyük ve Dev boyları 10 ve 100 kat koltuk, çalışan başına %10 ve %20
+fazla verim. Android robotlar ileride bir araştırmayla tahsisli robotları
+güçlendirecek.
+
+Uzun vadeli yön: çalışan sayısı yüzlere, binlere çıkacak. Asteroitler onar
+onar işlenecek ve tamamen otomatikleşecek. Bir noktadan sonra asteroide üs
+kurmak yerine maden gemileri kullanılacak: keşfedilmiş asteroitlere kendiliğinden
+gidip madeni çıkaracak, işleyecek, rafine edecek ve ürünü gereken yere
+iletecek. Bu yüzden gözlemevleri ve bilim merkezleri çok büyüyecek. İleri
+teknolojilerin bedeli katlanarak artacak (kademe bedeli bugün kabaca ×3).

@@ -465,6 +465,7 @@ func _process(_delta: float) -> bool:
 						ks.apply_action({ "type": "place", "x": x, "y": y, "module": "observatory" })
 						ks.apply_action({ "type": "commit" })
 						ks.module_at(x, y).state = Sim.ModuleState.IDLE
+						ks.module_at(x, y).staff_robots = 3
 						done = true
 			if done:
 				break
@@ -773,6 +774,10 @@ func _science_world() -> void:
 	sim.apply_action({ "type": "commit" })
 	for m in sim.modules:
 		m.state = Sim.ModuleState.IDLE
+		if m.def_id == "rd_core":
+			m.staff_crew = 2
+	sim.crew = 3                 # iki arastirmaci tahsisli, biri insaatta
+	sim.crew_supplied = true
 	sim.research["kim_electro"] = 1
 	sim._effects_valid = false
 	for nid in ["kim_bubble", "mal_vacweld"]:
