@@ -145,6 +145,8 @@ class ModuleDef extends RefCounted:
 	## B5 (docs/10 §2.1): kilidi acan modul. Dunyadaki herhangi bir istasyonda
 	## bir kez kurulmus olmasi yeter (docs/13): "X kurulunca Y acilir".
 	var requires_anywhere: String = ""
+	## requires_anywhere kurulana kadar listelerde hic gorunmez (soluk da degil).
+	var hide_locked: bool = false
 	## Kilidi acan Dunya lisansi (docs/13; bos = lisans gerekmez).
 	var requires_license: String = ""
 	## Kilidi acan bilim dugumu (docs/14; bos = gerekmez).

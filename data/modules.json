@@ -570,6 +570,7 @@
       "sizes": "uretim",
       "requires_research": "itk_methane",
       "requires_anywhere": "refinery",
+      "hide_locked": true,
       "class": "agir",
       "display_name": "Metan Ünitesi",
       "short_name": "Metan",

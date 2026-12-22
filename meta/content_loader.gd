@@ -82,6 +82,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.needs_berth = bool(entry.get("needs_berth", false))
 		m.requires_module = String(entry.get("requires_module", ""))
 		m.requires_anywhere = String(entry.get("requires_anywhere", ""))
+		m.hide_locked = bool(entry.get("hide_locked", false))
 		m.requires_license = String(entry.get("requires_license", ""))
 		m.requires_research = String(entry.get("requires_research", ""))
 		m.rd_core = bool(entry.get("rd_core", false))

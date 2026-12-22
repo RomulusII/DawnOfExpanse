@@ -406,6 +406,10 @@ func _process(_delta: float) -> bool:
 	# "durdu": duran moduller penceresi acik.
 	if frame == 40 and OS.get_cmdline_user_args().has("durdu"):
 		main._open_stalled()
+	# "rafineri": rafineri kurulmus ve metan arastirilmis sayilir (Metan satiri gorunur).
+	if frame == 4 and OS.get_cmdline_user_args().has("rafineri"):
+		main.sim.research["itk_methane"] = 1
+		main.sim.ever_built["refinery"] = true
 	# "metan": Metan Unitesi kurulu (oksijen kaynagi yok), bilgi paneli acik.
 	if frame == 28 and OS.get_cmdline_user_args().has("metan"):
 		main.sim.research["itk_methane"] = 1

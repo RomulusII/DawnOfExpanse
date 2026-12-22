@@ -3922,6 +3922,10 @@ func _accept_design_go() -> void:
 
 
 func _set_tool(tool: String) -> void:
+	if design and tool != _tool and content.modules.has(tool) and st().module_unlocked(tool):
+		var iw := _input_warning(tool)
+		if iw != "":
+			_toast_msg("%s seçildi" % content.get_module(tool).short_name, iw)
 	_tool = tool
 	for k in _palette_buttons.keys():
 		(_palette_buttons[k] as Button).set_pressed_no_signal(k == tool)
@@ -5318,9 +5322,12 @@ func _filter_palette() -> void:
 				else:
 					cl.text = ("lisans %s ₢" % _thousands(content.get_license(content.get_module(mid).requires_license).credits)) \
 						if buy else _cost_text(content.get_module(mid))
-				cl.add_theme_color_override("font_color", _sci_col(sci) if sci != "" else (C_WARN if buy else C_DIM))
+				var iw := _input_warning(mid) if open else ""
+				if iw != "":
+					cl.text = "⚠ " + cl.text
+				cl.add_theme_color_override("font_color", _sci_col(sci) if sci != "" else (C_WARN if buy or iw != "" else C_DIM))
 				cl.tooltip_text = content.get_science(sci).name if sci != "" else ""
-			b.tooltip_text = _module_tooltip(content.get_module(mid)) if open else \
+			b.tooltip_text = _module_tooltip(content.get_module(mid), true) if open else \
 				_lock_reason(content.get_module(mid)) + "\n\n" + _module_tooltip(content.get_module(mid))
 			if ok and open and first == "":
 				first = mid
@@ -6405,6 +6412,8 @@ func _module_status(m: Sim.StationModule) -> String:
 
 	if d.has_process() and _o2_warning(m) != "":
 		lines.append(_o2_warning(m))
+	if d.has_process() and _input_warning(m.def_id, m) != "":
+		lines.append(_input_warning(m.def_id, m))
 	if d.power_solar > 0:
 		lines.append("+%d Wh" % (d.power_solar if st().sunlit else 0))
 	if d.battery_capacity > 0 and st().battery_capacity > 0:
@@ -6485,6 +6494,47 @@ func _o2_warning(m: Sim.StationModule) -> String:
 	return ""
 
 
+## Kaynagi olmayan girdi uyarisi; sorun yoksa bos. m verilmezse kurulacak tip
+## icin (kurmadan once), verilirse yalniz girdi yuzunden duruyorsa.
+func _input_warning(mid: String, m: Sim.StationModule = null) -> String:
+	if m != null and not (m.state == Sim.ModuleState.STALLED and m.stall_reason == Sim.StallReason.INPUT):
+		return ""
+	if m != null and _o2_warning(m) != "":
+		return ""
+	var miss := st().missing_inputs(mid, m)
+	if miss.is_empty():
+		return ""
+	var names: Array[String] = []
+	var tips: Array[String] = []
+	for rid in miss:
+		names.append(_res_name(rid))
+		for s in sim.all_stations():
+			if s != st() and s.amount_of(rid) > 0:
+				tips.append("%s üssünde var, gemiyle getir" % _station_name(s.station_id))
+				break
+		if st().can_buy(rid):
+			tips.append("satın al (Sipariş)")
+		var maker := _maker_of(rid)
+		if maker != "":
+			tips.append("%s kur" % content.get_module(maker).display_name)
+		if rid == "o2" and content.get_module(mid).process.option != null:
+			tips.append(content.get_module(mid).process.option_name.to_lower() + " seçeneğini aç")
+	var t := "⚠ Dikkat: %s bu üste yok" % ", ".join(names)
+	if not tips.is_empty():
+		t += ": " + " ya da ".join(tips)
+	return t
+
+
+## Bu istasyonda kurulabilen (kilidi acik), kaynagi ureten ilk modul tipi.
+func _maker_of(rid: String) -> String:
+	for mid in content.modules.keys():
+		var d := content.get_module(String(mid))
+		if d.tier == 1 and d.allowed_at(st().site_kind()) and st().module_unlocked(d.id) \
+				and Sim.proc_makes(d.process, rid):
+			return d.id
+	return ""
+
+
 ## Durma sebebinin kisa karsiligi. Oyuncunun ekranda okuyup ne yapacagini
 ## anlayabilmesi gerekir; "DURDU" tek basina hata gibi gorunuyor.
 func _stall_text(reason: int) -> String:
@@ -6502,8 +6552,9 @@ func _stall_text(reason: int) -> String:
 		_: return "bilinmiyor"
 
 
-func _module_tooltip(d: ContentDb.ModuleDef) -> String:
+func _module_tooltip(d: ContentDb.ModuleDef, warn := false) -> String:
 	var lines: Array[String] = []
+	var miss: Array[String] = st().missing_inputs(d.id) if warn else ([] as Array[String])
 	lines.append(d.display_name)
 	if d.description != "":
 		lines.append(d.description)
@@ -6519,7 +6570,8 @@ func _module_tooltip(d: ContentDb.ModuleDef) -> String:
 	if d.has_process():
 		var p := d.process
 		for rid in p.inputs.keys():
-			lines.append("girdi  %s %s" % [_res_name(String(rid)), _fmt(int(p.inputs[rid]), String(rid))])
+			lines.append("girdi  %s %s%s" % [_res_name(String(rid)), _fmt(int(p.inputs[rid]), String(rid)),
+				"  ⚠ bu üste yok" if miss.has(String(rid)) else ""])
 		for rid in p.outputs.keys():
 			lines.append("çıktı  %s %s" % [_res_name(String(rid)), _fmt(int(p.outputs[rid]), String(rid))])
 		if p.credits_per_cycle > 0:
@@ -6540,6 +6592,8 @@ func _module_tooltip(d: ContentDb.ModuleDef) -> String:
 		lines.append("ısı atımı %d/tick" % d.heat_reject)
 	if d.drag_area > 0:
 		lines.append("sürükleme alanı %d" % d.drag_area)
+	if not miss.is_empty():
+		lines.append(_input_warning(d.id))
 	return "\n".join(lines)
 
 
@@ -9441,6 +9495,8 @@ func _tier_shown(mid: String) -> bool:
 	var d := content.get_module(mid)
 	if not d.allowed_at(here.site_kind()):
 		return false
+	if here.module_hidden(mid):
+		return false
 	if d.tier > 1 and not here.module_unlocked(mid):
 		if sim.research_unlock(mid) != "":
 			return true
@@ -9560,8 +9616,12 @@ func _quick_build_go(mid: String) -> void:
 	var before := st().modules.size()
 	if _do(_at({ "type": "quick_build", "module": mid })):
 		var trusses := st().modules.size() - before - 1
-		_toast_msg("%s %s sırada" % [SYM_BUILD, d.short_name],
-			"" if trusses <= 0 else "%s, %d omurgayla birlikte inşaat sırasına girdi." % [d.display_name, trusses])
+		var iw := _input_warning(mid)
+		if iw != "":
+			_toast_msg("%s %s sırada" % [SYM_BUILD, d.short_name], iw)
+		else:
+			_toast_msg("%s %s sırada" % [SYM_BUILD, d.short_name],
+				"" if trusses <= 0 else "%s, %d omurgayla birlikte inşaat sırasına girdi." % [d.display_name, trusses])
 		_refresh_info()
 	else:
 		_toast_msg("%s için yer yok" % d.short_name, "Kurallara uyan boş yer bulunamadı: tasarım modunda yer aç.")
@@ -9641,8 +9701,13 @@ func _refresh_production_page() -> void:
 		for m in here.modules:
 			if m.def_id == mid and m.is_built():
 				warn = _o2_warning(m)
+				if warn == "":
+					warn = _input_warning(mid, m)
 				if warn != "":
 					break
+		# Kurmadan once: girdinin bu ustte kaynagi yoksa uyar.
+		if warn == "" and built + pending == 0 and d.has_process() and here.module_unlocked(mid):
+			warn = _input_warning(mid)
 		if warn != "":
 			(e[0] as Label).text += "\n" + warn
 			(e[0] as Label).add_theme_color_override("font_color", C_WARN)

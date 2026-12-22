@@ -1838,6 +1838,55 @@ func o2_source_state(m: StationModule) -> int:
 	return 1 if made < used else 0
 
 
+## Surec bu kaynagi uretiyor mu (yedek ve secenek tarifleri, rafineri dahil)?
+static func proc_makes(p: ContentDb.ProcessDef, rid: String) -> bool:
+	if p == null:
+		return false
+	if p.outputs.has(rid) or (p.refines != "" and p.refined().has(rid)):
+		return true
+	return proc_makes(p.fallback, rid) or proc_makes(p.option, rid)
+
+
+## Uretici modulun kaynagi olmayan girdileri, tarif sirasinda. Bir girdinin
+## kaynagi: bu istasyonda stok, yolda gelen siparis ya da gemi, ya da burada
+## onu ureten (acik) bir modul. m verilmezse def_id tipinin kurulacagi varsayilir.
+func missing_inputs(def_id: String, m: StationModule = null) -> Array[String]:
+	var out: Array[String] = []
+	var d := content.get_module(def_id)
+	if d == null or not d.has_process():
+		return out
+	var p := d.process if m == null else proc_of(m, false)
+	for k in p.inputs.keys():
+		var rid := String(k)
+		if amount_of(rid) > 0 or incoming_of(rid) > 0 or world().incoming(station_id, rid) > 0:
+			continue
+		var made := false
+		for o in modules:
+			if o != m and o.enabled and proc_makes(content.get_module(o.def_id).process, rid):
+				made = true
+				break
+		if not made:
+			out.append(rid)
+	return out
+
+
+## Bu istasyona acik bir tedarikciden siparis edilebilir mi?
+func can_buy(rid: String) -> bool:
+	if _world != null:
+		return false
+	for sid in content.suppliers.keys():
+		if is_supplier_open(String(sid)) and content.get_supplier(String(sid)).sells(rid):
+			return true
+	return false
+
+
+## Kilitliyken hic gorunmeyen modul (hide_locked): on kosul modulu kurulmadan.
+func module_hidden(def_id: String) -> bool:
+	var d := content.get_module(def_id)
+	return d != null and d.hide_locked and d.requires_anywhere != "" \
+		and not has_built_anywhere(d.requires_anywhere)
+
+
 func _do_toggle(module_id: int, enabled: bool) -> bool:
 	var m := get_module(module_id)
 	if m == null:
@@ -2863,7 +2912,7 @@ func ship_unlocked(def_id: String) -> bool:
 ## soluk gosterir; daha uzaktakiler gizli kalir (docs/13).
 func unlock_near(def_id: String) -> bool:
 	var d := content.get_module(def_id)
-	if d == null or module_unlocked(def_id):
+	if d == null or module_unlocked(def_id) or module_hidden(def_id):
 		return false
 	var need_license := d.requires_license != "" and not has_license(d.requires_license)
 	var need_built := d.requires_anywhere != "" and not has_built_anywhere(d.requires_anywhere)

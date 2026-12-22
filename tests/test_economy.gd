@@ -24,6 +24,7 @@ func run() -> void:
 	_test_orbit()
 	_test_sale_reserve()
 	_test_gas_lock()
+	_test_input_source()
 	_test_ledger()
 	_test_budget_is_binding()
 	_test_moon_line()
@@ -501,6 +502,37 @@ func _test_gas_lock() -> void:
 	var back := Sim.from_dict(db, JSON.parse_string(JSON.stringify(s2.to_dict())))
 	check(back.get_module(me2.id).opt and not back.get_module(me.id).opt, "secenek kayittan donmedi")
 	stage_done("gaz_kilidi")
+
+
+## Girdi kaynagi: Metan Unitesi rafineri kurulana kadar gizli; kurmadan once
+## stokta olmayan, uretilmeyen, gelmeyen girdiler eksik sayilir.
+func _test_input_source() -> void:
+	var db := ContentLoader.new().load_all()
+	var sim := Sim.new(db)
+	sim.research["itk_methane"] = 1
+	check(sim.module_hidden("methane_plant") and not sim.unlock_near("methane_plant"), "metan rafinerisiz gorunuyor")
+	sim.ever_built["refinery"] = true
+	check(not sim.module_hidden("methane_plant") and sim.module_unlocked("methane_plant"), "rafineriden sonra metan gizli")
+	check(not sim.module_hidden("refinery"), "gizlenmeyen modul gizli")
+	_place_built(sim, "truss")
+	for rid in ["water", "carbon", "o2"]:
+		sim.store[rid] = 0
+	sim.orders.clear()
+	eq(sim.missing_inputs("methane_plant"), ["water", "carbon", "o2"], "eksik girdiler")
+	sim.store["carbon"] = 1
+	eq(sim.missing_inputs("methane_plant"), ["water", "o2"], "stoktaki karbon eksik sayildi")
+	var el := _place_built(sim, "electrolyzer")
+	check(el != null, "yakit unitesi yerlesmedi")
+	sim.store["carbon"] = 1    # yerlestirme adimi depo sinirini uygular
+	eq(sim.missing_inputs("methane_plant"), ["water"], "yakit unitesi oksijen kaynagi sayilmadi")
+	check(Sim.proc_makes(db.get_module("refinery").process, "carbon"), "rafineri karbon uretmiyor")
+	eq(sim.missing_inputs("truss"), [], "surecsiz modulde eksik girdi")
+	var buys := false
+	for sid in db.suppliers.keys():
+		if db.get_supplier(String(sid)).sells("water") and sim.is_supplier_open(String(sid)):
+			buys = true
+	eq(sim.can_buy("water"), buys, "satin alma denetimi")
+	stage_done("girdi_kaynagi")
 
 
 ## Satis rezervi: yakit satan surecler (ikmal kolu, romorkor) yakitin %10'unu
