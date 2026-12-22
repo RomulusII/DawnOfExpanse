@@ -74,15 +74,15 @@
     {
       "id": "kim_electro", "name": "Elektroliz verimi", "field": "kim", "kind": "A", "tier": 1, "levels": 3,
       "stages": [{ "place": "D" }],
-      "effects": [{ "kind": "energy", "target": "electrolyzer", "per_level": -50 }],
-      "description": "Daha iyi elektrot ve zarlar: elektroliz aynı suyu daha az enerjiyle ayırır."
+      "effects": [{ "kind": "energy", "target": "electrolyzer", "per_level": -50 }, { "kind": "energy", "target": "methane_plant", "per_level": -50 }],
+      "description": "Daha iyi elektrot ve zarlar: Yakıt ve Metan üniteleri suyu daha az enerjiyle ayırır."
     },
     {
       "id": "kim_catalyst", "name": "Yakıt katalizörü", "field": "kim", "kind": "T", "tier": 1,
       "stages": [{ "place": "D" }],
       "requires": [{ "node": "kim_electro", "level": 1 }],
-      "effects": [{ "kind": "energy", "target": "propellant_plant", "per_level": -30 }],
-      "description": "Daha iyi katalizörler: yakıt işleme ünitesi daha az enerji harcar."
+      "effects": [{ "kind": "energy", "target": "methane_plant", "per_level": -30 }],
+      "description": "Daha iyi katalizörler: Metan Ünitesi daha az enerji harcar."
     },
     {
       "id": "enj_pv", "name": "Güneş paneli verimi", "field": "enj", "kind": "T", "tier": 2,
@@ -170,10 +170,10 @@
       "description": "Yörüngede temiz oda: devre kartı ve güç yarı iletkeni. Elektronik Fabrikası açılır: elektronik üretir."
     },
     {
-      "id": "itk_methane", "name": "Metan motorları", "field": "itk", "kind": "K", "tier": 2,
+      "id": "itk_methane", "name": "Metan yakıtı", "field": "itk", "kind": "K", "tier": 2,
       "stages": [{ "place": "D" }],
       "requires": [{ "node": "mal_simulant", "level": 1 }],
-      "description": "Metan-oksijen motoru ve asteroit karbonundan metan üretimi. Metan tesisi ve metan yakıtı açılır."
+      "description": "Asteroit karbonundan roket yakıtı: Metan Ünitesi açılır. Aynı yakıtı az suyla yapar, fazla oksijeni kullanır."
     },
     {
       "id": "rob_autonomy", "name": "Robot otonomisi", "field": "rob", "kind": "A", "tier": 2, "levels": 3,
@@ -197,8 +197,8 @@
       "id": "kim_bubble", "name": "Ağırlıksız elektroliz", "field": "kim", "kind": "K", "tier": 2,
       "stages": [{ "place": "Y", "addon": "lab_process" }],
       "requires": [{ "node": "kim_electro", "level": 1 }],
-      "effects": [{ "kind": "energy", "target": "electrolyzer", "per_level": -150 }],
-      "description": "Ağırlıksız ortamda kabarcıklar yükselmez; onları elektrottan koparmayı öğrenmek elektrolizin enerjisini düşürür."
+      "effects": [{ "kind": "energy", "target": "electrolyzer", "per_level": -150 }, { "kind": "energy", "target": "methane_plant", "per_level": -150 }],
+      "description": "Ağırlıksız ortamda kabarcıklar yükselmez; onları elektrottan koparmayı öğrenmek Yakıt ve Metan ünitelerinin enerjisini düşürür."
     },
     {
       "id": "isi_twophase", "name": "Kaynamalı soğutma", "field": "isi", "kind": "K", "tier": 2,

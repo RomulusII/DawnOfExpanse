@@ -25,13 +25,6 @@
       "payload": 1
     },
     {
-      "id": "h2", "cargo": "gas",
-      "display_name": "Hidrojen",
-      "unit": "kg",
-      "scale": 1000,
-      "payload": 1
-    },
-    {
       "id": "o2", "cargo": "gas",
       "display_name": "Oksijen",
       "unit": "kg",
@@ -41,13 +34,6 @@
     {
       "id": "propellant", "cargo": "cryo",
       "display_name": "İtki Yakıtı",
-      "unit": "kg",
-      "scale": 1000,
-      "payload": 3
-    },
-    {
-      "id": "methalox", "cargo": "cryo",
-      "display_name": "Metan Yakıtı",
       "unit": "kg",
       "scale": 1000,
       "payload": 3

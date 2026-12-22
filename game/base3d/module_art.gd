@@ -345,7 +345,6 @@ static func mesh_for(art_id: String) -> ArrayMesh:
 			"outpost_control": _control(k)
 			"general_store": _warehouse(k)
 			"regolith_silo", "carbon_silo", "metal_silo": _warehouse(k)
-			"methalox_tank": _cryo_tank(k)
 			"refinery": _electrolyzer(k)
 			"regolith_digger": _digger(k)
 			"methane_plant": _propellant_plant(k)
@@ -787,7 +786,7 @@ static func ship_part_mesh(pid: String, w: int, h: int) -> ArrayMesh:
 		"spine":
 			k.truss(Vector3(0, AXIS, -sz * 0.5), Vector3(0, AXIS, sz * 0.5), 1.1, 0.07)
 			k.truss(Vector3(-sx * 0.5, AXIS, 0), Vector3(sx * 0.5, AXIS, 0), 1.1, 0.07)
-		"engine", "engine_methane":
+		"engine":
 			# Itme cercevesi (kutu ve govdeye dayanan kirisler), bogaz ve iri can.
 			k.add(_box(Vector3(3.2, 2.8, 1.2)), "dark", Vector3(0, AXIS, -1.8))
 			for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
@@ -795,8 +794,6 @@ static func ship_part_mesh(pid: String, w: int, h: int) -> ArrayMesh:
 			k.add(_cyl(0.6, 0.7, 18), "steel", Vector3(0, AXIS, 0.05), _HZ)
 			k.add(_cyl(0.55, ENGINE_BELL, 28, 2.05), "bell", Vector3(0, AXIS, 0.4 + ENGINE_BELL * 0.5), _HZ)
 			k.add(_torus(2.05, 0.07, 28), "steel", Vector3(0, AXIS, 0.4 + ENGINE_BELL), Vector3(PI / 2, 0, 0))
-			if pid == "engine_methane":
-				k.add(_torus(1.5, 0.09, 24), "blue", Vector3(0, AXIS, 0.4 + ENGINE_BELL * 0.62), Vector3(PI / 2, 0, 0))
 		"fuel_tank":
 			# Eksen boyunca yatik silindir tank.
 			k.add(_capsule(1.6, sz - 0.4, 24), "silver", Vector3(0, AXIS, 0), _HZ)

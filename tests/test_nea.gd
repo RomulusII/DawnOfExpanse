@@ -325,12 +325,6 @@ func _test_ship_parts(db: ContentDb) -> void:
 	# Adlar (G15): buyukluk ve islev adda; tek surumlu tur turun adini tasir.
 	eq(db.design_def(db.get_variant("tanker", "mk2").design).short_name, "Büyük Tanker", "buyuk tanker adi")
 	eq(db.design_def(db.get_variant("work_ship", "mk1").design).short_name, "İş Gemisi", "is gemisi adi")
-	# Donanim secenegi (G15): metan her tanker govdesine takilir, birlesim gecerli.
-	for vid in ["mk1", "mk2"]:
-		var md := db.option_design("tanker", vid, ["metan"])
-		eq(db.design_error(md), "", "metanli %s gecersiz" % vid)
-		eq(db.variant_of(md), ["tanker", vid, ["metan"]], "metanli %s tanınmadi" % vid)
-		eq(db.design_def(md).fuel, "methalox", "metanli %s metan yakmiyor" % vid)
 	eq(db.canon_opts("tanker", ["yok"]), null, "tanimsiz secenek kanonik")
 	var early := Sim.new(db)
 	eq(early.variant_blocker("work_ship", "mk1"), "", "is gemisi kurulamiyor")
@@ -414,7 +408,7 @@ func _test_ship_parts(db: ContentDb) -> void:
 	check(not act.call("tanker", "yok"), "tanimsiz surum kabul edildi")
 	check(not act.call("tanker", "mk2"), "kilitli Mk2 kabul edildi")
 	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker",
-		"variant": "mk1", "options": ["metan"] }), "kilitli metan secenegi kabul edildi")
+		"variant": "mk1", "options": ["metan"] }), "kalkan metan secenegi kabul edildi")
 	check(not act.call("tanker", "metan"), "eski metan surumu kabul edildi")
 	check(act.call("tanker", ""), "ilk surum kurulamadi")
 	var sh: Sim.Ship = sim.ships[sim.ships.size() - 1]
@@ -455,10 +449,14 @@ func _test_ship_parts(db: ContentDb) -> void:
 	eq([ow2.def_id, sim.ship_variant(ow2), sim.ship_def(ow2).founds], ["work_ship", "mk1", ""],
 		"kalkan kollu surum is gemisine donmedi")
 	oe["def_id"] = "methane_tanker"
-	oe["design"] = db.option_design("tanker", "mk1", ["metan"])
+	var md: Array = db.get_variant("tanker", "mk1").design.duplicate(true)
+	for e in md:
+		if String(e["p"]) == "engine":
+			e["p"] = "engine_methane"
+	oe["design"] = md
 	var om: Sim.Ship = Sim.from_dict(db, old).ships[0]
-	eq([om.def_id, sim.ship_variant(om), sim.ship_options(om)], ["tanker", "mk1", ["metan"]],
-		"metan tankeri metanli kucuk tanker olmadi")
+	eq([om.def_id, sim.ship_variant(om), sim.ship_options(om)], ["tanker", "mk1", []],
+		"metan tankeri kucuk tanker olmadi")
 	_test_refit(db, sim, sh, slip)
 	stage_done("gemi_tasarimi")
 
@@ -487,7 +485,7 @@ func _test_refit(db: ContentDb, sim: Sim, sh: Sim.Ship, slip: Sim.StationModule)
 	check(sim.refit_work("tanker", mk2) < db.design_def(mk2).build_work, "yukseltme yeni gemi kadar is")
 	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "tanker" }),
 		"yukseltilen geminin kizagina yeni gemi kondu")
-	check(sim.refit_blocker(sh, "mk1", ["metan"]) != "", "kizaktaki gemi yeniden yukseltilebildi")
+	check(sim.refit_blocker(sh, "mk1") != "", "kizaktaki gemi yeniden yukseltilebildi")
 	# Kayit yukseltmeyi tasir.
 	var back: Sim.Ship = Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict()))).get_ship(sh.id)
 	eq([sim.ship_variant(back), back.slipway, back.refit.get("design", [])], ["mk2", slip.id, mk1],
@@ -735,8 +733,6 @@ func _test_b5(db: ContentDb, sim: Sim) -> void:
 	sim.research["mal_composite"] = 1
 	eq(sim.place_error(3, 1, "composite_shop") == Sim.PlaceError.LOCKED, false,
 		"asteroitteki rafineri Safak'taki atolyeyi acmadi")
-	check(not sim.apply_action({ "type": "build_ship", "at": 0, "slipway": sim.module_at(2, 0).id,
-		"ship": "tanker", "variant": "mk1", "options": ["metan"] }), "metan unitesi olmadan metan tankeri baslatildi")
 	stage_done("b5_kilidi")
 
 

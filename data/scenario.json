@@ -37,8 +37,8 @@
     "capacity": 3000,
     "min_value": 5000,
     "recover_permille_per_hour": 29,
-    "prices": { "pgm": 30000, "ree": 4000, "carbon": 35, "metal": 15, "feni": 8, "elec": 540, "mech": 240, "struct": 60, "propellant": 300, "methalox": 280, "h2": 220, "o2": 45 },
-    "depth": { "pgm": 10, "ree": 40, "carbon": 1500, "metal": 3000, "feni": 5000, "elec": 150, "mech": 150, "struct": 400, "propellant": 4000, "methalox": 4000, "h2": 1500, "o2": 8000 },
+    "prices": { "pgm": 30000, "ree": 4000, "carbon": 35, "metal": 15, "feni": 8, "elec": 540, "mech": 240, "struct": 60, "propellant": 300, "o2": 45 },
+    "depth": { "pgm": 10, "ree": 40, "carbon": 1500, "metal": 3000, "feni": 5000, "elec": 150, "mech": 150, "struct": 400, "propellant": 4000, "o2": 8000 },
     "design": [
       { "p": "cockpit", "x": 8, "y": 3 }, { "p": "dock_ring", "x": 8, "y": 4 }, { "p": "solar", "x": 6, "y": 4 }, { "p": "solar", "x": 9, "y": 4 },
       { "p": "hold_solid", "x": 6, "y": 5 }, { "p": "battery", "x": 8, "y": 5 }, { "p": "hold_solid", "x": 9, "y": 5 }, { "p": "spine", "x": 8, "y": 6 },
@@ -114,7 +114,7 @@
       "credits": 400000,
       "credit_limit": 2000000,
       "name": "Kolay",
-      "description": "Yakıt üretimi dahil her şey kurulu: paneller, bataryalar, radyatörler, tanklar, elektroliz, yakıt işleme, itici ve robot istasyonu. Yakıt ve su depoları dolu.",
+      "description": "Yakıt üretimi dahil her şey kurulu: paneller, bataryalar, radyatörler, tanklar, yakıt ünitesi, itici ve robot istasyonu. Yakıt ve su depoları dolu.",
       "store": { "water": 5000, "struct": 40, "mech": 8, "elec": 8 },
       "fill": ["propellant", "water"],
       "robots": 4,
@@ -138,8 +138,8 @@
         { "parent": 6, "dir": "e", "module": "tank_water" },
         { "parent": 19, "dir": "e", "module": "tank_gas" },
         { "parent": 16, "dir": "e", "module": "electrolyzer" },
-        { "parent": 21, "dir": "e", "module": "propellant_plant" },
-        { "parent": 22, "dir": "e", "module": "o2_vent" },
+        { "parent": 21, "dir": "e", "module": "truss" },
+        { "parent": 22, "dir": "n", "module": "radiator" },
         { "parent": 20, "dir": "e", "module": "tank_cryo" },
         { "parent": 5, "dir": "n", "module": "robot_station" }
       ]

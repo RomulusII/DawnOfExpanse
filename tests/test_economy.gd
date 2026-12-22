@@ -450,45 +450,56 @@ func _test_thrust_burn(db: ContentDb) -> void:
 	eq(th.state, Sim.ModuleState.IDLE, "suruklemesiz hedefte itici calisiyor")
 
 
-## H2 dolu, O2 bos kilidi: tahliye O2'yi yarinin altina indirmez; H2 deposu
-## dolsa da elektrolizor durmaz, fazla H2'yi atar ve O2 uretmeye devam eder.
+## Yakit Unitesi: dolu O2 uretimi durdurmaz (fazlasi atilir); yakit deposu
+## dolunca yalniz oksijen uretir; ikisi de doluysa durur. Metan Unitesi
+## oksijeni disaridan ister ya da secenekle kendisi uretir.
 func _test_gas_lock() -> void:
 	var db := ContentLoader.new().load_all()
 	var sim := Sim.new(db)
 	_place_built(sim, "truss")
 	_place_built(sim, "tank_gas")
+	_place_built(sim, "tank_cryo")
+	var fu := _place_built(sim, "electrolyzer")
 	sim.step()
-	var elec := db.get_module("electrolyzer").process
+	var p := db.get_module("electrolyzer").process
+	check(p.fallback != null and not p.outputs.has("h2") and p.outputs.has("propellant"), "yakit unitesi tarifi")
 	sim.store["water"] = 100000
-	sim.store["h2"] = sim.capacity_of("h2")
+	sim.store["o2"] = sim.capacity_of("o2")
+	eq(sim._start_blocker(p, "electrolyzer"), Sim.StallReason.NONE, "dolu O2 yakit unitesini durdurdu")
+	eq(sim._choose_cycle(fu), Sim.StallReason.NONE, "bos yakit deposunda cevrim baslamadi")
+	check(not fu.alt, "yakit yerken yedek surec secildi")
+	# Yakit dolu: yedek surec (yalniz O2).
 	sim.store["o2"] = 0
-	# H2 atmak istege bagli; varsayilan kapali: dolu H2 elektrolizoru durdurur.
-	eq(sim._start_blocker(elec, "electrolyzer"), Sim.StallReason.OUTPUT_FULL, "varsayilanda H2 atildi")
-	eq(sim._start_blocker(elec, "electrolyzer", true), Sim.StallReason.NONE, "acik H2 atimi elektrolizoru durdurdu")
+	sim.store["propellant"] = sim.capacity_of("propellant")
+	eq(sim._choose_cycle(fu), Sim.StallReason.NONE, "yakit dolu iken oksijen uretimi baslamadi")
+	check(fu.alt and not sim.proc_of(fu).outputs.has("propellant"), "yedek surec yakit uretiyor")
+	# Ikisi de dolu: durur, sorun yakit.
 	sim.store["o2"] = sim.capacity_of("o2")
-	eq(sim._start_blocker(elec, "electrolyzer", true), Sim.StallReason.OUTPUT_FULL, "dolu O2 elektrolizoru durdurmadi")
-	# Duran modulde sorunlu malzeme: dolu O2 (H2 atiliyor), sonra eksik su.
-	var em := Sim.StationModule.new()
-	em.def_id = "electrolyzer"
-	em.stall_reason = Sim.StallReason.OUTPUT_FULL
-	sim.vent_excess = true
-	eq(sim.stall_items(em), ["o2"], "depo dolu sebebi O2 degil")
-	sim.vent_excess = false
-	eq(sim.stall_items(em), ["h2", "o2"], "atim kapaliyken dolu H2 ve O2 yazilmadi")
+	eq(sim._choose_cycle(fu), Sim.StallReason.OUTPUT_FULL, "ikisi doluyken calisiyor")
+	fu.stall_reason = Sim.StallReason.OUTPUT_FULL
+	eq(sim.stall_items(fu), ["propellant"], "depo dolu sebebi yakit degil")
 	sim.store["water"] = 0
-	em.stall_reason = Sim.StallReason.INPUT
-	eq(sim.stall_items(em), ["water"], "girdi yok sebebi su degil")
-	sim.store["water"] = 100000
-	# Istasyon geneli secenek, varsayilan kapali; kayitta kalir.
-	check(not sim.vent_excess, "H2 atimi varsayilan acik")
-	check(sim.apply_action({ "type": "set_vent", "vent": true }), "H2 atimi acilamadi")
-	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
-	check(loaded.vent_excess, "H2 atimi kayittan donmedi")
-	var vent := db.get_module("o2_vent").process
-	sim.store["o2"] = sim.capacity_of("o2") * 2 / 5
-	eq(sim._start_blocker(vent, "o2_vent"), Sim.StallReason.RESERVE, "tahliye O2'yi yarinin altina indiriyor")
-	sim.store["o2"] = sim.capacity_of("o2")
-	eq(sim._start_blocker(vent, "o2_vent"), Sim.StallReason.NONE, "dolu O2 tahliye edilmiyor")
+	fu.stall_reason = Sim.StallReason.INPUT
+	eq(sim.stall_items(fu), ["water"], "girdi yok sebebi su degil")
+	check(db.get_resource("h2") == null, "hidrojen hala kaynak")
+	# Metan Unitesi: oksijen kaynagi denetimi ve kendi oksijeni secenegi.
+	var s2 := Sim.new(db)
+	s2.research["itk_methane"] = 1
+	s2.ever_built["refinery"] = true
+	_place_built(s2, "truss")
+	var me := _place_built(s2, "methane_plant")
+	eq(s2.o2_source_state(me), 2, "kaynaksiz metan uyarmadi")
+	var fu2 := _place_built(s2, "electrolyzer")
+	eq(s2.o2_source_state(me), 0, "yakit unitesi metana yetmedi")
+	var me2 := _place_built(s2, "methane_plant")
+	eq(s2.o2_source_state(me), 1, "iki metana tek yakit unitesi yeterli sayildi")
+	check(s2.apply_action({ "type": "set_option", "module": me2.id, "on": true }), "secenek acilamadi")
+	eq(s2.o2_source_state(me2), 0, "kendi oksijenini ureten metan uyardi")
+	eq(s2.o2_source_state(me), 0, "secenekten sonra oksijen yetmedi")
+	check(not s2.apply_action({ "type": "set_option", "module": fu2.id, "on": true }), "seceneksiz module secenek acildi")
+	eq(s2.proc_of(me2).inputs.has("o2"), false, "secenek surec oksijen istiyor")
+	var back := Sim.from_dict(db, JSON.parse_string(JSON.stringify(s2.to_dict())))
+	check(back.get_module(me2.id).opt and not back.get_module(me.id).opt, "secenek kayittan donmedi")
 	stage_done("gaz_kilidi")
 
 

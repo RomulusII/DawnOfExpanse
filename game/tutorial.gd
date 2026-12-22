@@ -15,9 +15,7 @@ const GOALS := [
 	["radiator", "Radyatör yok: ısı atılamazsa modüller durur."],
 	["robot_station", "Robot istasyonu yok: inşaatları robotlar yapar."],
 	["tank_water", "Su tankı yok: itici yakıtı sudan üretilir."],
-	["electrolyzer", "Elektroliz yok: suyu hidrojen ve oksijene ayırır."],
-	["tank_gas", "Gaz tankı yok: hidrojen ve oksijen burada durur."],
-	["propellant_plant", "Yakıt işleme yok: gazları itici yakıta çevirir."],
+	["electrolyzer", "Yakıt ünitesi yok: suyu itici yakıta ve oksijene çevirir."],
 	["tank_cryo", "Kriyo tank yok: üretilen yakıt burada saklanır."],
 ]
 

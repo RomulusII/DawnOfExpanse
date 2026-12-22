@@ -10,7 +10,7 @@ const MAX_TICKS := 1200
 
 
 func expected_stages() -> Array[String]:
-	return ["referans_cozum", "o2_kilitlenmesi", "golge_dongusu", "bitisiklik",
+	return ["referans_cozum", "o2_atimi", "golge_dongusu", "bitisiklik",
 		"parcalanmaz", "yerlesim_kurallari", "basincli_govde", "kutle",
 		"insaat_bolgesi", "gemi_limani", "baslangiclar"]
 
@@ -45,28 +45,18 @@ func _test_reference_solution_wins() -> void:
 
 
 func _test_without_vent_it_deadlocks() -> void:
-	# Elektroliz 8:1 O2/H2 verir, motor 6:1 ister. Fazla oksijenin gidecek yeri
-	# yoksa gaz tanki dolar, geri basinc elektrolizoru durdurur, zincir kitlenir.
-	# Bu KAZANMAMALI — kazanirsa dilimin merkez tasarim gerilimi yok demektir.
+	# Yakit Unitesi fazla oksijeni deposu dolunca kendisi atar: tahliye modulu
+	# olmadan da zincir kilitlenmez (eskiden O2 geri basinci dilimin tuzagiydi).
 	var db := ContentLoader.new().load_all()
 	var goal := FuelGoal.new()
 	var sim := goal.run(db, SliceSolution.build(false), MAX_TICKS)
-
-	check(not goal.reached, "tahliye olmadan da yakit hedefine ulasildi — O2 fazlasi gerilimi baglayici degil")
-
-	# Geri basincin olcusu stogun TAM dolu olmasi degildir: elektrolizor, bir
-	# sonraki cevrimin 8 kg'lik ciktisi sigmadigi anda durur. Yani tikanma
-	# noktasi kapasitenin bir cevrim altindadir.
-	var cycle_output: int = int(db.get_module("electrolyzer").process.outputs["o2"])
-	gte(sim.amount_of("o2") + cycle_output, sim.capacity_of("o2") + 1,
-		"beklenen geri basinc olusmadi: oksijen icin hala yer var")
-
-	var stalled := 0
+	check(goal.reached, "ek radyatorsuz cozum hedefe ulasamadi (hiz %d, irtifa %d)" % [goal.rate, sim.altitude])
+	gte(sim.amount_of("o2") + int(db.get_module("electrolyzer").process.outputs["o2"]), sim.capacity_of("o2"),
+		"oksijen deposu dolmadi: atim sinanmadi")
 	for m in sim.modules:
-		if m.def_id == "electrolyzer" and m.state == Sim.ModuleState.STALLED:
-			stalled += 1
-	gte(stalled, 1, "oksijen tikanmasina ragmen elektrolizor durmus degil")
-	stage_done("o2_kilitlenmesi")
+		if m.def_id == "electrolyzer":
+			check(m.stall_reason != Sim.StallReason.OUTPUT_FULL, "dolu O2 yakit unitesini durdurdu")
+	stage_done("o2_atimi")
 
 
 func _test_eclipse_is_real() -> void:
@@ -186,7 +176,6 @@ func _test_placement_classes() -> void:
 	eq(sim.place_error(-1, 2, "battery"), Sim.PlaceError.OK, "bataryanin yanina batarya konamadi")
 	# Elektroliz ve yakit isleme artik basincsiz (agir sinif).
 	check(not db.get_module("electrolyzer").pressurized, "elektroliz hala basincli")
-	check(not db.get_module("propellant_plant").pressurized, "yakit isleme hala basincli")
 
 	# Iticinin (-4,0) son bos yani kapatilamaz.
 	check(sim.apply_action({ "type": "place", "x": -4, "y": -1, "module": "truss" }), "itici yanina omurga konamadi")

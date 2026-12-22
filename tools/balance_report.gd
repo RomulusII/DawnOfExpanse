@@ -41,7 +41,7 @@ func _initialize() -> void:
 		{ "struct": 4, "mech": 3, "elec": 2 }))
 	# Romorkor tezgah ister; ikisi de gemi insa lisansiyla acilir (docs/13).
 	# Tezgah referans yerlesimden sonra 25 numarayi alir.
-	_report(db, "romorkor (lisans + tezgah)", _extra([["assembler", SliceSolution.VENT, "e"],
+	_report(db, "romorkor (lisans + tezgah)", _extra([["assembler", SliceSolution.PLANT, "e"],
 		["tug", 25, "e"]], { "struct": 18, "mech": 14, "elec": 8 }, "shipbuilding"))
 	_report(db, "kapasite asan siparis", _single_batch())
 
@@ -145,7 +145,7 @@ func _selling() -> Replay:
 	for entry in full.actions:
 		var a: Dictionary = (entry["action"] as Dictionary).duplicate()
 		# "module" kurmada tur adi (String), sokmede modul kimligi (int).
-		if str(a.get("module", "")) == "o2_vent":
+		if a.get("type", "") == "attach" and int(a.get("parent", 0)) == SliceSolution.PLANT and str(a.get("module", "")) == "radiator":
 			a["module"] = "o2_transfer"
 		out.record(int(entry["tick"]), a)
 	return out

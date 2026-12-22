@@ -634,7 +634,7 @@ func _check_nea() -> void:
 	_check(main.sim.ships.size() == ships_before, "kilitli cekirdek gemisi kizaga girdi")
 	if main._confirm.visible:
 		main._close_confirm()
-	# Surum dugmeleri: tankerde Mk1, Mk2, Metan; kilitli olan secilince insa kapali.
+	# Surum dugmeleri: tankerde Mk1, Mk2; kilitli olan secilince insa kapali.
 	main._sd_pick_type("tanker")
 	_check(main._sd_variant_buttons.size() == main.content.get_ship("tanker").variants.size(),
 		"tanker surumleri dugme olmadi")
@@ -1074,9 +1074,9 @@ func _check_auto_water() -> void:
 	_check(str(grs[0]["rids"]) == str(["struct", "mech", "elec"]) and (grs[0]["mods"] as Array) == ["warehouse"], "bilesen grubu: %s" % str(grs[0]))
 	var gas := false
 	for g in grs:
-		if (g["rids"] as Array).has("h2"):
-			gas = (g["rids"] as Array).has("o2") and (g["mods"] as Array) == ["tank_gas"]
-	_check(gas, "H2 ve O2 tek dugmeli grup degil")
+		if (g["rids"] as Array).has("o2"):
+			gas = (g["mods"] as Array) == ["tank_gas"]
+	_check(gas, "O2 grubu oksijen tankina bagli degil")
 	# Dugmenin altinda adet: kurulu ve yesil "+N" insaatta.
 	var have_wh := 0
 	for m in sim.modules:

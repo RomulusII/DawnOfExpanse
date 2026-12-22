@@ -149,26 +149,10 @@ func _test_option_refit(db: ContentDb) -> void:
 	slip.state = Sim.ModuleState.IDLE
 	sim.ever_built["anchor"] = true
 	var sh := _ship(sim, "tanker")
-	check(sim.refit_blocker(sh, "mk1", ["metan"]).contains("araştırması"), "arastirmasiz metan takildi")
-	sim.research["mal_simulant"] = 1
-	sim.research["itk_methane"] = 1
-	check(sim.refit_blocker(sh, "mk1", ["metan"]) != "", "metan unitesi olmadan metan takildi")
-	sim.ever_built["methane_plant"] = true
-	eq(sim.refit_blocker(sh, "mk1", ["metan"]), "", "metan takilamiyor")
 	check(not sim.apply_action({ "type": "refit_ship", "ship": sh.id, "slipway": slip.id, "variant": "mk1",
 		"options": ["yok"] }), "tanimsiz secenek kabul edildi")
-	var fuel := sh.fuel
-	var before := sim.amount_of("propellant")
-	check(sim.apply_action({ "type": "refit_ship", "ship": sh.id, "slipway": slip.id, "variant": "mk1",
-		"options": ["metan"] }), "metan yukseltmesi baslamadi")
-	eq(sh.fuel, 0, "eski yakit tankta kaldi")
-	gte(sim.amount_of("propellant"), mini(before + fuel, sim.capacity_of("propellant")), "eski yakit depoya inmedi")
-	_run_until(sim, func() -> bool: return sh.slipway == 0)
-	eq([sim.ship_variant(sh), sim.ship_options(sh)], ["mk1", ["metan"]], "secenek takilmadi")
-	eq(sim.ship_def(sh).fuel, "methalox", "metan motoru metan yakmiyor")
-	eq(sim.ship_def(sh).short_name, "Küçük Tanker · metan", "secenekli gemi adi")
-	# Sokme de bir yukseltme: ayni govde, seceneksiz.
-	eq(sim.refit_blocker(sh, "mk1", []), "", "metan sokulemiyor")
+	check(not sim.apply_action({ "type": "refit_ship", "ship": sh.id, "slipway": slip.id, "variant": "mk1",
+		"options": ["metan"] }), "kalkan metan secenegi kabul edildi")
 	stage_done("secenek_yukseltme")
 
 

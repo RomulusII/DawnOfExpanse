@@ -96,9 +96,7 @@ const MODULE_SYMBOLS := {
 	"tank_water": "≈",
 	"tank_gas": "◌",
 	"tank_cryo": "❄",
-	"electrolyzer": "⚗",
-	"propellant_plant": "⊕",
-	"o2_vent": "☁",
+	"electrolyzer": "⊕",
 	"o2_transfer": "⇄",
 	"fuel_depot": "⇶",
 	"tug": "☄",
@@ -110,7 +108,6 @@ const MODULE_SYMBOLS := {
 	"regolith_silo": "▤",
 	"carbon_silo": "▦",
 	"methane_plant": "✱",
-	"methalox_tank": "⬢",
 	"composite_shop": "⬡",
 	"mag_separator": "⊜",
 	"carbonyl_refinery": "⊚",
@@ -258,8 +255,8 @@ const INFO_TAB_NAMES := { "kasa": "Kasa", "enerji": "Güç ve Isı", "yorunge": 
 	"yakit": "Yakıt/O₂", "maden": "Maden", "uretim": "İmalat" }
 ## Yakit ve O2 sekmesi: su ayristirma ve yakit isleme modulleri (Uretim
 ## sekmesinden ayri) ve ilgili depolar.
-const FUEL_MODS := ["electrolyzer", "propellant_plant", "methane_plant", "o2_vent"]
-const FUEL_RIDS := ["water", "o2", "h2", "propellant", "methalox"]
+const FUEL_MODS := ["electrolyzer", "methane_plant"]
+const FUEL_RIDS := ["water", "o2", "propellant"]
 ## Maden sekmesinin altindaki depolar: ham madde ve aritilmis metal.
 const PROD_RIDS := ["regolith", "carbon", "feni", "metal", "pgm", "ree"]
 ## Tasarim ekranina girmeden kurulabilen moduller, sekme sekme (omurga otomatik).
@@ -3515,20 +3512,14 @@ func _open_inspector(module_id: int) -> void:
 	var d: ContentDb.ModuleDef = null if m == null else content.get_module(m.def_id)
 	if m != null and m.is_built() and not d.is_root and not d.outpost_root:
 		_inspect_actions.add_child(_flow_button("Durdur" if m.enabled else "Çalıştır", _on_toggle.bind(module_id)))
-	if m != null and m.is_built() and d.process != null and not d.process.vent_outputs.is_empty():
-		# Dolu ciktiyi atmak istege bagli (varsayilan kapali): acikken surec durmaz.
-		var names: Array[String] = []
-		for rid in d.process.vent_outputs:
-			names.append(_res_name(rid))
-		var abbr: Array[String] = []
-		for rid in d.process.vent_outputs:
-			abbr.append(_res_abbr(rid))
-		var vb := _flow_button("Fazla %s at: %s" % ["/".join(abbr), "açık" if st().vent_excess else "kapalı"],
-			_on_vent.bind(module_id))
-		vb.toggle_mode = true
-		vb.set_pressed_no_signal(st().vent_excess)
-		vb.tooltip_text = "İstasyondaki bütün elektrolizörler için. Açıkken H₂ deposu dolunca yer kalmayan H₂ uzaya atılır, süreç durmaz; kapalıyken durur."
-		_inspect_actions.add_child(vb)
+	if m != null and d.process != null and d.process.option != null:
+		# Secenek surec (Metan Unitesi: oksijenini kendisi uretir).
+		var ob := _flow_button("%s: %s" % [d.process.option_name, "açık" if m.opt else "kapalı"],
+			_on_option.bind(module_id))
+		ob.toggle_mode = true
+		ob.set_pressed_no_signal(m.opt)
+		ob.tooltip_text = "Açıkken oksijeni de sudan kendisi üretir: dışarıdan O₂ istemez, ama daha çok su ve enerji harcar. Kapalıyken oksijen deposundan çeker (Yakıt Ünitesi'nin fazlası)."
+		_inspect_actions.add_child(ob)
 	if m != null and d.tier > 1:
 		# Boy basamagi (docs/15): ayni ailenin kucuklerini sok (bedel iade).
 		var small := st().smaller_of(module_id).size()
@@ -3637,8 +3628,11 @@ func _on_purge(module_id: int) -> void:
 	_do(_at({ "type": "purge", "module": module_id }))
 
 
-func _on_vent(module_id: int) -> void:
-	_do(_at({ "type": "set_vent", "vent": not st().vent_excess }))
+func _on_option(module_id: int) -> void:
+	var m := st().get_module(module_id)
+	if m == null:
+		return
+	_do(_at({ "type": "set_option", "module": module_id, "on": not m.opt }))
 	_open_inspector(module_id)
 
 
@@ -3679,7 +3673,9 @@ func _refresh_inspector() -> void:
 	var head := "%s %s%s" % [_module_symbol(m.def_id), d.display_name, "" if m.enabled else "  · durduruldu"]
 	var text := head + "\n" + _module_status(m).replace("\n", "  ·  ")
 	if d.has_process():
-		text += "\n" + _recipe_line(d)
+		text += "\n" + _recipe_line(d, st().proc_of(m, false))
+		if m.alt and m.running:
+			text += "\nYakıt deposu dolu: yalnızca oksijen üretiyor"
 	if d.has_zone() and m.is_built():
 		text += "\n" + _slipway_text(m.id)
 	if d.port_area > 0 and m.is_built():
@@ -6403,10 +6399,12 @@ func _module_status(m: Sim.StationModule) -> String:
 		lines.append("DURDU · " + _stall_text_of(st(), m))
 	elif d.has_process():
 		if m.state == Sim.ModuleState.RUNNING:
-			lines.append("çalışıyor %d/%d" % [m.cycle_progress, d.process.cycle_ticks])
+			lines.append("çalışıyor %d/%d" % [m.cycle_progress, st().proc_of(m).cycle_ticks])
 		else:
 			lines.append("boşta")
 
+	if d.has_process() and _o2_warning(m) != "":
+		lines.append(_o2_warning(m))
 	if d.power_solar > 0:
 		lines.append("+%d Wh" % (d.power_solar if st().sunlit else 0))
 	if d.battery_capacity > 0 and st().battery_capacity > 0:
@@ -6447,7 +6445,7 @@ func _stall_text_of(here: Sim, m: Sim.StationModule) -> String:
 	return t if names.is_empty() else "%s – %s" % [t, ", ".join(names)]
 
 
-const RES_ABBR := { "water": "H₂O", "h2": "H₂", "o2": "O₂", "propellant": "LOX/LH₂", "methalox": "CH₄/LOX",
+const RES_ABBR := { "water": "H₂O", "o2": "O₂", "propellant": "Yakıt",
 	"carbon": "C", "feni": "Fe-Ni", "metal": "Metal", "pgm": "PGM", "ree": "NTE" }
 
 
@@ -6477,6 +6475,14 @@ func _stalled_groups(here: Sim, short: bool) -> Array:
 		var n: int = g[1]
 		out.append([g[0], n, "%s%s%s %s" % ["%d× " % n if n > 1 else "", g[2], ":" if short else " —", g[3]], g[4]])
 	return out
+
+
+## Disaridan oksijen isteyen modulun (Metan Unitesi) uyarisi; sorun yoksa bos.
+func _o2_warning(m: Sim.StationModule) -> String:
+	match st().o2_source_state(m):
+		1: return "⚠ O₂ yetersiz: Yakıt Ünitesi ekle ya da kendi oksijenini aç"
+		2: return "⚠ O₂ kaynağı yok: Yakıt Ünitesi kur ya da kendi oksijenini aç"
+	return ""
 
 
 ## Durma sebebinin kisa karsiligi. Oyuncunun ekranda okuyup ne yapacagini
@@ -6520,6 +6526,10 @@ func _module_tooltip(d: ContentDb.ModuleDef) -> String:
 			lines.append("gelir  %s ₢ / çevrim" % _thousands(p.credits_per_cycle))
 		lines.append("çevrim %d tick · %d Wh · %d ısı/tick" % [
 			p.cycle_ticks, p.energy_per_cycle, p.heat_per_tick])
+		if p.fallback != null:
+			lines.append("çıktı deposu dolunca: " + _recipe_line(d, p.fallback))
+		if p.option != null:
+			lines.append("%s seçeneği: %s" % [p.option_name, _recipe_line(d, p.option)])
 	if d.needs_berth:
 		lines.append("çevrim boyunca bir iskele tutar")
 	if d.power_use > 0:
@@ -6571,8 +6581,8 @@ func _res_name(rid: String) -> String:
 
 
 ## Uretici modulun tarifi tek satir: "9 kg Su → 1 kg H₂ + 8 kg O₂ · 10 dk · 50 kWh".
-func _recipe_line(d: ContentDb.ModuleDef) -> String:
-	var p := d.process
+func _recipe_line(d: ContentDb.ModuleDef, proc: ContentDb.ProcessDef = null) -> String:
+	var p := d.process if proc == null else proc
 	var ins: Array[String] = []
 	for rid in p.inputs.keys():
 		ins.append("%s %s" % [_fmt_short(int(p.inputs[rid]), String(rid)), _res_abbr(String(rid))])
@@ -9626,6 +9636,16 @@ func _refresh_production_page() -> void:
 		(e[0] as Label).tooltip_text = "%s: %d kurulu%s · fatura %s" % [d.display_name, built,
 			"" if pending == 0 else ", %d inşaatta" % pending, _cost_text(d)]
 		(e[0] as Label).add_theme_color_override("font_color", C_TEXT if built + pending > 0 else C_DIM)
+		# Oksijen isteyen modul (Metan): kaynak yok/yetersizse satirda uyari.
+		var warn := ""
+		for m in here.modules:
+			if m.def_id == mid and m.is_built():
+				warn = _o2_warning(m)
+				if warn != "":
+					break
+		if warn != "":
+			(e[0] as Label).text += "\n" + warn
+			(e[0] as Label).add_theme_color_override("font_color", C_WARN)
 		var lic: Button = e[3]
 		lic.visible = _license_only(d)
 		if lic.visible:

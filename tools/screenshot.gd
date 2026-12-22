@@ -406,6 +406,16 @@ func _process(_delta: float) -> bool:
 	# "durdu": duran moduller penceresi acik.
 	if frame == 40 and OS.get_cmdline_user_args().has("durdu"):
 		main._open_stalled()
+	# "metan": Metan Unitesi kurulu (oksijen kaynagi yok), bilgi paneli acik.
+	if frame == 28 and OS.get_cmdline_user_args().has("metan"):
+		main.sim.research["itk_methane"] = 1
+		main.sim.ever_built["refinery"] = true
+		main.sim.apply_action({ "type": "quick_build", "module": "methane_plant" })
+		for m in main.st().modules:
+			if m.def_id == "methane_plant":
+				m.state = Sim.ModuleState.IDLE
+				main._refresh()
+				main._open_inspector(m.id)
 	# "modul=electrolyzer": o modulun bilgi paneli acik.
 	for a in OS.get_cmdline_user_args():
 		if frame == 30 and String(a).begins_with("modul="):
@@ -651,7 +661,7 @@ func _process(_delta: float) -> bool:
 		while n != null and not (n is ScrollContainer):
 			n = n.get_parent()
 		if n != null:
-			(n as ScrollContainer).ensure_control_visible(main._fluid_rows["methalox"][4])
+			(n as ScrollContainer).ensure_control_visible(main._fluid_rows["propellant"][4])
 	# "gemisec": ekrandaki ilk kimlikli gemiye dokunulur (alttaki gemi paneli).
 	if frame == 52 and OS.get_cmdline_user_args().has("gemisec"):
 		var v = main.view

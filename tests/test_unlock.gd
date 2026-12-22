@@ -124,11 +124,11 @@ func _test_quick_build() -> void:
 func _test_start(db: ContentDb) -> void:
 	var sim := Sim.new(db)
 	for mid in ["truss", "warehouse", "solar", "battery", "radiator", "tank_water", "tank_gas",
-			"tank_cryo", "electrolyzer", "propellant_plant", "o2_vent", "o2_transfer", "thruster",
+			"tank_cryo", "electrolyzer", "o2_transfer", "thruster",
 			"fuel_depot", "robot_station", "habitat"]:
 		check(sim.module_unlocked(mid), "%s baslangicta kilitli" % mid)
 	for mid in ["slipway", "assembler", "tug", "regolith_digger", "refinery", "methane_plant",
-			"carbon_silo", "methalox_tank", "composite_shop",
+			"carbon_silo", "composite_shop",
 			"shelter", "regolith_silo"]:
 		check(not sim.module_unlocked(mid), "%s baslangicta acik" % mid)
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
@@ -215,7 +215,6 @@ func _test_permanent(db: ContentDb) -> void:
 func _test_ships(db: ContentDb) -> void:
 	var sim := Sim.new(db)
 	check(not sim.ship_unlocked("tanker"), "asteroit istasyonu olmadan tanker acik")
-	check(not sim.variant_unlocked("tanker", "mk1", ["metan"]), "metan unitesi olmadan metan tankeri acik")
 	check(sim.ship_unlocked("work_ship"), "is gemisi kilitli")
 	var t: ContentDb.NeaTarget = db.nea_targets()[0]
 	var o := Sim.new(db, t.id, sim)
@@ -254,9 +253,9 @@ func _test_hull_room() -> void:
 		d.requires_anywhere = ""
 	var a := Sim.new(db)
 	var plan := ["solar", "solar", "battery", "radiator", "tank_water", "electrolyzer", "tank_gas",
-		"propellant_plant", "tank_cryo", "solar", "solar", "radiator", "radiator", "robot_station",
-		"battery", "electrolyzer", "propellant_plant", "tank_water", "tank_gas", "radiator", "radiator",
-		"solar", "solar", "o2_vent", "warehouse", "solar_2", "radiator_2", "battery", "tank_cryo"]
+		"o2_transfer", "tank_cryo", "solar", "solar", "radiator", "radiator", "robot_station",
+		"battery", "electrolyzer", "thruster", "tank_water", "tank_gas", "radiator", "radiator",
+		"solar", "solar", "battery", "warehouse", "solar_2", "radiator_2", "battery", "tank_cryo"]
 	for mid in plan:
 		check(a.apply_action({ "type": "quick_build", "module": mid }), "%s hizli kurulamadi" % mid)
 	gte(a.pressure_growth(), Sim.GROWTH_MIN, "basincli govdenin cevresi kapandi")

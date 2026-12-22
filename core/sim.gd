@@ -61,6 +61,10 @@ class StationModule extends RefCounted:
 	var cycle_progress: int = 0
 	var running: bool = false
 	var enabled: bool = true
+	## Secenek surec acik mi (Metan Unitesi: oksijenini kendisi uretir).
+	var opt: bool = false
+	## Suren cevrim yedek surecle mi (Yakit Unitesi: yakit dolu, yalniz O2).
+	var alt: bool = false
 	## Cevrim boyunca tutulan iskelenin modul id'si (0 = tutmuyor). Cevrim
 	## bitene kadar birakilmaz: yanasmis tanker kargonun yerini kapar.
 	var berth_id: int = 0
@@ -530,6 +534,8 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_toggle(int(action.get("module", 0)), bool(action.get("enabled", true)))
 		"set_vent":
 			ok = _do_set_vent(bool(action.get("vent", false)))
+		"set_option":
+			ok = _do_set_option(int(action.get("module", 0)), bool(action.get("on", false)))
 		"commit":
 			ok = _do_commit()
 		"assign_staff":
@@ -1760,10 +1766,76 @@ func _do_remove(module_id: int) -> bool:
 	return true
 
 
-## Fazla H2 atimi istasyon geneli: bir elektrolizorde acilinca hepsinde acik.
+## Eski secenek (fazla H2 atimi). Atilacak ciktilar artik hep atilir; kayit
+## ve replay'ler bozulmasin diye eylem kabul edilir, etkisi yoktur.
 func _do_set_vent(on: bool) -> bool:
 	vent_excess = on
 	return true
+
+
+## Secenek surec (Metan Unitesi'nin kendi oksijeni). Suren cevrim eski
+## tarifle biter; secenek bir sonraki cevrimde gecerli olur.
+func _do_set_option(module_id: int, on: bool) -> bool:
+	var m := get_module(module_id)
+	if m == null:
+		return false
+	var d := content.get_module(m.def_id)
+	if d == null or not d.has_process() or d.process.option == null:
+		return false
+	m.opt = on
+	return true
+
+
+## Modulun gecerli sureci: secenek aciksa secenek, yedekle calisiyorsa yedek.
+func proc_of(m: StationModule, with_alt: bool = true) -> ContentDb.ProcessDef:
+	var d := content.get_module(m.def_id)
+	if d == null or d.process == null:
+		return null
+	var p := d.process
+	if m.opt and p.option != null:
+		p = p.option
+	if with_alt and m.alt and p.fallback != null:
+		p = p.fallback
+	return p
+
+
+## Yeni cevrimin sureci secilir: ana surecin ciktisina yer yoksa yedek surec
+## (m.alt). Engel yoksa StallReason.NONE, varsa ana surecin engeli.
+func _choose_cycle(m: StationModule) -> int:
+	m.alt = false
+	var base := proc_of(m)
+	var blocker := _start_blocker(base, m.def_id, true)
+	if blocker == StallReason.OUTPUT_FULL and base.fallback != null \
+			and _start_blocker(base.fallback, m.def_id, true) == StallReason.NONE:
+		m.alt = true
+		return StallReason.NONE
+	return blocker
+
+
+## Disaridan oksijen isteyen modulun (Metan Unitesi) kaynak durumu:
+## 0 yeterli (ya da oksijen istemiyor), 1 yetersiz, 2 hic kaynak yok.
+## Uretim ve tuketim nominaldir (gunluk): acik ve kurulu surecler + ekip.
+func o2_source_state(m: StationModule) -> int:
+	var p := proc_of(m, false)
+	if p == null or not p.inputs.has("o2"):
+		return 0
+	var day := Fixed.TICKS_PER_HOUR * 24
+	var made := 0
+	var used := crew * content.scenario.crew_o2_per_hour * 24
+	for o in modules:
+		if not o.is_built() or not o.enabled:
+			continue
+		var q := proc_of(o, false)
+		if q == null:
+			continue
+		var cyc := maxi(q.cycle_ticks, 1)
+		made += int(_outputs_of(q, o.def_id).get("o2", 0)) * day / cyc
+		used += int(q.inputs.get("o2", 0)) * day / cyc
+	if not m.is_built() or not m.enabled:
+		used += int(p.inputs["o2"]) * day / maxi(p.cycle_ticks, 1)
+	if made <= 0:
+		return 2
+	return 1 if made < used else 0
 
 
 func _do_toggle(module_id: int, enabled: bool) -> bool:
@@ -3443,7 +3515,7 @@ const LIMIT_GROUPS := {
 	"water": ["water"],
 	"comp": ["struct", "mech", "elec"],
 	"raw": ["regolith", "feni"],
-	"fuel": ["propellant", "methalox", "h2", "o2"],
+	"fuel": ["propellant", "o2"],
 	"made": ["carbon", "metal", "pgm", "ree"],
 }
 const LIMIT_GROUP_ORDER: Array[String] = ["water", "comp", "raw", "fuel", "made"]
@@ -3826,7 +3898,7 @@ func nominal_flow() -> Dictionary:
 	for m in modules:
 		if not m.is_built() or not m.enabled:
 			continue
-		var p := content.get_module(m.def_id).process
+		var p := proc_of(m, false)
 		if p == null:
 			continue
 		var cyc := maxi(p.cycle_ticks, 1)
@@ -5275,7 +5347,7 @@ func sellable(rid: String) -> int:
 
 
 ## Gemi yakitlari: satis esigi ne olursa olsun kapasitenin binde bu kadari kalir.
-const SELL_FUEL_FLOOR: Array[String] = ["propellant", "methalox"]
+const SELL_FUEL_FLOOR: Array[String] = ["propellant"]
 const SELL_FUEL_KEEP_PERMILLE := 100
 
 
@@ -5491,7 +5563,7 @@ func water_full_load(sid: String) -> int:
 const COMPONENTS: Array[String] = ["struct", "mech", "elec"]
 
 ## Depo ekraninda alis/satis cizgisi olan yakit ve gazlar.
-const FLUIDS: Array[String] = ["propellant", "methalox", "o2", "h2"]
+const FLUIDS: Array[String] = ["propellant", "o2"]
 const FLUID_SELL_MIN_PCT := 10        ## satis siniri bundan asagi cekilemez
 const FLUID_DEFAULT := { "buy": 0, "sell": 20, "auto_buy": false, "auto_sell": true }
 ## Asteroit istasyonunda yakitlar: %90'in altina inince Safak'tan kapsul gelir
@@ -6056,16 +6128,16 @@ func _step_systems() -> void:
 			_stall(m, StallReason.BLACKOUT if brownout else StallReason.OVERHEAT)
 			continue
 
-		var p := d.process
 		if not m.running:
-			var blocker := _start_blocker(p, m.def_id, vent_excess)
+			var blocker := _choose_cycle(m)
 			if blocker == StallReason.NONE:
-				_consume_inputs(p)
+				_consume_inputs(proc_of(m))
 				m.running = true
 				m.cycle_progress = 0
 			else:
 				_stall(m, blocker)
 				continue
+		var p := proc_of(m)
 		# Verim dusuk: cevrim tek tick'lerde ilerlemez (yari hiz).
 		if cond == Condition.DEGRADED and tick % 2 == 1:
 			m.state = ModuleState.RUNNING
@@ -6104,7 +6176,7 @@ func _step_systems() -> void:
 					if t != null:
 						_mix_grade(amount, t.water_permille, t.carbon_permille, t.metal_permille,
 							t.pgm_permille, t.ree_permille)
-				if p.refines != "" or (vent_excess and p.vent_outputs.has(rid)):
+				if p.refines != "" or p.vent_outputs.has(rid):
 					amount = mini(amount, maxi(capacity_of(rid) - int(store.get(rid, 0)), 0))
 				store[rid] = int(store.get(rid, 0)) + amount
 				produced[rid] = int(produced.get(rid, 0)) + amount
@@ -6140,10 +6212,9 @@ func _stall(m: StationModule, reason: int) -> void:
 ## doluysa yeri kalmayan ciktilar.
 func stall_items(m: StationModule) -> Array[String]:
 	var out: Array[String] = []
-	var d := content.get_module(m.def_id)
-	if d == null or d.process == null:
+	var p := proc_of(m)
+	if p == null:
 		return out
-	var p := d.process
 	match m.stall_reason:
 		StallReason.INPUT:
 			for rid in p.inputs.keys():
@@ -6156,7 +6227,7 @@ func stall_items(m: StationModule) -> Array[String]:
 		StallReason.OUTPUT_FULL:
 			var outs := _outputs_of(p, m.def_id)
 			for rid in outs.keys():
-				if p.refines == "" and vent_excess and p.vent_outputs.has(rid):
+				if p.refines == "" and p.vent_outputs.has(rid):
 					continue
 				if int(outs[rid]) > 0 and int(store.get(rid, 0)) + int(outs[rid]) > capacity_of(rid):
 					out.append(String(rid))
@@ -6164,7 +6235,7 @@ func stall_items(m: StationModule) -> Array[String]:
 
 
 ## Cevrimin baslamasini ENGELLEYEN sebep; engel yoksa StallReason.NONE.
-func _start_blocker(p: ContentDb.ProcessDef, def_id: String = "", vent: bool = false) -> int:
+func _start_blocker(p: ContentDb.ProcessDef, def_id: String = "", vent: bool = true) -> int:
 	for rid in p.inputs.keys():
 		if int(store.get(rid, 0)) < int(p.inputs[rid]):
 			return StallReason.INPUT
@@ -6721,6 +6792,8 @@ func to_dict() -> Dictionary:
 			"cycle_progress": m.cycle_progress,
 			"running": m.running,
 			"enabled": m.enabled,
+			"opt": m.opt,
+			"alt": m.alt,
 			"berth_id": m.berth_id,
 			"zone_dir": m.zone_dir,
 			"foot_dir": m.foot_dir,
@@ -6927,6 +7000,8 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			m.cycle_progress = int(e.get("cycle_progress", 0))
 			m.running = bool(e.get("running", false))
 			m.enabled = bool(e.get("enabled", true))
+			m.opt = bool(e.get("opt", false))
+			m.alt = bool(e.get("alt", false))
 			m.berth_id = int(e.get("berth_id", 0))
 			m.zone_dir = String(e.get("zone_dir", ""))
 			m.foot_dir = String(e.get("foot_dir", ""))

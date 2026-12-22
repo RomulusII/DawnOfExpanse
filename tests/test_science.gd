@@ -364,7 +364,7 @@ func _test_effects(db: ContentDb) -> void:
 	sim.research["kes_survey"] = 2
 	sim._effects_valid = false
 	eq(sim.energy_pm("electrolyzer"), 1000 - 100 - 150 - 50, "elektroliz enerjisi")
-	eq(sim.energy_pm("propellant_plant"), 950, "genel enerji indirimi")
+	eq(sim.energy_pm("refinery"), 950, "genel enerji indirimi")
 	eq(sim.effect_pm("solar", "*"), 1080, "gunes carpani")
 	eq(sim.maint_interval_of("solar"), db.get_module("solar").maint_interval * 1100 / 1000, "bakim araligi")
 	eq(sim.effect("robot_rate", "*"), 2, "robot hizi")
@@ -397,13 +397,7 @@ func _test_locks(db: ContentDb) -> void:
 	check(sim.unlock_near("methane_plant"), "arastirilabilir kilit yakin sayilmadi")
 	sim.research["itk_methane"] = 1
 	check(sim.module_unlocked("methane_plant"), "arastirma metan unitesini acmadi")
-	sim.ever_built["methane_plant"] = true
-	sim.ever_built["anchor"] = true
-	check(sim.variant_unlocked("tanker", "mk1", ["metan"]), "arastirma metan tankerini acmadi")
-	var s2 := _rich(db)
-	s2.ever_built["methane_plant"] = true
-	s2.ever_built["anchor"] = true
-	check(not s2.variant_unlocked("tanker", "mk1", ["metan"]), "arastirmasiz metan tankeri acik")
+	eq(db.get_module("methane_plant").process.outputs.keys(), ["propellant"], "metan unitesi ortak yakit yapmiyor")
 	stage_done("kilitler")
 
 

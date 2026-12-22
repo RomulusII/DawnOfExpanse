@@ -13,8 +13,9 @@ extends RefCounted
 ##            x: -4     -3      -2      -1      0       1       2       3       4       5
 ##   y -2:            [Panel]                                [Rad]
 ##   y -1:            [Panel]                [Docking]       [Rad]
-##   y  0:   [Itici][Omurga][Omurga][Omurga][KONTROL][Omurga][Omurga][Elektr][Yakit][Tahliye]
-##   y  1:            [Panel]        [Bat]           [Omurga][Ambar] [Su]    [Gaz]   [Kriyo]
+##   y -1:                                                                  [Rad2]
+##   y  0:   [Itici][Omurga][Omurga][Omurga][KONTROL][Omurga][Omurga][YakitU][Omurga]
+##   y  1:            [Panel]        [Bat]           [Omurga][Ambar] [Su]    [O2]    [Kriyo]
 ##   y  2:            [Panel]                        [Bat]           [Robot]
 ##
 ## Montaj tezgahi gemi insa lisansiyla acilir (docs/13); baslangicta guney
@@ -40,15 +41,15 @@ const TRUSS_E2 := 16
 const RADIATOR := 17
 const TANK_WATER := 19
 const TANK_GAS := 20
-const ELECTROLYZER := 21
-const PLANT := 22
-const VENT := 23
+const ELECTROLYZER := 21    ## Yakit Unitesi (kimligi electrolyzer)
+const PLANT := 22           ## omurga (eskiden ayri yakit isleme)
+const VENT := 23            ## ek radyator (eskiden O2 tahliyesi)
 const CRYO := 24
 ## Robot istasyonu kurulup robot partisi indikten sonra dort robotun uretildigi tick.
 const ROBOTS_AT := 250
 
 
-## Robot istasyonunun id'si (tahliyesiz cozumde bir eksik).
+## Robot istasyonunun id'si (ek radyatorsuz cozumde bir eksik).
 static func robots_id(with_vent: bool = true) -> int:
 	return 25 if with_vent else 24
 
@@ -82,14 +83,14 @@ static func build(with_vent: bool = true) -> Replay:
 	_attach(r, WAREHOUSE, "e", "tank_water")         # 19
 	_attach(r, TANK_WATER, "e", "tank_gas")          # 20
 	_attach(r, TRUSS_E2, "e", "electrolyzer")        # 21
-	_attach(r, ELECTROLYZER, "e", "propellant_plant")  # 22
+	_attach(r, ELECTROLYZER, "e", "truss")           # 22
 	if with_vent:
-		_attach(r, PLANT, "e", "o2_vent")            # 23
-	_attach(r, TANK_GAS, "e", "tank_cryo")           # 24 (tahliyesizde 23)
+		_attach(r, PLANT, "n", "radiator")           # 23
+	_attach(r, TANK_GAS, "e", "tank_cryo")           # 24 (radyatorsuzde 23)
 	# Isgucu (docs/12 W6): kontrolun 2 robotu yalniz yavas kurar. Robot
 	# istasyonu en sona eklenir (id'ler degismesin) ama insaatta one alinir;
 	# kurulunca dort robot uretilir.
-	_attach(r, TANK_WATER, "s", "robot_station")     # 25 (tahliyesizde 24)
+	_attach(r, TANK_WATER, "s", "robot_station")     # 25 (radyatorsuzde 24)
 
 	# --- tasarimi onayla: moduller malzeme kuyruguna girer
 	r.record(0, { "type": "commit" })
@@ -101,7 +102,7 @@ static func build(with_vent: bool = true) -> Replay:
 	# dokta bekler ve limani kilitler. Ilk parti bu yuzden kontrol modulunun
 	# kucuk ambarina gore olculur; buyuk parti ancak Yuk Ambari kurulunca gelir.
 	_order(r, 0, { "struct": 40, "mech": 25, "elec": 24 })
-	_order(r, 35, { "struct": 68 })
+	_order(r, 35, { "struct": 76 })
 	# Su ancak tanki kurulduktan sonra ismarlanir, yoksa inecek yer bulamaz.
 	# Sevkiyat basina sabit kargo ucreti buyuk parti ismarlamayi odullendirir.
 	_order(r, 55, { "water": 120000 })

@@ -231,7 +231,7 @@ func _test_refuel_keep(db: ContentDb) -> void:
 	sim.store[fuel] = cap * 5 / 100
 	check(sim.sellable(fuel) == 0, "%%10'un altindaki yakit satilabiliyor")
 	check(not sim.apply_action({ "type": "set_sell", "resource": fuel, "above": 0 }), "yakita eski esik kondu")
-	for g in ["o2", "h2"]:
+	for g in ["o2"]:
 		check(sim.content.scenario.buyer.sells(g), "%s satilmiyor" % g)
 	# Otomatik alis: kapaliyken siparis yok; acik ve alis sinirinin altindaysa
 	# satis sinirina kadar ismarlanir.

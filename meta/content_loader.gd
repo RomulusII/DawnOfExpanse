@@ -105,21 +105,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.thrust_propellant = int(entry.get("thrust_propellant", 0))
 		m.thrust_altitude = int(entry.get("thrust_altitude", 0))
 		if entry.has("process"):
-			var p_doc: Dictionary = entry["process"]
-			var p := ContentDb.ProcessDef.new()
-			p.inputs = _int_map(p_doc.get("inputs", {}))
-			p.outputs = _int_map(p_doc.get("outputs", {}))
-			p.cycle_ticks = int(p_doc.get("cycle_ticks", 1))
-			p.energy_per_cycle = int(p_doc.get("energy_per_cycle", 0))
-			p.heat_per_tick = int(p_doc.get("heat_per_tick", 0))
-			p.credits_per_cycle = int(p_doc.get("credits_per_cycle", 0))
-			p.reserve_permille = int(p_doc.get("reserve_permille", 0))
-			p.refines = String(p_doc.get("refines", ""))
-			for rid in p_doc.get("grade_outputs", []):
-				p.grade_outputs.append(String(rid))
-			for rid in p_doc.get("vent_outputs", []):
-				p.vent_outputs.append(String(rid))
-			m.process = p
+			m.process = _process_from(entry["process"])
 		if m.id == "":
 			errors.append("modules.json: id'siz kayit")
 			continue
@@ -423,19 +409,7 @@ func _add_size_tiers(db: ContentDb, base: ContentDb.ModuleDef, family: String, c
 		m.thrust_propellant = base.thrust_propellant * f
 		m.thrust_altitude = base.thrust_altitude * f
 		if base.process != null:
-			var bp := base.process
-			var p := ContentDb.ProcessDef.new()
-			p.inputs = _scaled(bp.inputs, f)
-			p.outputs = _scaled(bp.outputs, f)
-			p.cycle_ticks = bp.cycle_ticks
-			p.energy_per_cycle = bp.energy_per_cycle * f
-			p.heat_per_tick = bp.heat_per_tick * f
-			p.credits_per_cycle = bp.credits_per_cycle * f
-			p.reserve_permille = bp.reserve_permille
-			p.refines = bp.refines
-			p.grade_outputs = bp.grade_outputs.duplicate()
-			p.vent_outputs = bp.vent_outputs.duplicate()
-			m.process = p
+			m.process = _scaled_process(base.process, f)
 		if m.requires_research != "" and not db.science_nodes.has(m.requires_research):
 			errors.append("modules.json: %s tanimsiz bilim dugumu '%s'" % [m.id, m.requires_research])
 		db.modules[m.id] = m
@@ -443,6 +417,50 @@ func _add_size_tiers(db: ContentDb, base: ContentDb.ModuleDef, family: String, c
 		fam.append(m.id)
 		prev = m.id
 	db.size_variants[base.id] = fam
+
+
+## Surec tanimi; yedek (fallback) ve secenek (option) ayni bicimde ic ice.
+func _process_from(p_doc: Dictionary) -> ContentDb.ProcessDef:
+	var p := ContentDb.ProcessDef.new()
+	p.inputs = _int_map(p_doc.get("inputs", {}))
+	p.outputs = _int_map(p_doc.get("outputs", {}))
+	p.cycle_ticks = int(p_doc.get("cycle_ticks", 1))
+	p.energy_per_cycle = int(p_doc.get("energy_per_cycle", 0))
+	p.heat_per_tick = int(p_doc.get("heat_per_tick", 0))
+	p.credits_per_cycle = int(p_doc.get("credits_per_cycle", 0))
+	p.reserve_permille = int(p_doc.get("reserve_permille", 0))
+	p.refines = String(p_doc.get("refines", ""))
+	for rid in p_doc.get("grade_outputs", []):
+		p.grade_outputs.append(String(rid))
+	for rid in p_doc.get("vent_outputs", []):
+		p.vent_outputs.append(String(rid))
+	if p_doc.has("fallback"):
+		p.fallback = _process_from(p_doc["fallback"])
+	if p_doc.has("option"):
+		p.option = _process_from(p_doc["option"])
+		p.option_name = String(p_doc.get("option_name", ""))
+	return p
+
+
+## Boy basamagi icin olceklenmis surec (cevrim suresi ayni, miktarlar x f).
+func _scaled_process(bp: ContentDb.ProcessDef, f: int) -> ContentDb.ProcessDef:
+	var p := ContentDb.ProcessDef.new()
+	p.inputs = _scaled(bp.inputs, f)
+	p.outputs = _scaled(bp.outputs, f)
+	p.cycle_ticks = bp.cycle_ticks
+	p.energy_per_cycle = bp.energy_per_cycle * f
+	p.heat_per_tick = bp.heat_per_tick * f
+	p.credits_per_cycle = bp.credits_per_cycle * f
+	p.reserve_permille = bp.reserve_permille
+	p.refines = bp.refines
+	p.grade_outputs = bp.grade_outputs.duplicate()
+	p.vent_outputs = bp.vent_outputs.duplicate()
+	if bp.fallback != null:
+		p.fallback = _scaled_process(bp.fallback, f)
+	if bp.option != null:
+		p.option = _scaled_process(bp.option, f)
+		p.option_name = bp.option_name
+	return p
 
 
 func _scaled(src: Dictionary, x: int) -> Dictionary:

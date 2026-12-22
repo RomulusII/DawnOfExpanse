@@ -82,15 +82,6 @@
             { "p": "engine", "x": 6, "y": 13 }, { "p": "engine", "x": 7, "y": 13 }, { "p": "fuel_tank", "x": 8, "y": 13 }, { "p": "engine", "x": 9, "y": 13 }, { "p": "engine", "x": 10, "y": 13 }
           ]
         }
-      ],
-      "options": [
-        {
-          "id": "metan", "name": "Metan motorları", "short": "metan",
-          "requires_research": "itk_methane",
-          "requires_anywhere": "methane_plant",
-          "description": "H₂/O₂ motorlarının yerine metan motorları: asteroitte karbon ve sudan üretilen yakıtla dönüş yerinde dolar.",
-          "swap": { "engine": "engine_methane" }
-        }
       ]
     },
     {
@@ -146,11 +137,6 @@
       "description": "12 t dolu kütleyi kaldırır; itki yakıtı yakar. Ağzı güneye bakar: altındaki hücre boş kalmalı.",
       "mass": 1500000, "cost": { "mech": 3, "elec": 1 }, "build_work": 8000,
       "thrust_mass": 12000000, "fuel": "propellant", "fuel_rate": 4500 },
-    { "id": "engine_methane", "category": "propulsion", "name": "Metan motoru", "short": "Metan m.", "w": 1, "h": 1,
-      "requires_research": "itk_methane", "requires_anywhere": "methane_plant",
-      "description": "12 t dolu kütleyi kaldırır; metan yakıtı yakar. Ağzı güneye bakar: altındaki hücre boş kalmalı.",
-      "mass": 1600000, "cost": { "mech": 3, "elec": 1 }, "build_work": 8000,
-      "thrust_mass": 12000000, "fuel": "methalox", "fuel_rate": 5000 },
     { "id": "fuel_tank", "category": "propulsion", "name": "Yakıt tankı", "short": "Yakıt", "w": 1, "h": 1,
       "description": "Geminin kendi yakıtı: 500 kg.",
       "mass": 600000, "cost": { "struct": 2, "mech": 1 }, "build_work": 3000, "heat_reject": 1, "fuel_capacity": 500000 },

@@ -34,8 +34,15 @@ class ProcessDef extends RefCounted:
 	## rafineri gibi su ve karbon. Manyetik ayirici yalnizca "feni" ayirir.
 	var grade_outputs: Array[String] = []
 	## Deposu doluysa disari atilan ciktilar: surec bunlar yuzunden durmaz.
-	## Elektrolizorde H2 — yoksa O2 bitince H2 dolup zincir kilitlenir.
+	## Yakit Unitesinde O2 — yoksa O2 dolup yakit uretimi kilitlenir.
 	var vent_outputs: Array[String] = []
+	## Ana surecin bir ciktisina yer yoksa kendiliginden calisan yedek surec
+	## (Yakit Unitesi: yakit deposu dolu -> yalnizca oksijen; ekip havasiz kalmasin).
+	var fallback: ProcessDef = null
+	## Oyuncunun modul modul acabildigi secenek surec (Metan Unitesi: oksijenini
+	## kendisi uretir). option_name dugmede ve bilgide gorunur.
+	var option: ProcessDef = null
+	var option_name: String = ""
 
 	func refined() -> Array[String]:
 		if not grade_outputs.is_empty():

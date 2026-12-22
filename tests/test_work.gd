@@ -54,7 +54,7 @@ func _test_robot_speed(db: ContentDb) -> void:
 	# Ilk seviyede yalnizca kizak karmasik: gerisi insansiz da hizli kurulur
 	# (2026-12-10). Asteroit zinciri, basincli moduller ve laboratuvarlar sonra gelir.
 	for id in ["control", "docking", "solar", "battery", "radiator", "warehouse", "tank_water", "tank_gas",
-			"tank_cryo", "electrolyzer", "propellant_plant", "o2_vent", "o2_transfer", "thruster", "fuel_depot",
+			"tank_cryo", "electrolyzer", "o2_transfer", "thruster", "fuel_depot",
 			"tug", "assembler", "robot_station", "habitat"]:
 		check(not db.get_module(id).complex, "%s karmasik" % id)
 		lte(Fixed.div_ceil(db.get_module(id).build_work, sim.robot_count() * s.robot_rate), 240,
@@ -141,15 +141,15 @@ func _test_maintenance(db: ContentDb) -> void:
 	var sim2 := Sim.new(db)
 	_fill_blocks(sim2)
 	sim2.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
-	sim2.apply_action({ "type": "place", "x": 2, "y": 0, "module": "o2_vent" })
+	sim2.apply_action({ "type": "place", "x": 2, "y": 0, "module": "electrolyzer" })
 	sim2.apply_action({ "type": "commit" })
 	var vent := sim2.module_at(2, 0)
 	_ticks_until(sim2, func() -> bool: return vent.is_built())
-	sim2.store["o2"] = 5000
-	vent.wear = db.get_module("o2_vent").maint_interval * 3
+	sim2.store["water"] = 5000
+	vent.wear = db.get_module("electrolyzer").maint_interval * 3
 	sim2.robots_built = 0
 	sim2.step()
-	eq(vent.state, Sim.ModuleState.STALLED, "arizali tahliye calisiyor")
+	eq(vent.state, Sim.ModuleState.STALLED, "arizali yakit unitesi calisiyor")
 	eq(vent.stall_reason, Sim.StallReason.BROKEN, "durma nedeni ariza degil")
 	stage_done("bakim")
 
