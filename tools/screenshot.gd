@@ -242,6 +242,10 @@ func _process(_delta: float) -> bool:
 		if frame == 3 and String(a).begins_with("tick="):
 			main.sim.tick = int(String(a).substr(5))
 			main.sim.sunlit = Fixed.is_sunlit(main.sim.tick)
+	# "aydunya": buyuk Ay Dunya'dan gorunumde.
+	if frame == 12 and OS.get_cmdline_user_args().has("aydunya"):
+		main._map._view_goal = 1.0
+		main._map._view_k = 1.0
 	if frame == 10 and OS.get_cmdline_user_args().has("aysec"):
 		main._on_map_node("moon")
 	for a in OS.get_cmdline_user_args():

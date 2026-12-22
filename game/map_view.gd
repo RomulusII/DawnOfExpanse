@@ -764,6 +764,7 @@ func _moon_camera(mat: ShaderMaterial, r: Rect2, c: Vector2, rad: float) -> void
 	_cam_right = r1
 	_cam_up = u2
 	mat.set_shader_parameter("cam_pos", cdir * d)
+	mat.set_shader_parameter("earth_tint", smoothstep(0.0, 1.0, _view_k))
 	mat.set_shader_parameter("cam_right", r1)
 	mat.set_shader_parameter("cam_up", u2)
 	mat.set_shader_parameter("cam_fwd", f2)

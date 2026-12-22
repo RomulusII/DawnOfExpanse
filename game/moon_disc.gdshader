@@ -25,6 +25,7 @@ uniform float earthshine = 0.03;   // karanlik yuzun soluk isigi
 uniform float reveal : hint_range(0.0, 1.0) = 1.0;   // acilis gecisi
 uniform float space : hint_range(0.0, 1.0) = 0.0;    // 0: harita gorunur (hale), 1: uzay
 uniform float star_low = -0.392699;
+uniform float earth_tint : hint_range(0.0, 1.0) = 0.0;   // Dunya'dan gorunum: sari gunes isigi
 uniform float detail = 0.0;        // yakinda ince kabartma (ayni yukseklik haritasi, sik dosenmis)
 
 // Yukseklik haritasi 19,4 km'lik araligi 0..1'e sikistirir; bir doku pikseli
@@ -71,7 +72,9 @@ vec3 moon_color(vec3 n, vec3 D, vec3 L) {
 	float geo = smoothstep(-0.04, 0.06, dot(n, L));
 	float mu = max(dot(n, -D), 0.05);
 	float lit = 2.0 * mu0 / (mu0 + mu) * geo;
-	return albedo * (lit * 1.05 + earthshine * vec3(0.8, 0.9, 1.1));
+	// Dunya'dan gorunumde atmosferden gecen isik: hafif sari.
+	vec3 sun_col = mix(vec3(1.0), vec3(1.0, 0.92, 0.72), earth_tint);
+	return albedo * (lit * 1.05 * sun_col + earthshine * vec3(0.8, 0.9, 1.1));
 }
 
 vec3 sky(vec3 D, vec3 L) {
