@@ -47,17 +47,18 @@ const UNDO_LIMIT := 200
 const C_PANEL := Color(0.027, 0.04, 0.07, 0.78)
 const C_ACCENT := Color(1.0, 0.48, 0.1)
 const C_DIM := Color(0.62, 0.68, 0.76)
-const C_WARN := Color(1.0, 0.55, 0.47)
+## Yazi renkleri koyu panelde parlak kalmali: koyu kirmizi dusuk parlaklikta okunmaz.
+const C_WARN := Color(1.0, 0.62, 0.55)
 ## Olacak sorun (turuncu uyari rozetiyle ayni): simdilik yetiyor, tam yukte yetmez.
 const C_CAUTION := Color(1.0, 0.72, 0.36)
 const C_OK := Color(0.5, 0.89, 0.66)
-const C_DOT_BAD := Color(1.0, 0.3, 0.27)      ## eksik malzeme noktasi
+const C_DOT_BAD := Color(1.0, 0.45, 0.42)     ## eksik malzeme noktasi / eksik girdi (parlak kirmizi)
 const C_SPEC_WATER := Color(0.35, 0.62, 0.95)
 const C_SPEC_CARBON := Color(0.28, 0.28, 0.3)
 const C_SPEC_METAL := Color(0.72, 0.74, 0.78)
 const C_SPEC_SLAG := Color(0.55, 0.43, 0.3)
 const C_WIN_GOOD := Color(0.3, 0.82, 0.5)     ## takvim: ucuz pencere
-const C_WIN_BAD := Color(0.85, 0.24, 0.2)     ## takvim: pahali
+const C_WIN_BAD := Color(1.0, 0.36, 0.3)      ## takvim: pahali
 const C_TEXT := Color(0.92, 0.94, 0.97)
 
 ## Tasarim paleti: moduller gruplara ayrilir, her grup kendi minik menusunde
