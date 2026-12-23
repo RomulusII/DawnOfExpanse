@@ -1611,9 +1611,7 @@ func _process(delta: float) -> void:
 
 	if absf(_daylight - _daylight_goal) > 0.001:
 		_daylight = move_toward(_daylight, _daylight_goal, delta * 0.6)
-	_sun.light_energy = lerpf(0.04, 2.2, _daylight)
-	_earthshine.light_energy = lerpf(0.1, 0.35, _daylight)
-	_env.ambient_light_energy = lerpf(0.22, 0.55, _daylight)
+	_apply_daylight()
 	_earth_mat.set_shader_parameter("daylight", _daylight)
 	_earth_mat.set_shader_parameter("spin", _spin)
 	_turn_sky(delta)
@@ -1622,6 +1620,33 @@ func _process(delta: float) -> void:
 	if absf(_sky_daylight - _daylight) > 0.2 or (_daylight != _sky_daylight and (_daylight == 0.0 or _daylight == 1.0)):
 		_sky_daylight = _daylight
 		_sky_mat.set_shader_parameter("daylight", _sky_daylight)
+
+
+## Gunes/golge isigi. Golge gercekte zifiri karanlik; oynanis icin (1) goz
+## karanliga alisir gibi pozlama artar, (2) mavimsi gece dolgusu kalir,
+## (3) pencereler sicak isikla yanar. Uc da telefonda bedava: yeni isik yok,
+## pencere ortak tek malzemenin parlamasi.
+const NIGHT_EXPOSURE := 1.55
+const NIGHT_FILL := Color(0.34, 0.41, 0.58)
+const WINDOW_GLOW := Color(1.0, 0.76, 0.42)
+var _applied_daylight := -1.0
+
+
+func _apply_daylight() -> void:
+	if is_equal_approx(_applied_daylight, _daylight):
+		return
+	_applied_daylight = _daylight
+	var night := 1.0 - _daylight
+	_sun.light_energy = lerpf(0.04, 2.2, _daylight)
+	_earthshine.light_energy = lerpf(0.42, 0.35, _daylight)
+	_env.ambient_light_color = NIGHT_FILL
+	_env.ambient_light_sky_contribution = lerpf(0.3, 1.0, _daylight)
+	_env.ambient_light_energy = lerpf(0.55, 0.55, _daylight)
+	_env.tonemap_exposure = lerpf(NIGHT_EXPOSURE, 1.0, _daylight)
+	var win := ModuleArt.mat("win") as StandardMaterial3D
+	win.emission_enabled = night > 0.01
+	win.emission = WINDOW_GLOW
+	win.emission_energy_multiplier = night * 2.5
 
 
 func _keyboard(delta: float) -> void:
