@@ -491,10 +491,11 @@ var _builds_open_row := 0                ## eksik listesi acik satirin modul id'
 var _builds_tab := 0                     ## 0 insaat, 1 bakim
 var _builds_tabs: Array[Button] = []
 var _builds_supply: Control
-## Is gucu bolumleri (insaat penceresi, Bilim, Yorunge sekmesi): her biri
+## Is gucu bolumleri (insaat penceresi, Bilim > Yorunge sekmesi): her biri
 ## { robot, crew: Label; rbtn, cbtn: [-, +]; rhint, chint: Button; fold: Button;
 ##   body: VBox; rows: [[Label, mid, Button]]; scroll: ScrollContainer|null }.
 var _work_views: Array = []
+var _sci_work: Dictionary = {}
 ## Is gucunu artiran moduller (akordeonda kurulur, Imalat'ta degil).
 const WORK_MODS := ["habitat", "robot_station"]
 ## Arastirma gemisinin kizakta secilen aletleri.
@@ -6793,7 +6794,8 @@ func _build_science() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(b)
 		_sci_tabs[p] = b
-	_add_work_view(vb)
+	# Is gucu yalniz Yorunge sekmesinde (istasyonun kendi isi).
+	_sci_work = _add_work_view(vb)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -6902,6 +6904,7 @@ func _science_idle() -> bool:
 
 
 func _refresh_science() -> void:
+	(_sci_work["root"] as Control).visible = _sci_tab == "Y"
 	_refresh_work_views()
 	_sci_ground.visible = _sci_tab == "D"
 	_sci_shade.visible = _sci_ground.visible
@@ -10291,7 +10294,6 @@ func _build_orbit_page(box: VBoxContainer) -> void:
 	note.text = "Yukarısı sürüklenmeyi azaltır (her %d km'de yarıya), Dünya siparişini her 100 km'de %%%d pahalandırır. İticiler hedefe kadar yakar; hedef kontrol modülünden de ayarlanır." % [
 		content.scenario.scale_height / 1000, content.scenario.price_permille_per_100km / 10]
 	box.add_child(note)
-	_add_work_view(_info_pages["yorunge"], _info_scroll)
 
 
 func _on_info_altitude(step: int) -> void:
@@ -10302,7 +10304,6 @@ func _on_info_altitude(step: int) -> void:
 
 
 func _refresh_orbit_page() -> void:
-	_refresh_work_views()
 	var here := st()
 	var s := content.scenario
 	var leo := here.site_kind() == "leo"

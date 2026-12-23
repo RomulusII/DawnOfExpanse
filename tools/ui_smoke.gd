@@ -491,18 +491,15 @@ func _check_work_rows() -> void:
 	var sim: Sim = main.sim
 	main._open_builds()
 	var v: Dictionary = {}
-	var yv: Dictionary = {}
 	for wv in main._work_views:
 		if (main._builds as Control).is_ancestor_of(wv["root"]):
 			v = wv
-		if (main._info_pages["yorunge"] as Control).is_ancestor_of(wv["root"]):
-			yv = wv
 	_check((v["robot"] as Label).text.contains("Robot") and (v["crew"] as Label).text.contains("İnsan"),
 		"insaat penceresinde is gucu satiri yok")
 	# Imalat sekmesinde yasam/robot istasyonu yok; Yorunge ve Bilim'de is gucu var.
 	for e in main._prod_rows:
 		_check(not main.WORK_MODS.has(main.content.get_module(String(e[1])).base_id()), "imalatta is gucu modulu: " + String(e[1]))
-	_check(main._work_views.size() == 3, "is gucu bolumu sayisi %d" % main._work_views.size())
+	_check(main._work_views.size() == 2, "is gucu bolumu sayisi %d" % main._work_views.size())
 	main._set_work_fold(false)
 	if sim.crew_capacity() == 0:
 		var h: Button = v["chint"]
@@ -516,15 +513,20 @@ func _check_work_rows() -> void:
 				ok = (e[2] as Control).is_visible_in_tree()
 		_check(ok, "ipucu yasam birimi dugmesine gitmedi")
 	main._close_builds()
-	main._open_info("yorunge")
-	main._refresh_info()
-	_check((yv["root"] as Control).is_visible_in_tree() and (yv["crew"] as Label).text.contains("İnsan"), "yorunge sekmesinde is gucu yok")
+	# Bilim ekraninda is gucu yalniz Yorunge sekmesinde.
+	main._open_science()
+	main._set_sci_tab("D")
+	_check(not (main._sci_work["root"] as Control).visible, "bilim/dunya sekmesinde is gucu var")
+	main._set_sci_tab("Y")
+	var yv: Dictionary = main._sci_work
+	_check((yv["root"] as Control).is_visible_in_tree() and (yv["crew"] as Label).text.contains("İnsan"), "bilim/yorunge sekmesinde is gucu yok")
+	main._set_work_fold(true)
 	var hb: Button = null
 	for e in yv["rows"]:
 		if String(e[1]) == "habitat":
 			hb = e[2]
 	_check(hb != null and hb.is_visible_in_tree(), "yorunge akordeonunda yasam birimi yok")
-	main._close_info()
+	main._close_science()
 	main._set_work_fold(false)
 	# Robot sokme: uretilmis robot yapi taslarini geri verir.
 	sim.robots_built = 1
