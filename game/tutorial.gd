@@ -175,6 +175,15 @@ func _find_step(mid: String) -> Array:
 		if btn != null:
 			break
 	if btn == null:
+		# Is gucu modulleri (Yasam, Robot Istasyonu) Yorunge sekmesinin akordeonunda.
+		for v in main._work_views:
+			for e in v["rows"]:
+				if String(e[1]) == mid and (main._info_pages["yorunge"] as Control).is_ancestor_of(e[2]):
+					tab = "yorunge"
+					btn = e[2]
+		if btn != null and main._info.visible and main._info_tab == tab and not btn.is_visible_in_tree():
+			main._set_work_fold(true)
+	if btn == null:
 		# Depo sayfasinin kurma dugmeleri sayfa ilk acilinca olusur.
 		tab = "depo" if d.category == "storage" else ("yakit" if K.FUEL_MODS.has(d.base_id())
 			else ("maden" if ["mining", "refining"].has(d.category)

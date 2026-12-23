@@ -490,21 +490,42 @@ func _check_return() -> void:
 func _check_work_rows() -> void:
 	var sim: Sim = main.sim
 	main._open_builds()
-	_check(main._work_robot_label.text.contains("Robot") and main._work_crew_label.text.contains("İnsan"),
+	var v: Dictionary = {}
+	var yv: Dictionary = {}
+	for wv in main._work_views:
+		if (main._builds as Control).is_ancestor_of(wv["root"]):
+			v = wv
+		if (main._info_pages["yorunge"] as Control).is_ancestor_of(wv["root"]):
+			yv = wv
+	_check((v["robot"] as Label).text.contains("Robot") and (v["crew"] as Label).text.contains("İnsan"),
 		"insaat penceresinde is gucu satiri yok")
+	# Imalat sekmesinde yasam/robot istasyonu yok; Yorunge ve Bilim'de is gucu var.
+	for e in main._prod_rows:
+		_check(not main.WORK_MODS.has(main.content.get_module(String(e[1])).base_id()), "imalatta is gucu modulu: " + String(e[1]))
+	_check(main._work_views.size() == 3, "is gucu bolumu sayisi %d" % main._work_views.size())
+	main._set_work_fold(false)
 	if sim.crew_capacity() == 0:
-		var h: Button = main._work_crew_hint
+		var h: Button = v["chint"]
 		_check(h.visible and h.text.contains("Yaşam Birimi"), "yasam birimi ipucu yok: " + h.text)
-		_check((main._work_crew_btns[1] as Button).disabled, "yer yokken ekip getirilebiliyor")
+		_check((v["cbtn"][1] as Button).disabled, "yer yokken ekip getirilebiliyor")
 		h.pressed.emit()
-		_check(not main._builds.visible and main._info.visible and main._info_tab == "uretim", "ipucu kurma sekmesini acmadi")
-		var zt: Control = main._zoom_target
+		_check((v["body"] as Control).visible, "ipucu akordeonu acmadi")
 		var ok := false
-		for q in main._quick_buttons:
-			if q[0] == zt and String(q[1]) == "habitat":
-				ok = zt.is_visible_in_tree()
+		for e in v["rows"]:
+			if e[2] == main._zoom_target and String(e[1]) == "habitat":
+				ok = (e[2] as Control).is_visible_in_tree()
 		_check(ok, "ipucu yasam birimi dugmesine gitmedi")
-		main._close_info()
+	main._close_builds()
+	main._open_info("yorunge")
+	main._refresh_info()
+	_check((yv["root"] as Control).is_visible_in_tree() and (yv["crew"] as Label).text.contains("İnsan"), "yorunge sekmesinde is gucu yok")
+	var hb: Button = null
+	for e in yv["rows"]:
+		if String(e[1]) == "habitat":
+			hb = e[2]
+	_check(hb != null and hb.is_visible_in_tree(), "yorunge akordeonunda yasam birimi yok")
+	main._close_info()
+	main._set_work_fold(false)
 	# Robot sokme: uretilmis robot yapi taslarini geri verir.
 	sim.robots_built = 1
 	var before := sim.amount_of("mech")

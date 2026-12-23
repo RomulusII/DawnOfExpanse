@@ -462,7 +462,12 @@ func _process(_delta: float) -> bool:
 		main.sim.run_ticks(3)
 	# "ekipipucu": insaat penceresinde "Yasam Birimi gerekli" ipucuna dokunulur.
 	if frame == 12 and OS.get_cmdline_user_args().has("ekipipucu"):
-		main._work_crew_hint.pressed.emit()
+		for wv in main._work_views:
+			if (main._builds as Control).is_ancestor_of(wv["root"]):
+				(wv["chint"] as Button).pressed.emit()
+	# "akordeon": is gucu akordeonu acik.
+	if frame == 6 and OS.get_cmdline_user_args().has("akordeon"):
+		main._set_work_fold(true)
 	if frame == 8 and OS.get_cmdline_user_args().has("bakim"):
 		main._open_builds()
 	if frame == 8 and builds_list:

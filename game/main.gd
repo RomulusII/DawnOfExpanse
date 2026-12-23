@@ -491,13 +491,12 @@ var _builds_open_row := 0                ## eksik listesi acik satirin modul id'
 var _builds_tab := 0                     ## 0 insaat, 1 bakim
 var _builds_tabs: Array[Button] = []
 var _builds_supply: Control
-## Insaat penceresi: is gucu satirlari (robot, insan) ve kapasite ipuclari.
-var _work_robot_label: Label
-var _work_crew_label: Label
-var _work_robot_btns: Array = []      ## [-, +]
-var _work_crew_btns: Array = []
-var _work_robot_hint: Button
-var _work_crew_hint: Button
+## Is gucu bolumleri (insaat penceresi, Bilim, Yorunge sekmesi): her biri
+## { robot, crew: Label; rbtn, cbtn: [-, +]; rhint, chint: Button; fold: Button;
+##   body: VBox; rows: [[Label, mid, Button]]; scroll: ScrollContainer|null }.
+var _work_views: Array = []
+## Is gucunu artiran moduller (akordeonda kurulur, Imalat'ta degil).
+const WORK_MODS := ["habitat", "robot_station"]
 ## Arastirma gemisinin kizakta secilen aletleri.
 ## Gemi tasarimi penceresi (kizak): model + ek parcalar + aletler.
 ## Gemi tasarimcisi (docs/11 §2.4)
@@ -6794,6 +6793,7 @@ func _build_science() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(b)
 		_sci_tabs[p] = b
+	_add_work_view(vb)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -6902,6 +6902,7 @@ func _science_idle() -> bool:
 
 
 func _refresh_science() -> void:
+	_refresh_work_views()
 	_sci_ground.visible = _sci_tab == "D"
 	_sci_shade.visible = _sci_ground.visible
 	if _staff_drag:
@@ -8850,7 +8851,6 @@ func _build_builds() -> void:
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(tb)
 		_builds_tabs.append(tb)
-	_build_work_rows(box)
 	var supply := _hbox(12)
 	box.add_child(supply)
 	_builds_supply = supply
@@ -8880,18 +8880,28 @@ func _build_builds() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_fit_scrolls.append([scroll, 760, 560])
 	box.add_child(scroll)
+	var inner := _vbox(14)
+	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(inner)
+	_add_work_view(inner, scroll)
 	_builds_list = _vbox(10)
 	_builds_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_builds_list)
+	inner.add_child(_builds_list)
 	box.add_child(_button("Kapat ×", _close_builds))
 
 
-## Is gucu: robot ve insan sayisi, arttir/azalt; kapasite doluysa ne
-## gerektigini soyleyen, dokununca o modulun kurma dugmesine goturen satir.
-func _build_work_rows(box: VBoxContainer) -> void:
+## Is gucu bolumu: robot ve insan sayisi, arttir/azalt; yer yoksa ne
+## gerektigini soyleyen satir; altinda akordeon: Yasam Birimi ve Robot
+## Istasyonu kurma dugmeleri. scroll verilirse dugmeye gidilirken ortalanir.
+func _add_work_view(box: VBoxContainer, scroll: ScrollContainer = null) -> Dictionary:
+	var v := { "scroll": scroll, "rows": [] }
+	var root := _vbox(8)
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(root)
+	v["root"] = root
 	for kind in ["robot", "crew"]:
 		var row := _hbox(10)
-		box.add_child(row)
+		root.add_child(row)
 		var l := _label(FONT_SMALL)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -8903,9 +8913,6 @@ func _build_work_rows(box: VBoxContainer) -> void:
 		row.add_child(plus)
 		var hint := Button.new()
 		hint.custom_minimum_size = Vector2(0, TOUCH_HEIGHT - 16)
-		hint.pressed.connect(func() -> void:
-			if String(hint.get_meta("mid", "")) != "":
-				_point_to_build(String(hint.get_meta("mid"))))
 		hint.flat = true
 		hint.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -8913,18 +8920,69 @@ func _build_work_rows(box: VBoxContainer) -> void:
 		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			hint.add_theme_color_override(k, C_WARN)
 		hint.visible = false
-		box.add_child(hint)
-		if kind == "robot":
-			_work_robot_label = l
-			_work_robot_btns = [minus, plus]
-			_work_robot_hint = hint
-		else:
-			_work_crew_label = l
-			_work_crew_btns = [minus, plus]
-			_work_crew_hint = hint
+		hint.pressed.connect(func() -> void:
+			if String(hint.get_meta("mid", "")) != "":
+				_point_to_build(String(hint.get_meta("mid")), v))
+		root.add_child(hint)
+		v["robot" if kind == "robot" else "crew"] = l
+		v["rbtn" if kind == "robot" else "cbtn"] = [minus, plus]
+		v["rhint" if kind == "robot" else "chint"] = hint
+	# Akordeon: kapali gelir; acik/kapali durumu bolumler arasinda ortak.
+	var fold := Button.new()
+	fold.theme_type_variation = "FoldButton"
+	fold.focus_mode = Control.FOCUS_NONE
+	fold.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	fold.add_theme_font_size_override("font_size", FONT_SMALL)
+	fold.custom_minimum_size = Vector2(0, TOUCH_HEIGHT - 30)
+	var body := _vbox(6)
+	fold.pressed.connect(func() -> void:
+		_set_work_fold(not bool(_fold_open.get("isgucu", false))))
+	root.add_child(fold)
+	root.add_child(body)
+	v["fold"] = fold
+	v["body"] = body
+	for mid in content.module_order:
+		if not WORK_MODS.has(content.get_module(mid).base_id()):
+			continue
+		var row := _hbox(12)
+		var l := _label(FONT_SMALL)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(l)
+		var b := _flow_button("", _quick_build.bind(String(mid)))
+		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		b.custom_minimum_size.x = 150
+		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		row.add_child(b)
+		body.add_child(row)
+		(v["rows"] as Array).append([l, String(mid), b, row])
+	_work_views.append(v)
+	_refresh_work_fold(v)
+	return v
 
 
-func _refresh_work_rows() -> void:
+func _set_work_fold(open: bool) -> void:
+	_fold_open["isgucu"] = open
+	for v in _work_views:
+		_refresh_work_fold(v)
+	if persist:
+		_save_settings()
+
+
+func _refresh_work_fold(v: Dictionary) -> void:
+	var open := bool(_fold_open.get("isgucu", false))
+	(v["body"] as Control).visible = open
+	(v["fold"] as Button).text = ("▾ " if open else "▸ ") + "Yaşam Birimi ve Robot İstasyonu"
+
+
+## Gorunen is gucu bolumlerini yeniler (insaat, Bilim, Yorunge cagirir).
+func _refresh_work_views() -> void:
+	for v in _work_views:
+		if (v["root"] as Control).is_visible_in_tree():
+			_refresh_work_view(v)
+
+
+func _refresh_work_view(v: Dictionary) -> void:
 	var here := st()
 	# Robotlar: calisan (yerlesik + uretilmis), uretilmis/yuva, sirada.
 	var slots := here.robot_slots()
@@ -8933,19 +8991,20 @@ func _refresh_work_rows() -> void:
 		r += " · üretilen %d/%d yuva" % [here.robots_built, slots]
 	if here.robots_queued > 0:
 		r += " · %d sırada" % here.robots_queued
-	_work_robot_label.text = r
-	(_work_robot_btns[0] as Button).disabled = here.robots_queued <= 0 and here.robots_built <= 0
-	(_work_robot_btns[0] as Button).tooltip_text = "Robot siparişini geri al" if here.robots_queued > 0 \
+	(v["robot"] as Label).text = r
+	var rb: Array = v["rbtn"]
+	(rb[0] as Button).disabled = here.robots_queued <= 0 and here.robots_built <= 0
+	(rb[0] as Button).tooltip_text = "Robot siparişini geri al" if here.robots_queued > 0 \
 		else "Bir robotu sök (yapı taşları depoya döner)"
-	(_work_robot_btns[1] as Button).disabled = here.robots_built + here.robots_queued >= slots
-	(_work_robot_btns[1] as Button).tooltip_text = "Robot üret (%s)" % _items_text(content.scenario.robot_cost)
+	(rb[1] as Button).disabled = here.robots_built + here.robots_queued >= slots
+	(rb[1] as Button).tooltip_text = "Robot üret (%s)" % _items_text(content.scenario.robot_cost)
 	var rmod := _work_module("robot_slots")
 	var rh := ""
 	if slots <= 0:
 		rh = "Robot üretmek için %s gerekli ›" % _work_mod_name(rmod, "Robot İstasyonu")
 	elif here.robots_built + here.robots_queued >= slots:
 		rh = "Robot yuvaları dolu: yeni %s gerekli ›" % _work_mod_name(rmod, "Robot İstasyonu")
-	_set_work_hint(_work_robot_hint, rh, rmod)
+	_set_work_hint(v["rhint"], rh, rmod)
 	# Insanlar: calisan (ekip + gemi murettebati), kalici ekip/yer, yolda.
 	var cap := here.crew_capacity()
 	var c := "%s İnsan: %d çalışıyor · kalıcı ekip %d/%d" % [SYM_CREW, here.crew_working(), here.crew, cap]
@@ -8953,19 +9012,67 @@ func _refresh_work_rows() -> void:
 		c += " · %d yolda" % here.crew_on_way()
 	if here.crew > 0 and not here.crew_supplied:
 		c += " · %s O₂/su yok" % SYM_WARN
-	_work_crew_label.text = c
+	(v["crew"] as Label).text = c
 	var cost := content.scenario.crew_hire_credits
-	(_work_crew_btns[0] as Button).disabled = here.crew <= 0
-	(_work_crew_btns[0] as Button).tooltip_text = "Bir kişiyi Dünya'ya gönder"
-	(_work_crew_btns[1] as Button).disabled = here.crew + here.crew_on_way() >= cap or sim.spendable() < cost
-	(_work_crew_btns[1] as Button).tooltip_text = "Ekip getir +1 (%s ₢, Dünya roketiyle gelir)" % _thousands(cost)
+	var cb: Array = v["cbtn"]
+	(cb[0] as Button).disabled = here.crew <= 0
+	(cb[0] as Button).tooltip_text = "Bir kişiyi Dünya'ya gönder"
+	(cb[1] as Button).disabled = here.crew + here.crew_on_way() >= cap or sim.spendable() < cost
+	(cb[1] as Button).tooltip_text = "Ekip getir +1 (%s ₢, Dünya roketiyle gelir)" % _thousands(cost)
 	var cmod := _work_module("crew_capacity")
 	var ch := ""
 	if cap <= 0:
 		ch = "Kalıcı ekip için %s gerekli ›" % _work_mod_name(cmod, "Yaşam Birimi")
 	elif here.crew + here.crew_on_way() >= cap:
 		ch = "Yaşam yeri dolu: yeni %s gerekli ›" % _work_mod_name(cmod, "Yaşam Birimi")
-	_set_work_hint(_work_crew_hint, ch, cmod)
+	_set_work_hint(v["chint"], ch, cmod)
+	# Akordeon satirlari: adet, fatura, kurma dugmesi (Imalat satirlari gibi).
+	for e in v["rows"]:
+		var mid: String = e[1]
+		var d := content.get_module(mid)
+		var shown := _work_row_shown(mid)
+		(e[3] as Control).visible = shown
+		if not shown:
+			continue
+		var built := 0
+		var pending := 0
+		for m in here.modules:
+			if m.def_id == mid:
+				if m.is_built():
+					built += 1
+				else:
+					pending += 1
+		(e[0] as Label).text = "%s %s  ×%d%s  ·  %s" % [_module_symbol(mid), d.display_name, built,
+			"" if pending == 0 else " +%d" % pending, _blocks_short(d.cost)]
+		(e[0] as Label).add_theme_color_override("font_color", C_TEXT if built + pending > 0 else C_DIM)
+		var b: Button = e[2]
+		var why := here.quick_block(mid)
+		var sci := sim.research_unlock(mid) if why == Sim.PlaceError.LOCKED else ""
+		b.disabled = why != Sim.PlaceError.OK and sci == ""
+		var price := here.blocks_value(d.cost)
+		b.text = "+ %s" % d.short_name if price <= 0 else "+ %s\n%s" % [d.short_name, _money_short(price)]
+		if sci != "":
+			b.text = "+ %s\n%s" % [d.short_name, _sci_line(sci)]
+		_mark_research(b, sci != "", sci)
+		var tip := "%s · fatura %s" % [d.display_name, _cost_text(d)]
+		if why != Sim.PlaceError.OK:
+			tip += "\n" + _quick_why(mid, why)
+		b.tooltip_text = tip
+
+
+## Akordeonda gosterilir mi: bu istasyonda kurulabilir; buyuk boy ancak
+## kilidi aciksa, arastirmayla aciliyorsa ya da zaten varsa.
+func _work_row_shown(mid: String) -> bool:
+	var here := st()
+	var d := content.get_module(mid)
+	if not d.allowed_at(here.site_kind()) or here.module_hidden(mid):
+		return false
+	if d.tier > 1 and not here.module_unlocked(mid) and sim.research_unlock(mid) == "":
+		for m in here.modules:
+			if m.def_id == mid:
+				return true
+		return false
+	return true
 
 
 func _set_work_hint(b: Button, text: String, mid: String) -> void:
@@ -9003,35 +9110,25 @@ func _work_change(kind: String, delta: int) -> void:
 		else:
 			_dismiss_crew()
 	_builds_key = ""
-	_refresh_builds()
+	if _builds.visible:
+		_refresh_builds()
+	_refresh_work_views()
 
 
-## Bir modulun kurma dugmesini gosterir: insaat penceresi kapanir, bilgi
-## penceresi o dugmenin sekmesinde ve boyunda acilir, dugmeye kaydirilir ve
-## dugme buyuyup kuculerek (zoom) dikkat ceker.
-func _point_to_build(mid: String) -> void:
-	_close_builds()
-	var d := content.get_module(mid)
-	var target: Button = null
-	var tab := ""
-	for e in _prod_rows:
+## Bir modulun kurma dugmesini gosterir: ayni bolumdeki akordeon acilir,
+## dugme kaydirma alaninin ortasina gelir ve buyuyup kuculerek (zoom) parlar.
+func _point_to_build(mid: String, v: Dictionary) -> void:
+	_set_work_fold(true)
+	_refresh_work_view(v)
+	for e in v["rows"]:
 		if String(e[1]) == mid:
-			for t in INFO_TABS:
-				if (_info_pages[t] as Control).is_ancestor_of(e[2]):
-					tab = t
-			for q in _quick_buttons:
-				if String(q[1]) == mid and (e[2] as Control).is_ancestor_of(q[0]):
-					target = q[0]
-	if tab == "" or target == null:
-		_toast_msg(d.display_name, "Kurmak için tasarım moduna geç.")
-		return
-	_open_info(tab)
-	_set_info_tier(d.tier)
-	_zoom_target = target
+			_zoom_target = e[2]
+			_zoom_scroll = v["scroll"]
 	_zoom_to_target.call_deferred()
 
 
 var _zoom_target: Control
+var _zoom_scroll: ScrollContainer
 var _zoom_tween: Tween
 
 
@@ -9043,9 +9140,11 @@ func _zoom_to_target() -> void:
 	await get_tree().process_frame
 	if not is_instance_valid(t):
 		return
-	# Dugme kaydirma alaninin ortasina gelsin (kenarda buyurken kirpilmasin).
-	var top := t.global_position.y - _info_scroll.global_position.y + _info_scroll.scroll_vertical
-	_info_scroll.scroll_vertical = int(top - (_info_scroll.size.y - t.size.y) / 2.0)
+	var sc := _zoom_scroll
+	if sc != null and is_instance_valid(sc):
+		# Dugme kaydirma alaninin ortasina gelsin (kenarda buyurken kirpilmasin).
+		var top := t.global_position.y - sc.global_position.y + sc.scroll_vertical
+		sc.scroll_vertical = int(top - (sc.size.y - t.size.y) / 2.0)
 	if _zoom_tween != null and _zoom_tween.is_valid():
 		_zoom_tween.kill()
 	t.pivot_offset = t.size / 2.0
@@ -9875,8 +9974,11 @@ func _build_production_page() -> void:
 	for g in PRODUCTION_GROUPS:
 		var ids: Array = []
 		for mid in content.module_order:
-			if (g[2] as Array).has(content.get_module(mid).category) and not FUEL_MODS.has(content.get_module(mid).base_id()):
+			if (g[2] as Array).has(content.get_module(mid).category) and not FUEL_MODS.has(content.get_module(mid).base_id()) \
+					and not WORK_MODS.has(content.get_module(mid).base_id()):
 				ids.append(mid)
+		if ids.is_empty():
+			continue
 		_add_prod_group(_info_pages[String(g[0])], String(g[1]), ids)
 	_add_store_view(_info_pages["maden"], PROD_RIDS, false, "Depolar")["hide_empty"] = true
 
@@ -10189,6 +10291,7 @@ func _build_orbit_page(box: VBoxContainer) -> void:
 	note.text = "Yukarısı sürüklenmeyi azaltır (her %d km'de yarıya), Dünya siparişini her 100 km'de %%%d pahalandırır. İticiler hedefe kadar yakar; hedef kontrol modülünden de ayarlanır." % [
 		content.scenario.scale_height / 1000, content.scenario.price_permille_per_100km / 10]
 	box.add_child(note)
+	_add_work_view(_info_pages["yorunge"], _info_scroll)
 
 
 func _on_info_altitude(step: int) -> void:
@@ -10199,6 +10302,7 @@ func _on_info_altitude(step: int) -> void:
 
 
 func _refresh_orbit_page() -> void:
+	_refresh_work_views()
 	var here := st()
 	var s := content.scenario
 	var leo := here.site_kind() == "leo"
@@ -10784,7 +10888,7 @@ func _order_from_builds() -> void:
 
 func _refresh_builds() -> void:
 	var here := st()
-	_refresh_work_rows()
+	_refresh_work_views()
 	var due := here.maint_queue()
 	for i in _builds_tabs.size():
 		_builds_tabs[i].set_pressed_no_signal(i == _builds_tab)
