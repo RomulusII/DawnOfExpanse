@@ -66,6 +66,9 @@ func _begin(p: Vector2) -> void:
 	_hit = _pick(root, p)
 	if _hit == null or _hit is ScrollBar or _hit is Slider or _hit is LineEdit or _hit is TextEdit:
 		return
+	# Kendi suruklemesi olan kontrol (sinir cubugu): hareket onundur, liste kaymaz.
+	if _hit.has_meta("own_drag"):
+		return
 	var n: Node = _hit
 	while n != null and n != root:
 		if n is ScrollContainer:

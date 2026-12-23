@@ -29,6 +29,7 @@ var dragging := ""                    ## "", "buy", "sell"
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	set_meta("own_drag", true)    # DragScroll bu cubukta listeyi kaydirmaz
 	mouse_default_cursor_shape = Control.CURSOR_HSIZE
 	_fit()
 
