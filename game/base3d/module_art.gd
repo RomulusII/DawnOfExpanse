@@ -78,6 +78,8 @@ static func _build_materials() -> void:
 	_mats["back"] = _std(Color(0.85, 0.83, 0.77), 0.7, 0.2)
 	_mats["rad"] = _std(Color.WHITE, 0.38, 0.05, _rad_tex(), Vector3(2, 1, 1))
 	_mats["win"] = _std(Color(0.02, 0.03, 0.06), 0.06, 0.9)
+	# Isikli serit: gunduz koyu gri bant, gece soguk beyaz yanar (BaseView._apply_daylight).
+	_mats["strip"] = _std(Color(0.22, 0.24, 0.27), 0.5, 0.4)
 	_mats["orange"] = _std(Color(0.82, 0.42, 0.16), 0.75, 0.0)
 	_mats["bell"] = _std(Color(0.29, 0.27, 0.27), 0.35, 0.9)
 	_mats["dish"] = _std(Color(0.94, 0.94, 0.92), 0.45, 0.1)
@@ -243,6 +245,26 @@ static func _capsule(r: float, h: float, seg := 20) -> Mesh:
 	return _prims[key]
 
 
+## Z eksenli silindir govdeye (yaricap r) pencere: phi dikeyden aci (+x yonu pozitif).
+static func _porthole(k: Kit, r: float, phi: float, z: float, size := 0.26) -> void:
+	k.add(_cyl(size, 0.12, 14), "win", Vector3(r * sin(phi), AXIS + r * cos(phi), z), Vector3(0, 0, -phi))
+
+
+## Z eksenli govdeyi saran isikli serit halkasi.
+static func _strip_ring(k: Kit, r: float, z: float) -> void:
+	k.add(_torus(r + 0.02, 0.07, 32), "strip", Vector3(0, AXIS, z), Vector3(PI / 2, 0, 0))
+
+
+## Kutu yuzune pencere dizisi: merkez c, yuzun normali n (x ya da z), n adet, aralik step.
+static func _window_row(k: Kit, c: Vector3, n_axis: String, count: int, step: float, size := Vector2(0.45, 0.3)) -> void:
+	for i in count:
+		var off := (i - (count - 1) * 0.5) * step
+		if n_axis == "z":
+			k.add(_box(Vector3(size.x, size.y, 0.08)), "win", c + Vector3(off, 0, 0))
+		else:
+			k.add(_box(Vector3(0.08, size.y, size.x)), "win", c + Vector3(0, 0, off))
+
+
 # ------------------------------------------------------------- birlestirici ---
 
 ## Parcalari malzeme basina toplayan kucuk yardimci.
@@ -396,6 +418,11 @@ static func _control(k: Kit) -> void:
 		k.add(_torus(1.08, 0.12), "steel", Vector3(0, AXIS, s * 3.35), Vector3(PI / 2, 0, 0))
 	for x in [-1.0, 1.0]:
 		k.add(_cyl(0.32, 0.12, 16), "win", Vector3(x, AXIS + 1.6, 1.2), Vector3(-0.4, 0, 0))
+	for phi in [-0.9, 0.9]:
+		for z in [-1.4, 1.4]:
+			_porthole(k, 1.95, phi, z, 0.24)
+	for z in [-0.7, 0.7]:
+		_strip_ring(k, 1.95, z)
 	k.add(_cyl(0.7, 0.5, 16), "steel", Vector3(0, AXIS + 2.0, 0))
 	k.add(_sphere(0.09, 8), "green", Vector3(1.5, AXIS + 1.3, 0))
 	# Iletisim direkleri: kontrol modulu ussun aviyonik merkezidir.
@@ -413,6 +440,8 @@ static func _docking(k: Kit) -> void:
 	# duzlemine dik gelir; boylece hicbir module carpmazlar. Kargo araci
 	# modelin parcasi degil: ShipTraffic getirir, yanastirir ve gonderir.
 	k.add(_cyl(1.6, 3.0, 24), "hull", Vector3(0, AXIS, 0), _HZ)
+	for z in [-1.2, 1.2]:
+		_strip_ring(k, 1.6, z)
 	for s in [-1.0, 1.0]:
 		k.add(_sphere(1.6, 24, true), "hull", Vector3(0, AXIS, s * 1.5), Vector3(s * PI / 2, 0, 0))
 		k.add(_cyl(1.0, 1.0, 20), "hull", Vector3(s * 2.0, AXIS, 0), _HX)
@@ -1155,6 +1184,10 @@ static func _cryo_tank(k: Kit) -> void:
 
 static func _electrolyzer(k: Kit) -> void:
 	k.add(_box(Vector3(6.4, 3.0, 4.6)), "hull", Vector3(0, AXIS, 0))
+	_window_row(k, Vector3(0, AXIS + 0.4, 2.31), "z", 5, 1.1)
+	_window_row(k, Vector3(0, AXIS + 0.4, -2.31), "z", 5, 1.1)
+	for z in [-2.33, 2.33]:
+		k.add(_box(Vector3(6.2, 0.1, 0.06)), "strip", Vector3(0, AXIS - 0.6, z))
 	for i in 4:
 		var x := -2.25 + i * 1.5
 		k.add(_cyl(0.5, 1.9, 16), "steel", Vector3(x, AXIS + 2.45, -0.8))
@@ -1183,6 +1216,7 @@ static func _propellant_plant(k: Kit) -> void:
 	k.add(_box(Vector3(1.4, 1.0, 1.0)), "dark", Vector3(0, AXIS + 2.2, 1.4))
 	k.add(_torus(2.12, 0.08, 28), "gold", Vector3(-1.5, AXIS, 0), Vector3(0, 0, PI / 2))
 	k.add(_torus(2.12, 0.08, 28), "gold", Vector3(1.5, AXIS, 0), Vector3(0, 0, PI / 2))
+	k.add(_torus(2.13, 0.07, 28), "strip", Vector3(0, AXIS, 0), Vector3(0, 0, PI / 2))
 
 
 static func _vent(k: Kit) -> void:
@@ -1291,11 +1325,13 @@ static func _habitat(k: Kit) -> void:
 	for z in [-1.0, 0.0, 1.0]:
 		k.add(_torus(2.41, 0.04, 32), "back", Vector3(0, AXIS, z), Vector3(PI / 2, 0, 0))
 	# Pencere sirasi: koyu cam, ortasinda yasam isigi.
+	# Gece yanar (BaseView._apply_daylight); gunduz koyu cam.
 	for z in [-1.3, 0.0, 1.3]:
-		var pos := Vector3(0.9, AXIS + 2.2, z)
-		var tilt := Vector3(0, 0, -0.4)
-		k.add(_cyl(0.34, 0.12, 16), "win", pos, tilt)
-		k.add(_cyl(0.2, 0.14, 12), "lamp", pos, tilt)
+		_porthole(k, 2.4, 0.4, z, 0.34)
+		for phi in [1.25, -1.25]:
+			_porthole(k, 2.4, phi, z, 0.3)
+	for z in [-0.65, 0.65]:
+		_strip_ring(k, 2.4, z)
 	# Yasam destek radyatoru ve durum lambasi.
 	k.truss(Vector3(-1.4, AXIS + 1.9, 0), Vector3(-1.4, AXIS + 3.6, 0), 0.4, 0.05)
 	k.add(_box(Vector3(0.05, 1.4, 3.2)), "rad", Vector3(-1.4, AXIS + 4.1, 0))
@@ -1345,6 +1381,9 @@ static func _robot_station(k: Kit) -> void:
 	k.add(_box(Vector3(7.6, 0.3, 7.6)), "truss", Vector3(0, y0, 0))
 	k.add(_box(Vector3(3.2, 2.6, 3.2)), "hull", Vector3(0, y0 + 1.45, 0))
 	k.add(_box(Vector3(3.3, 0.25, 3.3)), "steel", Vector3(0, y0 + 2.8, 0))
+	_window_row(k, Vector3(1.61, y0 + 1.9, 0), "x", 3, 0.9, Vector2(0.5, 0.35))
+	_window_row(k, Vector3(-1.61, y0 + 1.9, 0), "x", 3, 0.9, Vector2(0.5, 0.35))
+	k.add(_box(Vector3(3.26, 0.08, 3.26)), "strip", Vector3(0, y0 + 2.6, 0))
 	# On yuzdeki cikis kapisi ve isigi.
 	k.add(_box(Vector3(1.6, 1.4, 0.1)), "dark", Vector3(0, y0 + 1.0, 1.62))
 	k.add(_box(Vector3(1.6, 0.08, 0.12)), "lamp", Vector3(0, y0 + 1.8, 1.64))
@@ -1408,6 +1447,10 @@ static func _rd_core(k: Kit) -> void:
 		k.add(_torus(1.05, 0.12), "steel", Vector3(s * 3.55, AXIS, 0), Vector3(0, 0, PI / 2))
 	for z in [-1.6, 1.6]:
 		k.add(_torus(2.23, 0.16, 32), "blue", Vector3(0, AXIS, z), Vector3(PI / 2, 0, 0))
+	for z in [-2.2, -0.8, 0.8, 2.2]:
+		for phi in [1.2, -1.2]:
+			_porthole(k, 2.2, phi, z, 0.28)
+	_strip_ring(k, 2.2, 0.0)
 	# Sirttaki deney raflari: altin MLI kapli kutular.
 	for z in [-1.9, -0.6, 0.7, 2.0]:
 		k.add(_box(Vector3(1.2, 0.6, 1.0)), "gold", Vector3(-0.7, AXIS + 2.3, z))
@@ -1430,6 +1473,10 @@ static func _lab(k: Kit, def_id: String) -> void:
 		k.add(_cyl(0.95, 1.2, 20), "hull", Vector3(s * 2.4, AXIS, 0), _HX)
 		k.add(_torus(1.0, 0.11), "steel", Vector3(s * 3.0, AXIS, 0), Vector3(0, 0, PI / 2))
 	k.add(_torus(1.92, 0.14, 28), "blue", Vector3(0, AXIS, 0), Vector3(PI / 2, 0, 0))
+	for z in [-1.1, 1.1]:
+		for phi in [1.15, -1.15]:
+			_porthole(k, 1.9, phi, z, 0.26)
+		_strip_ring(k, 1.9, z * 1.45)
 	var top := Vector3(0, AXIS + 1.85, 0)
 	match def_id:
 		"lab_materials":
@@ -1514,6 +1561,8 @@ static func _platform_lab(k: Kit, def_id: String) -> void:
 static func _generic(k: Kit) -> void:
 	k.add(_box(Vector3(4.0, 2.6, 4.0)), "hull", Vector3(0, AXIS, 0))
 	k.add(_box(Vector3(1.0, 1.0, 1.0)), "dark", Vector3(0, AXIS + 1.8, 0))
+	_window_row(k, Vector3(0, AXIS + 0.3, 2.01), "z", 3, 1.1)
+	k.add(_box(Vector3(4.04, 0.08, 4.04)), "strip", Vector3(0, AXIS - 0.7, 0))
 
 
 # ------------------------------------------------------------ baglantilar ---

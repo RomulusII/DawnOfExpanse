@@ -1628,7 +1628,8 @@ func _process(delta: float) -> void:
 ## pencere ortak tek malzemenin parlamasi.
 const NIGHT_EXPOSURE := 1.55
 const NIGHT_FILL := Color(0.34, 0.41, 0.58)
-const WINDOW_GLOW := Color(1.0, 0.76, 0.42)
+const WINDOW_GLOW := Color(1.0, 0.62, 0.26)
+const STRIP_GLOW := Color(0.72, 0.88, 1.0)
 var _applied_daylight := -1.0
 
 
@@ -1646,7 +1647,11 @@ func _apply_daylight() -> void:
 	var win := ModuleArt.mat("win") as StandardMaterial3D
 	win.emission_enabled = night > 0.01
 	win.emission = WINDOW_GLOW
-	win.emission_energy_multiplier = night * 2.5
+	win.emission_energy_multiplier = night * 1.2
+	var strip := ModuleArt.mat("strip") as StandardMaterial3D
+	strip.emission_enabled = night > 0.01
+	strip.emission = STRIP_GLOW
+	strip.emission_energy_multiplier = night * 1.5
 
 
 func _keyboard(delta: float) -> void:

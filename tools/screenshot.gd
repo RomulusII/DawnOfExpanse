@@ -169,6 +169,10 @@ func _process(_delta: float) -> bool:
 						c += BaseView.cell_to_world(cell)
 					main.view.target = c / cs.size()
 					main.view.dist = 75.0
+					# "mesafe=N": odak cekiminde kamera uzakligi.
+					for b in OS.get_cmdline_user_args():
+						if String(b).begins_with("mesafe="):
+							main.view.dist = float(String(b).substr(7))
 					main.view.yaw = 0.5
 					main.view._update_camera()
 					break
