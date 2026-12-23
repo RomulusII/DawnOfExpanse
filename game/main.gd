@@ -9887,21 +9887,51 @@ func _refresh_info_tiers() -> void:
 
 ## Dugmeler: bu istasyonda olmayan ya da secili boyda olmayan gizli; kilitli
 ## ya da sinirdaki soluk, sebebi ipucunda.
+## Dugmenin bulundugu bilgi sayfasi ("" = sayfa disinda); bir kez bulunur.
+func _quick_page(b: Button) -> String:
+	if b.has_meta("page"):
+		return String(b.get_meta("page"))
+	var page := ""
+	for t in INFO_TABS:
+		if (_info_pages[t] as Control).is_ancestor_of(b):
+			page = t
+	b.set_meta("page", page)
+	return page
+
+
 func _refresh_quick() -> void:
 	var here := st()
 	_refresh_counts(_quick_counts, here)
+	# Telefonda en pahali is buydu: yalniz acik sayfanin dugmeleri yenilenir
+	# (sekme degisince sayfa yeniden yenilenir); durumu degismeyen dugmenin
+	# yazisina ve temasina dokunulmaz (her atama yeniden dizim ister).
+	var prices := {}
 	for e in _quick_buttons:
 		var b: Button = e[0]
+		var page := _quick_page(b)
+		if page != "" and (page != _info_tab or not _info.visible):
+			continue
 		var mid: String = e[1]
 		var d := content.get_module(mid)
 		var why := here.quick_block(mid)
-		b.visible = why != Sim.PlaceError.SITE and why != Sim.PlaceError.UNKNOWN \
+		var vis := why != Sim.PlaceError.SITE and why != Sim.PlaceError.UNKNOWN \
 			and d.tier == _info_tier and _tier_shown(mid)
-		if b.has_meta("cell"):
-			(b.get_meta("cell") as Control).visible = b.visible
+		if b.visible != vis:
+			b.visible = vis
+		if b.has_meta("cell") and (b.get_meta("cell") as Control).visible != vis:
+			(b.get_meta("cell") as Control).visible = vis
+		if not vis:
+			continue
 		var sci := sim.research_unlock(mid) if why == Sim.PlaceError.LOCKED else ""
+		var ckey := str(d.cost)
+		if not prices.has(ckey):
+			prices[ckey] = here.blocks_value(d.cost)
+		var price: int = prices[ckey]
+		var qkey := "%d|%s|%d|%s" % [why, sci, price, str(sim.is_queued(sci)) if sci != "" else ""]
+		if String(b.get_meta("qkey", "")) == qkey:
+			continue
+		b.set_meta("qkey", qkey)
 		b.disabled = why != Sim.PlaceError.OK and sci == ""
-		var price := here.blocks_value(d.cost)
 		var label := "+ %s" % d.short_name
 		if b.has_meta("label"):
 			label = String(b.get_meta("label"))
@@ -10025,9 +10055,16 @@ func _add_prod_group(box: VBoxContainer, title: String, ids: Array) -> void:
 func _refresh_production_page() -> void:
 	var here := st()
 	for e in _prod_rows:
+		# Yalniz acik sayfanin satirlari (Maden, Imalat, Yakit ayni listede).
+		if not (_info_pages[_info_tab] as Control).is_ancestor_of(e[2]):
+			continue
 		var mid: String = e[1]
 		var d := content.get_module(mid)
-		(e[2] as Control).visible = d.tier == _info_tier and _tier_shown(mid)
+		var vis := d.tier == _info_tier and _tier_shown(mid)
+		if (e[2] as Control).visible != vis:
+			(e[2] as Control).visible = vis
+		if not vis:
+			continue
 		var built := 0
 		var pending := 0
 		for m in here.modules:
@@ -10066,10 +10103,14 @@ func _refresh_production_page() -> void:
 			bb += "\n" + _bb_col(warn, C_WARN)
 		_set_rich(rl, bb)
 		var lic: Button = e[3]
-		lic.visible = _license_only(d)
-		if lic.visible:
+		var lv := _license_only(d)
+		if lic.visible != lv:
+			lic.visible = lv
+		if lv:
 			var price := content.get_license(d.requires_license).credits
-			lic.text = "Lisans al\n%s ₢" % _thousands(price)
+			var lt := "Lisans al\n%s ₢" % _thousands(price)
+			if lic.text != lt:
+				lic.text = lt
 			lic.disabled = sim.spendable() < price
 
 
@@ -10125,8 +10166,13 @@ func _set_table(g: GridContainer, rows: Array, wrap_col := 0) -> void:
 		var color: Color = r[1]
 		for k in cols:
 			var l: Label = g.get_child(i)
-			l.text = String(cells[k]) if k < cells.size() else ""
-			l.add_theme_color_override("font_color", color)
+			# Degismeyen hucreye dokunulmaz: yazi ve tema atamasi yeniden dizim ister.
+			var t := String(cells[k]) if k < cells.size() else ""
+			if l.text != t:
+				l.text = t
+			if l.get_meta("col", Color.TRANSPARENT) != color:
+				l.set_meta("col", color)
+				l.add_theme_color_override("font_color", color)
 			i += 1
 
 
@@ -10246,8 +10292,12 @@ func _set_energy_bar(key: String, text: String, v: int, mx: int, ok: bool, fill_
 	var r: Array = _energy_bars[key]
 	var l := r[0] as Label
 	var pb := r[1] as ProgressBar
-	l.text = text
-	l.add_theme_color_override("font_color", Color(0.91, 0.93, 0.96) if ok else C_WARN)
+	if l.text != text:
+		l.text = text
+	var lc := Color(0.91, 0.93, 0.96) if ok else C_WARN
+	if l.get_meta("col", Color.TRANSPARENT) != lc:
+		l.set_meta("col", lc)
+		l.add_theme_color_override("font_color", lc)
 	pb.max_value = maxi(mx, 1)
 	pb.value = mini(v, maxi(mx, 1)) if mx > 0 else (0 if v <= 0 else 1)
 	var frac := float(v) / float(maxi(mx, 1)) if mx > 0 else (0.0 if v <= 0 else 2.0)
@@ -10260,6 +10310,9 @@ func _set_energy_bar(key: String, text: String, v: int, mx: int, ok: bool, fill_
 		col = Color(0.95, 0.4, 0.35)
 	elif not fill_good and frac > 1.0:
 		col = Color(0.95, 0.75, 0.3)  # asim ama pil karsiliyor
+	if pb.get_meta("col", Color.TRANSPARENT) == col:
+		return
+	pb.set_meta("col", col)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = col
 	sb.set_corner_radius_all(4)
