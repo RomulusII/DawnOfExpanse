@@ -115,6 +115,11 @@ func _process(_delta: float) -> bool:
 				main._open_info("enerji")
 			if frame == 5 and parts.size() > 1 and parts[1] == "depo":
 				main._open_info("depo")
+			# "robot": rehber Robot Istasyonu adiminda, Bilim > Yorunge acik.
+			if frame == 5 and parts.size() > 1 and parts[1] == "robot":
+				main._tutorial.phase = "find"
+				main._tutorial.goal = "robot_station"
+				main._open_science_tab("Y")
 			if frame == 5 and parts.size() > 1 and parts[1] == "kur":
 				main._open_info("yorunge")
 				main._quick_build_go("thruster")

@@ -206,6 +206,30 @@ func _check_tutorial() -> void:
 	tut._process(0.016)
 	_check(not tut.visible, "ana menude rehber balonu gorunuyor")
 	main._on_continue_pressed()
+	# Robot Istasyonu: Bilim > Yorunge > akordeon > "+ Robotlar"; rehber Bilim'de gorunur.
+	main._close_science()
+	main._set_work_fold(false)
+	tut.phase = "find"
+	tut.goal = "robot_station"
+	s = tut._current()
+	_check(s[2] == main._sci_button, "robot istasyonu icin Bilim dugmesi isaretli degil")
+	main._open_science_tab("D")
+	s = tut._current()
+	_check(s[2] == main._sci_tabs["Y"], "Yorunge sekmesi isaretli degil")
+	main._set_sci_tab("Y")
+	s = tut._current()
+	_check(s[2] == main._sci_work["fold"], "akordeon isaretli degil")
+	main._set_work_fold(true)
+	s = tut._current()
+	var rb: Button = null
+	for e in main._sci_work["rows"]:
+		if String(e[1]) == "robot_station":
+			rb = e[2]
+	_check(rb != null and s[2] == rb, "+ Robotlar isaretli degil")
+	tut._process(0.016)
+	_check(tut.visible, "rehber Bilim ekraninda gizli")
+	main._close_science()
+	main._set_work_fold(false)
 	tut.finish()
 	_check(not main.tutorial and not tut.visible, "Eğitimi bitir rehberi kapatmadi")
 	for c in main._tut_checks:

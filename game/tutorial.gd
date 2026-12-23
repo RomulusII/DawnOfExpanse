@@ -162,6 +162,8 @@ func _advance(to: String) -> void:
 func _find_step(mid: String) -> Array:
 	var d = main.content.get_module(mid)
 	var reason := _goal_reason(mid)
+	if K.WORK_MODS.has(d.base_id()):
+		return _work_step(d, reason)
 	var btn: Button = null
 	var tab := ""
 	for e in main._quick_buttons:
@@ -174,9 +176,7 @@ func _find_step(mid: String) -> Array:
 				break
 		if btn != null:
 			break
-	# Is gucu modulleri (Yasam, Robot Istasyonu) bilgi penceresinde degil:
-	# rehber tasarim ekranina yollar (dugmeleri Bilim > Yorunge'de de var).
-	if btn == null and not K.WORK_MODS.has(d.base_id()):
+	if btn == null:
 		# Depo sayfasinin kurma dugmeleri sayfa ilk acilinca olusur.
 		tab = "depo" if d.category == "storage" else ("yakit" if K.FUEL_MODS.has(d.base_id())
 			else ("maden" if ["mining", "refining"].has(d.category)
@@ -207,6 +207,29 @@ func _find_step(mid: String) -> Array:
 				tabs = v["tabs"]
 		return [reason, "Boy sekmesini değiştir.", tabs.get(d.tier), "Düğmeyi göster", _on_go]
 	return [reason, "\"+ %s\" düğmesine bas: modül inşaat sırasına girer." % d.short_name, btn, "Düğmeyi göster", _on_go]
+
+
+## Is gucu modulleri (Yasam, Robot Istasyonu): Bilim > Yorunge sekmesindeki
+## is gucu bolumunun akordeonunda kurulur.
+func _work_step(d, reason: String) -> Array:
+	if not main._sci_open:
+		return [reason, "Bilim düğmesine bas: \"Yörünge\" sekmesinde iş gücü bölümü var.", main._sci_button,
+			"Düğmeyi göster", _on_go]
+	if main._sci_tab != "Y":
+		return [reason, "\"Yörünge\" sekmesine geç.", main._sci_tabs["Y"], "Düğmeyi göster", _on_go]
+	var v: Dictionary = main._sci_work
+	if not (v["body"] as Control).visible:
+		return [reason, "\"Yaşam Birimi ve Robot İstasyonu\" bölümünü aç.", v["fold"], "Düğmeyi göster", _on_go]
+	for e in v["rows"]:
+		if String(e[1]) == d.id:
+			return [reason, "\"+ %s\" düğmesine bas: modül inşaat sırasına girer." % d.short_name, e[2],
+				"Düğmeyi göster", _on_go]
+	return [reason, "Bölümde \"+ %s\" düğmesini bul." % d.short_name, null, "Düğmeyi göster", _on_go]
+
+
+## Bilim ekrani yalniz is gucu modulu kurdurulurken rehberi gizlemez.
+func _work_goal() -> bool:
+	return phase == "find" and goal != "" and K.WORK_MODS.has(main.content.get_module(goal).base_id())
 
 
 ## Kurma emrinden sonra: malzeme depoda mi, yolda mi, siparis mi gerekiyor?
@@ -263,7 +286,8 @@ func _on_go() -> void:
 
 func _hidden_now() -> bool:
 	return main._main_menu.visible or main.design or main._map.visible or main._confirm.visible \
-		or main._help.visible or (main._sci != null and main._sci.visible) or main._ship_open != 0
+		or main._help.visible or (main._sci != null and main._sci.visible and not _work_goal()) \
+		or main._ship_open != 0
 
 
 func _process(delta: float) -> void:
