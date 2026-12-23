@@ -5592,11 +5592,21 @@ func _auto_water_order() -> bool:
 		# Once kendi usleri; madenlerin istedigi de alinir.
 		have += internal_supply("water")
 		var demand := outpost_demand("water")
-		if have >= lim_lo_amt("water") + demand:
-			return false
+		if _lim_lo("water") <= 0 and demand <= 0:
+			return false    # alis kapali
 		var top := mini(cap, lim_hi_amt("water") + demand)
+		if have >= top:
+			return false
 		var lp := auto_water_plan(top - have)
-		if lp.is_empty() or not _do_order(String(lp["supplier"]), { "water": int(lp["amount"]) }):
+		if lp.is_empty():
+			return false
+		# Alt sinir ustunde de tam bir roket dolusu sigiyorsa ismarlanir: depo
+		# alt sinira inmeyi beklemeden ust sinira (varsayilan: dolu) tamamlanir.
+		if have >= lim_lo_amt("water") + demand:
+			var full := water_full_load(String(lp["supplier"]))
+			if full <= 0 or int(lp["amount"]) < full:
+				return false
+		if not _do_order(String(lp["supplier"]), { "water": int(lp["amount"]) }):
 			return false
 		_note_auto()
 		return true

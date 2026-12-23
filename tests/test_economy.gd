@@ -286,6 +286,20 @@ func _test_auto_water() -> void:
 	if big.orders.size() == 1:
 		eq(int(big.orders[0].items["water"]), full, "tam roket dolusu ismarlanmadi")
 	gte(big.store["water"] * 100, bcap * 21, "test esigin ustunde degil")
+	# Lojistikten sinir konsa da (alt %20, ust %100) roket dolusu kurali surer.
+	big.orders.clear()
+	check(big.apply_action({ "type": "set_limit", "key": "water", "min": 20, "max": 100 }), "su siniri konamadi")
+	big.store["water"] = bcap - full + 1
+	big.step()
+	eq(big.orders.size(), 0, "sinirla: roket dolusu sigmadan ismarlandi")
+	big.store["water"] = bcap - full
+	big.step()
+	eq(big.orders.size(), 1, "sinirla: alt sinir ustunde roket dolusu ismarlanmadi")
+	big.orders.clear()
+	check(big.apply_action({ "type": "set_limit", "key": "water", "min": 0, "max": 100 }), "su alisi kapatilamadi")
+	big.store["water"] = 0
+	big.step()
+	eq(big.orders.size(), 0, "alt sinir 0 iken su ismarlandi")
 	# Esik ustunde roket dolusuna kredi yetmiyorsa beklenir.
 	var thin := Sim.new(db)
 	for i in 6:
