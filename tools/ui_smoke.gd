@@ -484,6 +484,35 @@ func _check_return() -> void:
 	_check(not main.sim.port_locked and not main._return_button.visible, "iadeden sonra kilit ya da dugme kaldi")
 
 
+
+## Insaat penceresi: robot/insan satirlari; yer yoksa ipucu, dokununca
+## bilgi penceresi kurma dugmesinde acilir.
+func _check_work_rows() -> void:
+	var sim: Sim = main.sim
+	main._open_builds()
+	_check(main._work_robot_label.text.contains("Robot") and main._work_crew_label.text.contains("İnsan"),
+		"insaat penceresinde is gucu satiri yok")
+	if sim.crew_capacity() == 0:
+		var h: Button = main._work_crew_hint
+		_check(h.visible and h.text.contains("Yaşam Birimi"), "yasam birimi ipucu yok: " + h.text)
+		_check((main._work_crew_btns[1] as Button).disabled, "yer yokken ekip getirilebiliyor")
+		h.pressed.emit()
+		_check(not main._builds.visible and main._info.visible and main._info_tab == "uretim", "ipucu kurma sekmesini acmadi")
+		var zt: Control = main._zoom_target
+		var ok := false
+		for q in main._quick_buttons:
+			if q[0] == zt and String(q[1]) == "habitat":
+				ok = zt.is_visible_in_tree()
+		_check(ok, "ipucu yasam birimi dugmesine gitmedi")
+		main._close_info()
+	# Robot sokme: uretilmis robot yapi taslarini geri verir.
+	sim.robots_built = 1
+	var before := sim.amount_of("mech")
+	_check(sim.apply_action({ "type": "scrap_robot" }), "robot sokulemedi")
+	_check(sim.robots_built == 0 and sim.amount_of("mech") > before, "sokulen robot geri donmedi")
+	_check(not sim.apply_action({ "type": "scrap_robot" }), "olmayan robot sokuldu")
+
+
 ## Asteroit hatti (docs/10): kizakta gemi, haritadan aday, istasyon gecisi,
 ## asteroitte tasarim (yalnizca orada kurulabilen moduller).
 ## Kilitler (docs/13): tek adim uzaktaki kizak soluk, daha uzaktaki rafineri
@@ -1462,6 +1491,8 @@ func _drive() -> void:
 	_check_auto_water()
 	main._start_new_game()
 	_check_builds()
+	main._start_new_game()
+	_check_work_rows()
 	main._start_new_game()
 	_check_robot_order()
 	main._start_new_game()

@@ -609,6 +609,8 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_build_robot()
 		"queue_robot":
 			ok = _do_queue_robot(int(action.get("count", 1)))
+		"scrap_robot":
+			ok = _do_scrap_robot()
 		"hire_crew":
 			ok = _do_hire_crew(int(action.get("count", 1)))
 		"dismiss_crew":
@@ -4177,6 +4179,18 @@ func _do_build_robot() -> bool:
 	for rid in bill.keys():
 		store[rid] = amount_of(rid) - int(bill[rid])
 	robots_built += 1
+	return true
+
+
+## Uretilmis bir robotu soker: yapi taslari depoya doner (yer yoksa fazlasi
+## bir sonraki adimda depo sinirina takilir).
+func _do_scrap_robot() -> bool:
+	if robots_built <= 0:
+		return false
+	robots_built -= 1
+	var bill := content.scenario.robot_cost
+	for rid in bill.keys():
+		store[rid] = amount_of(rid) + int(bill[rid])
 	return true
 
 

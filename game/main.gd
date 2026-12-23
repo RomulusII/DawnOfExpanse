@@ -491,6 +491,13 @@ var _builds_open_row := 0                ## eksik listesi acik satirin modul id'
 var _builds_tab := 0                     ## 0 insaat, 1 bakim
 var _builds_tabs: Array[Button] = []
 var _builds_supply: Control
+## Insaat penceresi: is gucu satirlari (robot, insan) ve kapasite ipuclari.
+var _work_robot_label: Label
+var _work_crew_label: Label
+var _work_robot_btns: Array = []      ## [-, +]
+var _work_crew_btns: Array = []
+var _work_robot_hint: Button
+var _work_crew_hint: Button
 ## Arastirma gemisinin kizakta secilen aletleri.
 ## Gemi tasarimi penceresi (kizak): model + ek parcalar + aletler.
 ## Gemi tasarimcisi (docs/11 §2.4)
@@ -8843,6 +8850,7 @@ func _build_builds() -> void:
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(tb)
 		_builds_tabs.append(tb)
+	_build_work_rows(box)
 	var supply := _hbox(12)
 	box.add_child(supply)
 	_builds_supply = supply
@@ -8876,6 +8884,179 @@ func _build_builds() -> void:
 	_builds_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_builds_list)
 	box.add_child(_button("Kapat ×", _close_builds))
+
+
+## Is gucu: robot ve insan sayisi, arttir/azalt; kapasite doluysa ne
+## gerektigini soyleyen, dokununca o modulun kurma dugmesine goturen satir.
+func _build_work_rows(box: VBoxContainer) -> void:
+	for kind in ["robot", "crew"]:
+		var row := _hbox(10)
+		box.add_child(row)
+		var l := _label(FONT_SMALL)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(l)
+		var minus := _button("−", _work_change.bind(kind, -1), Vector2(TOUCH_HEIGHT + 12, TOUCH_HEIGHT))
+		var plus := _button("+", _work_change.bind(kind, 1), Vector2(TOUCH_HEIGHT + 12, TOUCH_HEIGHT))
+		row.add_child(minus)
+		row.add_child(plus)
+		var hint := Button.new()
+		hint.custom_minimum_size = Vector2(0, TOUCH_HEIGHT - 16)
+		hint.pressed.connect(func() -> void:
+			if String(hint.get_meta("mid", "")) != "":
+				_point_to_build(String(hint.get_meta("mid"))))
+		hint.flat = true
+		hint.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hint.add_theme_font_size_override("font_size", FONT_SMALL - 2)
+		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			hint.add_theme_color_override(k, C_WARN)
+		hint.visible = false
+		box.add_child(hint)
+		if kind == "robot":
+			_work_robot_label = l
+			_work_robot_btns = [minus, plus]
+			_work_robot_hint = hint
+		else:
+			_work_crew_label = l
+			_work_crew_btns = [minus, plus]
+			_work_crew_hint = hint
+
+
+func _refresh_work_rows() -> void:
+	var here := st()
+	# Robotlar: calisan (yerlesik + uretilmis), uretilmis/yuva, sirada.
+	var slots := here.robot_slots()
+	var r := "%s Robot: %d çalışıyor" % [SYM_ROBOT, here.robot_count()]
+	if slots > 0 or here.robots_built > 0:
+		r += " · üretilen %d/%d yuva" % [here.robots_built, slots]
+	if here.robots_queued > 0:
+		r += " · %d sırada" % here.robots_queued
+	_work_robot_label.text = r
+	(_work_robot_btns[0] as Button).disabled = here.robots_queued <= 0 and here.robots_built <= 0
+	(_work_robot_btns[0] as Button).tooltip_text = "Robot siparişini geri al" if here.robots_queued > 0 \
+		else "Bir robotu sök (yapı taşları depoya döner)"
+	(_work_robot_btns[1] as Button).disabled = here.robots_built + here.robots_queued >= slots
+	(_work_robot_btns[1] as Button).tooltip_text = "Robot üret (%s)" % _items_text(content.scenario.robot_cost)
+	var rmod := _work_module("robot_slots")
+	var rh := ""
+	if slots <= 0:
+		rh = "Robot üretmek için %s gerekli ›" % _work_mod_name(rmod, "Robot İstasyonu")
+	elif here.robots_built + here.robots_queued >= slots:
+		rh = "Robot yuvaları dolu: yeni %s gerekli ›" % _work_mod_name(rmod, "Robot İstasyonu")
+	_set_work_hint(_work_robot_hint, rh, rmod)
+	# Insanlar: calisan (ekip + gemi murettebati), kalici ekip/yer, yolda.
+	var cap := here.crew_capacity()
+	var c := "%s İnsan: %d çalışıyor · kalıcı ekip %d/%d" % [SYM_CREW, here.crew_working(), here.crew, cap]
+	if here.crew_on_way() > 0:
+		c += " · %d yolda" % here.crew_on_way()
+	if here.crew > 0 and not here.crew_supplied:
+		c += " · %s O₂/su yok" % SYM_WARN
+	_work_crew_label.text = c
+	var cost := content.scenario.crew_hire_credits
+	(_work_crew_btns[0] as Button).disabled = here.crew <= 0
+	(_work_crew_btns[0] as Button).tooltip_text = "Bir kişiyi Dünya'ya gönder"
+	(_work_crew_btns[1] as Button).disabled = here.crew + here.crew_on_way() >= cap or sim.spendable() < cost
+	(_work_crew_btns[1] as Button).tooltip_text = "Ekip getir +1 (%s ₢, Dünya roketiyle gelir)" % _thousands(cost)
+	var cmod := _work_module("crew_capacity")
+	var ch := ""
+	if cap <= 0:
+		ch = "Kalıcı ekip için %s gerekli ›" % _work_mod_name(cmod, "Yaşam Birimi")
+	elif here.crew + here.crew_on_way() >= cap:
+		ch = "Yaşam yeri dolu: yeni %s gerekli ›" % _work_mod_name(cmod, "Yaşam Birimi")
+	_set_work_hint(_work_crew_hint, ch, cmod)
+
+
+func _set_work_hint(b: Button, text: String, mid: String) -> void:
+	b.visible = text != ""
+	b.text = text
+	b.set_meta("mid", mid)
+
+
+## Bu istasyonda kurulabilen, verilen alani (robot_slots / crew_capacity)
+## olan ilk kucuk boy modul.
+func _work_module(field: String) -> String:
+	for mid in content.module_order:
+		var d := content.get_module(mid)
+		if d.tier == 1 and d.allowed_at(st().site_kind()) and int(d.get(field)) > 0:
+			return d.id
+	return ""
+
+
+func _work_mod_name(mid: String, fallback: String) -> String:
+	return fallback if mid == "" else content.get_module(mid).display_name
+
+
+func _work_change(kind: String, delta: int) -> void:
+	var here := st()
+	if kind == "robot":
+		if delta > 0:
+			_build_robot()
+		elif here.robots_queued > 0:
+			_unqueue_robot()
+		elif _do(_at({ "type": "scrap_robot" })):
+			_toast_msg("%s Robot söküldü" % SYM_ROBOT, "Yapı taşları depoya döndü.")
+	else:
+		if delta > 0:
+			_hire_crew()
+		else:
+			_dismiss_crew()
+	_builds_key = ""
+	_refresh_builds()
+
+
+## Bir modulun kurma dugmesini gosterir: insaat penceresi kapanir, bilgi
+## penceresi o dugmenin sekmesinde ve boyunda acilir, dugmeye kaydirilir ve
+## dugme buyuyup kuculerek (zoom) dikkat ceker.
+func _point_to_build(mid: String) -> void:
+	_close_builds()
+	var d := content.get_module(mid)
+	var target: Button = null
+	var tab := ""
+	for e in _prod_rows:
+		if String(e[1]) == mid:
+			for t in INFO_TABS:
+				if (_info_pages[t] as Control).is_ancestor_of(e[2]):
+					tab = t
+			for q in _quick_buttons:
+				if String(q[1]) == mid and (e[2] as Control).is_ancestor_of(q[0]):
+					target = q[0]
+	if tab == "" or target == null:
+		_toast_msg(d.display_name, "Kurmak için tasarım moduna geç.")
+		return
+	_open_info(tab)
+	_set_info_tier(d.tier)
+	_zoom_target = target
+	_zoom_to_target.call_deferred()
+
+
+var _zoom_target: Control
+var _zoom_tween: Tween
+
+
+func _zoom_to_target() -> void:
+	var t := _zoom_target
+	if t == null or not is_instance_valid(t):
+		return
+	# Dizim bir kare sonra oturur: once kaydir, sonra buyut.
+	await get_tree().process_frame
+	if not is_instance_valid(t):
+		return
+	# Dugme kaydirma alaninin ortasina gelsin (kenarda buyurken kirpilmasin).
+	var top := t.global_position.y - _info_scroll.global_position.y + _info_scroll.scroll_vertical
+	_info_scroll.scroll_vertical = int(top - (_info_scroll.size.y - t.size.y) / 2.0)
+	if _zoom_tween != null and _zoom_tween.is_valid():
+		_zoom_tween.kill()
+	t.pivot_offset = t.size / 2.0
+	t.scale = Vector2.ONE
+	_zoom_tween = create_tween()
+	for i in 3:
+		_zoom_tween.tween_property(t, "scale", Vector2(1.3, 1.3), 0.22).set_trans(Tween.TRANS_SINE)
+		_zoom_tween.parallel().tween_property(t, "modulate", Color(1.4, 1.25, 0.9), 0.22)
+		_zoom_tween.tween_property(t, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_SINE)
+		_zoom_tween.parallel().tween_property(t, "modulate", Color.WHITE, 0.22)
+	t.grab_focus()
 
 
 ## Lojistik ekrani (docs/11 §3): istasyon kurallari, hat basina danisman,
@@ -10603,6 +10784,7 @@ func _order_from_builds() -> void:
 
 func _refresh_builds() -> void:
 	var here := st()
+	_refresh_work_rows()
 	var due := here.maint_queue()
 	for i in _builds_tabs.size():
 		_builds_tabs[i].set_pressed_no_signal(i == _builds_tab)

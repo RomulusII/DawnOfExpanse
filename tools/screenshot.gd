@@ -460,6 +460,9 @@ func _process(_delta: float) -> bool:
 			m.wear = [iv * 2 + 5, iv + 10, iv - 30, iv * 9 / 10][mini(n, 3)]
 			n += 1
 		main.sim.run_ticks(3)
+	# "ekipipucu": insaat penceresinde "Yasam Birimi gerekli" ipucuna dokunulur.
+	if frame == 12 and OS.get_cmdline_user_args().has("ekipipucu"):
+		main._work_crew_hint.pressed.emit()
 	if frame == 8 and OS.get_cmdline_user_args().has("bakim"):
 		main._open_builds()
 	if frame == 8 and builds_list:
