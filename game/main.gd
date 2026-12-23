@@ -390,7 +390,7 @@ var _ship_pick_actions: HFlowContainer
 var _ship_pick_info: Dictionary = {}  ## { order, supplier, items, station } | { buyer } | { ship }
 var _ship_pick_key := ""
 var _ship_pick_help := ""
-var _inspect_label: Label
+var _inspect_label: RichTextLabel
 var _inspect_actions: HFlowContainer
 
 var _toast: Label
@@ -771,8 +771,7 @@ func _build_ui() -> void:
 	bottom.add_child(_inspector)
 	var ib := _vbox(6)
 	_inspector.add_child(_margin(ib, 22, 14))
-	_inspect_label = _label(FONT_SMALL)
-	_inspect_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_inspect_label = _rich(FONT_SMALL)
 	ib.add_child(_inspect_label)
 	_inspect_actions = _flow()
 	ib.add_child(_inspect_actions)
@@ -3662,6 +3661,12 @@ func _close_inspector() -> void:
 func _refresh_inspector() -> void:
 	if _selected_module == 0:
 		return
+	var t0 := Time.get_ticks_usec()
+	_refresh_inspector_body()
+	telemetry.part("inspector", (Time.get_ticks_usec() - t0) / 1000.0)
+
+
+func _refresh_inspector_body() -> void:
 	var m := st().get_module(_selected_module)
 	if m == null:
 		_close_inspector()
@@ -3671,30 +3676,43 @@ func _refresh_inspector() -> void:
 		_open_inspector(m.id)
 		return
 	var head := "%s %s%s" % [_module_symbol(m.def_id), d.display_name, "" if m.enabled else "  · durduruldu"]
-	var text := head + "\n" + _module_status(m).replace("\n", "  ·  ")
+	# Uyari satiri (eksik girdi, oksijen) turuncu; tarifte eksik girdi kirmizi.
+	var warn := _input_warning(m.def_id, m) if m.is_built() else (_input_warning(m.def_id) if d.has_process() else "")
+	var in_miss: Array = []
+	if warn != "":
+		in_miss = st().missing_inputs(m.def_id, m if m.is_built() else null)
+	if d.has_process() and st().o2_source_state(m) == 2 and not in_miss.has("o2"):
+		in_miss.append("o2")
+	var status := _bb_esc(_module_status(m).replace("\n", "  ·  "))
+	for w in [warn, _o2_warning(m) if d.has_process() else ""]:
+		if w != "":
+			status = status.replace(_bb_esc(w), _bb_col(w, C_WARN))
+	var text := _bb_esc(head) + "\n" + status
 	if d.has_process():
-		text += "\n" + _recipe_line(d, st().proc_of(m, false))
+		text += "\n" + _recipe_line(d, st().proc_of(m, false), in_miss)
+		if not m.is_built() and warn != "":
+			text += "\n" + _bb_col(warn, C_WARN)
 		if m.alt and m.running:
 			text += "\nYakıt deposu dolu: yalnızca oksijen üretiyor"
 	if d.has_zone() and m.is_built():
-		text += "\n" + _slipway_text(m.id)
+		text += "\n" + _bb_esc(_slipway_text(m.id))
 	if d.port_area > 0 and m.is_built():
 		var docked := st().ship_at_port(m.id)
-		text += "\n" + ("Limanda: %s #%d" % [sim.ship_def(docked).short_name, docked.id] if docked != null
+		text += "\n" + _bb_esc("Limanda: %s #%d" % [sim.ship_def(docked).short_name, docked.id] if docked != null
 			else SYM_DOCK + " Liman boş")
 	if m.is_built() and d.maint_interval > 0:
-		text += "\n" + _maint_line(m, d)
+		text += "\n" + _bb_esc(_maint_line(m, d))
 	if m.is_built() and (d.robot_slots > 0 or d.robots > 0):
-		text += "\n%s %d çalışıyor · yuva %d/%d" % [SYM_ROBOT,
-			st().robot_count(), st().robots_built, st().robot_slots()]
+		text += "\n" + _bb_esc("%s %d çalışıyor · yuva %d/%d" % [SYM_ROBOT,
+			st().robot_count(), st().robots_built, st().robot_slots()])
 		if st().robots_queued > 0:
 			var rn: Dictionary = st().build_needs().get("robot", {})
 			var miss: Dictionary = rn.get("missing", {})
-			text += "\nSırada %d robot · %s" % [st().robots_queued,
-				SYM_SHIP + " yolda" if miss.is_empty() else "● eksik " + _blocks_short(miss)]
+			text += "\n" + _bb_esc("Sırada %d robot · %s" % [st().robots_queued,
+				SYM_SHIP + " yolda" if miss.is_empty() else "● eksik " + _blocks_short(miss)])
 	if m.is_built() and d.crew_capacity > 0:
-		text += "\n" + _crew_line()
-	_inspect_label.text = text
+		text += "\n" + _bb_esc(_crew_line())
+	_set_rich(_inspect_label, text)
 
 
 ## Oyun saati: bir tick bir dakika; baslangic tarihinden sayilir. "3 Ocak 2030 05:17"
@@ -6494,6 +6512,38 @@ func _o2_warning(m: Sim.StationModule) -> String:
 	return ""
 
 
+## Zengin metin satiri (renkli parcalar): yazisi degismedikce yeniden dizilmez.
+func _rich(size: int) -> RichTextLabel:
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.fit_content = true
+	r.scroll_active = false
+	r.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	r.add_theme_font_size_override("normal_font_size", size)
+	r.add_theme_color_override("default_color", C_TEXT)
+	r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.mouse_filter = Control.MOUSE_FILTER_PASS
+	return r
+
+
+## Ayni yazi yeniden atanmaz (bbcode cozumu ve dizim pahali); telemetri sayar.
+func _set_rich(r: RichTextLabel, bb: String) -> void:
+	if r.text == bb:
+		telemetry.count("rt_skip")
+		return
+	telemetry.count("rt_set")
+	r.text = bb
+
+
+## Duz metni bbcode icine guvenle koyar.
+static func _bb_esc(s: String) -> String:
+	return s.replace("[", "[lb]")
+
+
+static func _bb_col(s: String, c: Color) -> String:
+	return "[color=#%s]%s[/color]" % [c.to_html(false), _bb_esc(s)]
+
+
 ## Kaynagi olmayan girdi uyarisi; sorun yoksa bos. m verilmezse kurulacak tip
 ## icin (kurmadan once), verilirse yalniz girdi yuzunden duruyorsa.
 func _input_warning(mid: String, m: Sim.StationModule = null) -> String:
@@ -6635,11 +6685,14 @@ func _res_name(rid: String) -> String:
 
 
 ## Uretici modulun tarifi tek satir: "9 kg Su → 1 kg H₂ + 8 kg O₂ · 10 dk · 50 kWh".
-func _recipe_line(d: ContentDb.ModuleDef, proc: ContentDb.ProcessDef = null) -> String:
+## miss verilirse (bbcode) o girdiler kirmizi; brief: sure ve enerji yazilmaz.
+func _recipe_line(d: ContentDb.ModuleDef, proc: ContentDb.ProcessDef = null,
+		miss: Array = [], brief := false) -> String:
 	var p := d.process if proc == null else proc
 	var ins: Array[String] = []
 	for rid in p.inputs.keys():
-		ins.append("%s %s" % [_fmt_short(int(p.inputs[rid]), String(rid)), _res_abbr(String(rid))])
+		var t := "%s %s" % [_fmt_short(int(p.inputs[rid]), String(rid)), _res_abbr(String(rid))]
+		ins.append("[color=#%s]%s[/color]" % [C_DOT_BAD.to_html(false), t] if miss.has(String(rid)) else t)
 	var outs: Array[String] = []
 	for rid in p.outputs.keys():
 		outs.append("%s %s" % [_fmt_short(int(p.outputs[rid]), String(rid)), _res_abbr(String(rid))])
@@ -6652,6 +6705,8 @@ func _recipe_line(d: ContentDb.ModuleDef, proc: ContentDb.ProcessDef = null) -> 
 		outs.append("%s ₢" % _thousands(p.credits_per_cycle))
 	var line := " + ".join(ins) if not ins.is_empty() else "—"
 	line += " → " + (" + ".join(outs) if not outs.is_empty() else "—")
+	if brief:
+		return line
 	var mins := p.cycle_ticks * 60 / Fixed.TICKS_PER_HOUR
 	line += " · %s" % ("%d dk" % mins if mins < 60 else "%d sa" % (mins / 60) if mins % 60 == 0 else "%d sa %d dk" % [mins / 60, mins % 60])
 	if p.energy_per_cycle > 0:
@@ -9429,6 +9484,12 @@ func _close_info() -> void:
 func _refresh_info() -> void:
 	if _info == null or not _info.visible:
 		return
+	var t0 := Time.get_ticks_usec()
+	_refresh_info_body()
+	telemetry.part("info:" + _info_tab, (Time.get_ticks_usec() - t0) / 1000.0)
+
+
+func _refresh_info_body() -> void:
 	_refresh_info_tiers()
 	match _info_tab:
 		"kasa": _refresh_cash()
@@ -9452,7 +9513,7 @@ var _quick_counts := {}               ## modul id -> adet etiketleri (Kasa/Guc/Y
 var _info_tier := 1                   ## bilgi penceresinde secili boy (docs/15)
 var _info_tier_row: Control
 var _info_tier_tabs: Dictionary = {}  ## boy -> sekme dugmesi
-var _prod_rows: Array = []            ## [Label, modul id] (Uretim sekmesi)
+var _prod_rows: Array = []            ## [RichTextLabel, modul id, satir, lisans] (Uretim sekmesi)
 var _prod_heads: Array = []           ## [Label, [modul id...]]
 
 
@@ -9657,10 +9718,7 @@ func _add_prod_group(box: VBoxContainer, title: String, ids: Array) -> void:
 	_prod_heads.append([head, ids])
 	for mid in ids:
 		var row := _hbox(12)
-		var l := _label(FONT_SMALL)
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		l.mouse_filter = Control.MOUSE_FILTER_PASS
+		var l := _rich(FONT_SMALL)
 		row.add_child(l)
 		# Yalniz lisansi eksikse "+ Kur"un onunde lisans alma dugmesi.
 		var lic := _button("", _offer_unlock.bind(content.get_module(mid)))
@@ -9691,26 +9749,35 @@ func _refresh_production_page() -> void:
 					built += 1
 				else:
 					pending += 1
-		(e[0] as Label).text = "%s %s  ×%d%s  ·  %s" % [_module_symbol(mid), d.display_name, built,
+		var rl: RichTextLabel = e[0]
+		var head := "%s %s  ×%d%s  ·  %s" % [_module_symbol(mid), d.display_name, built,
 			"" if pending == 0 else " +%d" % pending, _blocks_short(d.cost)]
-		(e[0] as Label).tooltip_text = "%s: %d kurulu%s · fatura %s" % [d.display_name, built,
+		rl.tooltip_text = "%s: %d kurulu%s · fatura %s" % [d.display_name, built,
 			"" if pending == 0 else ", %d inşaatta" % pending, _cost_text(d)]
-		(e[0] as Label).add_theme_color_override("font_color", C_TEXT if built + pending > 0 else C_DIM)
-		# Oksijen isteyen modul (Metan): kaynak yok/yetersizse satirda uyari.
+		# Oksijen isteyen modul (Metan): kaynak yok/yetersizse satirda uyari;
+		# girdi yuzunden duran kurulu modulde ya da kurmadan once kaynaksiz girdi.
 		var warn := ""
+		var miss: Array = []
 		for m in here.modules:
 			if m.def_id == mid and m.is_built():
 				warn = _o2_warning(m)
 				if warn == "":
 					warn = _input_warning(mid, m)
+					if warn != "":
+						miss = here.missing_inputs(mid, m)
 				if warn != "":
 					break
-		# Kurmadan once: girdinin bu ustte kaynagi yoksa uyar.
 		if warn == "" and built + pending == 0 and d.has_process() and here.module_unlocked(mid):
 			warn = _input_warning(mid)
+			if warn != "":
+				miss = here.missing_inputs(mid)
+		var bb := _bb_col(head, C_TEXT if built + pending > 0 else C_DIM)
+		if d.has_process():
+			bb += "\n[font_size=%d][color=#%s]%s[/color][/font_size]" % [FONT_SMALL - 4, C_DIM.to_html(false),
+				_recipe_line(d, null, miss, true)]
 		if warn != "":
-			(e[0] as Label).text += "\n" + warn
-			(e[0] as Label).add_theme_color_override("font_color", C_WARN)
+			bb += "\n" + _bb_col(warn, C_WARN)
+		_set_rich(rl, bb)
 		var lic: Button = e[3]
 		lic.visible = _license_only(d)
 		if lic.visible:

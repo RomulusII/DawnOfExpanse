@@ -80,6 +80,24 @@ function deviceInfo(ev) {
 }
 
 const devices = {};
+// Build başına: bilgi paneli ekranlarında (info:*) arayüz süresi ve adlı parça
+// ölçümleri (telemetry.part). Bir değişikliğin öncesi/sonrası buradan okunur.
+const builds = {};
+
+function collectBuild(ev) {
+  const ses = ev.find(e => e.ev === "session") || {};
+  const b = builds[ses.build || 0] || (builds[ses.build || 0] = { info: { frames: 0, ui: 0, ms: 0 }, parts: {}, counts: {} });
+  for (const p of ev.filter(e => e.ev === "perf")) {
+    if (mainScreen(p).startsWith("info:")) {
+      b.info.frames += p.frames; b.info.ui += (p.ui_avg || 0) * p.frames; b.info.ms += p.ms_avg * p.frames;
+    }
+    for (const [k, v] of Object.entries(p.parts || {})) {
+      const g = b.parts[k] || (b.parts[k] = { n: 0, sum: 0, max: 0 });
+      g.n += v.n; g.sum += v.avg * v.n; g.max = Math.max(g.max, v.max);
+    }
+    for (const [k, v] of Object.entries(p.counts || {})) b.counts[k] = (b.counts[k] || 0) + v;
+  }
+}
 
 function report(file) {
   const ev = read(file);
@@ -87,6 +105,7 @@ function report(file) {
   const dev = deviceInfo(ev);
   const id = deviceOf(file);
   collect(id, dev, ev);
+  collectBuild(ev);
   if (summaryOnly) return;
   const perf = ev.filter(e => e.ev === "perf");
   const spikes = ev.filter(e => e.ev === "spike");
@@ -262,4 +281,23 @@ if (ids.length) {
     if (d.gl_lost) console.log(R(`      WebGL bağlamı ${d.gl_lost} kez kayboldu (GPU çöktü ya da sürücü sıfırlandı)`));
   }
   console.log(D("  çökme: kapanmadan biten önceki oturum (sekmeyi kapatmak da sayılabilir; sık ise bak)"));
+}
+
+// Build karşılaştırması: bilgi paneli açıkken kare ve arayüz süresi, parça ölçümleri.
+const bids = Object.keys(builds).map(Number).filter(b => builds[b].info.frames || Object.keys(builds[b].parts).length)
+  .sort((a, b) => a - b);
+if (bids.length) {
+  console.log("\n" + B("Build karşılaştırması (bilgi paneli açıkken)"));
+  console.log(`  ${pad("build", 7)}${padl("kare", 8)}${padl("kare ms", 9)}${padl("arayüz ms", 11)}  parçalar (n · ort · en kötü ms)`);
+  const f3 = v => Number(v).toFixed(3);
+  for (const b of bids) {
+    const g = builds[b];
+    const n = g.info.frames;
+    const parts = Object.entries(g.parts).sort((x, y) => y[1].sum - x[1].sum)
+      .map(([k, v]) => `${k} ${v.n}·${f3(v.sum / v.n)}·${f3(v.max)}`).join("  ");
+    const counts = Object.entries(g.counts).map(([k, v]) => `${k} ${v}`).join(" ");
+    console.log(`  ${pad(b, 7)}${padl(n, 8)}${padl(n ? f1(g.info.ms / n) : "-", 9)}${padl(n ? (g.info.ui / n).toFixed(2) : "-", 11)}  ${parts}` +
+      (counts ? D(`  [${counts}]`) : ""));
+  }
+  console.log(D("  arayüz ms: kare başına _refresh payı (tüm arayüz); parça: o yenilemenin kendisi. Az kareli satır gürültülüdür."));
 }

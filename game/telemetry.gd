@@ -74,6 +74,10 @@ var _draw_max := 0.0
 var _prim_max := 0.0
 var _obj_max := 0.0
 var _screens := {}
+## Adli parca olcumleri (ornegin "info:yakit" yenileme suresi): ad -> [n, toplam ms, en kotu ms].
+var _parts := {}
+## Adli sayaclar (ornegin zengin metin atamasi / atlanan): ad -> adet.
+var _counts := {}
 var _spikes := 0
 var _spikes_cut := 0
 var _errors := {}                ## anahtar -> { msg, n }
@@ -248,6 +252,22 @@ func frame(sim_ms: float, view_ms: float, ui_ms: float, save_ms: float, steps: i
 		_upload()
 
 
+## Bir kod parcasinin suresi (ms). Pencere basina n/ort/en kotu yazilir.
+func part(name: String, ms: float) -> void:
+	if not enabled:
+		return
+	var p: Array = _parts.get(name, [0, 0.0, 0.0])
+	p[0] = int(p[0]) + 1
+	p[1] = float(p[1]) + ms
+	p[2] = maxf(float(p[2]), ms)
+	_parts[name] = p
+
+
+func count(name: String, n := 1) -> void:
+	if enabled:
+		_counts[name] = int(_counts.get(name, 0)) + n
+
+
 func _add(k: String, v: float) -> void:
 	_sec_sum[k] = float(_sec_sum[k]) + v
 	_sec_max[k] = maxf(float(_sec_max[k]), v)
@@ -279,6 +299,15 @@ func _flush_window() -> void:
 	for k in _sec_sum.keys():
 		line[k + "_avg"] = _r(float(_sec_sum[k]) / n)
 		line[k + "_max"] = _r(float(_sec_max[k]))
+	if not _parts.is_empty():
+		var parts := {}
+		for k in _parts.keys():
+			var p: Array = _parts[k]
+			parts[k] = { "n": p[0], "avg": snappedf(float(p[1]) / maxi(int(p[0]), 1), 0.001),
+				"max": snappedf(float(p[2]), 0.001) }
+		line["parts"] = parts
+	if not _counts.is_empty():
+		line["counts"] = _counts.duplicate()
 	if _dropped > 0:
 		line["dropped"] = _dropped
 	_write(line, true)
@@ -299,6 +328,8 @@ func _reset_window() -> void:
 	_prim_max = 0.0
 	_obj_max = 0.0
 	_screens = {}
+	_parts = {}
+	_counts = {}
 	_spikes = 0
 	_spikes_cut = 0
 

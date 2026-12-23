@@ -1184,6 +1184,24 @@ func _check_auto_water() -> void:
 		if String(e[1]) == "electrolyzer" and (main._info_pages["yakit"] as Control).is_ancestor_of(e[2]):
 			el = (e[2] as Control).visible
 	_check(el, "yakit sekmesinde elektroliz satiri yok")
+	# Metan Unitesi rafineri kurulana kadar gizli; sonra eksik girdisi kirmizi.
+	var me_row: Array = []
+	for e in main._prod_rows:
+		if String(e[1]) == "methane_plant":
+			me_row = e
+	main._refresh_info()
+	_check(not (me_row[2] as Control).visible, "metan satiri rafinerisiz gorunuyor")
+	var had_ref: bool = sim.ever_built.get("refinery", false)
+	var had_res := sim.research_level("itk_methane")
+	sim.ever_built["refinery"] = true
+	sim.research["itk_methane"] = 1
+	main._refresh_info()
+	var mt: String = (me_row[0] as RichTextLabel).text
+	_check((me_row[2] as Control).visible and mt.contains("[color=#%s]" % main.C_DOT_BAD.to_html(false))
+		and mt.contains("bu üste yok"), "metan satirinda kirmizi eksik girdi yok: " + mt)
+	if not had_ref:
+		sim.ever_built.erase("refinery")
+	sim.research["itk_methane"] = had_res
 	# Buyuk boylar da yakit sekmesinde, Imalat'ta degil.
 	for e in main._prod_rows:
 		if String(e[1]) == "electrolyzer_2":
