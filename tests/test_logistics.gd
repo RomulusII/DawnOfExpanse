@@ -221,6 +221,8 @@ func _test_components(db: ContentDb) -> void:
 ## Us gemiye yakit verirken kapasitesinin %5'ini kendine ayirir.
 func _test_refuel_keep(db: ContentDb) -> void:
 	var sim := _world(db)
+	sim._spawn_built("tank_cryo", 20, 20)    # depo modulu yoksa yakit satilmaz
+	sim._recalc_station()
 	var sh := _tanker(sim)
 	var fuel := sim.ship_def(sh).fuel
 	var cap := sim.capacity_of(fuel)

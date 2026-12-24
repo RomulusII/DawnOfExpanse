@@ -9540,6 +9540,8 @@ func _update_logi_list() -> void:
 		if bar.show_req:
 			says.append("madenden iste: %s" % ("kapalı" if bar.req <= 0 else "< %%%d" % bar.req))
 		says.append("%s: %s" % ["sat" if home else "Şafak'a gönder", "kapalı" if hi >= 100 else "> %%%d" % hi])
+		if home and hi < 100 and rids.has(ContentDb.THRUST_RESOURCE) and not sim.has_fuel_depot():
+			says.append("yakıt tankı yok: yakıt satılmaz")
 		(r[5] as Label).text = "  ·  ".join(says)
 	for sid in _logi_notes.keys():
 		var note: Label = _logi_notes[sid]

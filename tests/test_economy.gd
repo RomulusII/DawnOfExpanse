@@ -443,6 +443,24 @@ func _test_small_tank_fuel(db: ContentDb) -> void:
 		sim.step()
 	check(not sim.deorbited, "yakit tanki olmayan us dustu")
 	eq(sim.altitude, sim.target_altitude, "yakit tanki olmayan us hedefte kalmadi")
+	# Depo modulu yoksa yakit satilmaz, alim depoyu doldurur; tank gelince satilir.
+	var cap := sim.capacity_of(fuel)
+	sim.orders.clear()
+	sim.store[fuel] = 0
+	eq(int(sim.fluid_order_plan(fuel).get("amount", 0)), cap, "alim kucuk depoyu doldurmuyor")
+	sim.store[fuel] = cap
+	eq(sim.sellable(fuel), 0, "depo modulu yokken yakit satiliyor")
+	check(sim.apply_action({ "type": "set_limit", "key": "r:" + fuel, "min": 5, "max": 20 }), "yakit siniri konamadi")
+	eq(sim.sellable(fuel), 0, "sinir konunca depo modulu yokken yakit satiliyor")
+	check(sim.apply_action({ "type": "set_limit", "key": "r:" + fuel, "min": 0, "max": 20 }), "yakit alimi kapatilamadi")
+	sim.store[fuel] = 0
+	check(not sim.fluid_auto_buy(fuel), "alim kapaliyken aciliyor")
+	_place_built(sim, "truss")
+	check(_place_built(sim, "tank_cryo") != null, "yakit tanki konamadi")
+	sim.step()
+	cap = sim.capacity_of(fuel)
+	sim.store[fuel] = cap
+	eq(sim.sellable(fuel), cap - cap * 20 / 100, "tank varken yakit satilmiyor")
 
 
 ## Iticiler yalniz calisirken yakar: yukselirken ve alcalirken tam guc,

@@ -3579,10 +3579,10 @@ func _mine_request(rid: String, have: int) -> int:
 	if have >= cap * req_pct(rid) / 100:
 		return 0
 	var top := cap
-	if has_lim(rid):
+	if FLUIDS.has(rid):
+		top = cap * fluid_top_pct(rid) / 100
+	elif has_lim(rid):
 		top = lim_hi_amt(rid)
-	elif FLUIDS.has(rid):
-		top = cap * fluid_sell_pct(rid) / 100
 	return maxi(top - have, 0)
 
 
@@ -5482,6 +5482,8 @@ func sell_above(rid: String) -> int:
 
 ## Satisa ayrilan miktar (esik ustu stok).
 func sellable(rid: String) -> int:
+	if SELL_FUEL_FLOOR.has(rid) and not has_fuel_depot():
+		return 0
 	if has_lim(rid):
 		# Madenlerin istedigi satilmaz; yakitta en az (ikmal payi) da kalir.
 		if _world != null or _lim_hi(rid) >= 100 or not content.scenario.buyer.sells(rid):
@@ -5752,6 +5754,25 @@ func fluid_sell_pct(rid: String) -> int:
 	return int(_fluid(rid)["sell"])
 
 
+## Yakit deposu modulu kurulu mu? Kontrol modulunun kendi 5 kg'lik deposu
+## sayilmaz: depo yokken yakit satilmaz.
+func has_fuel_depot() -> bool:
+	for m in modules:
+		if m.is_built() and m.enabled:
+			var d := content.get_module(m.def_id)
+			if not d.starts_built and int(d.storage.get(ContentDb.THRUST_RESOURCE, 0)) > 0:
+				return true
+	return false
+
+
+## Alimin dolduracagi ust sinir (yuzde): satis cizgisi; yakit satilamiyorsa
+## (depo modulu yok) deponun tamami.
+func fluid_top_pct(rid: String) -> int:
+	if _world == null and SELL_FUEL_FLOOR.has(rid) and not has_fuel_depot():
+		return 100
+	return fluid_sell_pct(rid)
+
+
 func fluid_auto_buy(rid: String) -> bool:
 	if has_lim(rid):
 		return _lim_lo(rid) > 0
@@ -5769,6 +5790,8 @@ func _fluid_selling() -> bool:
 	if _world != null:
 		return false
 	for rid in FLUIDS:
+		if SELL_FUEL_FLOOR.has(rid) and not has_fuel_depot():
+			continue
 		if fluid_auto_sell(rid) and content.scenario.buyer.sells(rid) and capacity_of(rid) > 0:
 			return true
 	return false
@@ -5816,7 +5839,7 @@ func fluid_supplier(rid: String) -> String:
 func fluid_order_plan(rid: String) -> Dictionary:
 	if _world != null:
 		return {}
-	var w := _buy_want(rid, fluid_buy_pct(rid), fluid_sell_pct(rid))
+	var w := _buy_want(rid, fluid_buy_pct(rid), fluid_top_pct(rid))
 	return {} if w.is_empty() else buy_plan(rid, int(w["want"]), not bool(w["urgent"]))
 
 
