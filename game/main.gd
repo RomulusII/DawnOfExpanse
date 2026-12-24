@@ -6803,7 +6803,7 @@ func _build_science() -> void:
 		tabs.add_child(b)
 		_sci_tabs[p] = b
 	# Is gucu yalniz Yorunge sekmesinde (istasyonun kendi isi).
-	_sci_work = _add_work_view(vb)
+	_sci_work = _add_work_view(vb, null, true)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -8908,15 +8908,22 @@ func _build_builds() -> void:
 ## Is gucu bolumu: robot ve insan sayisi, arttir/azalt; yer yoksa ne
 ## gerektigini soyleyen satir; altinda akordeon: Yasam Birimi ve Robot
 ## Istasyonu kurma dugmeleri. scroll verilirse dugmeye gidilirken ortalanir.
-func _add_work_view(box: VBoxContainer, scroll: ScrollContainer = null) -> Dictionary:
-	var v := { "scroll": scroll, "rows": [] }
+## whole: bolumun tamami akordeondur; kapaliyken yalniz tek satirlik ozet.
+func _add_work_view(box: VBoxContainer, scroll: ScrollContainer = null, whole := false) -> Dictionary:
+	var v := { "scroll": scroll, "rows": [], "whole": whole }
 	var root := _vbox(8)
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(root)
 	v["root"] = root
+	var fold := Button.new()
+	var body := _vbox(6)
+	if whole:
+		root.add_child(fold)
+		root.add_child(body)
+	var people: VBoxContainer = body if whole else root
 	for kind in ["robot", "crew"]:
 		var row := _hbox(10)
-		root.add_child(row)
+		people.add_child(row)
 		var l := _label(FONT_SMALL)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -8938,22 +8945,21 @@ func _add_work_view(box: VBoxContainer, scroll: ScrollContainer = null) -> Dicti
 		hint.pressed.connect(func() -> void:
 			if String(hint.get_meta("mid", "")) != "":
 				_point_to_build(String(hint.get_meta("mid")), v))
-		root.add_child(hint)
+		people.add_child(hint)
 		v["robot" if kind == "robot" else "crew"] = l
 		v["rbtn" if kind == "robot" else "cbtn"] = [minus, plus]
 		v["rhint" if kind == "robot" else "chint"] = hint
 	# Akordeon: kapali gelir; acik/kapali durumu bolumler arasinda ortak.
-	var fold := Button.new()
 	fold.theme_type_variation = "FoldButton"
 	fold.focus_mode = Control.FOCUS_NONE
 	fold.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	fold.add_theme_font_size_override("font_size", FONT_SMALL)
-	fold.custom_minimum_size = Vector2(0, TOUCH_HEIGHT - 30)
-	var body := _vbox(6)
+	fold.custom_minimum_size = Vector2(0, TOUCH_HEIGHT - (16 if whole else 30))
 	fold.pressed.connect(func() -> void:
 		_set_work_fold(not bool(_fold_open.get("isgucu", false))))
-	root.add_child(fold)
-	root.add_child(body)
+	if not whole:
+		root.add_child(fold)
+		root.add_child(body)
 	v["fold"] = fold
 	v["body"] = body
 	for mid in content.module_order:
@@ -8980,6 +8986,8 @@ func _set_work_fold(open: bool) -> void:
 	_fold_open["isgucu"] = open
 	for v in _work_views:
 		_refresh_work_fold(v)
+	if open:
+		_refresh_work_views()
 	if persist:
 		_save_settings()
 
@@ -8987,7 +8995,26 @@ func _set_work_fold(open: bool) -> void:
 func _refresh_work_fold(v: Dictionary) -> void:
 	var open := bool(_fold_open.get("isgucu", false))
 	(v["body"] as Control).visible = open
+	if v["whole"]:
+		(v["fold"] as Button).text = ("−  " if open else "+  ") + _work_summary()
+		return
 	(v["fold"] as Button).text = ("▾ " if open else "▸ ") + "Yaşam Birimi ve Robot İstasyonu"
+
+
+## Is gucunun tek satirlik ozeti: calisan robot ve insan, sirada/yolda olanlar.
+func _work_summary() -> String:
+	if sim == null:
+		return "İş gücü"
+	var here := st()
+	var t := "İş gücü: %s %d robot" % [SYM_ROBOT, here.robot_count()]
+	if here.robots_queued > 0:
+		t += " (+%d)" % here.robots_queued
+	t += " · %s %d insan" % [SYM_CREW, here.crew_working()]
+	if here.crew_on_way() > 0:
+		t += " (+%d)" % here.crew_on_way()
+	if here.crew > 0 and not here.crew_supplied:
+		t += " · %s O₂/su yok" % SYM_WARN
+	return t
 
 
 ## Gorunen is gucu bolumlerini yeniler (insaat, Bilim, Yorunge cagirir).
@@ -8998,6 +9025,10 @@ func _refresh_work_views() -> void:
 
 
 func _refresh_work_view(v: Dictionary) -> void:
+	if v["whole"]:
+		_refresh_work_fold(v)
+		if not (v["body"] as Control).visible:
+			return
 	var here := st()
 	# Robotlar: calisan (yerlesik + uretilmis), uretilmis/yuva, sirada.
 	var slots := here.robot_slots()

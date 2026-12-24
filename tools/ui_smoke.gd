@@ -543,8 +543,15 @@ func _check_work_rows() -> void:
 	_check(not (main._sci_work["root"] as Control).visible, "bilim/dunya sekmesinde is gucu var")
 	main._set_sci_tab("Y")
 	var yv: Dictionary = main._sci_work
-	_check((yv["root"] as Control).is_visible_in_tree() and (yv["crew"] as Label).text.contains("İnsan"), "bilim/yorunge sekmesinde is gucu yok")
-	main._set_work_fold(true)
+	main._set_work_fold(false)
+	var yf: Button = yv["fold"]
+	_check(yf.is_visible_in_tree() and yf.text.begins_with("+") and yf.text.contains("robot") and yf.text.contains("insan"),
+		"bilim/yorunge sekmesinde is gucu ozeti yok: %s" % yf.text)
+	_check((yv["root"] as Control).find_children("*", "Button", true, false).filter(func(b: Node) -> bool:
+		return (b as Button).is_visible_in_tree()).size() == 1, "kapali is gucunde dugme gorunuyor")
+	yf.pressed.emit()
+	_check(yf.text.begins_with("−") and (yv["crew"] as Label).is_visible_in_tree()
+		and (yv["crew"] as Label).text.contains("İnsan"), "is gucu acilmadi")
 	var hb: Button = null
 	for e in yv["rows"]:
 		if String(e[1]) == "habitat":

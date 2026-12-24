@@ -210,7 +210,7 @@ func _find_step(mid: String) -> Array:
 
 
 ## Is gucu modulleri (Yasam, Robot Istasyonu): Bilim > Yorunge sekmesindeki
-## is gucu bolumunun akordeonunda kurulur.
+## is gucu akordeonunda kurulur.
 func _work_step(d, reason: String) -> Array:
 	if not main._sci_open:
 		return [reason, "Bilim düğmesine bas: \"Yörünge\" sekmesinde iş gücü bölümü var.", main._sci_button,
@@ -219,7 +219,7 @@ func _work_step(d, reason: String) -> Array:
 		return [reason, "\"Yörünge\" sekmesine geç.", main._sci_tabs["Y"], "Düğmeyi göster", _on_go]
 	var v: Dictionary = main._sci_work
 	if not (v["body"] as Control).visible:
-		return [reason, "\"Yaşam Birimi ve Robot İstasyonu\" bölümünü aç.", v["fold"], "Düğmeyi göster", _on_go]
+		return [reason, "\"+ İş gücü\" satırına dokun: bölüm açılır.", v["fold"], "Düğmeyi göster", _on_go]
 	for e in v["rows"]:
 		if String(e[1]) == d.id:
 			return [reason, "\"+ %s\" düğmesine bas: modül inşaat sırasına girer." % d.short_name, e[2],
