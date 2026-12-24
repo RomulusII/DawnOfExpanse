@@ -144,6 +144,7 @@ func _test_content(db: ContentDb) -> void:
 
 func _test_institute(db: ContentDb) -> void:
 	var sim := Sim.new(db)
+	sim.apply_action({ "type": "auto_fluid", "resource": "propellant", "mode": "buy", "on": false })
 	sim.credits = db.science.institute_found - 1 - db.scenario.credit_limit
 	check(not sim.apply_action({ "type": "found_institute" }), "kredisiz enstitu kuruldu")
 	sim.credits = 1000000

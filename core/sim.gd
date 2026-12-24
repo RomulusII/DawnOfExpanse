@@ -5729,9 +5729,6 @@ const FLUID_DEFAULT := { "buy": 5, "sell": 20, "auto_buy": true, "auto_sell": tr
 const OUTPOST_FUEL_DEFAULT := { "buy": 50, "sell": 80, "auto_buy": true, "auto_sell": false }
 ## Madende yakit uretimini acan arastirma.
 const NEA_FUEL_RESEARCH := "itk_nea_fuel"
-## Safak'ta yakit ancak gercek bir tank varken kendiliginden alinir (gram):
-## kontrol modulunun 5 kg'lik deposu icin kargo ucreti odenmesin.
-const FLUID_BUY_MIN_CAP := 50000
 const OUTPOST_GAS_DEFAULT := { "buy": 0, "sell": 100, "auto_buy": false, "auto_sell": false }
 
 
@@ -5758,8 +5755,6 @@ func fluid_sell_pct(rid: String) -> int:
 func fluid_auto_buy(rid: String) -> bool:
 	if has_lim(rid):
 		return _lim_lo(rid) > 0
-	if _world == null and not fluid_limits.has(rid) and capacity_of(rid) < FLUID_BUY_MIN_CAP:
-		return false
 	return bool(_fluid(rid)["auto_buy"])
 
 

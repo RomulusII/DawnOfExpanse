@@ -198,6 +198,7 @@ func _test_components(db: ContentDb) -> void:
 	for rid in Sim.COMPONENTS:
 		eq(sim.comp_buy_below(rid), sim.capacity_of(rid) * 10 / 100, "%s alis siniri" % rid)
 		eq(sim.comp_sell_above(rid), sim.capacity_of(rid) * 30 / 100, "%s satis siniri" % rid)
+	sim.apply_action({ "type": "auto_fluid", "resource": "propellant", "mode": "buy", "on": false })
 	# Otomatik alis kapaliyken siparis yok; acinca bir kapsul, yoldaki sayilinca ikincisi yok.
 	sim.step()
 	eq(sim.orders.size(), 0, "kapaliyken siparis verildi")
@@ -234,7 +235,7 @@ func _test_refuel_keep(db: ContentDb) -> void:
 	check(sim.amount_of(fuel) == keep, "us payina kadar vermedi: %d / %d" % [sim.amount_of(fuel), keep])
 	check(sh.fuel == mini(500, sim.ship_def(sh).fuel_capacity), "gemi fazlayi almadi: %d" % sh.fuel)
 	# Yakit satisi: varsayilan acik, %20 ustu; sinir %10'un altina inmez.
-	check(sim.fluid_auto_sell(fuel) and sim.fluid_auto_buy(fuel) == (cap >= Sim.FLUID_BUY_MIN_CAP),
+	check(sim.fluid_auto_sell(fuel) and sim.fluid_auto_buy(fuel),
 		"yakit varsayilanlari yanlis")
 	eq(sim.fluid_buy_pct(fuel), 5, "yakit alis varsayilani")
 	eq(sim.fluid_sell_pct(fuel), 20, "yakit satis varsayilani")

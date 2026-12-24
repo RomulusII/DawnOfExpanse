@@ -185,6 +185,7 @@ func _test_port_locks_when_full() -> void:
 func _test_two_port_dock() -> void:
 	var db := ContentLoader.new().load_all()
 	var sim := Sim.new(db)
+	sim.apply_action({ "type": "auto_fluid", "resource": "propellant", "mode": "buy", "on": false })
 	var s := db.get_supplier("earth")
 	eq(db.get_module("docking").berths, 2, "dokun iki agzi yok")
 	eq(db.get_module("docking").max_instances, -1, "dok sayisi sinirli")
@@ -219,6 +220,7 @@ func _test_two_port_dock() -> void:
 func _test_auto_water() -> void:
 	var db := ContentLoader.new().load_all()
 	var sim := Sim.new(db)
+	sim.apply_action({ "type": "auto_fluid", "resource": "propellant", "mode": "buy", "on": false })
 	check(not sim.auto_water, "otomatik su baslangicta acik")
 	sim.step()
 	eq(sim.orders.size(), 0, "kapaliyken su ismarlandi")
@@ -239,6 +241,7 @@ func _test_auto_water() -> void:
 	eq(sim.orders.size(), 1, "yoldaki su sayilmadi, ikinci siparis verildi")
 	# Kredi yetmezse yettigi kadar.
 	var poor := Sim.new(db)
+	poor.apply_action({ "type": "auto_fluid", "resource": "propellant", "mode": "buy", "on": false })
 	poor.apply_action({ "type": "auto_water", "on": true })
 	poor.store["water"] = 0
 	var earth := db.get_supplier("earth")
@@ -250,6 +253,7 @@ func _test_auto_water() -> void:
 		eq(int(poor.orders[0].items["water"]), 2000, "kredinin yettigi kadar su ismarlanmadi")
 	eq(poor.credits, -db.scenario.credit_limit, "kredi hatti tam harcanmadi")
 	var broke := Sim.new(db)
+	broke.apply_action({ "type": "auto_fluid", "resource": "propellant", "mode": "buy", "on": false })
 	broke.apply_action({ "type": "auto_water", "on": true })
 	broke.store["water"] = 0
 	broke.credits = earth.cargo_fee - db.scenario.credit_limit
@@ -258,6 +262,7 @@ func _test_auto_water() -> void:
 	# En ucuz hat toplam bedelle secilir: buyuk sipariste kilogrami ucuz Ay,
 	# kucuk sipariste kargo ucreti dusuk Dunya kazanir.
 	var moon := Sim.new(db)
+	moon.apply_action({ "type": "auto_fluid", "resource": "propellant", "mode": "buy", "on": false })
 	moon.unlocked["moon"] = true
 	eq(String(moon.buy_plan("water", 300000).get("supplier", "")), "moon", "buyuk sipariste Ay secilmedi")
 	eq(String(moon.buy_plan("water", 5000).get("supplier", "")), "earth", "kucuk sipariste Dunya secilmedi")
@@ -268,6 +273,7 @@ func _test_auto_water() -> void:
 	check(loaded != null and loaded.auto_water, "otomatik su ayari kayitta kayboldu")
 	# Buyuk depo: cizginin (%80) altinda ve tam kapsul sigiyorsa ismarlanir.
 	var big := Sim.new(db)
+	big.apply_action({ "type": "auto_fluid", "resource": "propellant", "mode": "buy", "on": false })
 	big.credits = 10000000
 	for i in 6:
 		_place_built(big, "truss")
@@ -309,6 +315,7 @@ func _test_auto_water() -> void:
 	eq(big.orders.size(), 0, "alt sinir 0 iken su ismarlandi")
 	# Kredi tam kapsule yetmiyorsa beklenir; kritikte yettigi kadar.
 	var thin := Sim.new(db)
+	thin.apply_action({ "type": "auto_fluid", "resource": "propellant", "mode": "buy", "on": false })
 	for i in 6:
 		_place_built(thin, "truss")
 		_place_built(thin, "tank_water")
@@ -417,8 +424,25 @@ func _test_orbit() -> void:
 	eq(idle.tick, frozen, "dusen istasyonda zaman ilerledi")
 	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(idle.to_dict())))
 	check(loaded != null and loaded.deorbited, "dusus kayitta kayboldu")
+	_test_small_tank_fuel(db)
 	_test_thrust_burn(db)
 	stage_done("yorunge")
+
+
+## Yakit tanki ve uretimi olmayan us: 5 kg'lik depoyla da yakit kendiliginden
+## alinir, itici calisir ve istasyon hedef irtifada kalir.
+func _test_small_tank_fuel(db: ContentDb) -> void:
+	var sim := Sim.new(db)
+	var fuel := ContentDb.THRUST_RESOURCE
+	_place_built(sim, "truss")
+	check(_place_built(sim, "thruster") != null, "itici konamadi")
+	eq(sim.amount_of(fuel), 0, "baslangic deposu bos degil")
+	check(sim.fluid_auto_buy(fuel), "kucuk depoda yakit alimi kapali")
+	sim.credits = 100000000
+	for _i in 10 * Fixed.TICKS_PER_DAY:
+		sim.step()
+	check(not sim.deorbited, "yakit tanki olmayan us dustu")
+	eq(sim.altitude, sim.target_altitude, "yakit tanki olmayan us hedefte kalmadi")
 
 
 ## Iticiler yalniz calisirken yakar: yukselirken ve alcalirken tam guc,
