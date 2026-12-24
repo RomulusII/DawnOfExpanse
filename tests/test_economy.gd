@@ -228,13 +228,13 @@ func _test_auto_water() -> void:
 	sim.store["water"] = cap * 21 / 100
 	sim.step()
 	eq(sim.orders.size(), 0, "esik ustunde su ismarlandi")
-	sim.store["water"] = cap * 20 / 100
+	sim.store["water"] = cap * 20 / 100 - 1
 	sim.step()
-	eq(sim.orders.size(), 1, "esikte su ismarlanmadi")
+	eq(sim.orders.size(), 1, "kritik stokta su ismarlanmadi")
 	var o: Sim.Order = sim.orders[0]
 	eq(o.supplier_id, "earth", "tek acik hat Dunya degil")
 	var payload_cap := db.get_supplier("earth").max_payload * 1000
-	eq(int(o.items["water"]), mini(cap - cap * 20 / 100, payload_cap), "depoyu dolduracak kadar ismarlanmadi")
+	eq(int(o.items["water"]), mini(cap - cap * 20 / 100 + 1, payload_cap), "depoyu dolduracak kadar ismarlanmadi")
 	sim.step()
 	eq(sim.orders.size(), 1, "yoldaki su sayilmadi, ikinci siparis verildi")
 	# Kredi yetmezse yettigi kadar.
@@ -259,14 +259,14 @@ func _test_auto_water() -> void:
 	# kucuk sipariste kargo ucreti dusuk Dunya kazanir.
 	var moon := Sim.new(db)
 	moon.unlocked["moon"] = true
-	eq(String(moon.auto_water_plan(300000).get("supplier", "")), "moon", "buyuk sipariste Ay secilmedi")
-	eq(String(moon.auto_water_plan(5000).get("supplier", "")), "earth", "kucuk sipariste Dunya secilmedi")
+	eq(String(moon.buy_plan("water", 300000).get("supplier", "")), "moon", "buyuk sipariste Ay secilmedi")
+	eq(String(moon.buy_plan("water", 5000).get("supplier", "")), "earth", "kucuk sipariste Dunya secilmedi")
 	moon.credits = 1000 - db.scenario.credit_limit
-	check(moon.auto_water_plan(300000).is_empty(), "kargo ucretine yetmeyen krediyle plan yapildi")
+	check(moon.buy_plan("water", 300000).is_empty(), "kargo ucretine yetmeyen krediyle plan yapildi")
 	# Ayar kayda girer.
 	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
 	check(loaded != null and loaded.auto_water, "otomatik su ayari kayitta kayboldu")
-	# Buyuk depo: tam bir roket dolusu sigar sigmaz ismarlanir, %20 beklenmez.
+	# Buyuk depo: cizginin (%80) altinda ve tam kapsul sigiyorsa ismarlanir.
 	var big := Sim.new(db)
 	big.credits = 10000000
 	for i in 6:
@@ -275,32 +275,39 @@ func _test_auto_water() -> void:
 	big.step()    # kapasite adimda yeniden hesaplanir
 	big.apply_action({ "type": "auto_water", "on": true })
 	var bcap := big.capacity_of("water")
-	var full := big.water_full_load("earth")
+	var full := big.full_load("earth", "water")
 	eq(full, earth.max_payload * 1000, "roket dolusu su")
-	big.store["water"] = bcap - full + 1
+	var from := mini(bcap - full, bcap * 80 / 100 - 1)
+	big.store["water"] = bcap * 80 / 100
 	big.step()
-	eq(big.orders.size(), 0, "roket dolusu sigmadan ismarlandi")
-	big.store["water"] = bcap - full
+	eq(big.orders.size(), 0, "cizginin ustunde ismarlandi")
+	big.store["water"] = from
 	big.step()
-	eq(big.orders.size(), 1, "roket dolusu sigdigi halde ismarlanmadi")
+	eq(big.orders.size(), 1, "cizginin altinda ismarlanmadi")
 	if big.orders.size() == 1:
 		eq(int(big.orders[0].items["water"]), full, "tam roket dolusu ismarlanmadi")
-	gte(big.store["water"] * 100, bcap * 21, "test esigin ustunde degil")
-	# Lojistikten sinir konsa da (alt %20, ust %100) roket dolusu kurali surer.
+	# Tam kapsul sigmiyorsa beklenir (ust sinir dar); kritikte sigan kadar.
 	big.orders.clear()
-	check(big.apply_action({ "type": "set_limit", "key": "water", "min": 20, "max": 100 }), "su siniri konamadi")
-	big.store["water"] = bcap - full + 1
+	var hi := 75
+	check(big.apply_action({ "type": "set_limit", "key": "water", "min": hi, "max": hi }), "su siniri konamadi")
+	big.store["water"] = bcap * hi / 100 - full + 1
+	check(big.store["water"] > bcap * 20 / 100, "test kritik esigin ustunde degil")
 	big.step()
-	eq(big.orders.size(), 0, "sinirla: roket dolusu sigmadan ismarlandi")
-	big.store["water"] = bcap - full
+	eq(big.orders.size(), 0, "kapsul sigmadan ismarlandi")
+	big.store["water"] = bcap * hi / 100 - full
 	big.step()
-	eq(big.orders.size(), 1, "sinirla: alt sinir ustunde roket dolusu ismarlanmadi")
+	eq(big.orders.size(), 1, "kapsul sigdigi halde ismarlanmadi")
+	big.orders.clear()
+	big.apply_action({ "type": "set_limit", "key": "water", "min": 20, "max": 25 })
+	big.store["water"] = bcap * 19 / 100
+	big.step()
+	eq(big.orders.size(), 1, "kritik stokta beklendi")
 	big.orders.clear()
 	check(big.apply_action({ "type": "set_limit", "key": "water", "min": 0, "max": 100 }), "su alisi kapatilamadi")
 	big.store["water"] = 0
 	big.step()
 	eq(big.orders.size(), 0, "alt sinir 0 iken su ismarlandi")
-	# Esik ustunde roket dolusuna kredi yetmiyorsa beklenir.
+	# Kredi tam kapsule yetmiyorsa beklenir; kritikte yettigi kadar.
 	var thin := Sim.new(db)
 	for i in 6:
 		_place_built(thin, "truss")
@@ -310,7 +317,10 @@ func _test_auto_water() -> void:
 	thin.store["water"] = thin.capacity_of("water") / 2
 	thin.credits = earth.cargo_fee + int(earth.prices["water"]) * 10 - db.scenario.credit_limit
 	thin.step()
-	eq(thin.orders.size(), 0, "esik ustunde yarim roket ismarlandi")
+	eq(thin.orders.size(), 0, "kritik degilken yarim roket ismarlandi")
+	thin.store["water"] = thin.capacity_of("water") / 10
+	thin.step()
+	eq(thin.orders.size(), 1, "kritikte kredinin yettigi kadar ismarlanmadi")
 	stage_done("oto_su")
 
 

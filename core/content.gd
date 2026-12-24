@@ -151,6 +151,8 @@ class ModuleDef extends RefCounted:
 	var requires_license: String = ""
 	## Kilidi acan bilim dugumu (docs/14; bos = gerekmez).
 	var requires_research: String = ""
+	## Yalniz asteroitte kurmak icin gereken bilim dugumu (bos = gerekmez).
+	var nea_research: String = ""
 	## ARGE cekirdegi (docs/14 §2.2): yorunge arastirma puani uretir.
 	var rd_core: bool = false
 	## Cekirdege bitisik eklentinin bonus verdigi bilim alanlari.
@@ -1392,6 +1394,8 @@ func _validate_science() -> Array[String]:
 		var m: ModuleDef = modules[mid]
 		if m.requires_research != "" and not science_nodes.has(m.requires_research):
 			errors.append("%s: tanimsiz bilim dugumu '%s'" % [mid, m.requires_research])
+		if m.nea_research != "" and not science_nodes.has(m.nea_research):
+			errors.append("%s: tanimsiz bilim dugumu '%s'" % [mid, m.nea_research])
 		for f in m.rd_addon:
 			if not science.fields.has(f):
 				errors.append("%s: tanimsiz bilim alani '%s'" % [mid, f])

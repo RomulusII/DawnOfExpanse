@@ -114,7 +114,7 @@ func _test_outpost_fuel(db: ContentDb) -> void:
 	var fuel := "propellant"
 	var cap := o.capacity_of(fuel)
 	check(cap >= 500000, "asteroitte yakit deposu kucuk: %d" % cap)
-	check(o.fluid_auto_buy(fuel) and o.fluid_buy_pct(fuel) == 90, "asteroit yakit varsayilani %90 oto alis degil")
+	check(o.fluid_auto_buy(fuel) and o.fluid_buy_pct(fuel) == 50, "asteroit yakit varsayilani %50 oto alis degil")
 	check(not o.fluid_auto_sell(fuel), "asteroitte yakit satisi acik")
 	check(not sim.apply_action({ "type": "auto_fluid", "station": o.station_id, "resource": fuel, "mode": "sell", "on": true }),
 		"asteroitte yakit satisi acildi")
@@ -149,6 +149,23 @@ func _test_outpost_fuel(db: ContentDb) -> void:
 	o.store[fuel] = 0
 	sim.step()
 	eq(o.incoming_of(fuel), 0, "%0 sinirda yakit ismarlandi")
+	# Varsayilan: %50'nin altinda gelir, %80'e doldurur. Fazlasi ancak
+	# arastirmayla Safak'a gider; Safak madenin %50'sine dokunmaz.
+	var w := _world(db)
+	var m: Sim = w.outposts[0]
+	eq(m.fluid_buy_pct(fuel), 50, "maden yakit esigi")
+	m.store[fuel] = m.capacity_of(fuel) / 2
+	w.store[fuel] = w.capacity_of(fuel)
+	m._station_fluid_order(fuel)
+	eq(m.incoming_of(fuel), 0, "%50'de kapsul cikti")
+	m.store[fuel] = m.capacity_of(fuel)
+	w.store[fuel] = 0
+	check(not w.transfer_plan(m, w).has(fuel), "arastirmasiz madenden yakit gonderildi")
+	eq(m.place_error(3, 3, "electrolyzer"), Sim.PlaceError.LOCKED, "arastirmasiz madende yakit unitesi")
+	check(w.module_unlocked("electrolyzer"), "Safak'ta yakit unitesi kilitlendi")
+	w.research[Sim.NEA_FUEL_RESEARCH] = 1
+	check(m.module_unlocked("electrolyzer"), "arastirma madende yakit unitesini acmadi")
+	eq(int(w.transfer_plan(m, w).get(fuel, 0)), mini(m.capacity_of(fuel) / 5, w.capacity_of(fuel)), "%80 ustu gonderilmedi")
 	stage_done("yakit_ussu")
 
 
@@ -217,8 +234,9 @@ func _test_refuel_keep(db: ContentDb) -> void:
 	check(sim.amount_of(fuel) == keep, "us payina kadar vermedi: %d / %d" % [sim.amount_of(fuel), keep])
 	check(sh.fuel == mini(500, sim.ship_def(sh).fuel_capacity), "gemi fazlayi almadi: %d" % sh.fuel)
 	# Yakit satisi: varsayilan acik, %20 ustu; sinir %10'un altina inmez.
-	check(sim.fluid_auto_sell(fuel) and not sim.fluid_auto_buy(fuel), "yakit varsayilanlari yanlis")
-	eq(sim.fluid_buy_pct(fuel), 0, "yakit alis varsayilani")
+	check(sim.fluid_auto_sell(fuel) and sim.fluid_auto_buy(fuel) == (cap >= Sim.FLUID_BUY_MIN_CAP),
+		"yakit varsayilanlari yanlis")
+	eq(sim.fluid_buy_pct(fuel), 5, "yakit alis varsayilani")
 	eq(sim.fluid_sell_pct(fuel), 20, "yakit satis varsayilani")
 	sim.store[fuel] = cap * 30 / 100
 	eq(sim.sellable(fuel), cap * 30 / 100 - cap * 20 / 100, "yakit %20 ustu satilmiyor")
@@ -238,6 +256,7 @@ func _test_refuel_keep(db: ContentDb) -> void:
 	sim.store[fuel] = 0
 	sim.orders.clear()
 	check(sim.apply_action({ "type": "fluid_limit", "resource": fuel, "buy": 30, "sell": 40 }), "sinir konamadi")
+	sim.apply_action({ "type": "auto_fluid", "resource": fuel, "mode": "buy", "on": false })
 	sim._step_logistics()
 	eq(sim.incoming_of(fuel), 0, "otomatik alis kapaliyken yakit ismarlandi")
 	check(sim.apply_action({ "type": "auto_fluid", "resource": fuel, "mode": "buy", "on": true }), "oto alis acilmadi")
@@ -313,6 +332,7 @@ func _test_plan(db: ContentDb) -> void:
 	var sim := _world(db)
 	var o: Sim = sim.outposts[0]
 	eq(sim.transfer_plan(o, sim), {}, "kuralsiz plan bos degil")
+	sim.rules["water"] = [0, -1]    # "madenden iste" kapali: yalniz itme
 	# Itme: asteroitte en cok 1000; fazlasi Safak'ta yer oldukca.
 	o.rules["water"] = [0, 1000]
 	o.store["water"] = 5000
@@ -624,30 +644,53 @@ func _test_home_limits(db: ContentDb) -> void:
 	check(sim.capacity_of("water") > 0, "Safak'ta su deposu yok")
 	sim.store["water"] = 0
 	check(sim.apply_action({ "type": "set_limit", "key": "water", "min": 30, "max": 100 }), "Safak su siniri konamadi")
-	# Asteroitte fazla su var ama gorevli gemi yok: Dunya'dan alinir.
 	o.store["water"] = o.capacity_of("water")
-	eq(sim.internal_supply("water"), 0, "gemisiz ic kaynak sayildi")
 	sim.step()
 	var bought := 0
 	for ord in sim.orders:
 		bought += int(ord.items.get("water", 0))
 	check(bought > 0, "en azin altinda su alinmadi")
 	check(sim.auto_spent() > 0, "otomatik alim kaydedilmedi")
-	# Otomatik gemi varken once asteroit: satin alinmaz.
+	# Madenden yola cikmis yuk sayilir: satin alinmaz; stok kritikse beklenmez.
 	var sim2 := _world(db)
 	var o2: Sim = sim2.outposts[0]
 	sim2.credits = 10000000
 	var sh := _tanker(sim2)
 	sim2.apply_action({ "type": "auto_haul", "ship": sh.id, "on": true })
-	sim2.store["water"] = 0
+	sim2.store["water"] = sim2.capacity_of("water") * 25 / 100
 	o2.store["water"] = o2.capacity_of("water")
-	sim2.apply_action({ "type": "set_limit", "key": "water", "min": 10, "max": 100 })
-	gte(sim2.internal_supply("water"), sim2.capacity_of("water") / 10, "asteroitteki su ic kaynak sayilmadi")
+	check(sim2.apply_action({ "type": "set_limit", "key": "water", "min": 50, "max": 100, "req": 90 }), "iste siniri konamadi")
+	check(not sim2.apply_action({ "type": "set_limit", "key": "water", "min": 50, "max": 100, "req": 40 }),
+		"iste cizgisi alisin altina kondu")
+	eq(sim2.req_pct("water"), 90, "iste cizgisi")
+	var saved2 := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim2.to_dict())))
+	eq(saved2.req_pct("water"), 90, "iste cizgisi kaydedilmedi")
+	var cargo2 := _tanker(sim2)
+	cargo2.state = Sim.ShipState.TRANSIT
+	cargo2.at = 0
+	cargo2.from_station = 1
+	cargo2.arrive_tick = sim2.tick + 100000
+	cargo2.cargo = { "water": sim2.capacity_of("water") / 2 }
+	check(sim2._buy_want("water", 50, 100).is_empty(), "yoldaki tanker sayilmadi")
 	sim2.step()
 	var w2 := 0
 	for ord in sim2.orders:
 		w2 += int(ord.items.get("water", 0))
-	eq(w2, 0, "asteroitte su varken Dunya'dan alindi")
+	eq(w2, 0, "tanker yoldayken Dunya'dan alindi")
+	sim2.store["water"] = 0
+	check(bool(sim2._buy_want("water", 50, 100).get("urgent", false)), "kritik stokta uzak tanker beklendi")
+	sim2.ships.erase(cargo2)
+	# Ilk su sevkiyati: bir kez isaretlenir. Sigmayan yuk uyari verir.
+	check(not sim2.mine_water, "su gelmeden isaretlendi")
+	cargo2.cargo = { "water": sim2.capacity_of("water") * 2 }
+	check(sim2._ship_unload(cargo2, sim2), "sigmayan su indi")
+	check(sim2.mine_water, "ilk su sevkiyati isaretlenmedi")
+	cargo2.state = Sim.ShipState.BERTHED
+	cargo2.stall = Sim.ShipStall.NO_SPACE
+	sim2.ships.append(cargo2)
+	eq(sim2.mine_store_short(), ["water"] as Array[String], "depo yetmiyor uyarisi yok")
+	sim2.ships.erase(cargo2)
+	sim2.store["water"] = 0
 	check(not sim2.transfer_plan(o2, sim2, sh).is_empty(), "Safak'in eksigi asteroitten cekilmiyor")
 	# Madenin istegi satilmaz; Safak'in en azi 0 olsa da alinir.
 	var sim3 := _world(db)

@@ -226,6 +226,7 @@
     },
     {
       "id": "electrolyzer",
+      "nea_research": "itk_nea_fuel",
       "sizes": "uretim",
       "class": "agir",
       "_not": "Kimlik eski adini (electrolyzer) tasir; ayri elektroliz ve yakit isleme bu modulde birlesti.",
@@ -423,7 +424,7 @@
       "display_name": "Çapa",
       "short_name": "Çapa",
       "category": "core",
-      "description": "Asteroit istasyonunun kökü: yüzeye tutunan kafes. Robotik kollu gemi varınca ilk iş bunu çakar. Gövdesindeki paneller ve radyatör ilk modülleri besler; 500 kg itki ve 500 kg metan yakıtı tutan bir yakıt deposu, küçük bir yapı taşı deposu ve bir dok ağzı vardır. Yakıt %90'ın altına inince Şafak'tan kapsülle gelir.",
+      "description": "Asteroit istasyonunun kökü: yüzeye tutunan kafes. Robotik kollu gemi varınca ilk iş bunu çakar. Gövdesindeki paneller ve radyatör ilk modülleri besler; 500 kg itki ve 500 kg metan yakıtı tutan bir yakıt deposu, küçük bir yapı taşı deposu ve bir dok ağzı vardır. Yakıt %50'nin altına inince Şafak'tan kapsülle gelir.",
       "outpost_root": true,
       "max_instances": 1,
       "build_work": 0,
@@ -567,6 +568,7 @@
     },
     {
       "id": "methane_plant",
+      "nea_research": "itk_nea_fuel",
       "sizes": "uretim",
       "requires_research": "itk_methane",
       "requires_anywhere": "refinery",

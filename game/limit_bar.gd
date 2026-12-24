@@ -1,17 +1,18 @@
 extends Control
 ## Doluluk cubugu: her kaynak alt alta bir serit (her serit kendi kapasitesine
-## gore tam genislik), ustlerinde ORTAK iki dikey sinir cizgisi: alis (turuncu;
-## altina dusunce siparis) ve satis (yesil; ustu satilir). Degerler kapasitenin
-## yuzdesi: cizgiler birbirini gecemez (alis <= satis), satis min_sell'in altina
-## inmez; baska sinir yok. Birakinca limits_changed yayilir.
+## gore tam genislik), ustlerinde ORTAK dikey sinir cizgileri: alis (turuncu;
+## altina dusunce siparis), istenirse "madenden iste" (mavi) ve satis (yesil;
+## ustu satilir). Degerler kapasitenin yuzdesi: alis <= iste <= satis (iste 0 =
+## kapali), satis min_sell'in altina inmez. Birakinca limits_changed yayilir.
 
-signal limits_changed(buy: int, sell: int)
+signal limits_changed(buy: int, sell: int, req: int)
 
 const C_BG := Color(1, 1, 1, 0.08)
 const C_FILL := Color(0.55, 0.62, 0.72)
 const C_INCOMING := Color(0.55, 0.62, 0.72, 0.35)
 const C_BUY := Color(1.0, 0.62, 0.25)
 const C_SELL := Color(0.35, 0.85, 0.5)
+const C_REQ := Color(0.4, 0.75, 1.0)
 const GRAB := 44.0                    ## bu yaricaptaki cizgi atlamadan tutulur (px)
 const ROW_H := 12.0
 const ROW_GAP := 5.0
@@ -23,8 +24,11 @@ var sell := 100                       ## yuzde
 var min_sell := 0                     ## satis cizgisinin inebilecegi en alt yuzde
 var buy_on := true                    ## kapaliyken cizgi soluk
 var sell_on := true
+var req := 0                          ## yuzde; 0 = kapali
+var show_req := false                 ## Safak: "madenden iste" cizgisi
+var show_buy := true                  ## false: satin alinamayan malzeme
 var show_sell := true                 ## false: satis cizgisi yok (asteroit istasyonu)
-var dragging := ""                    ## "", "buy", "sell"
+var dragging := ""                    ## "", "buy", "req", "sell"
 
 
 func _init() -> void:
@@ -41,13 +45,14 @@ func _fit() -> void:
 
 ## Surukleme yokken disaridan gelen degerler. r: [[cap, amount, incoming], ...];
 ## b, s: yuzde.
-func set_values(r: Array, b: int, s: int, b_on: bool, s_on: bool) -> void:
+func set_values(r: Array, b: int, s: int, b_on: bool, s_on: bool, q := 0) -> void:
 	rows = r
 	buy_on = b_on
 	sell_on = s_on
 	if dragging == "":
 		buy = b
 		sell = s
+		req = q
 	_fit()
 	queue_redraw()
 
@@ -77,7 +82,13 @@ func _draw() -> void:
 		var inc_end := _x_amount(int(e[1]) + int(e[2]), cap)
 		if inc_end > a:
 			draw_rect(Rect2(a, y, inc_end - a, ROW_H), C_INCOMING)
-	_draw_line_at(_x_of(buy), C_BUY if buy_on else Color(C_BUY, 0.35), true)
+	if show_buy:
+		_draw_line_at(_x_of(buy), C_BUY if buy_on else Color(C_BUY, 0.35), true)
+	if show_req:
+		var c := C_REQ if req > 0 else Color(C_REQ, 0.35)
+		var x := _x_of(req)
+		draw_line(Vector2(x, 4), Vector2(x, size.y - 4), c, 3.0)
+		draw_circle(Vector2(x, size.y * 0.5), 7.0, c)
 	if show_sell:
 		_draw_line_at(_x_of(sell), C_SELL if sell_on else Color(C_SELL, 0.35), false)
 
@@ -96,16 +107,30 @@ func _draw_line_at(x: float, c: Color, top: bool) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		var p: Vector2 = event.position
-		var db := absf(p.x - _x_of(buy))
-		var ds := absf(p.x - _x_of(sell)) if show_sell else INF
-		# Ust uste binmisse: ust yari alis, alt yari satis.
-		if absf(db - ds) < 2.0:
-			dragging = "buy" if p.y < size.y * 0.5 else "sell"
-		else:
-			dragging = "buy" if db < ds else "sell"
-		if minf(db, ds) > GRAB:
+		var near := INF
+		for e in _lines():
+			near = minf(near, absf(p.x - _x_of(int(e[1]))))
+		# Ust uste binmisse tutamagin yerine gore: alis ustte, iste ortada, satis altta.
+		var tied: Array = _lines().filter(func(e: Array) -> bool:
+			return absf(p.x - _x_of(int(e[1]))) < near + 2.0)
+		if tied.is_empty():
+			return
+		dragging = tied[clampi(int(p.y / maxf(size.y, 1.0) * tied.size()), 0, tied.size() - 1)][0]
+		if near > GRAB:
 			_move_to(p.x)
 		accept_event()
+
+
+## Gorunen cizgiler, yukaridan asagi: [ad, yuzde].
+func _lines() -> Array:
+	var out: Array = []
+	if show_buy:
+		out.append(["buy", buy])
+	if show_req:
+		out.append(["req", req])
+	if show_sell:
+		out.append(["sell", sell])
+	return out
 
 
 func _input(event: InputEvent) -> void:
@@ -116,9 +141,12 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed) \
 			or (event is InputEventScreenTouch and not event.pressed):
+		# Alis cizgisinin altinda birakilan "iste" kapanir.
+		if dragging == "req" and req < buy:
+			req = 0
 		dragging = ""
 		queue_redraw()
-		limits_changed.emit(buy, sell)
+		limits_changed.emit(buy, sell, req)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag or event is InputEventScreenTouch:
 		# Kaydirma kutusu surukleme sirasinda listeyi kaydirmasin.
@@ -127,8 +155,13 @@ func _input(event: InputEvent) -> void:
 
 func _move_to(x: float) -> void:
 	var v := _value_at(x)
-	if dragging == "buy":
-		buy = mini(v, sell) if show_sell else v
-	else:
-		sell = maxi(maxi(v, buy), min_sell)
+	match dragging:
+		"buy":
+			buy = mini(v, sell) if show_sell else v
+			if show_req and req > 0:
+				buy = mini(buy, req)
+		"req":
+			req = mini(v, sell)
+		_:
+			sell = maxi(maxi(v, maxi(buy, req if show_req else 0)), min_sell)
 	queue_redraw()

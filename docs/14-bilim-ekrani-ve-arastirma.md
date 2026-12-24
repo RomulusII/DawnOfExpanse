@@ -165,6 +165,7 @@ Yer sütunu: D = Dünya, Y = Yörünge. Ok, aşama sırasını gösterir. Son be
 | isi_heatpump | Isı pompası | D | A ×3 | II | — | Radyatör kapasitesi +%8/sv |
 | kes_survey | NEA tarama kapsamı | D | A ×2 | I | — | Haritada +1 aday/sv |
 | itk_methane | Metan motorları | D | K | II | mal_simulant | **Açar:** metan ünitesi, metan tankeri |
+| itk_nea_fuel | Asteroitte yakıt üretimi | D | K | II | kes_spec_water | **Açar:** madende Yakıt ve Metan üniteleri |
 | rob_autonomy | Gecikmeye dayanıklı otonomi | D | A ×3 | II | — | Robotun karmaşık iş hızı +1/sv |
 | mal_composite | Karbon kompozit | D → Y | K | II | mal_simulant; Y: Malzeme lab. | **Açar:** kompozit atölyesi |
 | yas_eclss | Kapalı döngü yaşam desteği | D → Y | A ×3 | II | Y: Biyoloji lab. | Ekip O₂ ve su tüketimi −%15/sv |

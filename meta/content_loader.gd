@@ -85,6 +85,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.hide_locked = bool(entry.get("hide_locked", false))
 		m.requires_license = String(entry.get("requires_license", ""))
 		m.requires_research = String(entry.get("requires_research", ""))
+		m.nea_research = String(entry.get("nea_research", ""))
 		m.rd_core = bool(entry.get("rd_core", false))
 		for f in entry.get("rd_addon", []):
 			m.rd_addon.append(String(f))
@@ -396,6 +397,7 @@ func _add_size_tiers(db: ContentDb, base: ContentDb.ModuleDef, family: String, c
 		m.requires_anywhere = prev
 		m.requires_license = base.requires_license
 		m.requires_research = String(t.get("research", ""))
+		m.nea_research = base.nea_research
 		m.sites = base.sites.duplicate()
 		m.power_use = base.power_use * f
 		m.power_solar = base.power_solar * f

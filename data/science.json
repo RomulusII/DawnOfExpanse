@@ -176,6 +176,12 @@
       "description": "Asteroit karbonundan roket yakıtı: Metan Ünitesi açılır. Aynı yakıtı az suyla yapar, fazla oksijeni kullanır."
     },
     {
+      "id": "itk_nea_fuel", "name": "Asteroitte yakıt üretimi", "field": "itk", "kind": "K", "tier": 2,
+      "stages": [{ "place": "D" }],
+      "requires": [{ "node": "kes_spec_water", "level": 1 }],
+      "description": "Mikro yerçekiminde sıvı ayırma ve soğuk depolama: Yakıt ve Metan üniteleri maden istasyonlarında da kurulur. Yakıtı Şafak'a taşımak için Kriyo tanklı gemi gerekir."
+    },
+    {
       "id": "rob_autonomy", "name": "Robot otonomisi", "field": "rob", "kind": "A", "tier": 2, "levels": 3,
       "stages": [{ "place": "D" }],
       "effects": [{ "kind": "robot_complex_rate", "target": "*", "per_level": 1 }],

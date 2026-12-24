@@ -389,8 +389,8 @@ var auto_comp_sell: bool = false
 ## hesaplanir).
 var comp_wait: Dictionary = {}
 ## Sinirlar (Lojistik ekrani): grup ya da "r:<kaynak>" -> [en az, en cok],
-## kapasitenin yuzdesi. Safak'ta en azin alti satin alinir (once kendi
-## uslerinden), en cogun ustu satilir; yakitta en az ayni zamanda gemi ikmal
+## kapasitenin yuzdesi. Safak'ta en azin alti satin alinir, en cogun ustu
+## satilir; ucuncu deger "madenden iste" cizgisidir (req_pct); yakitta en az ayni zamanda gemi ikmal
 ## payidir. Asteroitte en azin alti Safak'tan istenir, en cogun ustu Safak'a
 ## gonderilir. Sinir konan kaynakta eski ayarlarin (otomatik su/bilesen/yakit,
 ## satis esigi, kural) yerine gecer.
@@ -399,6 +399,8 @@ var limits: Dictionary = {}
 ## limits_own acik degilse bunlari kullanir; aciksa kendi limits'ini.
 var outpost_limits: Dictionary = {}
 var limits_own: bool = false
+## Madenden Safak'a su geldi mi (bir kez: arayuz satin almayi kismayi onerir).
+var mine_water: bool = false
 ## Otomatik alimlar (yalniz dunyada): [[tick, kredi], ...], son 30 gun.
 var auto_log: Array = []
 ## Asteroit taramasi (docs/09 §4): adaylar gozlemevleri bulunca haritada
@@ -592,7 +594,8 @@ func apply_action(action: Dictionary) -> bool:
 				action.get("deliver", null), action.get("bring", null))
 		"set_limit":
 			ok = _do_set_limit(String(action.get("key", "")), int(action.get("min", 0)),
-				int(action.get("max", 100)), bool(action.get("clear", false)), bool(action.get("shared", false)))
+				int(action.get("max", 100)), bool(action.get("clear", false)), bool(action.get("shared", false)),
+				int(action.get("req", -1)))
 		"own_limits":
 			ok = _do_own_limits(bool(action.get("on", false)))
 		"auto_haul":
@@ -712,7 +715,7 @@ func quick_block(def_id: String) -> int:
 		return PlaceError.MAX_INSTANCES
 	if d.requires_module != "" and not has_module_type(d.requires_module):
 		return PlaceError.REQUIRES
-	if not world().module_unlocked(def_id):
+	if not module_unlocked(def_id):
 		return PlaceError.LOCKED
 	if d.site_requires.has(site_kind()) and not has_module_type(String(d.site_requires[site_kind()])):
 		return PlaceError.REQUIRES
@@ -1166,7 +1169,7 @@ func place_error(x: int, y: int, def_id: String) -> int:
 		return PlaceError.MAX_INSTANCES
 	if d.requires_module != "" and not has_module_type(d.requires_module):
 		return PlaceError.REQUIRES
-	if not world().module_unlocked(def_id):
+	if not module_unlocked(def_id):
 		return PlaceError.LOCKED
 	if d.site_requires.has(site_kind()) and not has_module_type(String(d.site_requires[site_kind()])):
 		return PlaceError.REQUIRES
@@ -2893,9 +2896,23 @@ func module_unlocked(def_id: String) -> bool:
 		return false
 	if d.requires_license != "" and not has_license(d.requires_license):
 		return false
-	if d.requires_research != "" and research_level(d.requires_research) < 1:
+	if missing_research(def_id).size() > 0:
 		return false
 	return d.requires_anywhere == "" or has_built_anywhere(d.requires_anywhere)
+
+
+## Modulun bu istasyonda bekledigi bitmemis arastirmalar: kendi bilimi ve
+## (yalniz asteroitte) nea_research.
+func missing_research(def_id: String) -> Array[String]:
+	var out: Array[String] = []
+	var d := content.get_module(def_id)
+	if d == null:
+		return out
+	if d.requires_research != "" and research_level(d.requires_research) < 1:
+		out.append(d.requires_research)
+	if _world != null and d.nea_research != "" and research_level(d.nea_research) < 1:
+		out.append(d.nea_research)
+	return out
 
 
 func ship_unlocked(def_id: String) -> bool:
@@ -2918,13 +2935,13 @@ func unlock_near(def_id: String) -> bool:
 		return false
 	var need_license := d.requires_license != "" and not has_license(d.requires_license)
 	var need_built := d.requires_anywhere != "" and not has_built_anywhere(d.requires_anywhere)
-	var need_research := d.requires_research != "" and research_level(d.requires_research) < 1
-	if int(need_license) + int(need_built) + int(need_research) != 1:
+	var need_res := missing_research(def_id)
+	if int(need_license) + int(need_built) + need_res.size() != 1:
 		return false
 	if need_built:
 		return module_unlocked(d.requires_anywhere)
-	if need_research:
-		return research_prereqs_met(d.requires_research)
+	if not need_res.is_empty():
+		return research_prereqs_met(need_res[0])
 	return true
 
 
@@ -2939,9 +2956,10 @@ func research_unlock(def_id: String) -> String:
 		return ""
 	if d.requires_anywhere != "" and not has_built_anywhere(d.requires_anywhere):
 		return ""
-	var nid := d.requires_research
-	if nid == "" or research_level(nid) >= 1:
+	var miss := missing_research(def_id)
+	if miss.size() != 1:
 		return ""
+	var nid := miss[0]
 	var w := world()
 	if w.is_queued(nid) or ["", "no_lab", "addon"].has(w.queue_blocker(nid)):
 		return nid
@@ -3520,7 +3538,52 @@ func rule_min(rid: String) -> int:
 func rule_max(rid: String) -> int:
 	if has_lim(rid):
 		return -1 if _lim_hi(rid) >= 100 else lim_hi_amt(rid)
-	return int(rules[rid][1]) if rules.has(rid) else -1
+	if rules.has(rid):
+		return int(rules[rid][1])
+	# Madende uretilen yakitin fazlasi Safak'a gider. Arastirma yoksa madende
+	# yakit uretilmez: kapsulle gelen yakit geri gonderilmez.
+	if _world != null and SELL_FUEL_FLOOR.has(rid) and fluid_sell_pct(rid) < 100 \
+			and research_level(NEA_FUEL_RESEARCH) > 0:
+		return capacity_of(rid) * fluid_sell_pct(rid) / 100
+	return -1
+
+
+## Safak cekerken madende birakilan pay: en az; sinirsiz yakitta kapsul esigi
+## (madenin kendi gemi ikmali).
+func haul_keep(rid: String) -> int:
+	if _world != null and not has_lim(rid) and not rules.has(rid) and SELL_FUEL_FLOOR.has(rid):
+		return capacity_of(rid) * fluid_buy_pct(rid) / 100
+	return rule_min(rid)
+
+
+## Safak'in "madenden iste" cizgisi (yuzde; 0 = kapali): altina inince
+## tasiyicilar madenlerden ust sinira kadar getirir. Satin alma cizgisinden
+## yukaridadir ki once kendi usleri denensin.
+const REQ_DEFAULT := { "water": 95 }
+
+
+func req_pct(rid: String) -> int:
+	if _world != null:
+		return 0
+	var l := lim(rid)
+	if l.is_empty():
+		return 0 if rules.has(rid) else int(REQ_DEFAULT.get(rid, 0))
+	if l.size() > 2:
+		return int(l[2])
+	return maxi(int(l[0]), mini(int(REQ_DEFAULT.get(rid, 0)), int(l[1])))
+
+
+## Safak'in madenlerden simdi istedigi miktar; have: stok + yoldaki.
+func _mine_request(rid: String, have: int) -> int:
+	var cap := capacity_of(rid)
+	if have >= cap * req_pct(rid) / 100:
+		return 0
+	var top := cap
+	if has_lim(rid):
+		top = lim_hi_amt(rid)
+	elif FLUIDS.has(rid):
+		top = cap * fluid_sell_pct(rid) / 100
+	return maxi(top - have, 0)
 
 
 ## Tasiyiciyi bir asteroit istasyonuna tahsis eder ya da tahsisten cikarir.
@@ -3627,7 +3690,8 @@ func _lim_hi(rid: String) -> int:
 
 ## key: grup ("water", "comp", ...) ya da "r:<kaynak>". clear: o siniri kaldirir
 ## (kaynak siniri kalkinca grubunki gecer).
-func _do_set_limit(key: String, lo: int, hi: int, clear: bool, shared := false) -> bool:
+## req: Safak'in "madenden iste" cizgisi: 0 = kapali, yoksa lo..hi; -1 = verilmedi.
+func _do_set_limit(key: String, lo: int, hi: int, clear: bool, shared := false, req := -1) -> bool:
 	if shared and _world != null:
 		return false
 	var L := outpost_limits if shared else limits
@@ -3643,7 +3707,9 @@ func _do_set_limit(key: String, lo: int, hi: int, clear: bool, shared := false) 
 		return true
 	if lo < 0 or hi > 100 or lo > hi:
 		return false
-	L[key] = [lo, hi]
+	if req > 0 and (req < lo or req > hi):
+		return false
+	L[key] = [lo, hi] if req < 0 or shared or _world != null else [lo, hi, req]
 	return true
 
 
@@ -3664,14 +3730,14 @@ func limit_shown(rid: String) -> Array:
 	var cap := capacity_of(rid)
 	if FLUIDS.has(rid):
 		return [fluid_buy_pct(rid) if fluid_auto_buy(rid) else 0,
-			fluid_sell_pct(rid) if (_world == null and fluid_auto_sell(rid)) else 100]
+			fluid_sell_pct(rid) if (_world != null or fluid_auto_sell(rid)) else 100]
 	if COMPONENTS.has(rid):
 		return [comp_buy_pct if auto_comp_buy else 0, comp_sell_pct if (_world == null and auto_comp_sell) else 100]
 	var lo := 0
 	var hi := 100
 	if cap > 0:
 		if rid == "water" and _world == null and auto_water:
-			lo = AUTO_WATER_PERMILLE / 10
+			lo = AUTO_WATER_PCT
 		elif rule_min(rid) > 0:
 			lo = mini(100, rule_min(rid) * 100 / cap)
 		if _world == null and sell_rules.has(rid):
@@ -3711,17 +3777,32 @@ func outpost_demand(rid: String) -> int:
 	return n
 
 
-## Kendi uslerinden gelebilecek (dunyada): Safak'a yoldaki gemi yukleri ve
-## asteroitlerde kendi en azinin ustundeki stok. Bu sinifi tasiyabilen
-## gorevli bir tasiyici yoksa 0: satin almadan once kendi uslerine bakilir.
-func internal_supply(rid: String) -> int:
-	var r := content.get_resource(rid)
-	if r == null or not _can_haul(r.cargo):
-		return 0
-	var n := incoming(0, rid)
-	for o in world().outposts:
-		n += maxi(0, o.amount_of(rid) - o.rule_min(rid))
-	return n
+## Madenlerden gelen ama Safak'in deposuna sigmayan kaynaklar: bosaltamayan
+## gemi, depodan buyuk yuk ya da dolmak uzere olan maden deposunun yarisi
+## kadar bile yer kalmamasi.
+func mine_store_short() -> Array[String]:
+	var out: Array[String] = []
+	if _world != null or outposts.is_empty():
+		return out
+	for rid in content.resource_order:
+		var cap := capacity_of(rid)
+		if cap <= 0:
+			continue
+		var stuck := false
+		for sh in ships:
+			if sh.at == 0 and sh.stall == ShipStall.NO_SPACE and int(sh.cargo.get(rid, 0)) > 0 \
+					and sh.state != ShipState.TRANSIT:
+				stuck = true
+		var coming := incoming(0, rid)
+		var room := cap - amount_of(rid) - coming - incoming_of(rid)
+		if not stuck and coming <= cap and req_pct(rid) > 0 and _can_haul(content.get_resource(rid).cargo):
+			for o in outposts:
+				var oc: int = o.capacity_of(rid)
+				if oc > 0 and o.amount_of(rid) * 10 >= oc * 9 and room < oc / 2:
+					stuck = true
+		if stuck or coming > cap:
+			out.append(rid)
+	return out
 
 
 ## Bu kargo sinifini tasiyabilen, gorevli (otomatik ya da tahsisli) tasiyici var mi?
@@ -3880,6 +3961,12 @@ func transfer_plan(from: Sim, to: Sim, except: Ship = null) -> Dictionary:
 		var g := String(k)
 		for rid in ([g.substr(2)] if g.begins_with("r:") else LIMIT_GROUPS.get(g, [])):
 			ids[rid] = true
+	if to._world == null:
+		for rid in REQ_DEFAULT.keys():
+			ids[rid] = true
+	if from._world != null:
+		for rid in SELL_FUEL_FLOOR:
+			ids[rid] = true
 	var keys: Array = ids.keys()
 	keys.sort()
 	var plan := {}
@@ -3892,13 +3979,20 @@ func transfer_plan(from: Sim, to: Sim, except: Ship = null) -> Dictionary:
 		var to_home := to._world == null and to.has_lim(rid)
 		var from_home := from._world == null and from.has_lim(rid)
 		var have := to.amount_of(rid) + incoming(to.station_id, rid, except)
+		if to._world == null:
+			have += to.incoming_of(rid)    # Dunya kapsulu de yer tutar
 		var top := cap if (to.rule_max(rid) < 0 or to_home) else mini(cap, to.rule_max(rid))
 		var room := maxi(0, top - have)
 		var amount := from.amount_of(rid)
 		var push := 0
 		if from.rule_max(rid) >= 0 and not from_home:
 			push = mini(maxi(0, amount - from.rule_max(rid)), room)
-		var pull := mini(maxi(0, to.rule_min(rid) - have), maxi(0, amount - from.rule_min(rid)))
+		var need := to.rule_min(rid) - have
+		if to._world == null and to.req_pct(rid) > 0:
+			need = to._mine_request(rid, have)
+		elif to_home:
+			need = 0    # "madenden iste" kapali
+		var pull := mini(maxi(0, need), maxi(0, amount - from.haul_keep(rid)))
 		# Asteroitte yakit, gaz ve bilesen eksigini kapsul getirir.
 		if to._world != null and to.has_lim(rid) and (FLUIDS.has(rid) or COMPONENTS.has(rid)):
 			pull = 0
@@ -4573,6 +4667,8 @@ func _ship_unload(sh: Ship, st: Sim) -> bool:
 			st._mix_grade(n, sh.grade_water, sh.grade_carbon, sh.grade_metal, sh.grade_pgm, sh.grade_ree)
 		st.store[rid] = st.amount_of(rid) + n
 		sh.cargo[rid] = amount - n
+		if rid == "water" and st._world == null and is_hauler(sh):
+			st.mine_water = true
 	var waiting := false
 	for rid in keys:
 		if int(sh.cargo[rid]) <= 0:
@@ -5570,64 +5666,53 @@ func _buyer_sell() -> void:
 	buyer_tick = 0
 
 
-## Otomatik su siparisinin esigi: kapasitenin binde kaci.
-const AUTO_WATER_PERMILLE := 200
+## Otomatik suyun varsayilan satin alma cizgisi (kapasitenin yuzdesi).
+const AUTO_WATER_PCT := 80
+## Kritik stok (yuzde): altinda tam kapsul beklenmez, sigan kadar alinir.
+const CRITICAL_PCT := 20
 
 
-## Su (stok + yoldaki siparisler) kapasitenin %20'sine inmisse depoyu dolduracak
-## kadar su ismarlar: kilogrami en ucuz acik hattan, roketin tasima siniri ve
-## kredinin yettigi kadar. Esigin ustunde de, depoya tam bir roket dolusu
-## sigiyor ve kredi yetiyorsa ismarlar. Bir sey ismarlandiysa true.
+## Satin alma kurali (su, yakit, gaz): depodaki + yoldaki kapsuller + madenden
+## yola cikmis gemiler alis cizgisinin altindaysa ust sinira kadar istenir.
+## Doner { want, urgent } ya da {}. urgent: depodaki + yoldaki kapsuller kritik
+## stogun (%20) altinda; tam kapsul beklenmez. Yolu uzun gemiler burada sayilmaz.
+func _buy_want(rid: String, lo_pct: int, hi_pct: int) -> Dictionary:
+	var cap := capacity_of(rid)
+	var demand := outpost_demand(rid) if has_lim(rid) else 0
+	if cap <= 0 or (lo_pct <= 0 and demand <= 0):
+		return {}
+	var near := amount_of(rid) + incoming_of(rid)
+	var far := incoming(0, rid)
+	var crit := cap * mini(lo_pct, CRITICAL_PCT) / 100 + demand
+	var urgent := near < crit
+	if not urgent and near + far >= cap * lo_pct / 100 + demand:
+		return {}
+	var want := mini(cap, cap * hi_pct / 100 + demand) - near - far
+	if urgent:
+		want = maxi(want, mini(crit, cap) - near)
+	return {} if want <= 0 else { "want": want, "urgent": urgent }
+
+
+## Su: alis cizgisinin altinda en ucuz acik hattan tam kapsul; kritikse sigan
+## ve kredinin yettigi kadar. Bir sey ismarlandiysa true.
 func _auto_water_order() -> bool:
 	if _world != null:
 		return false
-	var cap := capacity_of("water")
-	if cap <= 0:
+	var limited := has_lim("water")
+	var w := _buy_want("water", _lim_lo("water") if limited else AUTO_WATER_PCT, _lim_hi("water"))
+	if w.is_empty():
 		return false
-	var incoming := 0
-	for o in orders:
-		incoming += int(o.items.get("water", 0))
-	var have := amount_of("water") + incoming
-	if has_lim("water"):
-		# Once kendi usleri; madenlerin istedigi de alinir.
-		have += internal_supply("water")
-		var demand := outpost_demand("water")
-		if _lim_lo("water") <= 0 and demand <= 0:
-			return false    # alis kapali
-		var top := mini(cap, lim_hi_amt("water") + demand)
-		if have >= top:
-			return false
-		var lp := auto_water_plan(top - have)
-		if lp.is_empty():
-			return false
-		# Alt sinir ustunde de tam bir roket dolusu sigiyorsa ismarlanir: depo
-		# alt sinira inmeyi beklemeden ust sinira (varsayilan: dolu) tamamlanir.
-		if have >= lim_lo_amt("water") + demand:
-			var full := water_full_load(String(lp["supplier"]))
-			if full <= 0 or int(lp["amount"]) < full:
-				return false
-		if not _do_order(String(lp["supplier"]), { "water": int(lp["amount"]) }):
-			return false
-		_note_auto()
-		return true
-	if have >= cap:
+	var plan := buy_plan("water", int(w["want"]), not bool(w["urgent"]))
+	if plan.is_empty() or not _do_order(String(plan["supplier"]), { "water": int(plan["amount"]) }):
 		return false
-	var plan := auto_water_plan(cap - have)
-	if plan.is_empty():
-		return false
-	# Esikte ne varsa; esik ustunde yalnizca tam bir roket dolusu (sigiyor ve
-	# kredi yetiyorsa) — buyuk depo %20'ye inmeyi beklemesin.
-	if have * 1000 > cap * AUTO_WATER_PERMILLE:
-		var full := water_full_load(String(plan["supplier"]))
-		if full <= 0 or int(plan["amount"]) < full:
-			return false
-	return _do_order(String(plan["supplier"]), { "water": int(plan["amount"]) })
+	_note_auto()
+	return true
 
 
-## Bir hattin tek roketle getirebilecegi en cok su; sinir yoksa 0.
-func water_full_load(sid: String) -> int:
+## Bir hattin tek roketle getirebilecegi en cok miktar; sinir yoksa 0.
+func full_load(sid: String, rid: String) -> int:
 	var s := content.get_supplier(sid)
-	var r := content.get_resource("water")
+	var r := content.get_resource(rid)
 	if s == null or r == null or s.max_payload <= 0 or r.payload <= 0:
 		return 0
 	return s.max_payload * maxi(r.scale, 1) / r.payload
@@ -5638,10 +5723,15 @@ const COMPONENTS: Array[String] = ["struct", "mech", "elec"]
 ## Depo ekraninda alis/satis cizgisi olan yakit ve gazlar.
 const FLUIDS: Array[String] = ["propellant", "o2"]
 const FLUID_SELL_MIN_PCT := 10        ## satis siniri bundan asagi cekilemez
-const FLUID_DEFAULT := { "buy": 0, "sell": 20, "auto_buy": false, "auto_sell": true }
-## Asteroit istasyonunda yakitlar: %90'in altina inince Safak'tan kapsul gelir
-## (istasyon kurulur kurulmaz dolmaya baslar). Gazlar kapali; satis yok.
-const OUTPOST_FUEL_DEFAULT := { "buy": 90, "sell": 100, "auto_buy": true, "auto_sell": false }
+const FLUID_DEFAULT := { "buy": 5, "sell": 20, "auto_buy": true, "auto_sell": true }
+## Asteroit istasyonunda yakitlar: %50'nin altina inince Safak'tan kapsul gelir
+## ve %80'e doldurur; madende uretiliyorsa %80'in ustu Safak'a gider. Gazlar kapali.
+const OUTPOST_FUEL_DEFAULT := { "buy": 50, "sell": 80, "auto_buy": true, "auto_sell": false }
+## Madende yakit uretimini acan arastirma.
+const NEA_FUEL_RESEARCH := "itk_nea_fuel"
+## Safak'ta yakit ancak gercek bir tank varken kendiliginden alinir (gram):
+## kontrol modulunun 5 kg'lik deposu icin kargo ucreti odenmesin.
+const FLUID_BUY_MIN_CAP := 50000
 const OUTPOST_GAS_DEFAULT := { "buy": 0, "sell": 100, "auto_buy": false, "auto_sell": false }
 
 
@@ -5668,6 +5758,8 @@ func fluid_sell_pct(rid: String) -> int:
 func fluid_auto_buy(rid: String) -> bool:
 	if has_lim(rid):
 		return _lim_lo(rid) > 0
+	if _world == null and not fluid_limits.has(rid) and capacity_of(rid) < FLUID_BUY_MIN_CAP:
+		return false
 	return bool(_fluid(rid)["auto_buy"])
 
 
@@ -5724,35 +5816,17 @@ func fluid_supplier(rid: String) -> String:
 	return ""
 
 
-## Yakit/gaz (stok + yoldaki) alis sinirinin altindaysa satis sinirina (en cok
-## depo) kadar ismarlar: roketin tasima siniri ve kredinin yettigi kadar.
-## Doner { supplier, amount } ya da {}.
+## Yakit/gaz siparisi (Safak): _buy_want kurali. Kritik degilse yalniz tam
+## kapsul. Doner { supplier, amount } ya da {}.
 func fluid_order_plan(rid: String) -> Dictionary:
-	var cap := capacity_of(rid)
-	var sid := fluid_supplier(rid)
-	var r := content.get_resource(rid)
-	if cap <= 0 or sid == "" or r == null:
+	if _world != null:
 		return {}
-	var have := amount_of(rid) + incoming_of(rid)
-	var demand := 0
-	if has_lim(rid) and _world == null:
-		have += internal_supply(rid)
-		demand = outpost_demand(rid)
-	if have * 100 >= cap * fluid_buy_pct(rid) + demand * 100:
-		return {}
-	var amount := mini(cap, cap * fluid_sell_pct(rid) / 100 + demand) - have
-	var s := content.get_supplier(sid)
-	if s.max_payload > 0 and r.payload > 0:
-		amount = mini(amount, s.max_payload * maxi(r.scale, 1) / r.payload)
-	while amount > 0 and order_cost(sid, { rid: amount }) > spendable():
-		amount = amount * 3 / 4
-	if amount <= 0:
-		return {}
-	return { "supplier": sid, "amount": amount }
+	var w := _buy_want(rid, fluid_buy_pct(rid), fluid_sell_pct(rid))
+	return {} if w.is_empty() else buy_plan(rid, int(w["want"]), not bool(w["urgent"]))
 
 
 ## Asteroit istasyonu: yakit/gaz (stok + yoldaki) alis sinirinin altindaysa
-## depoyu dolduracak kadari Safak'tan kapsulle gelir; Safak kendi deposunun
+## ust sinira kadari Safak'tan kapsulle gelir; Safak kendi deposunun
 ## ikmal payini (%5) tutar. Yolda tek kapsul olur; Safak'ta hic yoksa (deponun
 ## %2'si kadar bile) bekler ve fluid_wait'e yazilir.
 func _station_fluid_order(rid: String) -> bool:
@@ -5767,7 +5841,7 @@ func _station_fluid_order(rid: String) -> bool:
 	# Kaynak basina yolda tek kapsul: Safak'ta ne varsa onu getirir.
 	if incoming_of(rid) > 0:
 		return false
-	var want := cap - have
+	var want := cap * fluid_sell_pct(rid) / 100 - have
 	var w := world()
 	var keep := w.lim_lo_amt(rid) if w.has_lim(rid) else w.capacity_of(rid) * REFUEL_KEEP_PERMILLE / 1000
 	var n := mini(want, w.amount_of(rid) - keep)
@@ -5879,17 +5953,24 @@ func comp_supplier() -> String:
 func _auto_comp_order() -> bool:
 	comp_wait = {}
 	var low := false
+	var urgent := false
 	# Malzeme bekleyen modullerin eksigi de siparis sebebidir: stok alis
 	# sinirinin ustunde olsa bile insaat durmasin.
 	var short := shortfall()
 	for rid in COMPONENTS:
 		var have := amount_of(rid) + incoming_of(rid)
 		var shorted := int(short.get(rid, 0)) > 0 and (auto_comp_buy or _lim_lo(rid) > 0)
-		if has_lim(rid) and _world == null:
-			have += internal_supply(rid)
-		if capacity_of(rid) > 0 and (have < comp_buy_below(rid) or shorted):
+		if capacity_of(rid) <= 0:
+			continue
+		# Kritik stok ya da bekleyen insaat: tam kapsul beklenmez.
+		var line := comp_buy_below(rid)
+		var above := maxi(line - capacity_of(rid) * CRITICAL_PCT / 100 - _comp_demand(rid), 0)
+		if shorted or have < line - above:
+			urgent = true
+		if _world == null:
+			have += incoming(0, rid)
+		if urgent or have < line:
 			low = true
-			break
 	if not low:
 		return false
 	var plan := comp_order_plan()
@@ -5897,10 +5978,28 @@ func _auto_comp_order() -> bool:
 		return false
 	if _world != null:
 		return _station_comp_order(plan["items"])
+	if not urgent and not _comp_capsule_full(plan):
+		return false
 	if not _do_order(String(plan["supplier"]), plan["items"]):
 		return false
 	_note_auto()
 	return true
+
+
+func _comp_demand(rid: String) -> int:
+	return outpost_demand(rid) if _world == null and has_lim(rid) else 0
+
+
+## Kapsulde en agir bilesenden bir adetlik bile yer kalmadi mi?
+func _comp_capsule_full(plan: Dictionary) -> bool:
+	var s := content.get_supplier(String(plan["supplier"]))
+	if s == null or s.max_payload <= 0:
+		return true
+	var big := 0
+	for rid in COMPONENTS:
+		if s.sells(rid):
+			big = maxi(big, content.order_payload({ rid: 1 }))
+	return content.order_payload(plan["items"]) + big > s.max_payload
 
 
 ## Safak'tan asteroit istasyonuna bilesen kapsulu: Safak'ta hepsi varsa
@@ -6013,27 +6112,33 @@ func comp_order_plan() -> Dictionary:
 	return { "supplier": sid, "items": items }
 
 
-## En ucuz su siparisi: { supplier, amount } ya da {}. Her acik hat icin
-## miktar istenene, roketin tasima sinirina ve krediye gore kisilir; kilogram
-## basina en ucuz olan secilir (esitlikte hat sirasi).
-func auto_water_plan(want: int) -> Dictionary:
-	var r := content.get_resource("water")
-	var scale := 1 if r == null else maxi(r.scale, 1)
+## En ucuz siparis: { supplier, amount } ya da {}. Her acik hat icin miktar
+## istenene, roketin tasima sinirina ve krediye gore kisilir; birim basina en
+## ucuz olan secilir (esitlikte hat sirasi). full_only: yalniz tam kapsul
+## (istenen ya da kredi yetmiyorsa o hat atlanir).
+func buy_plan(rid: String, want: int, full_only := false) -> Dictionary:
+	var r := content.get_resource(rid)
+	if r == null:
+		return {}
+	var scale := maxi(r.scale, 1)
 	var best := {}
 	var best_unit := 0
 	for sid in content.supplier_order:
 		var s := content.get_supplier(sid)
-		if not is_supplier_open(sid) or not s.sells("water"):
+		if not is_supplier_open(sid) or not s.sells(rid):
 			continue
-		var amount := want
-		if s.max_payload > 0 and r != null and r.payload > 0:
-			amount = mini(amount, s.max_payload * scale / r.payload)
-		var price := int(s.prices["water"])
+		var full := full_load(sid, rid)
+		var amount := want if full <= 0 else mini(want, full)
+		var goal := full if full > 0 else want
+		# Istasyon alcaldikca Dunya fiyati degisir: krediye sigana kadar kisilir.
+		var price := int(s.prices[rid])
 		if price > 0:
 			amount = mini(amount, maxi(spendable() - s.cargo_fee, 0) * scale / price)
-		if amount <= 0 or order_cost(sid, { "water": amount }) > spendable():
+		if amount <= 0 or order_cost(sid, { rid: amount }) > spendable():
 			continue
-		var unit := order_cost(sid, { "water": amount }) * 1000 / amount
+		if full_only and amount < goal:
+			continue
+		var unit := order_cost(sid, { rid: amount }) * 1000 / amount
 		if best.is_empty() or unit < best_unit:
 			best = { "supplier": sid, "amount": amount }
 			best_unit = unit
@@ -7027,6 +7132,7 @@ func to_dict() -> Dictionary:
 		"limits": limits.duplicate(true),
 		"outpost_limits": outpost_limits.duplicate(true),
 		"limits_own": limits_own,
+		"mine_water": mine_water,
 		"auto_log": auto_log.duplicate(true),
 		"asteroids_found": asteroids_found,
 		"nea_found": nea_found.duplicate(),
@@ -7240,11 +7346,15 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		var dst: Dictionary = pair[1]
 		for k in raw_lim.keys():
 			var v: Array = raw_lim[k]
-			if v is Array and v.size() == 2:
+			if v is Array and v.size() >= 2:
 				var lo := clampi(int(v[0]), 0, 100)
-				dst[String(k)] = [lo, clampi(int(v[1]), lo, 100)]
+				var hi := clampi(int(v[1]), lo, 100)
+				dst[String(k)] = [lo, hi]
+				if v.size() > 2:
+					dst[String(k)].append(0 if int(v[2]) <= 0 else clampi(int(v[2]), lo, hi))
 	# Ortak sinirdan once kendi siniri olan asteroit ayri ayarli sayilir.
 	s.limits_own = bool(d.get("limits_own", not s.limits.is_empty() and d.get("site", "") != ""))
+	s.mine_water = bool(d.get("mine_water", false))
 	for e in d.get("auto_log", []):
 		if e is Array and e.size() == 2:
 			s.auto_log.append([int(e[0]), int(e[1])])

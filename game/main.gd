@@ -1342,7 +1342,7 @@ func _build_stats() -> Control:
 	shead.text = "Sipariş"
 	_supply_box.add_child(_with_help(shead, "Sipariş", "Dünya'dan yapı taşı (▦ yapı elemanı, ❂ mekanizma, ⌁ elektronik) ve su ısmarlanır; "
 		+ "roketle gelir, iskeleye yanaşıp depoya iner.\nOtomatik sipariş — Bileşen ✓: stok %20'nin altına inince ya da inşaata eksik kalınca kendiliğinden ısmarlanır. "
-		+ "Su ✓: su %20'ye inince.\nAlttaki satır: depodaki / inşaatların istediği, (−n) eksik; ➶ yolda, ⚓ dokta / iskele."))
+		+ "Su ✓: satın alma çizgisinin (%80) altına inince tam kapsül.\nAlttaki satır: depodaki / inşaatların istediği, (−n) eksik; ➶ yolda, ⚓ dokta / iskele."))
 	var r1 := _grid_row(2, 2)
 	_supply_box.add_child(r1)
 	_order_row = r1
@@ -1360,7 +1360,7 @@ func _build_stats() -> Control:
 	_auto_comp_button.tooltip_text = "Bileşen %20'nin altına inince ya da inşaata eksik kalınca Dünya'dan kendiliğinden ısmarlanır."
 	_auto_row.add_child(_auto_comp_button)
 	_auto_water_button = _button("", _toggle_auto_water)
-	_auto_water_button.tooltip_text = "Su kapasitenin %20'sine inince en ucuz hattan kendiliğinden ısmarlanır."
+	_auto_water_button.tooltip_text = "Su satın alma çizgisinin altına inince en ucuz hattan tam kapsül ısmarlanır. Çizgiler Lojistik'te."
 	_auto_row.add_child(_auto_water_button)
 	var supply_text := _vbox(4)
 	supply_text.custom_minimum_size = Vector2(0, FONT_SMALL * 6)
@@ -1384,7 +1384,7 @@ func _build_stats() -> Control:
 	_comp_wait_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_comp_wait_line.visible = false
 	_tap_info(_comp_wait_line, "depo")
-	_comp_wait_line.tooltip_text = "Bu istasyonun siparişi Şafak'tan gönderilir; Şafak'ta yeterli stok yok. Şafak'a bileşen ya da yakıt ısmarla."
+	_comp_wait_line.tooltip_text = "Maden istasyonunun siparişi Şafak'tan gönderilir: Şafak'ta stok yoksa bekler. Madenden gelen yük sığmıyorsa Şafak'a depo kur ya da satın almayı kıs."
 	_comp_wait_line.set_meta("uzun_bas", true)
 	_station_body.add_child(_comp_wait_line)
 	# Bilesen ya da su otomatik ismarlanmiyorsa siparis dugmeleri burada da.
@@ -2336,8 +2336,9 @@ func _lock_reason(d: ContentDb.ModuleDef) -> String:
 		return "%s: %s gerekli (%s ₢)" % [d.short_name, lic.display_name.to_lower(), _thousands(lic.credits)]
 	if d.requires_anywhere != "" and not sim.has_built_anywhere(d.requires_anywhere):
 		return "%s %s açılır" % [d.display_name, _milestone_text(d.requires_anywhere)]
-	if d.requires_research != "" and sim.research_level(d.requires_research) < 1:
-		return "%s %s: %s araştırması (Bilim)" % [SYM_SCI, d.short_name, content.get_science(d.requires_research).name]
+	var miss := st().missing_research(d.id)
+	if not miss.is_empty():
+		return "%s %s: %s araştırması (Bilim)" % [SYM_SCI, d.short_name, content.get_science(miss[0]).name]
 	return ""
 
 
@@ -2345,7 +2346,7 @@ func _lock_reason(d: ContentDb.ModuleDef) -> String:
 func _license_only(d: ContentDb.ModuleDef) -> bool:
 	return d.requires_license != "" and not sim.has_license(d.requires_license) \
 		and (d.requires_anywhere == "" or sim.has_built_anywhere(d.requires_anywhere)) \
-		and (d.requires_research == "" or sim.research_level(d.requires_research) >= 1)
+		and st().missing_research(d.id).is_empty()
 
 
 ## "bir Kazıcı kurulunca"; asteroit koku icin "ilk asteroit istasyonu kurulunca".
@@ -2363,7 +2364,7 @@ func _offer_unlock(d: ContentDb.ModuleDef) -> void:
 			or sim.has_built_anywhere(d.requires_anywhere)):
 		_offer_license(lid)
 		return
-	var nid := sim.research_unlock(d.id)
+	var nid := st().research_unlock(d.id)
 	if nid != "":
 		_offer_research(nid, d)
 		return
@@ -3551,9 +3552,9 @@ func _open_inspector(module_id: int) -> void:
 	if m != null and _auto_water_module(m.def_id) and st().site_kind() == "leo":
 		var b := _flow_button("Otomatik su: " + ("Açık ✓" if st().auto_water else "Kapalı"),
 			_on_auto_water.bind(module_id))
-		b.tooltip_text = "Su (depodaki + yoldaki) kapasitenin %20'sine inince depoyu dolduracak kadar su " \
-			+ "en ucuz hattan ısmarlanır; kredi yetmezse yettiği kadar. Depoya tam bir roket dolusu " \
-			+ "sığıyor ve kredi yetiyorsa %20 beklenmez."
+		b.tooltip_text = "Su (depodaki + yoldaki) satın alma çizgisinin (varsayılan %80) altına inince en ucuz " \
+			+ "hattan tam kapsül ısmarlanır; sığmıyorsa ya da kredi yetmiyorsa beklenir. %20'nin " \
+			+ "altında beklenmez: sığan kadar alınır."
 		_inspect_actions.add_child(b)
 	if m != null and m.is_built() and d.has_zone():
 		_slipway_actions(module_id)
@@ -4317,6 +4318,8 @@ func _refresh_supply() -> void:
 	var fwait := _fluid_wait_text(st())
 	if fwait != "":
 		wait = fwait if wait == "" else wait + "\n" + fwait
+	if not outpost:
+		wait = _mine_short_text()
 	_comp_wait_line.visible = wait != ""
 	_comp_wait_line.text = wait
 	if outpost:
@@ -5013,6 +5016,11 @@ func _check_unlocks() -> void:
 	if not fresh_ships.is_empty():
 		says.append("+ Yeni gemi: " + ", ".join(fresh_ships))
 		says_more.append("Kızakta artık inşa edilebilir: " + ", ".join(fresh_ships))
+	if sim.mine_water and not _announced.has("mine_water") and (not _unlocks_seeded or not _popup_open()):
+		_announced["mine_water"] = true
+		if _unlocks_seeded and int(sim.limit_shown("water")[0]) > 50:
+			_ask("Su üretimi başladı", "Kendi suyunu kullanmak için satın alma limitini düşür.",
+				"Lojistik'i aç", _open_logistics)
 	var first_nea := sim.asteroids_known() and not _announced.has("asteroids")
 	for id in sim.nea_found:
 		if not _announced.has("nea:" + String(id)):
@@ -5319,7 +5327,7 @@ func _filter_palette() -> void:
 			# kucuk boyda.
 			# Tek arastirmayla acilan modul (buyuk boy dahil) bilim renginde ve
 			# isaretiyle gorunur; dokununca arastirmayi siraya almayi sorar.
-			var sci := "" if open else sim.research_unlock(mid)
+			var sci := "" if open else st().research_unlock(mid)
 			if content.get_module(mid).allowed_at(kind) and sci != "":
 				ok = true
 			elif content.get_module(mid).tier > 1 and not open:
@@ -7900,6 +7908,8 @@ func _sci_detail_text(n: ContentDb.ScienceNode, full := false) -> String:
 	for mid in content.module_order:
 		if content.get_module(mid).requires_research == nid:
 			opens.append(content.get_module(mid).display_name)
+		elif content.get_module(mid).nea_research == nid and content.get_module(mid).tier == 1:
+			opens.append(content.get_module(mid).display_name + " (madende)")
 	for sid in content.ship_order:
 		if content.get_ship(sid).requires_research == nid:
 			opens.append(content.get_ship(sid).display_name)
@@ -7934,6 +7944,8 @@ func _sci_detail_short(n: ContentDb.ScienceNode) -> String:
 	for mid in content.module_order:
 		if content.get_module(mid).requires_research == nid:
 			opens.append(content.get_module(mid).short_name)
+		elif content.get_module(mid).nea_research == nid and content.get_module(mid).tier == 1:
+			opens.append(content.get_module(mid).short_name + " (madende)")
 	for sid in content.ship_order:
 		if content.get_ship(sid).requires_research == nid:
 			opens.append(content.get_ship(sid).short_name)
@@ -9050,7 +9062,7 @@ func _refresh_work_view(v: Dictionary) -> void:
 		(e[0] as Label).add_theme_color_override("font_color", C_TEXT if built + pending > 0 else C_DIM)
 		var b: Button = e[2]
 		var why := here.quick_block(mid)
-		var sci := sim.research_unlock(mid) if why == Sim.PlaceError.LOCKED else ""
+		var sci := here.research_unlock(mid) if why == Sim.PlaceError.LOCKED else ""
 		b.disabled = why != Sim.PlaceError.OK and sci == ""
 		var price := here.blocks_value(d.cost)
 		b.text = "+ %s" % d.short_name if price <= 0 else "+ %s\n%s" % [d.short_name, _money_short(price)]
@@ -9070,7 +9082,7 @@ func _work_row_shown(mid: String) -> bool:
 	var d := content.get_module(mid)
 	if not d.allowed_at(here.site_kind()) or here.module_hidden(mid):
 		return false
-	if d.tier > 1 and not here.module_unlocked(mid) and sim.research_unlock(mid) == "":
+	if d.tier > 1 and not here.module_unlocked(mid) and here.research_unlock(mid) == "":
 		for m in here.modules:
 			if m.def_id == mid:
 				return true
@@ -9187,9 +9199,10 @@ func _build_logistics() -> void:
 	panel.add_child(_margin(box, 28, 24))
 	var title := _label(FONT_TITLE)
 	title.text = "Lojistik"
-	box.add_child(_with_help(title, "Lojistik", "Her istasyonda her malzeme grubu için iki sınır var; çizgileri sürükle.\n"
-		+ "Turuncu çizgi en az: altına inince önce kendi üslerinden getirilir, yoksa Dünya'dan satın alınır "
-		+ "(maden istasyonları Şafak'tan ister). Yakıtta en az, gemilere ikmal payıdır.\n"
+	box.add_child(_with_help(title, "Lojistik", "Her istasyonda her malzeme grubunun sınırları var; çizgileri sürükle.\n"
+		+ "Mavi çizgi madenden iste: altına inince otomatik taşıyıcılar madenlerden getirir. En sola çekince kapanır.\n"
+		+ "Turuncu çizgi satın al: altına inince tam kapsül ısmarlanır; sığmıyorsa ya da kredi yetmiyorsa beklenir, "
+		+ "%20'nin altında beklenmez. Maden istasyonlarında turuncunun altı Şafak'tan gelir.\n"
 		+ "Yeşil çizgi en çok: üstü alıcı gemiye satılır (maden istasyonlarında Şafak'a gönderilir).\n"
 		+ "Otomatik taşıyıcılar istekleri en acilinden başlayarak taşır; dolu gitmeye değmeyen sefere çıkmaz."))
 	var scroll := ScrollContainer.new()
@@ -9234,6 +9247,8 @@ func _logistics_warn() -> bool:
 		if not (sim.haul_gaps(o.station_id)["no_ship"] as Array).is_empty() or not o.fluid_wait.is_empty() \
 				or not o.comp_wait.is_empty():
 			_logi_warn = true
+	if not sim.mine_store_short().is_empty():
+		_logi_warn = true
 	return _logi_warn
 
 
@@ -9338,7 +9353,7 @@ func _logi_station(stn: Sim) -> void:
 		_logi_list.add_child(_logi_flow([{ "text": "Alıcı çağır", "call": _call_buyer }]))
 
 
-const LOGI_HOME_HELP := "Turuncu çizgi en az: altına inince önce kendi üslerinden getirilir, yoksa Dünya'dan satın alınır. Yeşil çizgi en çok: üstü alıcı gemiye satılır. Yakıtta en az, gemilere ikmal payıdır."
+const LOGI_HOME_HELP := "Mavi çizgi: altına inince madenlerden getirilir. Turuncu çizgi: altına inince satın alınır (tam kapsül; %20'nin altında sığan kadar). Yeşil çizgi: üstü alıcı gemiye satılır. Satın almayı düşük tutarsan madenden gelene yer kalır."
 const LOGI_OUTPOST_HELP := "Turuncu çizgi en az: altına inince Şafak'tan istenir (yakıt ve bileşen kapsülle gelir). Yeşil çizgi en çok: üstü Şafak'a gönderilir."
 
 
@@ -9427,13 +9442,29 @@ func _logi_bar(sid: int, key: String, rids: Array[String]) -> void:
 	names.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_logi_list.add_child(names)
 	var bar = LimitBar.new()
-	bar.limits_changed.connect(func(lo: int, hi: int) -> void:
-		_do(_logi_limit_action(sid, { "key": key, "min": lo, "max": hi }))
+	bar.show_req = sid == 0 and not Sim.COMPONENTS.has(rids[0]) and not sim.outposts.is_empty()
+	bar.show_buy = sid != 0 or rids.any(func(rid: String) -> bool: return _earth_sells(rid))
+	bar.limits_changed.connect(func(lo: int, hi: int, req: int) -> void:
+		var a := { "key": key, "min": lo, "max": hi }
+		if sid == 0 and not Sim.COMPONENTS.has(rids[0]):
+			a["req"] = req
+			if not bar.show_buy:
+				a["min"] = 0
+		_do(_logi_limit_action(sid, a))
 		_update_logi_list())
 	_logi_list.add_child(bar)
 	var lim := _label(FONT_SMALL - 2, C_DIM)
+	lim.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_logi_list.add_child(lim)
 	_logi_rows.append([sid, key, rids, names, bar, lim])
+
+
+## Kaynagi satan bir hat var mi (kapali Ay hatti dahil)?
+func _earth_sells(rid: String) -> bool:
+	for sid in content.supplier_order:
+		if content.get_supplier(sid).sells(rid):
+			return true
+	return false
 
 
 ## sid -1: ortak maden sinirlari (Safak'ta "shared" ile).
@@ -9463,7 +9494,10 @@ func _logi_shown(sid: int, key: String, rid: String) -> Array:
 func _logi_own(sid: int, rid: String, on: bool, g: String) -> void:
 	if on:
 		var v := _logi_shown(sid, g, rid)
-		_do(_logi_limit_action(sid, { "key": "r:" + rid, "min": int(v[0]), "max": int(v[1]) }))
+		var a := { "key": "r:" + rid, "min": int(v[0]), "max": int(v[1]) }
+		if sid == 0 and not Sim.COMPONENTS.has(rid):
+			a["req"] = sim.req_pct(rid)
+		_do(_logi_limit_action(sid, a))
 	else:
 		_do(_logi_limit_action(sid, { "key": "r:" + rid, "clear": true }))
 	_logi_key = ""
@@ -9495,13 +9529,18 @@ func _update_logi_list() -> void:
 		(r[3] as Label).text = "  ·  ".join(parts)
 		var v := _logi_shown(sid, key, rids[0])
 		bar.show_sell = true
-		bar.set_values(rows, int(v[0]), int(v[1]), int(v[0]) > 0, int(v[1]) < 100)
 		var home := sid == 0
+		bar.set_values(rows, int(v[0]), int(v[1]), int(v[0]) > 0, int(v[1]) < 100,
+			sim.req_pct(rids[0]) if bar.show_req else 0)
 		var lo: int = bar.buy
 		var hi: int = bar.sell
-		(r[5] as Label).text = "en az %s  ·  en çok %s" % [
-			"yok" if lo <= 0 else "%%%d (%s)" % [lo, "satın al" if home else "Şafak'tan iste"],
-			"yok" if hi >= 100 else "%%%d (%s)" % [hi, "sat" if home else "Şafak'a gönder"]]
+		var says: Array[String] = []
+		if bar.show_buy:
+			says.append("%s: %s" % ["satın al" if home else "Şafak'tan iste", "kapalı" if lo <= 0 else "< %%%d" % lo])
+		if bar.show_req:
+			says.append("madenden iste: %s" % ("kapalı" if bar.req <= 0 else "< %%%d" % bar.req))
+		says.append("%s: %s" % ["sat" if home else "Şafak'a gönder", "kapalı" if hi >= 100 else "> %%%d" % hi])
+		(r[5] as Label).text = "  ·  ".join(says)
 	for sid in _logi_notes.keys():
 		var note: Label = _logi_notes[sid]
 		var stn := sim.get_station(int(sid))
@@ -9536,6 +9575,9 @@ func _logi_note_lines(stn: Sim) -> Array[String]:
 		if spent > 0:
 			lines.append("Son 30 günde otomatik alımlar: %s ₢" % _thousands(spent))
 		lines.append(_buyer_text())
+		var short := _mine_short_text()
+		if short != "":
+			lines.append("● " + short)
 		return lines
 	var gaps := sim.haul_gaps(stn.station_id)
 	var no_ship: Array = gaps["no_ship"]
@@ -9551,6 +9593,14 @@ func _logi_note_lines(stn: Sim) -> Array[String]:
 	if cw != "":
 		lines.append("● " + cw)
 	return lines
+
+
+## "Madenlerden gelen su icin depolar yetmiyor"; yoksa "".
+func _mine_short_text() -> String:
+	var names: Array[String] = []
+	for rid in sim.mine_store_short():
+		names.append(_res_name(rid).to_lower())
+	return "" if names.is_empty() else "Madenlerden gelen %s için depolar yetmiyor." % ", ".join(names)
 
 
 func _buyer_text() -> String:
@@ -9843,7 +9893,7 @@ func _tier_shown(mid: String) -> bool:
 	if here.module_hidden(mid):
 		return false
 	if d.tier > 1 and not here.module_unlocked(mid):
-		if sim.research_unlock(mid) != "":
+		if here.research_unlock(mid) != "":
 			return true
 		for m in here.modules:
 			if m.def_id == mid:
@@ -9922,7 +9972,7 @@ func _refresh_quick() -> void:
 			(b.get_meta("cell") as Control).visible = vis
 		if not vis:
 			continue
-		var sci := sim.research_unlock(mid) if why == Sim.PlaceError.LOCKED else ""
+		var sci := here.research_unlock(mid) if why == Sim.PlaceError.LOCKED else ""
 		var ckey := str(d.cost)
 		if not prices.has(ckey):
 			prices[ckey] = here.blocks_value(d.cost)
@@ -9971,7 +10021,7 @@ func _quick_why(mid: String, why: int) -> String:
 func _quick_build(mid: String) -> void:
 	var d := content.get_module(mid)
 	var why := st().quick_block(mid)
-	if why == Sim.PlaceError.LOCKED and sim.research_unlock(mid) != "":
+	if why == Sim.PlaceError.LOCKED and st().research_unlock(mid) != "":
 		_offer_unlock(d)
 		return
 	if why != Sim.PlaceError.OK:

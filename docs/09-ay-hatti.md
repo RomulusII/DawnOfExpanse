@@ -75,13 +75,12 @@ Sayılar `tools/moon_report.gd` ile ayarlandı (§5).
   düğmede yazar ("Su Siparişi · Ay"). Yapı taşları her zaman Dünya'dan gelir.
 - **Otomatik su siparişi (2026-12-10):** dokun ya da bir su tankının incelemesinde
   "Otomatik su" açılır (istasyon ayarı, kayda girer; eylem `auto_water`). Su
-  (depodaki + yoldaki) kapasitenin %20'sine inince depoyu dolduracak kadar su
-  ısmarlanır. Her açık hat için miktar roketin taşıma sınırına ve krediye göre
+  (depodaki + yoldaki) satın alma çizgisinin (varsayılan %80) altına inince tam
+  kapsül ısmarlanır (kural: docs/11 L10). Her açık hat için miktar roketin taşıma sınırına ve krediye göre
   kısılır; kilogram başına toplam bedeli (kargo ücreti dahil) en ucuz olan seçilir.
   Bu yüzden küçük siparişte kargo ücreti düşük Dünya, büyük siparişte Ay kazanır.
-  Kredi yetmezse yettiği kadar su, kargo ücretine bile yetmezse sipariş yok.
-  Büyük depo %20'ye inmeyi beklemez: depoya tam bir roket dolusu (300 kg) sığıyor
-  ve kredi yetiyorsa eşiğin üstünde de ısmarlanır; yarım roket ısmarlanmaz.
+  Tam kapsül sığmıyorsa ya da kredi yetmiyorsa beklenir; stok %20'nin altındaysa
+  sığan ve kredinin yettiği kadar alınır.
   Yalnızca Dünya yörüngesinde (asteroite sipariş gelmez).
 - Pencere açıldığında bir kez bildirim çıkar ve düğme "Harita ●" olur.
 - Harita salt sunumdur: durumu Sim'den okur, yatırım `invest` eylemiyle kayda girer.
