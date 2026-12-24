@@ -44,6 +44,8 @@ const MIN_LOGICAL_WIDTH := 600.0
 const MAX_CELL_LINES := 4
 const UNDO_LIMIT := 200
 
+const GlassBox := preload("res://game/glass_box.gd")
+const CARD_GAP := 14                 ## pencere bolumleri arasindaki bosluk
 const C_PANEL := Color(0.027, 0.04, 0.07, 0.78)
 const C_ACCENT := Color(1.0, 0.48, 0.1)
 const C_DIM := Color(0.62, 0.68, 0.76)
@@ -189,6 +191,7 @@ var _low_check: CheckBox
 var _aa_slow := 0.0
 var _aa_asked := false
 ## Dar ekranda kisilan paneller: [panel, tasarim genisligi, kenar payi].
+var _glass: StyleBox                  ## bolum kutularinin ortak gorunumu
 var _fit_panels: Array = []
 ## Dar ekranda sutunu azalan dugme satirlari: [grid, genis, dar].
 var _fit_grids: Array = []
@@ -1363,7 +1366,7 @@ func _build_stats() -> Control:
 	_auto_water_button.tooltip_text = "Su satın alma çizgisinin altına inince en ucuz hattan tam kapsül ısmarlanır. Çizgiler Lojistik'te."
 	_auto_row.add_child(_auto_water_button)
 	var supply_text := _vbox(4)
-	supply_text.custom_minimum_size = Vector2(0, FONT_SMALL * 6)
+	supply_text.custom_minimum_size = Vector2(0, FONT_SMALL * 3)
 	_supply_box.add_child(supply_text)
 	_bill = _label(FONT_SMALL, C_DIM)
 	_bill.set_meta("uzun_bas", true)
@@ -2939,6 +2942,25 @@ func _panel() -> PanelContainer:
 	var p := PanelContainer.new()
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	return p
+
+
+## Pencere bolumu: cam gorunumlu kutu. Icine eklenecek dikey kutuyu dondurur;
+## kutunun kendisi _card_of ile alinir (bolum bosken gizlemek icin).
+func _card(parent: Control, sep := 8) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_PASS
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _glass == null:
+		_glass = GlassBox.new()
+	p.add_theme_stylebox_override("panel", _glass)
+	var inner := _vbox(sep)
+	p.add_child(inner)
+	parent.add_child(p)
+	return inner
+
+
+func _card_of(inner: Control) -> Control:
+	return inner.get_parent() as Control
 
 
 func _margin(child: Control, h: int, v: int) -> MarginContainer:
@@ -8850,10 +8872,11 @@ func _build_builds() -> void:
 	shade.add_child(center)
 	var panel := _panel()
 	panel.custom_minimum_size = Vector2(900, 0)
+	panel.add_theme_stylebox_override("panel", _box(Color(C_PANEL, 0.94), Color(1, 1, 1, 0.1), 24))
 	_fit_panels.append([panel, 900, 32])
 	center.add_child(panel)
 	var box := _vbox(14)
-	panel.add_child(_margin(box, 28, 24))
+	panel.add_child(_margin(box, 16, 20))
 	_builds_title = _label(FONT_TITLE)
 	_builds_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_builds_title)
@@ -8866,9 +8889,19 @@ func _build_builds() -> void:
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(tb)
 		_builds_tabs.append(tb)
+	# Butun bolumler kaydirilir: ayrinti acilinca pencere ekrandan tasmaz.
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 760)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_fit_scrolls.append([scroll, 1000, 400])
+	box.add_child(scroll)
+	var inner := _vbox(CARD_GAP)
+	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(inner)
+	var sum_card := _card(inner)
+	_builds_supply = _card_of(sum_card)
 	var supply := _hbox(12)
-	box.add_child(supply)
-	_builds_supply = supply
+	sum_card.add_child(supply)
 	_builds_dot = _dot_button(_toggle_builds_total)
 	supply.add_child(_builds_dot)
 	_builds_summary = _label(FONT_SMALL)
@@ -8882,7 +8915,7 @@ func _build_builds() -> void:
 		+ "%s inşa ediliyor · ➶ yapı taşı yolda · %s önündekileri bekliyor · ~₢ alınacak malzemenin bugünkü fiyatı." % [SYM_BUILD, SYM_WAIT]))
 	var detail := _vbox(8)
 	detail.visible = false
-	box.add_child(detail)
+	sum_card.add_child(detail)
 	_builds_detail = detail
 	_builds_detail_text = _label(FONT_SMALL, C_DIM)
 	_builds_detail_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -8890,15 +8923,7 @@ func _build_builds() -> void:
 	_builds_order = _button("Sipariş ver", _order_from_builds)
 	_builds_order.theme_type_variation = "PrimaryButton"
 	detail.add_child(_builds_order)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 760)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_fit_scrolls.append([scroll, 760, 560])
-	box.add_child(scroll)
-	var inner := _vbox(14)
-	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(inner)
-	_add_work_view(inner, scroll)
+	_add_work_view(_card(inner), scroll)
 	_builds_list = _vbox(10)
 	_builds_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inner.add_child(_builds_list)
@@ -9227,7 +9252,7 @@ func _build_logistics() -> void:
 	_fit_panels.append([panel, 1000, 32])
 	center.add_child(panel)
 	var box := _vbox(14)
-	panel.add_child(_margin(box, 28, 24))
+	panel.add_child(_margin(box, 16, 20))
 	var title := _label(FONT_TITLE)
 	title.text = "Lojistik"
 	box.add_child(_with_help(title, "Lojistik", "Her istasyonda her malzeme grubunun sınırları var; çizgileri sürükle.\n"
@@ -9241,7 +9266,7 @@ func _build_logistics() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_fit_scrolls.append([scroll, 760, 560])
 	box.add_child(scroll)
-	_logi_list = _vbox(12)
+	_logi_list = _vbox(CARD_GAP)
 	_logi_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_logi_list)
 	box.add_child(_button("Kapat ×", _close_logistics))
@@ -9337,9 +9362,10 @@ func _build_logi_list() -> void:
 		if not sim.is_hauler(sh) or sh.state < Sim.ShipState.READY:
 			continue
 		any = true
+		var card := _card(_logi_list)
 		var l := _label(FONT_SMALL)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_logi_list.add_child(l)
+		card.add_child(l)
 		var cb := CheckBox.new()
 		cb.text = "İstasyon emirlerini otomatik uygula"
 		cb.add_theme_font_size_override("font_size", FONT_SMALL)
@@ -9349,7 +9375,7 @@ func _build_logi_list() -> void:
 		cb.toggled.connect(func(on: bool) -> void:
 			_do({ "type": "auto_haul", "ship": id, "on": on })
 			_logi_dirty())
-		_logi_list.add_child(cb)
+		card.add_child(cb)
 		_logi_ships.append([id, l])
 	if not any:
 		var l := _label(FONT_SMALL, C_DIM)
@@ -9423,16 +9449,17 @@ func _logi_groups(stn: Sim, sid: int) -> void:
 		shown = true
 		var title := _label(FONT_SMALL, C_ACCENT)
 		title.text = LOGI_GROUP_NAMES[g]
-		_logi_list.add_child(title)
+		var card := _card(_logi_list)
+		card.add_child(title)
 		var common: Array[String] = []
 		for rid in rids:
 			if not L.has("r:" + rid):
 				common.append(rid)
 		if not common.is_empty():
-			_logi_bar(sid, g, common)
+			_logi_bar(card, sid, g, common)
 		for rid in rids:
 			if L.has("r:" + rid):
-				_logi_bar(sid, "r:" + rid, [rid])
+				_logi_bar(card, sid, "r:" + rid, [rid])
 		# Grupta birden cok kaynak varsa: tek kaynaga ayri sinir.
 		if rids.size() > 1:
 			var acts: Array = []
@@ -9440,7 +9467,7 @@ func _logi_groups(stn: Sim, sid: int) -> void:
 				var own := L.has("r:" + rid)
 				acts.append({ "text": ("%s: ortak sınıra dön" if own else "%s: ayrı sınır") % _res_abbr(rid),
 					"call": _logi_own.bind(sid, rid, not own, g) })
-			_logi_list.add_child(_logi_flow(acts))
+			card.add_child(_logi_flow(acts))
 	if not shown:
 		var none := _label(FONT_SMALL, C_DIM)
 		none.text = "Deposu yok."
@@ -9468,10 +9495,10 @@ func _logi_flow(acts: Array) -> HFlowContainer:
 
 
 ## Bir grubun (ya da tek kaynagin) cubugu, adlari ve sinir yazisi.
-func _logi_bar(sid: int, key: String, rids: Array[String]) -> void:
+func _logi_bar(box: VBoxContainer, sid: int, key: String, rids: Array[String]) -> void:
 	var names := _label(FONT_SMALL)
 	names.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_logi_list.add_child(names)
+	box.add_child(names)
 	var bar = LimitBar.new()
 	bar.show_req = sid == 0 and not Sim.COMPONENTS.has(rids[0]) and not sim.outposts.is_empty()
 	bar.show_buy = sid != 0 or rids.any(func(rid: String) -> bool: return _earth_sells(rid))
@@ -9483,10 +9510,10 @@ func _logi_bar(sid: int, key: String, rids: Array[String]) -> void:
 				a["min"] = 0
 		_do(_logi_limit_action(sid, a))
 		_update_logi_list())
-	_logi_list.add_child(bar)
+	box.add_child(bar)
 	var lim := _label(FONT_SMALL - 2, C_DIM)
 	lim.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_logi_list.add_child(lim)
+	box.add_child(lim)
 	_logi_rows.append([sid, key, rids, names, bar, lim])
 
 
@@ -9768,10 +9795,11 @@ func _build_info() -> void:
 	shade.add_child(center)
 	var panel := _panel()
 	panel.custom_minimum_size = Vector2(900, 0)
+	panel.add_theme_stylebox_override("panel", _box(Color(C_PANEL, 0.94), Color(1, 1, 1, 0.1), 24))
 	_fit_panels.append([panel, 900, 32])
 	center.add_child(panel)
 	var box := _vbox(12)
-	panel.add_child(_margin(box, 28, 24))
+	panel.add_child(_margin(box, 16, 20))
 	# Sekmeler yazi genisliginde, satira sigdikca akar (telefonda iki satir).
 	var tabs := HFlowContainer.new()
 	tabs.add_theme_constant_override("h_separation", 8)
@@ -9804,7 +9832,7 @@ func _build_info() -> void:
 	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(pages)
 	for t in INFO_TABS:
-		var page := _vbox(12)
+		var page := _vbox(CARD_GAP)
 		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		page.visible = false
 		pages.add_child(page)
@@ -9817,8 +9845,9 @@ func _build_info() -> void:
 	_add_quick(_energy_quick, "Güç ve ısı modülü kur", QUICK_ENERGY)
 	_add_quick(_info_pages["yorunge"], "İtici kur", QUICK_ORBIT)
 	# Depo kurma dugmeleri doluluk cubuklarinin saginda (_refresh_store_page).
-	_info_pages["depo"].add_child(_supply_box)
-	_info_pages["depo"].move_child(_supply_box, 0)
+	var supply := _card(_info_pages["depo"])
+	supply.add_child(_supply_box)
+	_info_pages["depo"].move_child(_card_of(supply), 0)
 	_build_fuel_page(_info_pages["yakit"])
 	_build_production_page()
 	box.add_child(_button("Kapat ×", _close_info))
@@ -9887,9 +9916,12 @@ var _prod_heads: Array = []           ## [Label, [modul id...]]
 ## Sayfanin basina baslik ve "+ Modul" dugmeleri ekler.
 func _add_quick(box: VBoxContainer, title: String, ids: Array) -> void:
 	# Ozetin ve katli ayrintinin altinda: once en onemli bilgi, sonra eylem.
+	box = _card(box)
 	var head := _label(FONT_SMALL, C_ACCENT)
 	head.text = title
 	box.add_child(head)
+	var mids: Array = []
+	_prod_heads.append([head, mids, _card_of(box)])
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 8)
 	flow.add_theme_constant_override("v_separation", 8)
@@ -9899,6 +9931,7 @@ func _add_quick(box: VBoxContainer, title: String, ids: Array) -> void:
 		for mid in content.size_variants.get(String(base), [base]):
 			var b := _quick_button(String(mid), "+ " + content.get_module(String(mid)).short_name)
 			flow.add_child(_count_cell(b, String(mid), _quick_counts))
+			mids.append(String(mid))
 
 
 func _quick_button(mid: String, text: String) -> Button:
@@ -10029,11 +10062,13 @@ func _refresh_quick() -> void:
 			tip += "\n" + _quick_why(mid, why)
 		b.tooltip_text = tip
 	for h in _prod_heads:
+		if not _on_info_page(h[2]):
+			continue
 		var any := false
 		for mid in h[1]:
 			if content.get_module(String(mid)).tier == _info_tier and _tier_shown(String(mid)):
 				any = true
-		(h[0] as Label).visible = any
+		(h[2] as Control).visible = any
 
 
 func _quick_why(mid: String, why: int) -> String:
@@ -10112,10 +10147,11 @@ func _build_fuel_page(box: VBoxContainer) -> void:
 
 ## Uretim satirlari: basligi ve her modul icin ad, adet, fatura, "+ Kur".
 func _add_prod_group(box: VBoxContainer, title: String, ids: Array) -> void:
+	box = _card(box)
 	var head := _label(FONT_SMALL, C_ACCENT)
 	head.text = title
 	box.add_child(head)
-	_prod_heads.append([head, ids])
+	_prod_heads.append([head, ids, _card_of(box)])
 	for mid in ids:
 		var row := _hbox(12)
 		var l := _rich(FONT_SMALL)
@@ -10200,8 +10236,8 @@ func _refresh_production_page() -> void:
 func _build_cash_page(box: VBoxContainer) -> void:
 	_cash_balance = _label(FONT_BASE)
 	_cash_balance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_with_help(_cash_balance, "Kasa", _cash_help))
-	box = _fold(box, "kasa", "Gelir, gider ve kredi")
+	_card(box).add_child(_with_help(_cash_balance, "Kasa", _cash_help))
+	box = _fold(_card(box), "kasa", "Gelir, gider ve kredi")
 	_cash_line = _label(FONT_SMALL, C_DIM)
 	_cash_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_cash_line)
@@ -10264,16 +10300,14 @@ func _set_table(g: GridContainer, rows: Array, wrap_col := 0) -> void:
 func _build_energy_page(box: VBoxContainer) -> void:
 	# Dort satir, her biri yazi + cubuk: anlik guc, tam yuk, pil, isi.
 	var sum := _vbox(4)
-	sum.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_energy_summary = _label(FONT_SMALL, C_DIM)
 	_energy_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_card(box).add_child(_with_help(sum, "Güç ve ısı", func() -> String: return _energy_help))
 	sum.add_child(_energy_summary)
 	for k in ["now", "max", "batt", "heat"]:
 		if k == "batt" or k == "heat":
-			# Elektrik, pil ve isi gruplari arasinda bosluk.
-			var gap := Control.new()
-			gap.custom_minimum_size = Vector2(0, 18)
-			sum.add_child(gap)
+			# Elektrik, pil ve isi ayri kutularda.
+			sum = _card(box, 4)
 		var val := _label(FONT_SMALL)
 		val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var pb := ProgressBar.new()
@@ -10283,11 +10317,10 @@ func _build_energy_page(box: VBoxContainer) -> void:
 		sum.add_child(val)
 		sum.add_child(pb)
 		_energy_bars[k] = [val, pb]
-	box.add_child(_with_help(sum, "Güç ve ısı", func() -> String: return _energy_help))
 	# Kurma dugmeleri ozetin hemen altinda, ayrinti en altta.
-	_energy_quick = _vbox(8)
+	_energy_quick = _vbox(0)
 	box.add_child(_energy_quick)
-	box = _fold(box, "enerji", "Modül modül tüketim ve üretim")
+	box = _fold(_card(box), "enerji", "Modül modül tüketim ve üretim")
 	_energy_grid = _info_grid(4)
 	box.add_child(_energy_grid)
 	var note := _label(FONT_SMALL - 3, C_DIM)
@@ -10412,7 +10445,8 @@ func _num(t: String) -> int:
 
 # --- Yorunge sekmesi
 
-func _build_orbit_page(box: VBoxContainer) -> void:
+func _build_orbit_page(page: VBoxContainer) -> void:
+	var box := _card(page)
 	_orbit_summary = _label(FONT_BASE)
 	_orbit_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_with_help(_orbit_summary, "Yörünge", func() -> String: return _orbit_help))
@@ -10422,7 +10456,7 @@ func _build_orbit_page(box: VBoxContainer) -> void:
 	row.add_child(_orbit_down)
 	_orbit_up = _button("▲", _on_info_altitude.bind(1))
 	row.add_child(_orbit_up)
-	box = _fold(box, "yorunge", "Sürüklenme, itki ve yakıt")
+	box = _fold(_card(page), "yorunge", "Sürüklenme, itki ve yakıt")
 	_orbit_grid = _info_grid(2)
 	box.add_child(_orbit_grid)
 	var note := _label(FONT_SMALL - 3, C_DIM)
@@ -10532,8 +10566,7 @@ func _duration_text(ticks: int) -> String:
 
 func _build_store_page(box: VBoxContainer) -> void:
 	# Alis, satis ve tasima sinirlari Lojistik ekraninda (istasyon basina).
-	_comp_box = _vbox(6)
-	box.add_child(_comp_box)
+	_comp_box = _card(box, 6)
 	_comp_info = _label(FONT_SMALL - 2, C_WARN)
 	_comp_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_comp_box.add_child(_comp_info)
@@ -10551,7 +10584,7 @@ func _build_store_page(box: VBoxContainer) -> void:
 	_store_counts = main_view["counts"]
 	_store_tier_tabs = main_view["tabs"]
 	_store_grid = _info_grid(3)
-	_fold(box, "depolar", "Kurulu depolar").add_child(_store_grid)
+	_fold(_card(box), "depolar", "Kurulu depolar").add_child(_store_grid)
 
 
 func _refresh_store_page() -> void:
@@ -10585,9 +10618,8 @@ func _refresh_store_page() -> void:
 ## Depo gorunumu ekler (bos kutu; ilk yenilemede kurulur). only: gosterilecek
 ## kaynaklar (bos: hepsi); tiers: boy sekmeleri basligin saginda mi.
 func _add_store_view(box: VBoxContainer, only: Array, tiers: bool, title: String) -> Dictionary:
-	var vb := _vbox(8)
-	box.add_child(vb)
-	var v := { "box": vb, "only": only, "tiers": tiers, "title": title, "key": "",
+	var vb := _card(box)
+	var v := { "box": vb, "host": box, "only": only, "tiers": tiers, "title": title, "key": "",
 		"rows": {}, "counts": {}, "tabs": {} }
 	_store_views.append(v)
 	return v
@@ -10597,7 +10629,7 @@ func _add_store_view(box: VBoxContainer, only: Array, tiers: bool, title: String
 func _refresh_store_views() -> void:
 	var here := st()
 	for v in _store_views:
-		if (v["box"] as Control).get_parent().is_visible_in_tree():
+		if (v["host"] as Control).is_visible_in_tree():
 			_refresh_store_view(v, here)
 
 
@@ -10634,7 +10666,7 @@ func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 		head.text = String(v["title"])
 		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(head)
-		bars.visible = not groups.is_empty()
+		_card_of(bars).visible = not groups.is_empty()
 		if bool(v["tiers"]):
 			var tabs := _hbox(6)
 			top.add_child(tabs)
@@ -11084,7 +11116,7 @@ func _refresh_builds() -> void:
 		l.text = "Sırada inşaat yok."
 		_builds_list.add_child(l)
 	for i in q.size():
-		_builds_list.add_child(_build_row(q[i], i, q.size(), needs))
+		_card(_builds_list).add_child(_build_row(q[i], i, q.size(), needs))
 
 
 ## Insaat sirasinin ilk satiri: sira bos / eksik var (kim ismarlar) / yapi

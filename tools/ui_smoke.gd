@@ -1115,7 +1115,7 @@ func _check_auto_water() -> void:
 	main._power.gui_input.emit(tap)
 	# Katlanir ayrinti: tablo kapali baslar, dokununca acilir ve hatirlanir.
 	var fold: Button = null
-	for c in (main._info_pages["enerji"] as Node).get_children():
+	for c in (main._info_pages["enerji"] as Node).find_children("*", "Button", true, false):
 		if c is Button and (c as Button).theme_type_variation == "FoldButton":
 			fold = c
 	_check(fold != null and not main._energy_grid.is_visible_in_tree(), "guc sekmesinde kapali ayrinti yok")
@@ -1127,7 +1127,7 @@ func _check_auto_water() -> void:
 	_check(main._info_tab == "enerji" and (main._info_pages["enerji"] as Control).visible, "guce dokununca guc sekmesi acilmadi")
 	_check((main._energy_bars["now"][0] as Label).text.begins_with(main.SYM_POWER) and main._energy_help.begins_with("Şimdi: tüketim"), "guc ozeti yok")
 	_check((main._energy_bars["batt"][0] as Label).text.begins_with("▮ Pil:") and (main._energy_bars["heat"][0] as Label).text.contains("atım"), "pil/isi satiri yok")
-	_check(main._energy_quick.get_index() == 1 and main._energy_quick.get_child_count() > 0, "guc kurma dugmeleri ozetin altinda degil")
+	_check(main._energy_quick.get_index() == 3 and main._energy_quick.get_child_count() > 0, "guc kurma dugmeleri ozetin altinda degil")
 	_check(_grid_has(main._energy_grid, main.content.get_module("control").short_name), "guc tablosunda kontrol modulu yok")
 	_check(_grid_has(main._energy_grid, "Batarya"), "guc tablosunda batarya bolumu yok")
 	main._clock.gui_input.emit(tap)
@@ -1903,7 +1903,7 @@ func _check_logistics(main: Node, sim: Sim) -> void:
 	main._logi_key = ""
 	main._refresh_logistics()
 	var cb: CheckBox = null
-	for c in main._logi_list.get_children():
+	for c in main._logi_list.find_children("*", "CheckBox", true, false):
 		if c is CheckBox and (c as CheckBox).text.begins_with("İstasyon emirlerini"):
 			cb = c
 	_check(cb != null, "otomatik uygula kutusu yok")
