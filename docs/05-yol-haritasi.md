@@ -185,6 +185,15 @@ koltuk; Büyük ve Dev boyları 10 ve 100 kat koltuk, çalışan başına %10 ve
 fazla verim. Android robotlar ileride bir araştırmayla tahsisli robotları
 güçlendirecek.
 
+**Tek çubuk (2026-12-25, yukarıdaki tek tek tahsisin yerine).** İstasyon başına
+tek ayar: Bilim ↔ Gözlem payı (başlangıç yarı yarıya, `set_science_share`).
+İnşaat ve bakım ayar değildir: iş varken iş gücünün %60'ı ona gider
+(`WORK_SHARE`), bitince döner. Hesap binde kişiyle yapılır (1,2 kişi). Yeri ya
+da yapacak işi olmayan (araştırma sırası boş, tarama bitti) önce öteki işe, sonra
+inşaata geçer. Robot bilimde ancak Android araştırmasıyla çalışır. Yörünge puanı
+her dakika birikir, saat başında dağıtılır. Paylar yalnız olaylarda değişir;
+zaman atlamaya uygundur.
+
 Uzun vadeli yön: çalışan sayısı yüzlere, binlere çıkacak. Asteroitler onar
 onar işlenecek ve tamamen otomatikleşecek. Bir noktadan sonra asteroide üs
 kurmak yerine maden gemileri kullanılacak: keşfedilmiş asteroitlere kendiliğinden

@@ -260,32 +260,49 @@ func _test_orbit(db: ContentDb) -> void:
 	check(sim.apply_action({ "type": "queue_research", "node": "mal_vacweld" }), "cekirdekle siraya alinmadi")
 	_to_hour(sim)
 	eq(sim.research_points("mal_vacweld"), db.science.autonomy_per_hour, "otonomi puani")
-	# Ekip yalniz tahsis edilince arastirir; tahsisli insaatta calismaz.
+	# Bilim payi: gozlemevi yokken herkes laboratuvarda; is cikinca %60'i insaatta.
+	var auto := db.science.autonomy_per_hour
+	var per := db.science.crew_per_hour
+	var bots := sim.robot_count()
+	check(bots > 0, "androidi denemek icin robot yok")
+	eq(sim.orbit_points(), auto, "ekipsiz laboratuvar")
 	sim.crew = 3
 	sim.crew_supplied = true
-	eq(sim.orbit_points(), db.science.autonomy_per_hour, "tahsissiz ekip puan verdi")
-	check(sim.apply_action({ "type": "assign_staff", "module": core.id, "crew": 2 }), "arastirmaci tahsis edilemedi")
-	eq(sim.orbit_points(), db.science.autonomy_per_hour + 2 * db.science.crew_per_hour, "ekip puani")
-	eq(sim.researchers_assigned(), 2, "arastirmaci sayisi")
+	check(not sim.has_work(), "is yokken is var")
+	eq(sim.orbit_points(), auto + 3 * per, "ekip puani")
+	eq(int(sim.staff_split()["sci"][1]), 0, "androidsiz robot arastirdi")
+	core.wear = sim.maint_interval_of(core.def_id)
+	eq(sim.staff_split()["build"], [1800, bots * 1000], "is varken insaat payi")
+	eq(sim.orbit_points(), auto + 1200 * per / 1000, "is varken ekip puani")
 	sim._step_work()
-	eq(sim.work_crew, sim.crew_working() - 2, "arastirmaci insaatta da calisti")
-	check(sim.apply_action({ "type": "assign_staff", "module": core.id, "crew": 0, "robots": 3 }), "tahsis sifirlanamadi")
-	eq(core.staff_robots, 0, "ARGE cekirdegine robot tahsis edildi")
+	eq(sim.work_crew, 2, "insaattaki kisi sayisi")
+	core.wear = 0
+	core.maint_progress = 0
+	# Yer yetmeyince fazlasi bosta kalir ve eksik yer bildirilir.
+	sim.crew = 6
+	sim.apply_action({ "type": "set_science_share", "value": 1000 })
+	eq(int(sim.staff_split()["sci_short"]), 2000, "laboratuvar yetersiz sayisi")
+	eq(int(sim.staff_split()["build"][0]), 2000, "sigmayan kisi kayip")
+	# Arastirilacak bir sey yoksa bilim payi bosa beklemez.
+	var queued: Dictionary = sim.research_queue.duplicate(true)
+	sim.research_queue["Y"] = []
+	eq(int(sim.staff_split()["build"][0]), 6000, "sira bosken ekip laboratuvarda bekledi")
+	sim.research_queue = queued
 	# Android robotlar: robot da arastirmaci olur; 1. seviyede insanin yarisi.
-	sim.research["rob_android"] = 1
-	if sim.robot_count() < 2:
-		sim.robots_built = sim.robot_slots()
-	var bots := mini(sim.robot_count(), 2)
-	check(bots > 0, "androidi denemek icin robot yok")
-	check(sim.apply_action({ "type": "assign_staff", "module": core.id, "crew": 0, "robots": 2 }), "android tahsis edilemedi")
-	eq(core.staff_robots, bots, "android tahsisi")
-	eq(sim.orbit_points(), db.science.autonomy_per_hour + bots * db.science.crew_per_hour / 2, "android puani")
-	sim.research["rob_android"] = 3
-	eq(sim.orbit_points(), db.science.autonomy_per_hour + bots * db.science.crew_per_hour, "3. seviye android insan kadar degil")
-	sim.research.erase("rob_android")
-	eq(sim.orbit_points(), db.science.autonomy_per_hour, "androidsiz robot arastirdi")
-	sim.apply_action({ "type": "assign_staff", "module": core.id, "crew": 0, "robots": 0 })
 	sim.crew = 0
+	sim.research["rob_android"] = 1
+	var seated := mini(bots, 4)
+	eq(sim.orbit_points(), auto + seated * per / 2, "android puani")
+	sim.research["rob_android"] = 3
+	eq(sim.orbit_points(), auto + seated * per, "3. seviye android insan kadar degil")
+	sim.research.erase("rob_android")
+	eq(sim.orbit_points(), auto, "androidsiz robot arastirdi")
+	# Puan saat icinde her dakika birikir, saat basinda dagitilir.
+	_to_hour(sim)
+	sim.run_ticks(30)
+	eq(sim.orbit_acc, 30 * auto, "puan her dakika birikmedi")
+	sim.crew = 0
+	sim.apply_action({ "type": "set_science_share", "value": 500 })
 	# Eklenti: cekirdege bitisikse alanina bonus; uzaksa yok.
 	sim.research["kim_electro"] = 1
 	check(not sim.apply_action({ "type": "queue_research", "node": "kim_bubble" }), "eklentisiz siraya alindi")

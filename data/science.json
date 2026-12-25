@@ -340,7 +340,7 @@
       "id": "rob_android", "name": "Android robotlar", "field": "rob", "kind": "A", "tier": 3, "levels": 3,
       "stages": [{ "place": "D" }, { "place": "Y" }],
       "requires": [{ "node": "rob_dexterity", "level": 1 }, { "node": "rob_autonomy", "level": 2 }],
-      "description": "İnsan biçimli, laboratuvar aletlerini kullanabilen robotlar. ARGE çekirdeğine robot da araştırmacı olarak tahsis edilebilir: araştırmacı insanın 1. seviyede %50'si, 2. seviyede %75'i, 3. seviyede tamamı kadar puan üretir."
+      "description": "İnsan biçimli, laboratuvar aletlerini kullanabilen robotlar. ARGE çekirdeğinde robotlar da araştırmacı olur: araştırmacı insanın 1. seviyede %50'si, 2. seviyede %75'i, 3. seviyede tamamı kadar puan üretir."
     },
     {
       "id": "kim_intensify", "name": "Süreç yoğunlaştırma", "field": "kim", "kind": "K", "tier": 3,

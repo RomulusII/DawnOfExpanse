@@ -458,7 +458,10 @@ var _sci_selected := ""
 var _sci_key := ""
 var _sci_live: Array[Callable] = []  ## her tick yazisi tazelenen kontroller
 var _sci_live_tick := -1
-var _staff_drag := false   ## tahsis cubugu suruklenirken bilim sayfasi yeniden kurulmaz
+var _staff_drag := false   ## bilim/gozlem cubugu suruklenirken bilim sayfasi yeniden kurulmaz
+var _share_box: VBoxContainer         ## is gucu dagilimi satirlari (Bilim > Yorunge ve Kesif)
+var _share_key := ""
+var _share_paint: Array[Callable] = []
 var _sci_button: Button
 var _sci_tabs: Dictionary = {}       ## yer -> sekme dugmesi
 var _sci_status: Label
@@ -5408,14 +5411,15 @@ func _filter_palette() -> void:
 func _inspector_key(module_id: int) -> String:
 	var here := st()
 	return "%s|%d|%d|%d|%d|%d|%s|%d|%d" % [_slipway_key(module_id), here.robots_built, here.robots_queued, here.robot_slots(),
-		here.crew, here.crew_on_way(), here.build_first, sim.credits / 1000, sim.observers()]
+		here.crew, here.crew_on_way(), here.build_first, sim.credits / 1000, here.science_share]
 
 
 ## Istasyonun is gucu satiri: "2 robot · 6 kişi · 3 iş".
 func _work_line(here: Sim) -> String:
 	var tasks := here._work_tasks().size()
-	return "%s%d %s%d%s" % [SYM_ROBOT, here.work_robots, SYM_CREW, here.work_crew,
-		"" if tasks == 0 else " · %d iş" % tasks]
+	if tasks == 0:
+		return "%s%d %s%d" % [SYM_ROBOT, here.robot_count(), SYM_CREW, here.crew_working()]
+	return "%s%d %s%d · %d iş" % [SYM_ROBOT, here.work_robots, SYM_CREW, here.work_crew, tasks]
 
 
 func _maint_line(m: Sim.StationModule, d: ContentDb.ModuleDef) -> String:
@@ -6699,8 +6703,9 @@ func _pct(done: int, total: int) -> int:
 ## Kalan isin bu istasyonun su anki is gucuyle tahmini suresi.
 func _eta_text(work: int, complex: bool) -> String:
 	var s := content.scenario
-	var rate := st().work_crew * s.crew_rate
-	rate += st().work_robots * (s.robot_complex_rate if complex else s.robot_rate)
+	var build: Array = st().staff_split(true)["build"]
+	var rate := int(build[0]) * s.crew_rate / 1000
+	rate += int(build[1]) * (s.robot_complex_rate if complex else s.robot_rate) / 1000
 	if rate <= 0:
 		return "işçi yok"
 	return "≈ " + _span_text(maxi(work, 0) / rate + 1)
@@ -6831,9 +6836,14 @@ func _build_science() -> void:
 	var page := _vbox(14)
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(page)
-	# Is gucu yalniz Yorunge sekmesinde (istasyonun kendi isi); sayfayla kayar.
+	# Is gucu Yorunge ve Kesif sekmelerinde; sayfayla kayar. Ustte bilim/gozlem
+	# cubugu, altinda siparis ve kurma dugmelerinin akordeonu.
 	# _sci_body her yenilemede bosaltildigi icin onun disinda durur.
 	_sci_work = _add_work_view(page, scroll)
+	_share_box = _vbox(8)
+	var work_card := (_sci_work["fold"] as Control).get_parent()
+	work_card.add_child(_share_box)
+	work_card.move_child(_share_box, 0)
 	_sci_body = _vbox(14)
 	_sci_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	page.add_child(_sci_body)
@@ -6938,7 +6948,9 @@ func _science_idle() -> bool:
 
 
 func _refresh_science() -> void:
-	(_sci_work["root"] as Control).visible = _sci_tab == "Y"
+	(_sci_work["root"] as Control).visible = _sci_tab != "D"
+	if _sci_tab != "D":
+		_refresh_share()
 	_refresh_work_views()
 	_sci_ground.visible = _sci_tab == "D"
 	_sci_shade.visible = _sci_ground.visible
@@ -6976,8 +6988,6 @@ func _refresh_science() -> void:
 		_sci_refresh_detail()
 		return
 	var lab := _sci_lab_box()
-	if _sci_tab == "Y":
-		_sci_staff_list(func(d: ContentDb.ModuleDef) -> bool: return d.rd_core)
 	_sci_queue_box()
 	var tree := _sci_tree_view()
 	_sci_body.add_child(tree)
@@ -7402,14 +7412,14 @@ func _sci_lab_orbit(text: Label, acts: HFlowContainer) -> bool:
 	var sc := content.science
 	if not sim.has_rd_core():
 		text.text = "Laboratuvar yok: ARGE çekirdeği kur."
-		_sci_lab_help = "Yörüngede çalışan bir ARGE çekirdeği yok.\nÇekirdek kendi başına saatte %d puan üretir; ona tahsis edilen her araştırmacı %d puan ekler (tahsisliler inşaatta çalışmaz). Çekirdeğe basınçlı gövdeyle bağlı laboratuvarlar kendi alanına +%%%d verir." % [
+		_sci_lab_help = "Yörüngede çalışan bir ARGE çekirdeği yok.\nÇekirdek kendi başına saatte %d puan üretir; orada çalışan her araştırmacı %d puan ekler. Çekirdeğe basınçlı gövdeyle bağlı laboratuvarlar kendi alanına +%%%d verir." % [
 			sc.autonomy_per_hour, sc.crew_per_hour, sc.addon_bonus / 10]
 		var b := _flow_button("ARGE çekirdeği kur ▸", _sci_build_core)
 		b.theme_type_variation = "PrimaryButton"
 		acts.add_child(b)
 		return false
 	var lines: Array[String] = ["Yörünge laboratuvarı · %d puan/sa" % sim.orbit_points()]
-	_sci_lab_help = "Puan: ARGE çekirdeği kendi başına saatte %d + tahsis edilen her araştırmacı %d (Büyük ve Dev çekirdekte araştırmacı başına %%10 ve %%20 fazla). Tahsis edilen ekip inşaat ve bakımda çalışmaz. Android robotlar araştırmasından sonra robot da tahsis edilir: insanın %%50'si, seviye başına %%25 daha fazla.\n" % [sc.autonomy_per_hour, sc.crew_per_hour] \
+	_sci_lab_help = "Puan: ARGE çekirdeği kendi başına saatte %d + çalışan her araştırmacı %d (Büyük ve Dev çekirdekte araştırmacı başına %%10 ve %%20 fazla). Kaç kişinin çalışacağını üstteki çubuk belirler. Android robotlar araştırmasından sonra robotlar da araştırmacı olur: insanın %%50'si, seviye başına %%25 daha fazla.\n" % [sc.autonomy_per_hour, sc.crew_per_hour] \
 		+ "Laboratuvarlar (✓ çekirdeğe basınçlı gövdeyle bağlı) kendi alanına +%%%d verir. Sırada araştırılacak yoksa puan boşa gider." % (sc.addon_bonus / 10)
 	var addons: Array[String] = []
 	for mid in content.module_order:
@@ -7530,8 +7540,8 @@ func _sci_discovery() -> void:
 		fill.queue_redraw())
 	_sci_body.add_child(_with_help(scan, "Asteroit taraması",
 		"Gözlemevleri gökyüzünü tarar ve adayları tek tek bulur. Taramaya Spektroskopi I: Su araştırması ve en az bir gözlemevi gerekir.\n"
-		+ "Kadrosuz gözlemevi Dünya'dan kumandayla bir çalışan hızında tarar. Bir gözlemevine 5 insan ya da robot tahsis edebilirsin; her tahsis taramayı hızlandırır. Tam kadrolu bir gözlemevi bir adayı %s içinde bulur, iki gözlemevi yarı sürede. Büyük ve Dev gözlemevine 10 ve 100 kat çalışan sığar, her biri %%10 ve %%20 daha verimlidir.\n" % _span_text(content.nea.search_ticks)
-		+ "Tahsis edilenler yalnız orada çalışır: inşaat ve bakıma katılmaz. Tahsisi azaltırsan inşaata dönerler.\n"
+		+ "Kadrosuz gözlemevi Dünya'dan kumandayla bir çalışan hızında tarar. Bir gözlemevinde 5 insan ya da robot çalışabilir; her çalışan taramayı hızlandırır. Tam kadrolu bir gözlemevi bir adayı %s içinde bulur, iki gözlemevi yarı sürede. Büyük ve Dev gözlemevine 10 ve 100 kat çalışan sığar, her biri %%10 ve %%20 daha verimlidir.\n" % _span_text(content.nea.search_ticks)
+		+ "Kaç kişinin gözlem yapacağını üstteki çubuk belirler; inşaat ya da bakım çıkınca bir kısmı ona gider.\n"
 		+ "Kaç aday bulunabileceğini keşif araştırmaları belirler (gözlem menzili, Spektroskopi II)."))
 	var obs := _hbox(10)
 	_sci_body.add_child(obs)
@@ -7557,7 +7567,6 @@ func _sci_discovery() -> void:
 		elif vd.tier == 1 and sim.observatory_count() == 0 and _sci_obs_pending() == 0:
 			b.theme_type_variation = "PrimaryButton"
 		kinds.add_child(b)
-	_sci_staff_list(func(d: ContentDb.ModuleDef) -> bool: return d.observers > 0)
 	var found := sim.visible_targets()
 	var fh := _label(FONT_BASE)
 	fh.text = "Bulunan asteroitler (%d)" % found.size()
@@ -7585,61 +7594,80 @@ func _sci_scan_key() -> String:
 		str(sim.research_queue), str(sim.research)]
 
 
-## Tahsis satirlari: filtreye uyan her kurulu modul (tum istasyonlar) icin
-## insan (ve gozlemeviyse robot) cubugu.
-func _sci_staff_list(want: Callable) -> void:
+## Is gucu dagilimi: laboratuvari ya da gozlemevi olan her istasyon icin
+## (hicbirinde yoksa gosterilen istasyon) tek cubuk ve ne uretildigi.
+func _refresh_share() -> void:
+	var list: Array = []
 	for stn in sim.all_stations():
-		var here: Sim = stn
-		for m in here.modules:
-			var d := content.get_module(m.def_id)
-			if not m.is_built() or here.staff_seats(m.def_id) <= 0 or not want.call(d):
-				continue
-			_sci_body.add_child(_staff_box(here, m))
+		for m in (stn as Sim).modules:
+			if m.is_built() and _is_staffed(m.def_id):
+				list.append(stn)
+				break
+	if list.is_empty():
+		list.append(st())
+	var key := str(sim.get_instance_id())
+	for stn in list:
+		key += "|%d" % (stn as Sim).station_id
+	if key != _share_key and not _staff_drag:
+		_share_key = key
+		_clear(_share_box)
+		_share_paint.clear()
+		for stn in list:
+			_share_row(stn, list.size() > 1 or (stn as Sim).station_id != 0)
+	for f in _share_paint:
+		f.call()
 
 
-## Bir modulun tahsis kutusu: baslik ve insan / robot cubuklari.
-func _staff_box(here: Sim, m: Sim.StationModule) -> Control:
-	var d := content.get_module(m.def_id)
-	var box := _vbox(4)
+func _is_staffed(mid: String) -> bool:
+	var d := content.get_module(mid)
+	return d.researchers + d.observers > 0
+
+
+## Binde kisi: 2000 -> "2", 1200 -> "1,2".
+func _people(milli: int) -> String:
+	var tenth := (milli + 50) / 100
+	return str(tenth / 10) if tenth % 10 == 0 else "%d,%d" % [tenth / 10, tenth % 10]
+
+
+func _who_text(who: Array) -> String:
+	var parts: Array[String] = []
+	if int(who[0]) > 0:
+		parts.append("%s %s insan" % [SYM_CREW, _people(int(who[0]))])
+	if int(who[1]) > 0:
+		parts.append("%s %s robot" % [SYM_ROBOT, _people(int(who[1]))])
+	return "kimse" if parts.is_empty() else " · ".join(parts)
+
+
+## Bir istasyonun Bilim <-> Gozlem cubugu, altinda uretim ve eksikler.
+func _share_row(here: Sim, named: bool) -> void:
 	var head := _label(FONT_SMALL, C_DIM)
 	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var where := "" if here.station_id == 0 else " · " + _station_name(here.station_id)
-	var off := "" if here._rd_working(m) else " · çalışmıyor"
-	head.text = "%s %s #%d%s%s · verim %%%d" % [_module_symbol(m.def_id), d.short_name, m.id, where, off, d.staff_eff() / 10]
-	box.add_child(head)
-	box.add_child(_staff_slider(here, m, false))
-	if here._robots_may_staff(d):
-		box.add_child(_staff_slider(here, m, true))
-		if d.researchers > 0:
-			head.text += " · robot %%%d" % (here.android_eff() / 10)
-	elif d.researchers > 0:
-		# Android robotlar tek adimdaysa: arastirmayla acilir gorunumunde.
-		var w := sim.world()
-		if w.is_queued("rob_android") or ["", "no_lab", "addon"].has(w.queue_blocker("rob_android")):
-			var ab := _flow_button("Android robotlar: robotlar da araştırmacı olur",
-				_offer_research_for.bind("rob_android", "Robot araştırmacılar"))
-			ab.add_theme_font_size_override("font_size", FONT_SMALL)
-			ab.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			_mark_research(ab, true, "rob_android")
-			box.add_child(ab)
-	return box
-
-
-## − [cubuk] + ve "n / koltuk": insan ya da robot tahsisi.
-func _staff_slider(here: Sim, m: Sim.StationModule, robots: bool) -> Control:
-	var seats := here.staff_seats(m.def_id)
+	head.text = "İş gücü dağılımı" + (" · " + _station_name(here.station_id) if named else "")
+	_share_box.add_child(_with_help(head, "İş gücü dağılımı",
+		"Çubuk, insan ve robotları bilim ile gözlem arasında paylaştırır: biri artınca öteki azalır.\n"
+		+ "İnşaat ya da bakım çıkınca iş gücünün %%%d'ı kendiliğinden ona gider, iş bitince geri döner.\n" % (Sim.WORK_SHARE / 10)
+		+ "Yeri ya da yapacak işi olmayanlar önce öteki işe, orada da yer yoksa inşaata geçer.\n"
+		+ "Araştırma merkezi (ARGE çekirdeği) %d, gözlemevi %d çalışan alır; büyük boyları çok daha fazlasını, daha verimli.\n" % [
+			content.get_module("rd_core").researchers, content.get_module("observatory").observers]
+		+ "Robotlar gözlemde insan kadar iyidir; bilimde ancak Android robotlar araştırmasından sonra çalışır."))
+	var names := _hbox(8)
+	_share_box.add_child(names)
+	var left := _label(FONT_SMALL)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	names.add_child(left)
+	var right := _label(FONT_SMALL)
+	names.add_child(right)
 	var row := _hbox(8)
-	var name_l := _label(FONT_SMALL)
-	name_l.text = SYM_ROBOT if robots else SYM_CREW
-	name_l.custom_minimum_size.x = 30
-	row.add_child(name_l)
+	_share_box.add_child(row)
 	var small := Vector2(TOUCH_HEIGHT, TOUCH_HEIGHT)
-	var minus := _button("−", func() -> void: pass, small)
-	row.add_child(minus)
+	var to_sci := _button("◂", func() -> void: pass, small)
+	to_sci.tooltip_text = "Bilime %10 daha"
+	row.add_child(to_sci)
+	# Cubugun degeri gozlemin yuzdesi: sola cekince bilim, saga cekince gozlem.
 	var sl := HSlider.new()
 	sl.min_value = 0
-	sl.max_value = seats
-	sl.step = 1
+	sl.max_value = 100
+	sl.step = 5
 	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sl.custom_minimum_size = Vector2(120, TOUCH_HEIGHT)
@@ -7648,50 +7676,94 @@ func _staff_slider(here: Sim, m: Sim.StationModule, robots: bool) -> Control:
 	track.set_corner_radius_all(4)
 	track.content_margin_top = 5
 	track.content_margin_bottom = 5
-	sl.add_theme_stylebox_override("slider", track)
-	var done := track.duplicate() as StyleBoxFlat
-	done.bg_color = C_SCI_FILL.lightened(0.15)
-	sl.add_theme_stylebox_override("grabber_area", done)
-	sl.add_theme_stylebox_override("grabber_area_highlight", done)
+	for n in ["slider", "grabber_area", "grabber_area_highlight"]:
+		sl.add_theme_stylebox_override(n, track)
 	row.add_child(sl)
-	var plus := _button("+", func() -> void: pass, small)
-	row.add_child(plus)
-	var val := _label(FONT_SMALL)
-	val.custom_minimum_size.x = 96
-	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(val)
-	var mid := m.id
+	var to_obs := _button("▸", func() -> void: pass, small)
+	to_obs.tooltip_text = "Gözleme %10 daha"
+	row.add_child(to_obs)
+	var info := _label(FONT_SMALL)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_share_box.add_child(info)
+	var warn := _label(FONT_SMALL, C_WARN)
+	warn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_share_box.add_child(warn)
+	# Android robotlar tek adimdaysa: arastirmayla acilir gorunumunde.
+	var android := _flow_button("Android robotlar: robotlar da araştırmacı olur",
+		_offer_research_for.bind("rob_android", "Robot araştırmacılar"))
+	android.add_theme_font_size_override("font_size", FONT_SMALL)
+	android.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_mark_research(android, true, "rob_android")
+	_share_box.add_child(android)
 	var paint := func() -> void:
-		var a: Array = here.staff_alloc().get(mid, [0, 0])
-		var now := int(a[1]) if robots else int(a[0])
-		sl.set_value_no_signal(now)
-		var room: Array = here.staff_room(mid)
-		var cap := mini(int(room[1]) if robots else int(room[0]), seats)
-		val.text = "%d / %d" % [now, seats]
-		minus.disabled = now <= 0
-		plus.disabled = now >= cap
-	var setv := func(v: int) -> void:
-		var mm := here.get_module(mid)
-		if mm == null:
-			return
-		var c := mm.staff_crew if robots else v
-		var r := v if robots else mm.staff_robots
-		_do({ "type": "assign_staff", "station": here.station_id, "module": mid, "crew": c, "robots": r })
+		var sci := here.science_share / 10
+		sl.set_value_no_signal(100 - sci)
+		left.text = "%s Bilim %%%d" % [SYM_SCI, sci]
+		right.text = "Gözlem %%%d ☄" % (100 - sci)
+		to_sci.disabled = sci >= 100
+		to_obs.disabled = sci <= 0
+		var split := here.staff_split()
+		info.text = _share_info(here, split)
+		var bad := _share_warnings(here, split)
+		warn.text = "\n".join(bad)
+		warn.visible = not bad.is_empty()
+		android.visible = int(split["labs"]) > 0 and here.robot_count() > 0 and here.android_level() <= 0 \
+			and (sim.is_queued("rob_android") or ["", "no_lab", "addon"].has(sim.queue_blocker("rob_android")))
+	var setv := func(sci: int) -> void:
+		_do({ "type": "set_science_share", "station": here.station_id, "value": clampi(sci, 0, 100) * 10 })
 		paint.call()
-	sl.value_changed.connect(func(v: float) -> void: setv.call(int(v)))
+	sl.value_changed.connect(func(v: float) -> void: setv.call(100 - int(v)))
 	sl.drag_started.connect(func() -> void: _staff_drag = true)
 	sl.drag_ended.connect(func(_c: bool) -> void:
 		_staff_drag = false
 		_sci_key = "")
-	minus.pressed.connect(func() -> void:
-		setv.call(int(sl.value) - 1)
-		_sci_key = "")
-	plus.pressed.connect(func() -> void:
-		setv.call(int(sl.value) + 1)
-		_sci_key = "")
-	paint.call()
-	_sci_live.append(paint)
-	return row
+	to_sci.pressed.connect(func() -> void: setv.call(here.science_share / 10 + 10))
+	to_obs.pressed.connect(func() -> void: setv.call(here.science_share / 10 - 10))
+	_share_paint.append(paint)
+
+
+## Bu ayarda kim nerede calisiyor ve ne uretiyor.
+func _share_info(here: Sim, split: Dictionary) -> String:
+	var lines: Array[String] = []
+	if int(split["labs"]) > 0:
+		lines.append("%s Bilim: %s → %d puan/sa" % [SYM_SCI, _who_text(split["sci"]),
+			here.station_points(split) if split["sci_on"] else 0])
+	if int(split["obs"]) > 0:
+		lines.append("☄ Gözlem: %s → %s birim" % [_who_text(split["look"]),
+			_people(here.station_observe(split) if split["obs_on"] else 0)])
+	if split["busy"]:
+		lines.append("%s İnşaat ve bakım: %s" % [SYM_BUILD, _who_text(split["build"])])
+	elif int(split["build"][0]) + int(split["build"][1]) > 0:
+		lines.append("%s İnşaat ve bakım işi yok · boşta %s" % [SYM_BUILD, _who_text(split["build"])])
+	else:
+		lines.append("%s İnşaat ve bakım işi yok" % SYM_BUILD)
+	return "\n".join(lines)
+
+
+## Eksikler: merkez ya da gozlemevi yok, calismiyor, isi yok, yeri yetmiyor.
+func _share_warnings(here: Sim, split: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	var lab := false
+	var obs := false
+	for m in here.modules:
+		if m.is_built():
+			var d := content.get_module(m.def_id)
+			lab = lab or d.researchers > 0
+			obs = obs or d.observers > 0
+	if int(split["labs"]) == 0:
+		out.append(SYM_WARN + (" Araştırma merkezi çalışmıyor" if lab else " Araştırma merkezi yok"))
+	elif not split["sci_on"]:
+		out.append(SYM_WARN + " Sırada araştırma yok: bilim payı öteki işlerde")
+	elif int(split["sci_short"]) > 0:
+		out.append(SYM_WARN + " Araştırma merkezi yetersiz: %s kişilik yer eksik" % _people(int(split["sci_short"])))
+	if int(split["obs"]) == 0:
+		out.append(SYM_WARN + (" Gözlemevi çalışmıyor" if obs else " Gözlemevi yok"))
+	elif not split["obs_on"]:
+		out.append(SYM_WARN + (" Tarama için Spektroskopi I gerekli" if sim.asteroid_search_blocker() == "research"
+			else " Bulunacak asteroit kalmadı") + ": gözlem payı öteki işlerde")
+	elif int(split["obs_short"]) > 0:
+		out.append(SYM_WARN + " Gözlemevi yetersiz: %s kişilik yer eksik" % _people(int(split["obs_short"])))
+	return out
 
 
 func _sci_scan_text() -> String:
@@ -7707,25 +7779,11 @@ func _sci_scan_text() -> String:
 		_span_text(maxi(sim.nea_search_eta(), 1))]
 
 
-## Tum istasyonlarin gozlemevi ozeti: sayi, insaatta olanlar, calisanlar.
+## Tum istasyonlarin gozlemevi ozeti: sayi, insaatta olanlar.
 func _sci_obs_text() -> String:
-	var n := 0
-	var seats := 0
-	var crew := 0
-	var robots := 0
-	for stn in sim.all_stations():
-		var s: Dictionary = stn.observatory_staff()
-		n += int(s["count"])
-		seats += int(s["seats"])
-		crew += int(s["crew"])
-		robots += int(s["robots"])
 	var pending := _sci_obs_pending()
-	var t := "%s Gözlemevi: %d" % [_module_symbol("observatory"), n]
-	if pending > 0:
-		t += " · %d inşaatta" % pending
-	if n > 0:
-		t += "\nTahsisli %d / %d · %s %d · %s %d" % [crew + robots, seats, SYM_CREW, crew, SYM_ROBOT, robots]
-	return t
+	return "%s Gözlemevi: %d" % [_module_symbol("observatory"), sim.observatory_count()] \
+		+ ("" if pending == 0 else " · %d inşaatta" % pending)
 
 
 ## Insaat sirasindaki (kurulmamis) gozlemevleri.
@@ -11166,9 +11224,10 @@ func _refresh_maint(here: Sim, due: Array) -> void:
 	var pri := _button("Öncelik: kurulum" if here.build_first else "Öncelik: bakım", _toggle_priority_maint)
 	prow.add_child(pri)
 	var work_l := _label(FONT_SMALL, C_DIM)
-	var tied := here.staff_totals()
-	work_l.text = "%s%d %s%d" % [SYM_ROBOT, here.work_robots, SYM_CREW, here.work_crew] \
-		+ ("" if int(tied[0]) + int(tied[1]) == 0 else " · bilim/gözlem %s%d %s%d" % [SYM_ROBOT, int(tied[1]), SYM_CREW, int(tied[0])])
+	var split := here.staff_split()
+	var away := [int(split["sci"][0]) + int(split["look"][0]), int(split["sci"][1]) + int(split["look"][1])]
+	work_l.text = "%s%s %s%s" % [SYM_ROBOT, _people(int(split["build"][1])), SYM_CREW, _people(int(split["build"][0]))] \
+		+ ("" if int(away[0]) + int(away[1]) == 0 else " · bilim/gözlem %s%s %s%s" % [SYM_ROBOT, _people(int(away[1])), SYM_CREW, _people(int(away[0]))])
 	prow.add_child(work_l)
 	prow.add_child(_help_btn("Bakım", "Sırayla yapılır, en çok gecikmiş önce. Robotlar (%s) basit işe, ekip (%s) karmaşık işe çalışır: aynı anda en çok iki iş.\n" % [SYM_ROBOT, SYM_CREW]
 		+ "Gecikirse modül önce yarı verimle çalışır (%s), sonra arızalanır (%s).\n" % [SYM_WARN, SYM_BAD]

@@ -96,20 +96,28 @@ func _test_targets(db: ContentDb) -> void:
 	eq(s0.nea_search_pts, 0, "gozlemevisiz tarama ilerledi")
 	var obs := _place_built(s0, "observatory")
 	check(obs != null, "gozlemevi konamadi")
-	# Kadrosuz gozlemevi Dunya'dan kumandayla bir calisan hizinda tarar.
+	# Dunya kumandasi bir calisan sayilir; baslangic robotlari kendiliginden katilir.
 	eq(s0.asteroid_search_blocker(), "", "kadrosuz gozlemevi taramadi")
-	eq(s0.observe_rate(), Sim.OBS_REMOTE * 1000, "Dunya kumandasi hizi yanlis")
-	# Tahsis: robotlar yalniz gozlemevinde calisir, insaattan duser.
+	eq(s0.observe_rate(), (Sim.OBS_REMOTE + s0.robot_count()) * 1000, "Dunya kumandasi hizi yanlis")
+	# Is gucu dagilimi: laboratuvar yokken herkes gozlemde (yer yettigince), sigmayan bosta.
 	_place_built(s0, "robot_station")
 	s0.robots_built = 4
-	check(s0.apply_action({ "type": "assign_staff", "module": obs.id, "crew": 0, "robots": 9 }), "tahsis yapilamadi")
-	var staff := s0.observers()
-	check(staff > 0 and staff <= 5, "gozlemevi kadrosu yanlis: %d" % staff)
-	eq(obs.staff_robots, staff, "tahsis koltuk ya da robot sayisini asti")
-	s0.step()
-	eq(s0.work_robots, s0.robot_count() - staff, "gozlemevindeki robot insaatta da calisti")
+	var split := s0.staff_split()
+	check(not split["busy"], "is yokken is var gorundu")
+	eq(int(split["look"][1]), mini(s0.robot_count(), 5) * 1000, "gozlemevi kadrosu yanlis")
+	eq(int(split["build"][1]), s0.robot_count() * 1000 - int(split["look"][1]), "sigmayan robot kayip")
+	eq(int(split["obs_short"]), 0, "yari payla yer yetmiyor")
+	s0.apply_action({ "type": "set_science_share", "value": 0 })
+	eq(int(s0.staff_split()["obs_short"]), maxi(s0.robot_count() - 5, 0) * 1000, "gozlemevi yetersiz sayisi")
+	# Is cikinca %60 insaata gider, bitince doner.
+	obs.wear = s0.maint_interval_of(obs.def_id)
+	split = s0.staff_split()
+	check(split["busy"], "bakim is sayilmadi")
+	eq(int(split["build"][1]), s0.robot_count() * 600, "is varken insaat payi yanlis")
+	eq(int(split["look"][1]), s0.robot_count() * 400, "is varken gozlem payi yanlis")
+	obs.wear = 0
 	var rate := s0.observe_rate()
-	eq(rate, 1000 + staff * 1000, "tahsisli tarama hizi yanlis")
+	eq(rate, 1000 + mini(s0.robot_count(), 5) * 1000, "kadrolu tarama hizi yanlis")
 	var need := (s0.nea_search_need() - s0.nea_search_pts + rate - 1) / rate
 	s0.run_ticks(need - 1)
 	eq(s0.visible_targets().size(), 0, "tarama bitmeden aday gorundu")
@@ -119,7 +127,7 @@ func _test_targets(db: ContentDb) -> void:
 	check(s0.asteroids_known(), "bulunan aday bilinmiyor")
 	var back := Sim.from_dict(db, s0.to_dict())
 	eq(back.visible_targets().size(), 1, "kayit bulunan adaylari unuttu")
-	eq(back.get_module(obs.id).staff_robots, obs.staff_robots, "kayit tahsisi unuttu")
+	eq(back.science_share, 0, "kayit is gucu payini unuttu")
 	var guard := 0
 	while s0.asteroid_search_blocker() == "" and guard < 100000:
 		s0.step()

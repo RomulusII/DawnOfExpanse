@@ -421,7 +421,7 @@ func _check_map() -> void:
 		"Kesif gozlemevi olmadigini soylemiyor")
 	var obs := _place_built_main("observatory")
 	_check(obs != null, "gozlemevi konamadi")
-	if main.sim.observers() == 0:
+	if main.sim.observatory_count() == 0:
 		_place_built_main("robot_station")
 		main.sim.robots_built = 4
 	_check(main._sci_scan_text().begins_with("Sıradaki aday aranıyor") and main._sci_obs_text().contains("Gözlemevi: 1"),
@@ -549,8 +549,8 @@ func _check_work_rows() -> void:
 	var yf: Button = yv["fold"]
 	_check(yf.is_visible_in_tree() and yf.text.begins_with("+") and yf.text.contains("robot") and yf.text.contains("insan"),
 		"bilim/yorunge sekmesinde is gucu ozeti yok: %s" % yf.text)
-	_check((yv["root"] as Control).find_children("*", "Button", true, false).filter(func(b: Node) -> bool:
-		return (b as Button).is_visible_in_tree()).size() == 1, "kapali is gucunde dugme gorunuyor")
+	_check(not (yv["body"] as Control).is_visible_in_tree(), "kapali is gucunde dugme gorunuyor")
+	_check(main._share_box.is_visible_in_tree(), "yorungede is gucu cubugu yok")
 	yf.pressed.emit()
 	_check(yf.text.begins_with("−") and (yv["crew"] as Label).is_visible_in_tree()
 		and (yv["crew"] as Label).text.contains("İnsan"), "is gucu acilmadi")
@@ -1006,28 +1006,24 @@ func _check_science() -> void:
 	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("☄ Asteroit taraması")),
 		"kesif sekmesinde tarama basligi yok")
 	_check(_button_with(main._sci_body, "+ Gözlemevi kur") != null, "Kesifte gozlemevi kur dugmesi yok")
-	# Tahsis: gozlemevi satirinda insan ve robot cubugu; + robot ayirir.
+	# Is gucu dagilimi: tek cubuk, bilim <-> gozlem.
 	if main.sim.observatory_count() == 0:
 		_place_built_main("observatory")
 	main._sci_key = ""
 	main._refresh_science()
-	var sliders: Array = main._sci_body.find_children("*", "HSlider", true, false)
-	_check(sliders.size() >= 2, "Kesifte tahsis cubuklari yok")
-	var obs_m: Sim.StationModule = null
-	for m in main.sim.modules:
-		if main.content.get_module(m.def_id).observers > 0 and m.is_built():
-			obs_m = m
-	if obs_m != null and sliders.size() >= 2:
-		var before: int = obs_m.staff_robots
-		var plus: Button = null
-		for c in (sliders[1] as Node).get_parent().get_children():
-			if c is Button and (c as Button).text == "+":
-				plus = c
-		if plus != null and not plus.disabled:
-			plus.pressed.emit()
-			_check(obs_m.staff_robots == before + 1, "+ robot tahsis etmedi")
-			(sliders[1] as HSlider).value = 0
-			_check(obs_m.staff_robots == 0, "cubuk tahsisi sifirlamadi")
+	var sliders: Array = main._share_box.find_children("*", "HSlider", true, false)
+	_check(sliders.size() == 1 and (sliders[0] as Control).is_visible_in_tree(), "Kesifte bilim/gozlem cubugu yok")
+	if sliders.size() == 1:
+		var sl: HSlider = sliders[0]
+		_check(sl.value == 50.0, "cubuk ortada baslamiyor: %s" % sl.value)
+		sl.value = 100
+		_check(main.sim.science_share == 0, "cubuk gozlemi %100 yapmadi")
+		(sl.get_parent().get_child(0) as Button).pressed.emit()
+		_check(main.sim.science_share == 100 and sl.value == 90.0, "bilime %10 dugmesi calismadi")
+		_check(_texts(main._share_box).any(func(s: String) -> bool: return s.contains("Araştırma merkezi yok")),
+			"arastirma merkezi yok mesaji yok")
+		_check(_texts(main._share_box).any(func(s: String) -> bool: return s.contains("☄ Gözlem:")), "gozlem uretimi yazmiyor")
+		sl.value = 50
 	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("Bulunan asteroitler")),
 		"Kesifte bulunan asteroitler yok")
 	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("✦ Anomaliler")),

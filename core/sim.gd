@@ -75,9 +75,6 @@ class StationModule extends RefCounted:
 	## Boy basamagi (docs/15): kurulunca istasyondaki ayni ailenin kucuk
 	## boylarini sok (bedelleri iade edilir).
 	var replaces: bool = false
-	## Tahsis (gozlemevi, ARGE cekirdegi): oyuncunun ayirdigi insan ve robot.
-	var staff_crew: int = 0
-	var staff_robots: int = 0
 	## Insaat alanina tasinmis yapi taslari (AWAITING): depodan cikar, yer
 	## acar; fatura tamamlaninca insaat baslar. Sokulurse depoya doner.
 	var staged: Dictionary = {}
@@ -412,6 +409,10 @@ var nea_search_pts: int = 0
 ## Son tick'te havuzun gucu (gosterim): robot ve insan sayisi.
 var work_robots: int = 0
 var work_crew: int = 0
+## Bilim ve gozlem arasinda bilimin payi, binde (oyuncunun tek is gucu ayari).
+var science_share: int = 500
+## Bu saatte biriken yorunge puani (tick basina saatlik hiz toplanir).
+var orbit_acc: int = 0
 
 
 func _init(content_db: ContentDb, outpost_site: String = "", world: Sim = null,
@@ -540,8 +541,9 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_set_option(int(action.get("module", 0)), bool(action.get("on", false)))
 		"commit":
 			ok = _do_commit()
-		"assign_staff":
-			ok = _do_assign_staff(int(action.get("module", 0)), int(action.get("crew", 0)), int(action.get("robots", 0)))
+		"set_science_share":
+			science_share = clampi(int(action.get("value", 500)), 0, 1000)
+			ok = true
 		"quick_build":
 			ok = _do_quick_build(String(action.get("module", "")))
 		"order":
@@ -2199,32 +2201,30 @@ func rd_bonus_fields() -> Dictionary:
 	return out
 
 
-## Saatlik yorunge puani (bonussuz): cekirdek basina otonomi, cekirdegi olan
-## istasyonda yasam destegi karsilanan kalici ekip basina ek puan.
+## Saatlik yorunge puani (bonussuz), butun istasyonlar.
 func orbit_points() -> int:
-	var sc := content.science
 	var total := 0
 	for stn in all_stations():
-		var alloc: Dictionary = stn.staff_alloc()
-		for m in stn.modules:
-			var d := content.get_module(m.def_id)
-			if d.rd_core and stn._rd_working(m):
-				total += stn._effective(m, sc.autonomy_per_hour)
-				var a: Array = alloc.get(m.id, [0, 0])
-				total += int(a[0]) * sc.crew_per_hour * d.staff_eff() / 1000
-				total += int(a[1]) * sc.crew_per_hour * d.staff_eff() / 1000 * stn.android_eff() / 1000
+		total += stn.station_points()
 	return total
 
 
-## Yorunge arastirmacilari: ARGE cekirdeklerine tahsisli insanlar (tum istasyonlar).
-func researchers_assigned() -> int:
-	var n := 0
-	for stn in all_stations():
-		var alloc: Dictionary = stn.staff_alloc()
-		for m in stn.modules:
-			if content.get_module(m.def_id).rd_core and alloc.has(m.id):
-				n += int(alloc[m.id][0])
-	return n
+## Bu istasyonun saatlik yorunge puani: cekirdek basina otonomi + bilim
+## payindaki insan ve android robotlar.
+func station_points(split := {}) -> int:
+	var sc := content.science
+	var total := 0
+	for m in modules:
+		var d := content.get_module(m.def_id)
+		if not d.rd_core or not _rd_working(m):
+			continue
+		if split.is_empty():
+			split = staff_split()
+		total += _effective(m, sc.autonomy_per_hour)
+		var a: Array = split["alloc"].get(m.id, [0, 0])
+		var power := int(a[0]) + int(a[1]) * android_eff() / 1000
+		total += power * sc.crew_per_hour / 1000 * d.staff_eff() / 1000
+	return total
 
 
 ## Hedefte duran arastirma gemileri.
@@ -2333,6 +2333,8 @@ func is_queued(node_id: String) -> bool:
 
 ## Saatlik bilim adimi (yalnizca dunyada).
 func _step_research() -> void:
+	# Is gucu saat icinde insaata gidip donebilir: puan her tick birikir.
+	orbit_acc += orbit_points()
 	if tick % Fixed.TICKS_PER_HOUR != 0:
 		return
 	var sc := content.science
@@ -2351,7 +2353,8 @@ func _step_research() -> void:
 		else:
 			institute_unpaid = true
 	# Yorunge: cekirdekler; bitisik eklentinin alanina bonus.
-	var orbit := orbit_points()
+	var orbit := orbit_acc / Fixed.TICKS_PER_HOUR
+	orbit_acc = 0
 	if orbit > 0:
 		research_rate["Y"] = _spend_points("Y", orbit)
 	# Anomali: dogru aletli her gemi saatte bir saat ilerletir; sure dolunca
@@ -2567,83 +2570,129 @@ func next_nea_target() -> String:
 func observatory_count() -> int:
 	var n := 0
 	for stn in all_stations():
-		n += int(stn.observatory_staff()["count"])
+		for m in stn.modules:
+			if content.get_module(m.def_id).observers > 0 and stn._rd_working(m):
+				n += 1
 	return n
 
 
-## Gozlemevlerinde calisanlarin toplami (tum istasyonlar).
-func observers() -> int:
-	var n := 0
-	for stn in all_stations():
-		var s: Dictionary = stn.observatory_staff()
-		n += int(s["crew"]) + int(s["robots"])
-	return n
-
-
-## Tick basina tarama puani (binde): gozlemevi basina Dunya kumandasi +
-## tahsisli calisanlar, boy basamagina gore verimli.
+## Tick basina tarama puani (binde), butun istasyonlar.
 func observe_rate() -> int:
 	var n := 0
 	for stn in all_stations():
-		var alloc: Dictionary = stn.staff_alloc()
-		for m in stn.modules:
-			var d := content.get_module(m.def_id)
-			if d.observers <= 0 or not alloc.has(m.id):
-				continue
-			var a: Array = alloc[m.id]
-			n += OBS_REMOTE * 1000 + (int(a[0]) + int(a[1])) * d.staff_eff()
+		n += stn.station_observe()
 	return n
 
 
-## Bu istasyonun gozlemevi kadrosu. { count, seats, crew, robots }.
-func observatory_staff() -> Dictionary:
-	var count := 0
-	var seats := 0
-	var c := 0
-	var r := 0
-	var alloc := staff_alloc()
+## Bu istasyonun tarama puani (binde): gozlemevi basina Dunya kumandasi +
+## gozlem payindaki calisanlar, boy basamagina gore verimli.
+func station_observe(split := {}) -> int:
+	var n := 0
 	for m in modules:
 		var d := content.get_module(m.def_id)
-		if d.observers > 0 and alloc.has(m.id):
-			count += 1
-			seats += d.observers
-			c += int(alloc[m.id][0])
-			r += int(alloc[m.id][1])
-	return { "count": count, "seats": seats, "crew": c, "robots": r }
-
-
-## Tahsis yeri olan modulun koltugu (gozlemevi + arastirmaci).
-func staff_seats(def_id: String) -> int:
-	var d := content.get_module(def_id)
-	return d.observers + d.researchers
-
-
-## Gecerli tahsis: calisan (kurulu, acik, arizasiz) her tahsisli modul icin
-## [insan, robot]. Istenen, modul sirasiyla istasyonun isgucune sigdigi kadar
-## gecerlidir. Robot yalniz gozlemevine tahsis edilir.
-func staff_alloc() -> Dictionary:
-	var out := {}
-	var crew_left := crew_working()
-	var robots_left := robot_count()
-	for m in modules:
-		var d := content.get_module(m.def_id)
-		var seats := d.observers + d.researchers
-		if seats <= 0 or not _rd_working(m):
+		if d.observers <= 0 or not _rd_working(m):
 			continue
-		var c := mini(mini(m.staff_crew, seats), crew_left)
-		var r := 0
-		if _robots_may_staff(d):
-			r = mini(mini(m.staff_robots, seats - c), robots_left)
-		crew_left -= c
-		robots_left -= r
-		out[m.id] = [c, r]
+		if split.is_empty():
+			split = staff_split()
+		var a: Array = split["alloc"].get(m.id, [0, 0])
+		n += OBS_REMOTE * 1000 + (int(a[0]) + int(a[1])) * d.staff_eff() / 1000
+	return n
+
+
+## Is varken insaat ve bakimin payi, binde.
+const WORK_SHARE := 600
+
+
+## Yapilacak insaat ya da bakim var mi (_work_tasks bos degil mi).
+func has_work() -> bool:
+	for m in modules:
+		if m.state == ModuleState.BUILDING or condition(m) != Condition.OK:
+			return true
+	for sh in world().ships:
+		if sh.at == station_id and sh.slipway != 0 and sh.state == ShipState.BUILDING:
+			return true
+	return false
+
+
+## Is gucunun dagilimi. Birim binde kisi/robot: 1200 = 1,2 kisi. Is varken
+## WORK_SHARE insaata gider; kalani (is yokken hepsi) science_share ile bilim ve
+## gozleme bolunur. Yer ya da yapilacak is bulamayan once oteki ise, orada da
+## yer yoksa insaata gecer. Robot bilimde ancak Android arastirmasiyla calisir.
+## Yalniz olaylarda degisir (is basladi/bitti, modul, ekip): hiz carpani degil.
+## { busy, labs, obs, sci_on, obs_on, sci: [insan, robot], look: [insan, robot],
+##   build: [insan, robot], sci_short, obs_short, alloc: { modul: [insan, robot] } }
+func staff_split(force_busy := false) -> Dictionary:
+	var labs: Array = []
+	var obs: Array = []
+	var lab_seats := 0
+	var obs_seats := 0
+	for m in modules:
+		var d := content.get_module(m.def_id)
+		if d.observers + d.researchers <= 0 or not _rd_working(m):
+			continue
+		if d.researchers > 0:
+			labs.append(m)
+			lab_seats += d.researchers * 1000
+		else:
+			obs.append(m)
+			obs_seats += d.observers * 1000
+	var out := { "busy": force_busy or has_work(), "labs": labs.size(), "obs": obs.size(),
+		"sci_on": not labs.is_empty() and research_active("Y"),
+		"obs_on": not obs.is_empty() and asteroid_search_blocker() == "",
+		"sci": [0, 0], "look": [0, 0], "sci_short": 0, "obs_short": 0, "alloc": {} }
+	var crew_m := crew_working() * 1000
+	var rob_m := robot_count() * 1000
+	if out["sci_on"] or out["obs_on"]:
+		var keep := 1000 - WORK_SHARE if out["busy"] else 1000
+		var free_c := crew_m * keep / 1000
+		var free_r := rob_m * keep / 1000
+		var android := android_level() > 0
+		var sc := free_c * science_share / 1000
+		var sr := free_r * science_share / 1000 if android else 0
+		var oc := free_c - sc
+		var or_ := free_r - sr
+		var s_left := lab_seats if out["sci_on"] else 0
+		var o_left := obs_seats if out["obs_on"] else 0
+		if out["sci_on"]:
+			out["sci_short"] = maxi(sc + sr - s_left, 0)
+		if out["obs_on"]:
+			out["obs_short"] = maxi(oc + or_ - o_left, 0)
+		# Once herkes kendi isine; sigmayan oteki ise.
+		var c1 := mini(sc, s_left)
+		var r1 := mini(sr, s_left - c1)
+		var r2 := mini(or_, o_left)
+		var c2 := mini(oc, o_left - r2)
+		s_left -= c1 + r1
+		o_left -= c2 + r2
+		var to_o_r := mini(sr - r1, o_left)
+		var to_o_c := mini(sc - c1, o_left - to_o_r)
+		var to_s_c := mini(oc - c2, s_left)
+		var to_s_r := mini(or_ - r2, s_left - to_s_c) if android else 0
+		out["sci"] = [c1 + to_s_c, r1 + to_s_r]
+		out["look"] = [c2 + to_o_c, r2 + to_o_r]
+		_seat_staff(labs, out["sci"], out["alloc"])
+		_seat_staff(obs, out["look"], out["alloc"])
+	out["build"] = [crew_m - int(out["sci"][0]) - int(out["look"][0]),
+		rob_m - int(out["sci"][1]) - int(out["look"][1])]
 	return out
 
 
-## Bu modulde robot calisabilir mi: gozlemevi her zaman; ARGE cekirdegi
-## Android robotlar arastirmasindan sonra.
-func _robots_may_staff(d: ContentDb.ModuleDef) -> bool:
-	return d.observers > 0 or (d.researchers > 0 and android_level() > 0)
+## Calisanlari modullere yerlestirir: en verimli boy once, sonra id sirasi.
+func _seat_staff(mods: Array, who: Array, alloc: Dictionary) -> void:
+	var c := int(who[0])
+	var r := int(who[1])
+	mods.sort_custom(func(a, b):
+		var ea := content.get_module(a.def_id).staff_eff()
+		var eb := content.get_module(b.def_id).staff_eff()
+		return ea > eb or (ea == eb and a.id < b.id))
+	for m in mods:
+		var d := content.get_module(m.def_id)
+		var seats := (d.researchers if d.researchers > 0 else d.observers) * 1000
+		var ci := mini(c, seats)
+		var ri := mini(r, seats - ci)
+		c -= ci
+		r -= ri
+		alloc[m.id] = [ci, ri]
 
 
 ## Android robotlar seviyesi (0 = arastirilmadi).
@@ -2656,44 +2705,6 @@ func android_level() -> int:
 func android_eff() -> int:
 	var lv := android_level()
 	return 0 if lv <= 0 else mini(250 + 250 * lv, 1000)
-
-
-## Istasyonda tahsisli [insan, robot] toplami.
-func staff_totals() -> Array:
-	var c := 0
-	var r := 0
-	for v in staff_alloc().values():
-		c += int(v[0])
-		r += int(v[1])
-	return [c, r]
-
-
-## Bu module en cok kac insan / robot ayrilabilir: koltuk ve diger
-## modullere ayrilmamis isgucu. [insan, robot].
-func staff_room(module_id: int) -> Array:
-	var m := get_module(module_id)
-	if m == null:
-		return [0, 0]
-	var d := content.get_module(m.def_id)
-	var seats := d.observers + d.researchers
-	var alloc := staff_alloc()
-	var tot := staff_totals()
-	var mine: Array = alloc.get(m.id, [0, 0])
-	var free_c := crew_working() - int(tot[0]) + int(mine[0])
-	var free_r := robot_count() - int(tot[1]) + int(mine[1])
-	return [mini(seats, free_c), mini(seats, free_r) if _robots_may_staff(d) else 0]
-
-
-func _do_assign_staff(module_id: int, crew_n: int, robots_n: int) -> bool:
-	var m := get_module(module_id)
-	if m == null or staff_seats(m.def_id) <= 0:
-		return false
-	var d := content.get_module(m.def_id)
-	var seats := staff_seats(m.def_id)
-	var room := staff_room(module_id)
-	m.staff_crew = clampi(crew_n, 0, mini(seats, int(room[0])))
-	m.staff_robots = clampi(robots_n, 0, mini(seats - m.staff_crew, int(room[1]))) if _robots_may_staff(d) else 0
-	return true
 
 
 func _step_nea_search() -> void:
@@ -5194,21 +5205,23 @@ func _step_work() -> void:
 		if m.is_built() and m.enabled and iv > 0:
 			m.wear = mini(m.wear + 1, iv * 3)
 	var tasks := _work_tasks()
-	var staff := staff_totals()
-	work_robots = robot_count() - int(staff[1])
-	work_crew = crew_working() - int(staff[0])
+	var build: Array = staff_split()["build"]
+	var crew_m := int(build[0])
+	var rob_m := int(build[1])
+	work_robots = (rob_m + 999) / 1000
+	work_crew = (crew_m + 999) / 1000
 	if tasks.is_empty():
 		return
 	var s := content.scenario
 	var robot_task := _pick_task(tasks, false)
 	var crew_task := _pick_task(tasks, true)
-	if work_robots > 0 and robot_task >= 0:
+	if rob_m > 0 and robot_task >= 0:
 		var t: Dictionary = tasks[robot_task]
 		var rate := (s.robot_complex_rate + effect("robot_complex_rate", "*")) if bool(t["complex"]) \
 			else (s.robot_rate + effect("robot_rate", "*"))
-		_apply_work(t, work_robots * rate)
-	if work_crew > 0 and crew_task >= 0:
-		_apply_work(tasks[crew_task], work_crew * s.crew_rate)
+		_apply_work(t, rob_m * rate / 1000)
+	if crew_m > 0 and crew_task >= 0:
+		_apply_work(tasks[crew_task], crew_m * s.crew_rate / 1000)
 
 
 ## Su an robotlarin ve insanlarin calistigi is (yalniz gorsel; durumu
@@ -5220,10 +5233,10 @@ func work_now() -> Dictionary:
 	var tasks := _work_tasks()
 	if tasks.is_empty():
 		return out
-	var staff := staff_totals()
-	if robot_count() > int(staff[1]):
+	var build: Array = staff_split()["build"]
+	if int(build[1]) > 0:
 		out["robot"] = _task_ref(tasks[_pick_task(tasks, false)])
-	if crew_working() > int(staff[0]):
+	if int(build[0]) > 0:
 		out["crew"] = _task_ref(tasks[_pick_task(tasks, true)])
 	return out
 
@@ -6994,8 +7007,6 @@ func to_dict() -> Dictionary:
 			"zone_dir": m.zone_dir,
 			"foot_dir": m.foot_dir,
 			"replaces": m.replaces,
-			"staff_crew": m.staff_crew,
-			"staff_robots": m.staff_robots,
 			"staged": m.staged.duplicate(),
 		})
 	var ords: Array = []
@@ -7138,6 +7149,8 @@ func to_dict() -> Dictionary:
 		"crew_incoming": crew_incoming.duplicate(true),
 		"crew_supplied": crew_supplied,
 		"build_first": build_first,
+		"science_share": science_share,
+		"orbit_acc": orbit_acc,
 		"build_order": build_order.duplicate(),
 		"auto_water": auto_water,
 		"comp_buy_pct": comp_buy_pct,
@@ -7203,8 +7216,6 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			m.zone_dir = String(e.get("zone_dir", ""))
 			m.foot_dir = String(e.get("foot_dir", ""))
 			m.replaces = bool(e.get("replaces", false))
-			m.staff_crew = int(e.get("staff_crew", 0))
-			m.staff_robots = int(e.get("staff_robots", 0))
 			var stg: Dictionary = e.get("staged", {})
 			for rid in stg.keys():
 				m.staged[String(rid)] = int(stg[rid])
@@ -7340,6 +7351,8 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		s.crew_incoming.append({ "n": int(e.get("n", 0)), "arrive": int(e.get("arrive", 0)) })
 	s.crew_supplied = bool(d.get("crew_supplied", true))
 	s.build_first = bool(d.get("build_first", false))
+	s.science_share = clampi(int(d.get("science_share", 500)), 0, 1000)
+	s.orbit_acc = int(d.get("orbit_acc", 0))
 	for mid in d.get("build_order", []):
 		s.build_order.append(int(mid))
 	s.auto_water = bool(d.get("auto_water", false))
