@@ -1,82 +1,74 @@
-# 16 — Zaman atlama (plan, 2026-12-25; henüz onaylanmadı, kod yok)
+# 16 — Zaman: tek formül, her hız (onaylandı 2026-12-25)
 
-## 1. Neden
+## 1. Kararlar
 
-Oyun 200–500 oyun yılı sürecek. Bugün `Sim.step()` her oyun dakikasını tek tek
-işler; en yüksek hız 768× = saniyede 128 dakika.
+- **Tek hesap yöntemi.** Yavaş ve hızlı oyun aynı formülleri kullanır. Üretim
+  tikten değil formülden çıkar; bir tık, hızın belirlediği kadar zamanın
+  geçmesidir. Yavaş/hızlı sonuç sapması **sıfırdır**.
+- **Gece/gündüz ortalamadır**, her hızda. Bataryanın geceye yetip yetmediği
+  formülle bulunur. Ekranda gece/gündüz ve batarya yine gösterilir.
+- **Önemli olayda oyun yavaşlar** (arıza, para bitti, yörünge düşüyor).
+- **En yüksek hız 1 hafta/sn:** 1 yıl 52 sn, 200 yıl ~3 saat, 500 yıl ~7 saat.
+- Dakika dakika hesap (`Sim.step()` içindeki üretim) geçiş bitince silinir.
 
-| Süre | Dakika | 768× ile gerçek süre |
-|---|---|---|
-| 1 yıl | 525.600 | ~1,1 saat |
-| 200 yıl | 105 milyon | ~9,5 gün |
-| 500 yıl | 263 milyon | ~24 gün |
+## 2. Model (`core/flow.gd`)
 
-Ölçüm (geliştirme bilgisayarı, başsız): 2 modülle 0,16 ms/dakika, yapay
-eklenmiş 62 modülle 2,3 ms/dakika. 62 modülle bir yılın hesabı ~20 dakika eder:
-hızı artırmak yetmez, dakika başına hesaptan çıkmak gerekir.
+1. **Hızlar.** Her kaynağın net hızı bir kez çıkarılır.
+2. **Sıradaki olay.** Hızları değiştirecek ilk dakika formülle bulunur: depo
+   dolar ya da boşalır, bakım eşiği geçilir, irtifa kuşağı ya da hedef gelir.
+3. **Atla.** `miktar = başlangıç + hız × süre`; 1'e dönülür.
 
-**İlke:** 1 dakika ya da 1000 dakika geçmesi yalnız çarpanı değiştirir. Maliyet
-geçen süreyle değil, **olay sayısıyla** büyür.
+Eşitlik nereden gelir: miktarlar ince ölçekli tamsayıdır (yuvarlama yok); hızlar
+yalnız eşiklere bakar, miktara değil; hiçbir eşik atlanmaz.
+`tests/test_flow.gd` 1 haftalık tek adımla 10.080 dakikalık adımı karşılaştırır
+(dakikalık koşuda hızlar her dakika baştan hesaplanır).
 
-## 2. Model: akış + olay
+Kurallar:
 
-1. **Akış hesabı.** İstasyon için saatlik hızlar bir kez çıkarılır: her kaynağın
-   net artışı, para, puan, tarama, yakıt, aşınma. Bir hesap kabaca bir dakikalık
-   adım kadar tutar.
-2. **Sıradaki olay.** Hızlar sabitken ilk ne değişir: depo dolar ya da boşalır,
-   modül ya da araştırma biter, gemi ya da sipariş varır, ay başı, ekip gelir.
-3. **Atla.** Bütün miktarlar `hız × süre` ile ilerler; olay işlenir; 1'e dönülür.
-
-Tekrarlayan küçük şeyler olay sayılmaz, ortalamaya girer:
-
-| Bugün | Atlamada |
+| Durum | Hız |
 |---|---|
-| Gece/gündüz (90 dk) | Güneş payı 55/90; batarya geceye yetmiyorsa eksik kısım kadar üretim düşer |
-| Üretim çevrimi (10 dk) | Sürekli hız |
-| Ekibin saatlik O₂/su tüketimi, günlük maaş ve faiz | Sürekli hız |
-| İtici ve sürüklenme | Yakıt akışı; yakıt biterse düşüş olay olur |
-| Bakım (modül başına 10 günde bir) | İş gücünün bakıma giden payı; yetmezse gecikme ve arıza olay olur |
-| Alıcı, otomatik sipariş | Ortalama akış ve ortalama fiyat |
-| Gemi seferleri | Önce tek tek olay; filo büyüyünce hat başına ortalama akış |
+| Depo dolu | Üretim tüketim kadar kısılır; atılabilen fazlalık uzaya gider |
+| Depo boş | Tüketim gelen kadar; önce ekip, sonra iticiler, sonra modül sırası |
+| Güç ya da ısı yetmiyor | Modül sırasıyla (önce kurulan önce alır), artan isteyene |
+| Batarya geceye yetmiyor | Gece taşınabilen + gündüz üretilebilen kadar |
+| Yakıt deposu dolu (Yakıt Ünitesi) | Boş kalan süre yalnız oksijene |
+| İki süreç aynı kıt kaynağı itip çekiyor | İki durumun net hızı sıfırlayan karışımı |
+| İrtifa | Hedefte itki = sürüklenme; uçarken 1 km'lik kuşaklarda sabit sürüklenme |
 
-İş gücü kuralı (docs/05, tek çubuk) buna uygundur: paylar yalnız olayda değişir.
+"Dolu" ve "boş", eşiğe bir dakikalık akıştan az kalmasıdır; depo bu yüzden
+kapasitenin bir tutam altında durur, kütle kaybolmaz.
 
-## 3. İki kip
+## 3. Ölçüm
 
-- **Dakika kipi (bugünkü kod):** düşük hızlar, animasyonlar. Doğruluğun ölçüsü.
-- **Atlama kipi:** yüksek hızlar.
+`tools/flow_report.gd`, 30 gün, geliştirme bilgisayarı, başsız:
 
-Geçişte yarım kalan çevrimler korunur. Aynı başlangıç ve aynı eylemler atlama
-kipinde de hep aynı sonucu verir (tamsayı, küsurat biriktirilir). İki kipin
-sonucu birebir aynı olmaz; hedef 30 günde stok ve parada en çok %2 fark.
+| Üs | Formül | Dakika dakika |
+|---|---|---|
+| Normal başlangıç, 11 modül | 1 ms (15 hesap) | 9,7 sn |
+| Asteroit madeni, 41 modül | 26 ms (20 hesap) | 35 sn |
+| 61 modül, yakıtı bitip düşen | 100 ms (210 hesap) | 52 sn |
+
+Bugünkü oyunla fark (geçişte bir kez görülür): çoğu depoda birkaç yüzde. Büyük
+farkın iki yeri var. Az güçte üretim artar, çünkü yarım kalan çevrim beklemez.
+Çevrimi depoya sığmayan üretim (kontrol modülünün 5.000'lik yakıt deposuna
+7.000'lik çevrim) bugün hiç başlamaz, formülde tüketildiği kadar sürer.
 
 ## 4. Aşamalar
 
-1. **Ölçü.** Aynı üssü iki kipte koşturup farkı ve süreyi yazan araç; örnek
-   üsler: küçük, dolu, asteroitli, borçlu, yakıtı biten.
-2. **Tek istasyon akışı.** Enerji, ısı, üretim, depo sınırları, ekip, itici.
-   Yalnız testte çalışır, oyunda görünmez.
-3. **Olaylar.** İnşaat, bakım, araştırma, tarama, sipariş, alıcı, maaş, faiz.
-4. **Asteroit istasyonları ve gemiler.**
-5. **Oyuna bağlama.** Yeni hızlar: 1 gün/sn, 1 ay/sn, 1 yıl/sn. Önemli olayda
-   yavaşlama, "sıradaki olaya atla" düğmesi.
-6. **Süreleri uzatma.** Araştırma, inşaat ve yolculuk süreleri 200–500 yıla göre
-   yeniden dengelenir.
+1. **Tek istasyon** (güç, ısı, üretim, depo, ekip yaşam desteği, aşınma,
+   irtifa) ve eşitlik testi. **Bitti; oyun henüz kullanmıyor.**
+2. **Olaylar.** İnşaat, bakım işi, araştırma, tarama, sipariş, alıcı, maaş, faiz.
+3. **Asteroit istasyonları ve gemiler.** Regolit tenörü yalnız gemi gelince
+   değişir. Tankerin liman beklemesi de burada.
+4. **Oyuna bağlama.** Formül `Sim`'in yerine geçer, dakika hesabı silinir; yeni
+   hızlar, yavaşlama, "sıradaki olaya atla" düğmesi. Telefonda hız ölçülür.
+5. **Süreleri uzatma.** Araştırma, inşaat ve yolculuk 200–500 yıla göre.
 
-Her aşama ayrı yayınlanır; 5'e kadar oyuncu bir fark görmez.
+4'e kadar oyuncu bir fark görmez.
 
 ## 5. Riskler
 
-- **En zor kısım kısıtlı durum:** enerji, ısı ya da girdi yetmeyince kimin
-  çalışacağı bugün modül sırasıyla belirleniyor; akış hesabı aynı sırayı izler.
-- **Titreşim:** depo dolu/boş sınırında çok sık olay. Sınırdaki kaynak "gelen
-  kadar çıkar" sayılır.
-- **Kural iki yerde:** her yeni mekanik iki kipte de yazılmalı; 1. aşamadaki araç
-  farkı yakalar. Bu yüzden yeni içerikten önce yapılmalı.
-
-## 6. Karar bekleyenler (öneriyle)
-
-1. Yüksek hızda %2'ye kadar sapma kabul mü? **Öneri: evet.**
-2. Önemli olayda (arıza, para bitti, yörünge düşüyor, araştırma sırası boş) oyun
-   kendiliğinden yavaşlasın mı? **Öneri: evet, ayarlardan kapatılabilir.**
-3. En yüksek hız? **Öneri: 1 yıl/sn** (200 yıl kesintisiz ~3,5 dakika).
+- **Olay sayısı.** Filo ve sipariş büyüyünce haftada binlerce olay olabilir;
+  o zaman hat başına ortalama akışa geçilir (yine her hızda aynı).
+- **Geçiş sırasında kural iki yerde.** 4. aşama bitene kadar üretim kuralı
+  değişirse ikisi de değişmeli.
