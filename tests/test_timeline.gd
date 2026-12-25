@@ -9,7 +9,7 @@ var db: ContentDb
 
 
 func expected_stages() -> Array[String]:
-	return ["esitlik", "insaat", "kargo", "bilim", "para", "satis", "emir", "eski", "maliyet"]
+	return ["esitlik", "insaat", "kargo", "bilim", "para", "satis", "emir", "asteroit", "gemi", "kizak", "eski", "maliyet"]
 
 
 func run() -> void:
@@ -21,14 +21,19 @@ func run() -> void:
 	_test_money()
 	_test_sale()
 	_test_act()
+	_test_fleet()
+	_test_trip()
+	_test_slipway()
 	_test_against_minutes()
 	_test_cost()
 
 
 func _state(t: Timeline) -> String:
 	var crumbs: Array = []
-	for d in [t.flow.stock, t._crumb, t._hold, t._open]:
+	for d in [t._crumb, t._open]:
 		crumbs.append(Sim._canon(d))
+	for p in t.posts:
+		crumbs.append([Sim._canon(p.flow.stock), Sim._canon(p._hold)])
 	return str([t.now, t.money, t._debt, t.flow.altitude, crumbs]) + t.sim.fingerprint()
 
 
@@ -213,6 +218,95 @@ func _test_sale() -> void:
 	check(not sim.buyer_last.is_empty(), "alici gelmedi")
 	gte(sim.credits, cash + 1, "satis kasaya girmedi")
 	stage_done("satis")
+
+
+## Safak + `count` asteroit madeni: tasiyicilar, is gemisi, arastirma gemisi.
+func _fleet(count: int, k: int) -> Sim:
+	var sim := _busy("normal", k)
+	_put(sim, ["thruster", "ship_port", "ship_port"])
+	sim.credits = 5000000
+	sim.asteroids_found = true
+	for i in count:
+		var t: ContentDb.NeaTarget = db.nea_targets()[i]
+		var o := Sim.new(db, t.id, sim)
+		o.station_id = sim._next_station_id
+		sim._next_station_id += 1
+		sim.outposts.append(o)
+		_put(o, ["general_store", "solar", "solar", "solar", "solar", "radiator", "radiator", "tank_water",
+			"tank_gas", "tank_cryo", "regolith_digger", "refinery", "regolith_silo", "carbon_silo", "electrolyzer",
+			"habitat", "ship_port"])
+		o._ensure_capsule_dock()
+		o.auto_comp_buy = true
+		o.crew = 2
+		_plan(o, "solar")
+		for rid in ["water", "o2", "propellant", "struct", "mech", "elec"]:
+			o.store[rid] = o.capacity_of(rid) * ((k + i + rid.length()) % 4) / 4
+		_ship(sim, "tanker").auto = true
+	sim.outpost_limits["water"] = [10, 40]
+	var manual := _ship(sim, "tanker")
+	manual.manifest = true
+	manual.routes = [1]
+	manual.fast = true
+	manual.deliver = { "propellant": 20000 }
+	manual.bring = ["water", "carbon"]
+	return sim
+
+
+func _ship(sim: Sim, id: String) -> Sim.Ship:
+	var sh := Sim.Ship.new()
+	sh.id = sim._next_ship_id
+	sim._next_ship_id += 1
+	sh.design = db.get_ship(id).design.duplicate(true)
+	sh.def_id = id
+	sh.state = Sim.ShipState.WAITING
+	sh.fuel = sim.ship_def(sh).fuel_capacity
+	sim.ships.append(sh)
+	return sh
+
+
+func _test_fleet() -> void:
+	for k in 2:
+		var t := _same(_fleet(k + 1, k), 2 * Fixed.TICKS_PER_DAY, "filo %d" % k)
+		check(t.sim.ships.any(func(s): return s.state == Sim.ShipState.TRANSIT or s.at > 0), "filo %d: gemi kalkmadi" % k)
+		gte(t.posts.size(), k + 2, "asteroit cizelgede yok")
+	stage_done("asteroit")
+
+
+## Tasiyici madenden su getirir; dakika hesabiyla ayni duzeyde.
+func _test_trip() -> void:
+	var src := _fleet(1, 0)
+	src.outposts[0].store["water"] = src.outposts[0].capacity_of("water")
+	var t := Timeline.new(src.clone())
+	var old := src.clone()
+	t.advance(5 * Fixed.TICKS_PER_DAY)
+	old.run_ticks(5 * Fixed.TICKS_PER_DAY)
+	var where := func(sim: Sim) -> Array:
+		return sim.ships.map(func(sh): return [sh.at, sh.state, sh.stall])
+	eq(str(where.call(t.sim)), str(where.call(old)), "gemiler dakika hesabindakiyle ayni yerde degil")
+	t.advance(35 * Fixed.TICKS_PER_DAY)
+	check(not t.flow.fallen, "us dustu")
+	check(t.sim.mine_water, "tasiyici madenden su getirmedi")
+	stage_done("gemi")
+
+
+## Kizakta insaat: malzeme ayrilir, is havuzu bitirir, gemi hazir olur.
+func _test_slipway() -> void:
+	var sim := Sim.new(db)
+	_put(sim, ["warehouse", "slipway", "ship_port", "robot_station", "thruster", "solar", "solar", "tank_cryo"])
+	var sh := _ship(sim, "tanker")
+	sh.state = Sim.ShipState.AWAITING
+	sh.slipway = sim.modules.filter(func(m): return m.def_id == "slipway")[0].id
+	sh.fuel = 0
+	sim.store["propellant"] = sim.capacity_of("propellant")
+	for rid in ["struct", "mech", "elec"]:
+		sim.store[rid] = 0
+	sim.auto_comp_buy = true
+	sim.credits = 10000000
+	var t := _same(sim, Fixed.TICKS_PER_DAY, "kizak")
+	gte(t.sim.ships[0].state, Sim.ShipState.BUILDING, "gemi insaati baslamadi")
+	t.advance(60 * Fixed.TICKS_PER_DAY)
+	gte(t.sim.ships[0].state, Sim.ShipState.READY, "gemi bitmedi")
+	stage_done("kizak")
 
 
 ## Oyuncunun emri hangi adimla gelinirse gelinsin ayni sonucu verir.

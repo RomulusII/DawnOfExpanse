@@ -1,21 +1,22 @@
 class_name Timeline
 extends RefCounted
-## Zaman cizelgesi (docs/16, asama 2): Safak'in butun isleri olaydan olaya
-## ilerler. Surekli olanlar (uretim, insaat ve bakim isi, arastirma, tarama,
-## kasa, faiz) "baslangic + hiz * sure" ile bulunur; kararlar (malzeme ayirma,
-## siparis, alici, maas) Sim'in KENDI islevleriyle, olayin tam dakikasinda verilir.
+## Zaman cizelgesi (docs/16): dunyanin butun isleri olaydan olaya ilerler.
+## Surekli olanlar (uretim, insaat ve bakim isi, arastirma, tarama, kasa, faiz)
+## "baslangic + hiz * sure" ile bulunur; kararlar (malzeme ayirma, siparis,
+## alici, maas, gemiler) Sim'in KENDI islevleriyle, olayin tam dakikasinda verilir.
 ##
 ## Esitlik: kararlar yalniz belirli dakikalarda verilir ve o dakikalar adim
-## boyundan bagimsizdir: bir isin bittigi, bir seyin vardigi, stokun alis ya da
-## satis cizgisini gectigi dakika ve gun basi. advance() hicbirini atlamaz.
+## boyundan bagimsizdir: bir isin bittigi, bir seyin vardigi, stokun bir
+## cizgiyi gectigi dakika ve gun basi. advance() hicbirini atlamaz.
 ##
-## Sim'i DEGISTIRIR. Asteroit istasyonlari ve gemi yolculugu asama 3'tedir.
+## Sim'i DEGISTIRIR. Her istasyonun payi Post'tadir; posts[0] Safak.
 
 const SCALE := Flow.SCALE
 const NEVER := Flow.NEVER
 
 var sim: Sim
-var flow: Flow
+var posts: Array = []              ## Post, istasyon sirasiyla
+var flow: Flow                     ## Safak'in akislari
 var now: int = 0
 var money: int = 0                 ## kasa * SCALE
 var turns: int = 0                 ## karar dakikasi sayisi (olcum)
@@ -24,31 +25,33 @@ var _debt: int = 0                 ## bugun biriken borc * dakika * SCALE
 var _money_rate: int = 0
 var _books: Dictionary = {}        ## defter kalemi -> hiz * SCALE / dakika
 var _open: Dictionary = {}         ## defter kalemi -> yazilmamis tutar * SCALE
-var _work: Array = []              ## [[is, dakikada is], ...]
 var _study: Dictionary = {}        ## yer -> { id, rate }
 var _crumb: Dictionary = {}        ## dugum -> puanin kesri * SCALE
 var _scan: int = 0
-var _hold: Dictionary = {}         ## siparis id -> { kaynak: kalan * SCALE }
-var _cargo_of: Dictionary = {}     ## kaynak -> kargosu sirada olan siparis
-## Son karardaki durumun ozetleri: hizlari kuran, isleri dagitan, yer acan.
-var _marks: Array = [0, 0, 0, 0]
-var _lines: Array = []             ## [[kaynak, stok * SCALE, yukari mi], ...]
 var _top: Dictionary = {}          ## yer -> kuyrukta arastirilabilen ilk dugum
-var _work_due: int = 0             ## bir insaat ya da bakim isinin bitecegi dakika
-var _plan_due: bool = true
-var _due: int = 0                  ## siradaki karar dakikasi
-var _again: bool = true            ## bir sey degisti: sonraki dakika yeniden bak
-var _supplied: bool = true
+var _due: int = 0                  ## dunyanin karar dakikasi (gun basi, bilim)
+var _ship_at: int = 0              ## gemilere bakilacak dakika
+var _ship_lines: Array = []        ## [[post, kaynak, stok * SCALE, yukari mi], ...]
+var _ship_due: int = 0
+var _faded: int = 0                ## pazarin en son eridigi saat
 
 
 func _init(world: Sim) -> void:
 	sim = world
-	flow = Flow.new(world)
+	_adopt()
+	flow = posts[0].flow
 	now = world.tick
+	_faded = now / Fixed.TICKS_PER_HOUR
 	money = world.credits * SCALE
 	_debt = world.debt_minutes * SCALE
-	_supplied = world.crew_supplied
-	_again = true
+	_ship_at = now + 1
+
+
+## Yeni kurulan istasyonlari da cizelgeye alir.
+func _adopt() -> void:
+	var all := sim.all_stations()
+	for i in range(posts.size(), all.size()):
+		posts.append(Post.new(all[i]))
 
 
 func advance(minutes: int) -> void:
@@ -58,12 +61,19 @@ func advance(minutes: int) -> void:
 		minutes -= n
 		if flow.fallen:
 			break
-		if now >= _due:
+		var hit := now >= _due or now >= _ship_due
+		for p in posts:
+			hit = hit or now >= p.due
+		if hit:
 			_decide()
-		elif now >= _work_due or flow.worn:
-			_plan_due = true
-			_settle(false)
-		flow.worn = false
+		for p in posts:
+			if now >= p.work_due or p.flow.worn:
+				p.plan_due = true
+				p.moved = false
+				p.settle()
+				if p.built:
+					_ship_at = now + 1
+			p.flow.worn = false
 	_pull()
 	if flow.fallen:
 		sim.deorbited = true
@@ -72,80 +82,89 @@ func advance(minutes: int) -> void:
 ## Oyuncunun emri: simdi uygulanir, sonuclari sonraki dakikada islenir.
 func act(action: Dictionary) -> bool:
 	_pull()
-	var seen := sim.store.duplicate()
+	for p in posts:
+		p.open()
 	var cash := sim.credits
 	if not sim.apply_action(action):
 		return false
-	_take(seen, cash)
-	flow.resync()
+	money += (sim.credits - cash) * SCALE
+	for p in posts:
+		p.close()
+		p.flow.resync()
+		p.plan_due = true
+		p.again = true
 	_top = {}
-	_plan_due = true
-	_again = true
+	_ship_at = now + 1
 	return true
 
 
 ## Hizlari bastan hesaplatir (test: sonuc degismemeli).
 func invalidate() -> void:
-	flow.invalidate()
-	_plan_due = true
+	for p in posts:
+		p.flow.invalidate()
+		p.plan_due = true
 
 
 # ------------------------------------------------------------------ hizlar ---
 
 ## Siradaki olaya kalan dakika.
 func _next() -> int:
-	var n := flow.ready()
-	sim.brownout = flow.brownout
-	sim.overheat = flow.overheat
-	sim.crew_supplied = flow.crew_supplied
-	if flow.crew_supplied != _supplied:
-		_supplied = flow.crew_supplied
-		_plan_due = true
-	if _plan_due:
-		_plan()
-	_money_rate = flow.credit_rate
+	var n := NEVER
+	for p in posts:
+		n = mini(n, p.ready())
+	_plan()
+	_money_rate = 0
 	_books = {}
-	for p in flow.procs:
-		if p.credits > 0 and p.level > 0:
-			var cat := "sale:" + String(sim.modules[p.module].def_id)
-			_books[cat] = int(_books.get(cat, 0)) + p.level * p.credits
+	for p in posts:
+		_money_rate += p.flow.credit_rate
+		for pr in p.flow.procs:
+			if pr.credits > 0 and pr.level > 0:
+				var cat := "sale:" + String(p.sim.modules[pr.module].def_id)
+				_books[cat] = int(_books.get(cat, 0)) + pr.level * pr.credits
 	if _study.has("D"):
 		var pay := sim.institute_budget * (SCALE / Fixed.TICKS_PER_HOUR)
 		_books["institute"] = -pay
 		_money_rate -= pay
+	for p in posts:
+		p.agenda(now)
+		n = mini(n, mini(p.due, p.work_due) - now)
 	_due = _agenda()
-	_work_due = now + _work_end()
-	return maxi(mini(n, mini(_due, _work_due) - now), 1)
+	_ship_due = _ship_at
+	for line in _ship_lines:
+		_ship_due = mini(_ship_due, now + (line[0] as Post).cross(line[1], line[2], line[3]))
+	return maxi(mini(n, mini(_due, _ship_due) - now), 1)
 
 
-## Iskelede bekleyen kargonun sirada ilk olani, kaynak basina.
-func _aim_cargo() -> void:
-	flow.cargo = {}
-	_cargo_of = {}
-	for o in sim.orders:
-		if not _hold.has(o.id):
-			continue
-		for rid in _hold[o.id].keys():
-			if int(_hold[o.id][rid]) > 0 and not flow.cargo.has(rid):
-				flow.cargo[rid] = _hold[o.id][rid]
-				_cargo_of[rid] = o.id
-
-
-## Kim ne yapiyor: is gucu, arastirma, tarama. Modul, ekip ya da is degisince.
+## Is gucu, arastirma ve tarama: modul, ekip ya da is degisince.
 func _plan() -> void:
-	_plan_due = false
-	_pull()
-	if _top.is_empty():
+	for p in posts:
+		if p.top_due:
+			p.top_due = false
+			_top = {}
+	var fresh := _top.is_empty()
+	if fresh:
+		for p in posts:
+			p._copy_wear()
+			p.plan_due = true
 		_top = { "D": sim._first_researchable("D"), "Y": sim._first_researchable("Y") }
-	var split := sim.staff_split(false, 1 if _top["Y"] != "" else 0)
-	_work = sim._assign_work(split)
+	for p in posts:
+		if p.plan_due:
+			p.plan(_top["Y"] != "", now)
+			fresh = true
+	if not fresh:
+		return
 	_study = {}
 	sim.research_rate = { "D": 0, "Y": 0 }
-	var sc := sim.content.science
 	if not sim.institute_unpaid and _pays_institute():
-		_study_at("D", sim.institute_budget / sc.credits_per_point)
-	_study_at("Y", sim.station_points(split))
-	_scan = sim.station_observe(split) if sim.asteroid_search_blocker() == "" else 0
+		_study_at("D", sim.institute_budget / sim.content.science.credits_per_point)
+	var points := 0
+	_scan = 0
+	for p in posts:
+		points += p.points
+		_scan += p.scan
+	_study_at("Y", points)
+	if sim.asteroid_search_blocker() != "":
+		_scan = 0
 
 
 func _pays_institute() -> bool:
@@ -168,32 +187,9 @@ func _study_left(id: String) -> int:
 	return (sim.research_cost(id) - sim.research_points(id)) * SCALE - int(_crumb.get(id, 0))
 
 
-# ---------------------------------------------------------------- cizelge ---
-
-## Siradaki karar dakikasi.
+## Dunyanin siradaki karar dakikasi.
 func _agenda() -> int:
-	if _again:
-		return now + 1
 	var t := (now / Fixed.TICKS_PER_DAY + 1) * Fixed.TICKS_PER_DAY
-	for line in _lines:
-		var r := int(flow.rate.get(line[0], 0))
-		if r != 0 and (r > 0) == bool(line[2]):
-			t = mini(t, now + flow._cross(int(flow.stock.get(line[0], 0)), r, line[1]))
-	for o in sim.orders:
-		match o.state:
-			Sim.OrderState.TRANSIT:
-				t = mini(t, o.arrive_tick)
-			Sim.OrderState.DOCKING:
-				t = mini(t, o.dock_tick + sim.content.scenario.dock_ticks)
-	for rid in flow.cargo.keys():
-		if int(flow.rate.get(rid, 0)) < 0 or int(flow.stock.get(rid, 0)) < int(flow.cap.get(rid, 0)):
-			t = now + 1
-		elif flow.cargo_rate.has(rid):
-			t = mini(t, now + int(flow.cargo[rid]) / int(flow.cargo_rate[rid]))
-	if sim.buyer_state != Sim.BuyerState.NONE and sim.buyer_state != Sim.BuyerState.WAITING:
-		t = mini(t, sim.buyer_tick)
-	for e in sim.crew_incoming:
-		t = mini(t, int(e["arrive"]))
 	if sim.institute_upgrade_at > 0:
 		t = mini(t, sim.institute_upgrade_at)
 	for place in _study.keys():
@@ -203,55 +199,37 @@ func _agenda() -> int:
 	if _study.has("D"):
 		var free := money + sim.credit_limit() * SCALE
 		t = mini(t, now + flow._cross(free, _money_rate, sim.institute_budget * SCALE))
-	t = mini(t, now + _parts_ready())
+	var solving := _solving()
+	for aid in solving.keys():
+		var left := sim.content.get_anomaly(aid).hours - sim.anomaly_hours(aid)
+		t = mini(t, (now / Fixed.TICKS_PER_HOUR + maxi(Fixed.div_ceil(left, solving[aid]), 1)) * Fixed.TICKS_PER_HOUR)
 	return maxi(t, now + 1)
 
 
-## Iki ekip ayni iste ise hizlari toplanir.
-func _work_end() -> int:
-	var t := NEVER
-	for a in _work:
-		var speed := 0
-		for b in _work:
-			if b[0]["ref"] == a[0]["ref"]:
-				speed += int(b[1])
-		if speed > 0:
-			t = mini(t, Fixed.div_ceil(sim._work_left(a[0]), speed))
-	return t
-
-
-## Uretilen yapi tasi sirada bekleyenin eksigine ne zaman yeter?
-func _parts_ready() -> int:
-	var need := {}
-	if sim.robots_queued > 0:
-		need = sim.content.scenario.robot_cost
-	else:
-		for m in sim.build_queue():
-			if m.state == Sim.ModuleState.AWAITING:
-				need = m.bill_left(sim.content.get_module(m.def_id).cost)
-				break
-	var t := NEVER
-	for rid in need.keys():
-		var r := int(flow.rate.get(rid, 0))
-		if r > 0:
-			t = mini(t, flow._cross(int(flow.stock[rid]), r, int(need[rid]) * SCALE))
-	return t
+## Cozulen anomaliler: anomali -> basindaki gemi sayisi.
+func _solving() -> Dictionary:
+	var out := {}
+	for sh in sim.ships:
+		var a := sim.ship_anomaly(sh)
+		if a != null:
+			out[a.id] = int(out.get(a.id, 0)) + 1
+	return out
 
 
 # ----------------------------------------------------------------- ilerleme ---
 
 func _run(n: int) -> void:
-	flow.run(n)
+	for p in posts:
+		p.run(n)
+	var hours := (now + n) / Fixed.TICKS_PER_HOUR - now / Fixed.TICKS_PER_HOUR
+	if hours > 0:
+		var solving := _solving()
+		for aid in solving.keys():
+			sim.anomaly_progress[aid] = sim.anomaly_hours(aid) + hours * int(solving[aid])
 	now += n
 	_owe(n)
 	for cat in _books.keys():
 		_open[cat] = int(_open.get(cat, 0)) + int(_books[cat]) * n
-	if not _work.is_empty():
-		_copy_wear()
-		for a in _work:
-			sim._add_work(a[0], int(a[1]) * n)
-		for i in sim.modules.size():
-			flow.wear[i] = sim.modules[i].wear
 	for place in _study.keys():
 		var id: String = _study[place]["id"]
 		var fine := int(_crumb.get(id, 0)) + int(_study[place]["rate"]) * n
@@ -280,22 +258,26 @@ func _owe(n: int) -> void:
 
 # ------------------------------------------------------------------ kararlar ---
 
-## O dakikanin kararlari, Sim.step() ile ayni sirada.
+## O dakikanin kararlari, Sim.step() ile ayni sirada: vakti gelen istasyonlar,
+## gemiler, gun basi, bilim.
 func _decide() -> void:
 	turns += 1
-	_again = false
 	_pull()
-	var seen := sim.store.duplicate()
 	var cash := sim.credits
-	var next_order := sim._next_order_id
-
-	sim._dock_orders()
-	var moved := _unload(seen)
-	sim._step_buyer()
-	sim._auto_buys()
-	sim._step_builds()
-	sim._land_crew()
-	sim._run_replacements()
+	var ships := now >= _ship_due
+	for p in posts:
+		p.open()
+	var chosen: Array = []
+	for p in posts:
+		if now >= p.due:
+			chosen.append(p)
+			p.decide()
+			if p.moved or p.sim.store.hash() != p._seen.hash():
+				ships = ships or _ships_wait(p.sim)
+	if ships and not sim.ships.is_empty():
+		_step_ships()
+	elif ships:
+		_ship_at = NEVER
 	if now % Fixed.TICKS_PER_DAY == 0:
 		sim._prune_auto_log()
 		sim._ledger_roll()
@@ -303,132 +285,163 @@ func _decide() -> void:
 		sim.debt_minutes = _debt / SCALE
 		_debt = 0
 		sim._charge_interest()
-	_learn()
+	var learned := _learn()
 	sim._note_built()
 
-	if _take(seen, cash):
-		moved = true
-	_settle(moved)
-	# Yeni siparis: stok hala cizginin altindaysa bir kapsul daha gerekebilir.
-	if sim._next_order_id != next_order:
-		_again = true
-	_draw_lines()
+	money += (sim.credits - cash) * SCALE
+	for p in posts:
+		p.close()
+		if learned or p.moved or chosen.has(p):
+			p.settle()
+			if p.built and not sim.ships.is_empty():
+				_ship_at = now + 1
+	for p in chosen:
+		p.draw_lines()
+	if ships:
+		# Geminin robotu, murettebati, kutlesi istasyonun hesabina girer.
+		for p in posts:
+			if not learned and not p.moved and not chosen.has(p):
+				p.settle()
+		_draw_ship_lines()
 
 
-## Otomatik alim ve satisin yeniden bakilacagi stok cizgileri. Yalniz kararda
-## cizilir: pazar saatte bir erise de iki karar arasinda yerinden oynamaz.
-func _draw_lines() -> void:
-	_lines = []
-	for rid in flow.cap.keys():
-		for line in sim.buy_lines(rid):
-			if line > 0:
-				_lines.append([rid, int(line) * SCALE, false])
-		if sim.buyer_state == Sim.BuyerState.NONE:
-			var line := sim.sell_line(rid)
-			if line > 0:
-				_lines.append([rid, line * SCALE, true])
-
-
-## Yalniz degisenin gerektirdigi yeniden hesaplanir. _again: biri otekini
-## acabilir (biten modul yer, bosalan iskele sira acar), bir daha bakilir.
-func _settle(moved: bool) -> void:
-	var marks := _look()
-	var built: bool = marks[0] != _marks[0]
-	if built:
-		flow.resync()
-	elif moved:
-		flow.invalidate()
-	if marks[3] != _marks[3]:
-		_top = {}
-	if built or marks[1] != _marks[1] or marks[3] != _marks[3]:
-		_plan_due = true
-	_again = built or (marks[2] != _marks[2] and _berth_wanted())
-	_marks = marks
-
-
-## Bosalacak iskeleyi bekleyen var mi?
-func _berth_wanted() -> bool:
-	if sim.buyer_state == Sim.BuyerState.WAITING:
-		return true
-	for o in sim.orders:
-		if o.state == Sim.OrderState.WAITING_BERTH:
-			return true
-	return false
-
-
-func _learn() -> void:
+## Arastirma ilerlediyse true: etkisi her istasyonun hizini degistirebilir.
+func _learn() -> bool:
+	var learned := false
 	if sim.institute_upgrade_at > 0 and now >= sim.institute_upgrade_at:
 		sim.institute_upgrade_at = 0
 		sim.institute_level += 1
+		_top = {}
 	for place in _study.keys():
 		var id: String = _study[place]["id"]
 		if _study_left(id) <= 0:
 			_crumb.erase(id)
 			sim._advance_research(id)
-	sim.institute_unpaid = _pays_institute() and sim.spendable() < sim.institute_budget
+			_top = {}
+			learned = true
+	var unpaid := _pays_institute() and sim.spendable() < sim.institute_budget
+	if unpaid != sim.institute_unpaid:
+		sim.institute_unpaid = unpaid
+		_top = {}
 	if _scan > 0 and sim.nea_search_pts >= sim.nea_search_need():
 		sim.nea_search_pts = 0
 		sim.nea_found.append(sim.next_nea_target())
+		_top = {}
+	for aid in sim.anomaly_progress.keys():
+		if sim.anomaly_hours(aid) >= sim.content.get_anomaly(aid).hours:
+			sim.anomaly_progress.erase(aid)
+			sim.anomalies_solved[aid] = true
+			_top = {}
+	return learned
 
 
-## [hizlari kuran, isleri dagitan, yer acan] durumun ozetleri.
-func _look() -> Array:
-	var a := [sim.crew, sim.research, sim.modules.size()]
-	var b := [sim.robots_built, sim.nea_found.size(), sim.institute_unpaid]
-	for i in sim.modules.size():
-		var m: Sim.StationModule = sim.modules[i]
-		var c := flow._condition(i) if i < flow.wear.size() and flow._iv[i] > 0 else sim.condition(m)
-		a.append(m.id * 16 + maxi(c, Sim.Condition.DUE) * 4 + (2 if m.enabled else 0) + (1 if m.is_built() else 0))
-		if m.is_paid():
-			b.append(m.id * 4 + c)
-	return [a.hash(), b.hash(), [sim.orders.size(), sim.buyer_port].hash(),
-		[a, sim.research_stage, sim.research_queue, sim.institute_level].hash()]
+# ------------------------------------------------------------------- gemiler ---
 
-
-## Bagli siparisler: depoda yer oldugu kadar iner, kalani iskelede bekler.
-func _unload(seen: Dictionary) -> bool:
-	var moved := false
-	sim.port_locked = false
-	var left: Array = []
-	for o in sim.orders:
-		if o.state != Sim.OrderState.BERTHED:
-			left.append(o)
+## Bu istasyonun stoguna bakan (malzeme, yuk, yer, yakit bekleyen) gemi var mi?
+func _ships_wait(st: Sim) -> bool:
+	for sh in sim.ships:
+		if sh.at != st.station_id or sh.state == Sim.ShipState.TRANSIT:
 			continue
-		if not _hold.has(o.id):
-			_hold[o.id] = {}
-			for rid in o.items.keys():
-				_hold[o.id][rid] = int(o.items[rid]) * SCALE
-		var rest := 0
-		var keys: Array = _hold[o.id].keys()
-		keys.sort()
-		for rid in keys:
-			var have := int(flow.stock.get(rid, 0))
-			var n := clampi(int(flow.cap.get(rid, 0)) - have, 0, int(_hold[o.id][rid]))
-			if n > 0:
-				moved = true
-				flow.stock[rid] = have + n
-				sim.store[rid] = flow.amount(rid)
-				seen[rid] = sim.store[rid]
-			_hold[o.id][rid] = int(_hold[o.id][rid]) - n
-			o.items[rid] = Fixed.div_ceil(_hold[o.id][rid], SCALE)
-			rest += int(_hold[o.id][rid])
-		if rest > 0:
-			left.append(o)
-			sim.port_locked = true
-		else:
-			_hold.erase(o.id)
-	if left.size() != sim.orders.size():
-		sim.orders = left
-	_aim_cargo()
-	return moved
+		if sh.state == Sim.ShipState.AWAITING or sh.stall == Sim.ShipStall.NO_FUEL \
+				or sh.stall == Sim.ShipStall.NO_SPACE:
+			return true
+		if sh.state == Sim.ShipState.BERTHED and sh.phase != Sim.ShipPhase.READY:
+			return true
+	return false
+
+
+func _ship_mark() -> int:
+	var out: Array = []
+	for sh in sim.ships:
+		out.append([sh.state, sh.phase, sh.stall, sh.at, sh.leg, sh.berth, sh.slipway, sh.recall, sh.fuel_order])
+	return out.hash()
+
+
+## Sim'in gemi adimi; bir gemi durum degistirdiyse sonraki dakika yeniden.
+func _step_ships() -> void:
+	var before := _ship_mark()
+	sim._step_ships()
+	_adopt()
+	_ship_at = now + 1 if _ship_mark() != before else _ship_agenda()
+
+
+## Gemilerin saati belli olan ilk olayi: varis, yakit teslimi, pencere.
+func _ship_agenda() -> int:
+	var t := (now / Fixed.TICKS_PER_DAY + 1) * Fixed.TICKS_PER_DAY
+	var hour := (now / Fixed.TICKS_PER_HOUR + 1) * Fixed.TICKS_PER_HOUR
+	for sh in sim.ships:
+		if sh.state == Sim.ShipState.TRANSIT:
+			t = mini(t, sh.arrive_tick)
+			continue
+		if sh.fuel_order > 0:
+			t = mini(t, sh.fuel_order_tick)
+		if sh.state < Sim.ShipState.DOCKING:
+			continue
+		var leg := sim.ship_leg_target(sh)
+		if leg == null:
+			# Bostaki tasiyici: tasinacak yuk birikti mi?
+			if sim.is_hauler(sh) and (sh.auto or not sh.routes.is_empty()):
+				t = mini(t, (now / Post.RETRY + 1) * Post.RETRY)
+			continue
+		var wait := leg.ticks_to_green(sim.ship_leg_tick(sh))
+		if wait > 0:
+			t = mini(t, now + wait)
+		# Gereken yakit takvimle degisir: yakit ya da hizli kalkis bekleyene
+		# saat basi bakilir.
+		if sh.stall == Sim.ShipStall.NO_FUEL or sh.hurry or sh.fast:
+			t = mini(t, hour)
+	return maxi(t, now + 1)
+
+
+## Gemilerin bekledigi stok cizgileri: bosaltmaya yer, yukleyecek mal, yakit,
+## kizaktakine malzeme. Parca parca (deponun %5'i) aktarilir.
+func _draw_ship_lines() -> void:
+	_ship_lines = []
+	for p: Post in posts:
+		var waiting := {}
+		for sh in sim.ships:
+			if sh.at != p.sim.station_id or sh.state == Sim.ShipState.TRANSIT:
+				continue
+			if sh.state == Sim.ShipState.AWAITING:
+				var bill := sim.ship_bill(sh)
+				for rid in bill.keys():
+					var need := int(bill[rid]) - int(sh.staged.get(rid, 0))
+					if need > 0:
+						_ship_lines.append([p, rid, need * SCALE, true])
+				continue
+			if sh.state != Sim.ShipState.BERTHED:
+				continue
+			var fuel := sim.ship_def(sh).fuel
+			if sh.stall == Sim.ShipStall.NO_FUEL:
+				_rise(p, fuel, sim.ship_def(sh).fuel_capacity - sh.fuel)
+			if sh.phase == Sim.ShipPhase.LOAD:
+				for rid in sh.bring:
+					_rise(p, String(rid), 1 << 40)
+			elif not sh.cargo.is_empty():
+				for rid in sh.cargo.keys():
+					var room := p.sim.capacity_of(rid)
+					if room <= 0 or int(sh.cargo[rid]) <= 0:
+						continue
+					# Yer once gemiye: uretim, bekleyen kargonun yerini kapamaz.
+					if sh.stall == Sim.ShipStall.NO_SPACE:
+						waiting[rid] = true
+					var part := mini(int(sh.cargo[rid]), maxi(room / 20, 1))
+					_ship_lines.append([p, rid, (room - part) * SCALE + 1, false])
+		if waiting != p.flow.waiting:
+			p.flow.waiting = waiting
+			p.flow.invalidate()
+
+
+## Stok bir parca artinca (ya da depo dolmaya yaklasinca) yeniden bak.
+func _rise(p: Post, rid: String, want: int) -> void:
+	var cap := int(p.flow.cap.get(rid, 0))
+	var part := mini(want, maxi(p.sim.capacity_of(rid) / 20, 1)) * SCALE
+	var line := mini(int(p.flow.stock.get(rid, 0)) + part, cap - 2 * int(p.flow._in_max.get(rid, 0)))
+	if line > int(p.flow.stock.get(rid, 0)):
+		_ship_lines.append([p, rid, line, true])
 
 
 # --------------------------------------------------------------- Sim ile esleme ---
-
-func _copy_wear() -> void:
-	for i in sim.modules.size():
-		sim.modules[i].wear = flow.wear[i]
-
 
 ## Ince olcekli degerleri Sim'in tamsayilarina yazar (asagi yuvarlayarak).
 func _pull() -> void:
@@ -438,34 +451,17 @@ func _pull() -> void:
 		if whole != 0:
 			_open[cat] = int(_open[cat]) - whole * SCALE
 			sim._book(cat, whole)
-	# Pazar her saat basi bir kez erir.
-	for _h in now / Fixed.TICKS_PER_HOUR - sim.tick / Fixed.TICKS_PER_HOUR:
-		if sim.market.is_empty():
-			break
-		sim._fade_market()
-	sim.tick = now
-	sim.sunlit = Fixed.is_sunlit(now)
-	for rid in flow.stock.keys():
-		sim.store[rid] = flow.amount(rid)
-	for o in sim.orders:
-		if _hold.has(o.id):
-			for rid in _hold[o.id].keys():
-				if int(_cargo_of.get(rid, 0)) == o.id:
-					_hold[o.id][rid] = flow.cargo[rid]
-				o.items[rid] = Fixed.div_ceil(_hold[o.id][rid], SCALE)
-	_copy_wear()
-	sim.altitude = flow.altitude / SCALE
+	_fade()
+	for p in posts:
+		p.pull(now)
 	sim.credits = Fixed.div_floor(money, SCALE)
 	sim.debt_minutes = _debt / SCALE
 
 
-## Sim'in kararlarinin stokta ve kasada yaptigi farki alir. Stok degistiyse true.
-func _take(seen: Dictionary, cash: int) -> bool:
-	var moved := false
-	for rid in sim.store.keys():
-		var d := int(sim.store[rid]) - int(seen.get(rid, 0))
-		if d != 0:
-			moved = true
-			flow.stock[rid] = int(flow.stock.get(rid, 0)) + d * SCALE
-	money += (sim.credits - cash) * SCALE
-	return moved
+## Pazar her saat basi bir kez erir.
+func _fade() -> void:
+	for _h in now / Fixed.TICKS_PER_HOUR - _faded:
+		if sim.market.is_empty():
+			break
+		sim._fade_market()
+	_faded = now / Fixed.TICKS_PER_HOUR

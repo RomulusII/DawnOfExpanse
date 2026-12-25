@@ -38,10 +38,10 @@ Kurallar:
 "Dolu" ve "boş", eşiğe bir dakikalık akıştan az kalmasıdır; depo bu yüzden
 kapasitenin bir tutam altında durur, kütle kaybolmaz.
 
-### Olaylar (`core/timeline.gd`)
+### Olaylar (`core/timeline.gd`, `core/post.gd`)
 
-`Timeline`, `Flow`'un üstünde çalışır ve Şafak'ın geri kalanını olaydan olaya
-taşır. Kuralları kopyalamaz: kararları `Sim`'in kendi işlevleri verir.
+`Post` tek istasyonun işlerini, `Timeline` kasayı, bilimi ve gemileri taşır;
+bütün istasyonlar aynı olay takviminde ilerler. Kuralları kopyalamaz: kararları `Sim`'in kendi işlevleri verir.
 
 | Sürekli (hız × süre) | Kararın verildiği dakika |
 |---|---|
@@ -54,6 +54,11 @@ taşır. Kuralları kopyalamaz: kararları `Sim`'in kendi işlevleri verir.
 Stok çizgileri yalnız karar anında çizilir; iki karar arasında oynamaz. Yoksa
 saatte bir eriyen pazar, sonucu adım boyuna bağlardı. Çizgiye takılmayan alım ve
 satışlara gün başında da bakılır.
+
+**Gemiler** varışta, yeşil pencere açılınca, yakıt gelince ve bekledikleri stok
+çizgisi geçilince ele alınır. Bekleyen gemi yükü deponun %5'lik parçalarıyla
+indirir; o sırada açılan yer üretime değil gemiye gider. Boştaki taşıyıcıya 6
+saatte, takvime bağlı yakıt bekleyene saatte bir bakılır.
 
 `tests/test_timeline.gd` hepsi birlikteyken tek adım, dakikalık adım, düzensiz
 adım ve oyuncu emirli koşuyu birebir karşılaştırır.
@@ -86,10 +91,11 @@ geçer ve o sırada ödenmeyen taban yük üretime kalır. Formülde karartma ol
 1. **Tek istasyon** (güç, ısı, üretim, depo, ekip yaşam desteği, aşınma,
    irtifa) ve eşitlik testi. **Bitti; oyun henüz kullanmıyor.**
 2. **Olaylar.** İnşaat, bakım işi, araştırma, tarama, sipariş, alıcı, maaş, faiz.
-   **Bitti (yalnız Şafak); oyun henüz kullanmıyor.** Kesirler kayda girmiyor,
+   **Bitti; oyun henüz kullanmıyor.** Kesirler kayda girmiyor,
    4. aşamada eklenecek.
 3. **Asteroit istasyonları ve gemiler.** Regolit tenörü yalnız gemi gelince
-   değişir. Tankerin liman beklemesi de burada.
+   değişir. **Bitti; oyun henüz kullanmıyor.** Şafak + 2 maden + 3 gemi: 1 hafta
+   ~0,8 sn (günde ~70 karar). 4. aşamada hızlandırılmalı.
 4. **Oyuna bağlama.** Formül `Sim`'in yerine geçer, dakika hesabı silinir; yeni
    hızlar, yavaşlama, "sıradaki olaya atla" düğmesi. Telefonda hız ölçülür.
 5. **Süreleri uzatma.** Araştırma, inşaat ve yolculuk 200–500 yıla göre.

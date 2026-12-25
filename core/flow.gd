@@ -66,6 +66,8 @@ var worn: bool = false             ## bir modulun bakim durumu degisti
 ## depoda acilan yer uretime degil kargoya gider.
 var cargo: Dictionary = {}
 var cargo_rate: Dictionary = {}
+## Gemi bosaltmayi bekliyor: bu kaynaklarda acilan yer uretime verilmez.
+var waiting: Dictionary = {}
 
 ## Son hesabin sonucu (gosterim ve test).
 var procs: Array = []
@@ -359,7 +361,7 @@ func solve() -> void:
 	var full := {}
 	var low := {}
 	for rid in _in_max.keys():
-		full[rid] = _is_full(rid) or cargo.has(rid)
+		full[rid] = _is_full(rid) or cargo.has(rid) or waiting.has(rid)
 	for rid in _out_max.keys():
 		low[rid] = _is_low(rid)
 	for p in procs:
@@ -432,7 +434,7 @@ func _slide(full: Dictionary, low: Dictionary, need: int, depth: int) -> void:
 		var up: bool = is_same(flags, low)
 		for rid in flags.keys():
 			var net_a := int(_net.get(rid, 0))
-			if cargo.has(rid) or not flags[rid] or net_a == 0 or (net_a > 0) != up or not _held_back(rid, up):
+			if cargo.has(rid) or waiting.has(rid) or not flags[rid] or net_a == 0 or (net_a > 0) != up or not _held_back(rid, up):
 				continue
 			var a: Array = procs.map(func(p): return p.level)
 			var freed: Dictionary = flags.duplicate()
@@ -562,7 +564,7 @@ func _raise(p: Proc, full: Dictionary, low: Dictionary, left: Array, reserve: bo
 
 ## Cikti icin seviye olarak yer: dolu depoda yalniz tuketilen kadar.
 func _room(e: Array, full: Dictionary) -> int:
-	if cargo.has(e[0]):
+	if cargo.has(e[0]) or waiting.has(e[0]):
 		return 0
 	if not full[e[0]]:
 		return NEVER

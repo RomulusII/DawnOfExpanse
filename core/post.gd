@@ -1,0 +1,330 @@
+class_name Post
+extends RefCounted
+## Zaman cizelgesinde (Timeline) TEK istasyonun payi: akislari (Flow), is
+## gucunun isleri, iskeledeki kargosu ve bir sonraki karar dakikasi.
+## Kasa, bilim ve gemiler Timeline'dadir.
+
+const SCALE := Flow.SCALE
+const NEVER := Flow.NEVER
+## Beklemeyi hicbir formulun bitiremedigi isler (Safak'ta mal yok) bu
+## araliklarla yeniden denenir; gunu tam boler.
+const RETRY := 6 * Fixed.TICKS_PER_HOUR
+
+var sim: Sim
+var flow: Flow
+var due: int = 0                   ## siradaki karar dakikasi
+var work_due: int = 0              ## bir insaat ya da bakim isinin bitecegi dakika
+var again: bool = true             ## bir sey degisti: sonraki dakika yeniden bak
+var plan_due: bool = true
+var top_due: bool = false          ## arastirilabilen dugum degismis olabilir
+var built: bool = false            ## son settle'da modul/ekip/gemi degisti
+var moved: bool = false            ## son kararda stok degisti
+var points: int = 0                ## saatlik yorunge puani
+var scan: int = 0                  ## dakikalik tarama puani
+
+var _work: Array = []              ## [[is, dakikada is], ...]
+var _hold: Dictionary = {}         ## siparis id -> { kaynak: kalan * SCALE }
+var _cargo_of: Dictionary = {}     ## kaynak -> kargosu sirada olan siparis
+## Son karardaki durumun ozetleri: hizlari kuran, isleri dagitan, yer acan, bilim.
+var _marks: Array = [0, 0, 0, 0]
+var _lines: Array = []             ## [[kaynak, stok * SCALE, yukari mi], ...]
+var _supplied: bool = true
+var _seen: Dictionary = {}         ## karar basindaki stok
+var _own: int = 0                  ## kendi kararlarindan sonraki stogun ozeti
+
+
+func _init(station: Sim) -> void:
+	sim = station
+	_set_grade()
+	flow = Flow.new(station)
+	_supplied = station.crew_supplied
+
+
+# ------------------------------------------------------------------ hizlar ---
+
+## Hizlari degistirecek olaya kalan dakika.
+func ready() -> int:
+	var n := flow.ready()
+	sim.brownout = flow.brownout
+	sim.overheat = flow.overheat
+	sim.crew_supplied = flow.crew_supplied
+	if flow.crew_supplied != _supplied:
+		_supplied = flow.crew_supplied
+		plan_due = true
+	return n
+
+
+## Kim ne yapiyor. y_open: yorungede arastirilacak bir sey var.
+func plan(y_open: bool, now: int) -> void:
+	plan_due = false
+	pull(now)
+	var split := sim.staff_split(false, 1 if y_open else 0)
+	_work = sim._assign_work(split)
+	points = sim.station_points(split)
+	scan = sim.station_observe(split)
+
+
+func agenda(now: int) -> void:
+	work_due = now + _work_end()
+	if again:
+		due = now + 1
+		return
+	var t := (now / Fixed.TICKS_PER_DAY + 1) * Fixed.TICKS_PER_DAY
+	if not sim.fluid_wait.is_empty() or not sim.comp_wait.is_empty():
+		t = mini(t, (now / RETRY + 1) * RETRY)
+	for line in _lines:
+		t = mini(t, now + cross(line[0], line[1], line[2]))
+	for o in sim.orders:
+		match o.state:
+			Sim.OrderState.TRANSIT:
+				t = mini(t, o.arrive_tick)
+			Sim.OrderState.DOCKING:
+				t = mini(t, o.dock_tick + sim.content.scenario.dock_ticks)
+	for rid in flow.cargo.keys():
+		if int(flow.rate.get(rid, 0)) < 0 or int(flow.stock.get(rid, 0)) < int(flow.cap.get(rid, 0)):
+			t = now + 1
+		elif flow.cargo_rate.has(rid):
+			t = mini(t, now + int(flow.cargo[rid]) / int(flow.cargo_rate[rid]))
+	if sim.buyer_state != Sim.BuyerState.NONE and sim.buyer_state != Sim.BuyerState.WAITING:
+		t = mini(t, sim.buyer_tick)
+	for e in sim.crew_incoming:
+		t = mini(t, int(e["arrive"]))
+	t = mini(t, now + _parts_ready())
+	due = maxi(t, now + 1)
+
+
+## Stokun bu cizgiyi verilen yonde gecmesine kalan dakika.
+func cross(rid: String, line: int, up: bool) -> int:
+	var r := int(flow.rate.get(rid, 0))
+	if r == 0 or (r > 0) != up:
+		return NEVER
+	return flow._cross(int(flow.stock.get(rid, 0)), r, line)
+
+
+## Iki ekip ayni iste ise hizlari toplanir.
+func _work_end() -> int:
+	var t := NEVER
+	for a in _work:
+		var speed := 0
+		for b in _work:
+			if b[0]["ref"] == a[0]["ref"]:
+				speed += int(b[1])
+		if speed > 0:
+			t = mini(t, maxi(Fixed.div_ceil(sim._work_left(a[0]), speed), 1))
+	return t
+
+
+## Uretilen yapi tasi sirada bekleyenin eksigine ne zaman yeter?
+func _parts_ready() -> int:
+	var need := {}
+	if sim.robots_queued > 0:
+		need = sim.content.scenario.robot_cost
+	else:
+		for m in sim.build_queue():
+			if m.state == Sim.ModuleState.AWAITING:
+				need = m.bill_left(sim.content.get_module(m.def_id).cost)
+				break
+	var t := NEVER
+	for rid in need.keys():
+		t = mini(t, cross(rid, int(need[rid]) * SCALE, true))
+	return t
+
+
+func run(n: int) -> void:
+	flow.run(n)
+	if _work.is_empty():
+		return
+	_copy_wear()
+	for a in _work:
+		sim._add_work(a[0], int(a[1]) * n)
+	for i in sim.modules.size():
+		flow.wear[i] = sim.modules[i].wear
+
+
+# ------------------------------------------------------------------ kararlar ---
+
+## Kararlar Sim'in tamsayi stogunda verilir: once fotograf...
+func open() -> void:
+	moved = false
+	_seen = sim.store.duplicate()
+	_own = _seen.hash()
+
+
+## ...sonra fark. Baskasi (gemi, kapsul) stogu degistirdiyse yeniden bakilir.
+func close() -> void:
+	if sim.store.hash() != _own:
+		again = true
+	for rid in sim.store.keys():
+		var d := int(sim.store[rid]) - int(_seen.get(rid, 0))
+		if d != 0:
+			moved = true
+			flow.stock[rid] = int(flow.stock.get(rid, 0)) + d * SCALE
+
+
+## O dakikanin istasyon kararlari, Sim.step() ile ayni sirada.
+func decide() -> void:
+	again = false
+	var next_order := sim._next_order_id
+	sim._dock_orders()
+	_unload()
+	if sim.site == "":
+		sim._step_buyer()
+	sim._auto_buys()
+	sim._step_builds()
+	sim._land_crew()
+	sim._run_replacements()
+	_own = sim.store.hash()
+	# Yeni siparis: stok hala cizginin altindaysa bir kapsul daha gerekebilir.
+	if sim._next_order_id != next_order:
+		again = true
+
+
+## Otomatik alim ve satisin yeniden bakilacagi stok cizgileri. Yalniz kararda
+## cizilir: pazar saatte bir erise de iki karar arasinda yerinden oynamaz.
+func draw_lines() -> void:
+	_lines = []
+	for rid in flow.cap.keys():
+		for line in sim.buy_lines(rid):
+			if line > 0:
+				_lines.append([rid, int(line) * SCALE, false])
+		if sim.site == "" and sim.buyer_state == Sim.BuyerState.NONE:
+			var line := sim.sell_line(rid)
+			if line > 0:
+				_lines.append([rid, line * SCALE, true])
+
+
+## Yalniz degisenin gerektirdigi yeniden hesaplanir. again: biri otekini
+## acabilir (biten modul yer, bosalan iskele sira acar), bir daha bakilir.
+func settle() -> void:
+	_set_grade()
+	var marks := _look()
+	built = marks[0] != _marks[0]
+	if built:
+		flow.resync()
+	elif moved:
+		flow.invalidate()
+	if marks[3] != _marks[3]:
+		top_due = true
+	if built or marks[1] != _marks[1] or marks[3] != _marks[3]:
+		plan_due = true
+	if built or (marks[2] != _marks[2] and _berth_wanted()):
+		again = true
+	_marks = marks
+
+
+## Asteroit kendi regolitini kazar: depodaki tenor adayinkidir.
+func _set_grade() -> void:
+	var t := sim.content.get_target(sim.site)
+	if t == null:
+		return
+	for m in sim.modules:
+		var d := sim.content.get_module(m.def_id)
+		if m.is_built() and d.has_process() and int(sim.proc_of(m, false).outputs.get("regolith", 0)) > 0:
+			sim.grade_water = t.water_permille
+			sim.grade_carbon = t.carbon_permille
+			sim.grade_metal = t.metal_permille
+			sim.grade_pgm = t.pgm_permille
+			sim.grade_ree = t.ree_permille
+			return
+
+
+## Bosalacak iskeleyi bekleyen var mi?
+func _berth_wanted() -> bool:
+	if sim.buyer_state == Sim.BuyerState.WAITING:
+		return true
+	for o in sim.orders:
+		if o.state == Sim.OrderState.WAITING_BERTH:
+			return true
+	return false
+
+
+## [hizlari kuran, isleri dagitan, yer acan, bilim] durumun ozetleri.
+func _look() -> Array:
+	var w := sim.world()
+	var a := [sim.crew, w.research, sim.modules.size(), sim.grade_water, sim.grade_carbon,
+		sim.grade_metal, sim.grade_pgm, sim.grade_ree]
+	var b := [sim.robots_built, w.nea_found.size()]
+	for i in sim.modules.size():
+		var m: Sim.StationModule = sim.modules[i]
+		var c := flow._condition(i) if i < flow.wear.size() and flow._iv[i] > 0 else sim.condition(m)
+		a.append(m.id * 16 + maxi(c, Sim.Condition.DUE) * 4 + (2 if m.enabled else 0) + (1 if m.is_built() else 0))
+		if m.is_paid():
+			b.append(m.id * 4 + c)
+	# Kizaktaki geminin kutlesi, buradaki geminin robotu ve murettebati sayilir.
+	for sh in w.ships:
+		if sh.at == sim.station_id and sh.state != Sim.ShipState.TRANSIT:
+			a.append([sh.id, sh.slipway, mini(sh.state, Sim.ShipState.DOCKING)])
+	return [a.hash(), b.hash(), [sim.orders.size(), sim.buyer_port].hash(),
+		[a, w.research_stage, w.research_queue, w.institute_level, w.anomalies_solved].hash()]
+
+
+## Bagli siparisler: depoda yer oldugu kadar iner, kalani iskelede bekler.
+func _unload() -> void:
+	sim.port_locked = false
+	var left: Array = []
+	for o in sim.orders:
+		if o.state != Sim.OrderState.BERTHED:
+			left.append(o)
+			continue
+		if not _hold.has(o.id):
+			_hold[o.id] = {}
+			for rid in o.items.keys():
+				_hold[o.id][rid] = int(o.items[rid]) * SCALE
+		var rest := 0
+		var keys: Array = _hold[o.id].keys()
+		keys.sort()
+		for rid in keys:
+			var have := int(flow.stock.get(rid, 0))
+			var n := clampi(int(flow.cap.get(rid, 0)) - have, 0, int(_hold[o.id][rid]))
+			if n > 0:
+				moved = true
+				flow.stock[rid] = have + n
+				sim.store[rid] = flow.amount(rid)
+				_seen[rid] = sim.store[rid]
+			_hold[o.id][rid] = int(_hold[o.id][rid]) - n
+			o.items[rid] = Fixed.div_ceil(_hold[o.id][rid], SCALE)
+			rest += int(_hold[o.id][rid])
+		if rest > 0:
+			left.append(o)
+			sim.port_locked = true
+		else:
+			_hold.erase(o.id)
+	if left.size() != sim.orders.size():
+		sim.orders = left
+	_aim_cargo()
+
+
+## Iskelede bekleyen kargonun sirada ilk olani, kaynak basina.
+func _aim_cargo() -> void:
+	flow.cargo = {}
+	_cargo_of = {}
+	for o in sim.orders:
+		if not _hold.has(o.id):
+			continue
+		for rid in _hold[o.id].keys():
+			if int(_hold[o.id][rid]) > 0 and not flow.cargo.has(rid):
+				flow.cargo[rid] = _hold[o.id][rid]
+				_cargo_of[rid] = o.id
+
+
+# --------------------------------------------------------------- Sim ile esleme ---
+
+func _copy_wear() -> void:
+	for i in sim.modules.size():
+		sim.modules[i].wear = flow.wear[i]
+
+
+## Ince olcekli degerleri Sim'in tamsayilarina yazar (asagi yuvarlayarak).
+func pull(now: int) -> void:
+	sim.tick = now
+	sim.sunlit = sim.site != "" or Fixed.is_sunlit(now)
+	for rid in flow.stock.keys():
+		sim.store[rid] = flow.amount(rid)
+	for o in sim.orders:
+		if _hold.has(o.id):
+			for rid in _hold[o.id].keys():
+				if int(_cargo_of.get(rid, 0)) == o.id:
+					_hold[o.id][rid] = flow.cargo[rid]
+				o.items[rid] = Fixed.div_ceil(_hold[o.id][rid], SCALE)
+	_copy_wear()
+	sim.altitude = flow.altitude / SCALE

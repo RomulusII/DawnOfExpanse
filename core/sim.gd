@@ -5786,13 +5786,21 @@ func _buy_want(rid: String, lo_pct: int, hi_pct: int) -> Dictionary:
 		return {}
 	var want := mini(cap, cap * hi_pct / 100 + demand) - near - far
 	if urgent:
-		want = maxi(want, mini(crit, cap) - near)
+		# En az deponun %10'u: stok indikce her dakika minik kapsul cikmasin.
+		want = maxi(want, mini(crit + cap / 10, cap) - near)
 	return {} if want <= 0 else { "want": want, "urgent": urgent }
 
 
 ## _buy_want kararinin degisebilecegi stoklar: miktar bunlardan birinin ALTINA
 ## inince siparis verilebilir (alis cizgisi, kritik cizgi, tam kapsule yer).
 func buy_lines(rid: String) -> Array:
+	if _world != null:
+		# Asteroit: yakit/gaz ve bilesen Safak'tan kapsulle; su gemiyle gelir.
+		if FLUIDS.has(rid):
+			var pct := fluid_buy_pct(rid)
+			return [Fixed.div_ceil(capacity_of(rid) * pct, 100)] if fluid_auto_buy(rid) and incoming_of(rid) <= 0 else []
+		if not COMPONENTS.has(rid):
+			return []
 	var lo := 0
 	var hi := 0
 	if rid == "water":
