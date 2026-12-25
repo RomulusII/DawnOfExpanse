@@ -549,7 +549,7 @@ func _process(_delta: float) -> bool:
 				main._select_sci(String(a).substr(6))
 			# "kaydir=<px>": bilim listesi asagi kaydirilir (agac gorunsun).
 			if String(a).begins_with("kaydir="):
-				var sc := main._sci_body.get_parent() as ScrollContainer
+				var sc := main._sci_body.get_parent().get_parent() as ScrollContainer
 				var px := int(String(a).substr(7))
 				main.get_tree().create_timer(0.3).timeout.connect(func() -> void: sc.scroll_vertical = px)
 	if frame == 6 and science != "" and OS.get_cmdline_user_args().has("secimyok"):

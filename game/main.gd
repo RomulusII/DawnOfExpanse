@@ -6824,15 +6824,19 @@ func _build_science() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(b)
 		_sci_tabs[p] = b
-	# Is gucu yalniz Yorunge sekmesinde (istasyonun kendi isi).
-	_sci_work = _add_work_view(vb)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vb.add_child(scroll)
+	var page := _vbox(14)
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(page)
+	# Is gucu yalniz Yorunge sekmesinde (istasyonun kendi isi); sayfayla kayar.
+	# _sci_body her yenilemede bosaltildigi icin onun disinda durur.
+	_sci_work = _add_work_view(page, scroll)
 	_sci_body = _vbox(14)
 	_sci_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_sci_body)
+	page.add_child(_sci_body)
 	_sci_detail = _panel()
 	_sci_detail.visible = false
 	vb.add_child(_sci_detail)
