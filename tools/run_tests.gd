@@ -14,6 +14,7 @@ const SUITES := [
 	"res://tests/test_core_purity.gd",
 	"res://tests/test_conservation.gd",
 	"res://tests/test_flow.gd",
+	"res://tests/test_timeline.gd",
 	"res://tests/test_determinism.gd",
 	"res://tests/test_slice_solution.gd",
 	"res://tests/test_economy.gd",

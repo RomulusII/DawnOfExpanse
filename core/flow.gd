@@ -17,9 +17,9 @@ extends RefCounted
 ## Dolu depoda uretim tuketim kadar kisilir, bos depoda tuketim gelen kadar;
 ## ikisi de yeni bir sabit hizdir, sinirda titresim olmaz.
 ##
-## KAPSAM (asama 1): guc, isi, surecler, depolar, ekibin yasam destegi, asinma,
-## irtifa. Insaat, siparis, gemi, para kalemleri sonraki asamalarda eklenir.
-## Sim'i yalniz okur; oyun henuz bunu kullanmaz.
+## KAPSAM: guc, isi, surecler, depolar, ekibin yasam destegi, asinma, irtifa.
+## Insaat, siparis, para ve arastirma Timeline'dadir. Sim'i yalniz okur; oyun
+## henuz bunu kullanmaz.
 
 ## Bir ic birimin (mili-kg, adet, metre, kredi) alt bolumu. 1..16, 20, 40, 60 ve
 ## 90'a tam bolunur: cevrim, saat ve yorunge paylari kusuratsiz cikar.
@@ -36,6 +36,7 @@ enum { G_MAIN, G_ALT, G_RESERVE }
 ## Bir akis: tam hizda dakikada `full` seviye; seviye basina giren/cikan miktar.
 class Proc extends RefCounted:
 	var module: int = -1           ## modules sirasi; -1 ekip, -2 iticiler
+	var mid: int = -1              ## modulun kimligi
 	var full: int = 0
 	var cap: int = 0               ## bu hesapta cikabilecegi en yuksek seviye
 	var level: int = 0
@@ -60,6 +61,11 @@ var wear: Array = []
 var altitude: int = 0              ## * SCALE
 var fallen: bool = false
 var events: int = 0                ## yapilan hesap sayisi (olcum)
+var worn: bool = false             ## bir modulun bakim durumu degisti
+## Iskelede bosaltilmayi bekleyen kargo: kaynak -> miktar * SCALE. Beklerken
+## depoda acilan yer uretime degil kargoya gider.
+var cargo: Dictionary = {}
+var cargo_rate: Dictionary = {}
 
 ## Son hesabin sonucu (gosterim ve test).
 var procs: Array = []
@@ -88,14 +94,28 @@ var _dirty: bool = true            ## surec listesi yeniden kurulmali
 
 func _init(source: Sim) -> void:
 	sim = source
-	source._recalc_station()
-	for rid in source.store_capacity.keys():
-		cap[rid] = source.capacity_of(rid) * SCALE
-		stock[rid] = mini(source.amount_of(rid), source.capacity_of(rid)) * SCALE
-	for m in source.modules:
-		wear.append(m.wear)
-		_iv.append(source.maint_interval_of(m.def_id) if m.is_built() and m.enabled else 0)
+	for rid in source.store.keys():
+		stock[rid] = source.amount_of(rid) * SCALE
 	altitude = source.altitude * SCALE
+	resync()
+
+
+## Moduller, kapasiteler ya da etkiler degisti: Sim'den yeniden okur. Stok ve
+## irtifa buradaki ince olcekli degerinde kalir.
+func resync() -> void:
+	sim._recalc_station()
+	cap = {}
+	var kept := {}
+	for rid in sim.store_capacity.keys():
+		cap[rid] = sim.capacity_of(rid) * SCALE
+		kept[rid] = mini(int(stock.get(rid, 0)), cap[rid])
+	stock = kept
+	wear = []
+	_iv = []
+	for m in sim.modules:
+		wear.append(m.wear)
+		_iv.append(sim.maint_interval_of(m.def_id) if m.is_built() and m.enabled else 0)
+	invalidate()
 
 
 ## Depodaki miktar, oyunun ic biriminde.
@@ -106,15 +126,23 @@ func amount(rid: String) -> int:
 ## Zamani `minutes` kadar ilerletir.
 func advance(minutes: int) -> void:
 	while minutes > 0 and not fallen:
-		if _left <= 0:
-			solve()
-			_left = next_event()
-			if fallen:
-				return
-		var n := mini(minutes, _left)
-		_apply(n)
+		var n := mini(minutes, ready())
+		run(n)
 		minutes -= n
-		_left -= n
+
+
+## Siradaki olaya kalan dakika; gerekiyorsa hizlari hesaplar.
+func ready() -> int:
+	if _left <= 0:
+		solve()
+		_left = next_event()
+	return mini(_left, _wear_event())
+
+
+## En cok ready() kadar ilerler.
+func run(n: int) -> void:
+	_left -= n
+	_apply(n)
 
 
 ## Siradaki hesabi bastan yaptirir (test: sonuc degismemeli).
@@ -129,6 +157,8 @@ func _apply(n: int) -> void:
 		stock[rid] = int(stock.get(rid, 0)) + int(rate[rid]) * n
 	for rid in vent_rate.keys():
 		vented[rid] = int(vented.get(rid, 0)) + int(vent_rate[rid]) * n
+	for rid in cargo_rate.keys():
+		cargo[rid] = int(cargo[rid]) - int(cargo_rate[rid]) * n
 	credits += credit_rate * n
 	altitude += alt_rate * n
 	for p in procs:
@@ -138,7 +168,10 @@ func _apply(n: int) -> void:
 			var before := _condition(i)
 			wear[i] = mini(wear[i] + n, _iv[i] * 3)
 			if _condition(i) != before:
-				_dirty = true
+				worn = true
+				# Zamani gelen bakim verimi degistirmez; dusuk verim ve ariza degistirir.
+				if _condition(i) != Sim.Condition.DUE:
+					invalidate()
 	if sim.site == "" and altitude <= sim.content.scenario.deorbit_altitude * SCALE:
 		fallen = true
 
@@ -237,12 +270,13 @@ func _build() -> void:
 
 
 func _ref(p: Proc) -> int:
-	return p.module * 2 + (1 if p.main != null else 0)
+	return p.mid * 2 + (1 if p.main != null else 0)
 
 
 func _proc(i: int, m: Sim.StationModule, def: ContentDb.ProcessDef, half: int) -> Proc:
 	var p := Proc.new()
 	p.module = i
+	p.mid = m.id
 	p.full = SCALE / def.cycle_ticks * half / 2
 	p.energy = def.energy_per_tick() * sim.energy_pm(m.def_id) / 1000 * def.cycle_ticks
 	p.heat = def.heat_per_tick * def.cycle_ticks
@@ -296,6 +330,7 @@ func _build_orbit(thrust: int, propellant: int) -> void:
 	if _thrust_unit > 0:
 		_thrust = Proc.new()
 		_thrust.module = -2
+		_thrust.mid = -2
 		_thrust.full = SCALE
 		_thrust.inp = [[ContentDb.THRUST_RESOURCE, propellant]]
 		procs.append(_thrust)
@@ -324,7 +359,7 @@ func solve() -> void:
 	var full := {}
 	var low := {}
 	for rid in _in_max.keys():
-		full[rid] = _is_full(rid)
+		full[rid] = _is_full(rid) or cargo.has(rid)
 	for rid in _out_max.keys():
 		low[rid] = _is_low(rid)
 	for p in procs:
@@ -360,6 +395,13 @@ func solve() -> void:
 		if full.get(rid, false) and int(rate[rid]) > 0:
 			vent_rate[rid] = rate[rid]
 			rate[rid] = 0
+	# Bekleyen kargo tuketilen kadar iner; son kirinti bir sonraki bosaltmada.
+	cargo_rate = {}
+	for rid in cargo.keys():
+		var use := -int(rate.get(rid, 0))
+		if use > 0 and int(cargo[rid]) >= use:
+			cargo_rate[rid] = use
+			rate[rid] = 0
 	for p in procs:
 		credit_rate += p.level * p.credits
 	crew_supplied = _crew == null or _crew.level == _crew.full
@@ -390,7 +432,7 @@ func _slide(full: Dictionary, low: Dictionary, need: int, depth: int) -> void:
 		var up: bool = is_same(flags, low)
 		for rid in flags.keys():
 			var net_a := int(_net.get(rid, 0))
-			if not flags[rid] or net_a == 0 or (net_a > 0) != up or not _held_back(rid, up):
+			if cargo.has(rid) or not flags[rid] or net_a == 0 or (net_a > 0) != up or not _held_back(rid, up):
 				continue
 			var a: Array = procs.map(func(p): return p.level)
 			var freed: Dictionary = flags.duplicate()
@@ -520,6 +562,8 @@ func _raise(p: Proc, full: Dictionary, low: Dictionary, left: Array, reserve: bo
 
 ## Cikti icin seviye olarak yer: dolu depoda yalniz tuketilen kadar.
 func _room(e: Array, full: Dictionary) -> int:
+	if cargo.has(e[0]):
+		return 0
 	if not full[e[0]]:
 		return NEVER
 	return maxi(-int(_net.get(e[0], 0)), 0) / int(e[1])
@@ -559,12 +603,19 @@ func next_event() -> int:
 		for p in procs:
 			if p.reserve > 0 and p.inp[0][0] == rid:
 				t = mini(t, _cross(have - _floor_of(rid, p.reserve), r, int(_out_max.get(rid, 0))))
-	for i in wear.size():
-		if _iv[i] > 0 and wear[i] < _iv[i] * 3:
-			t = mini(t, _iv[i] - wear[i] % _iv[i])
+	for rid in cargo_rate.keys():
+		t = mini(t, int(cargo[rid]) / int(cargo_rate[rid]))
 	if sim.site == "":
 		t = mini(t, _altitude_event())
 	return maxi(t, 1)
+
+
+func _wear_event() -> int:
+	var t := NEVER
+	for i in wear.size():
+		if _iv[i] > 0 and wear[i] < _iv[i] * 3:
+			t = mini(t, _iv[i] - wear[i] % _iv[i])
+	return t
 
 
 ## value, dakikada r degisirken "value < limit" sonucunun ilk donecegi dakika.

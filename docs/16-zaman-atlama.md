@@ -38,6 +38,26 @@ Kurallar:
 "Dolu" ve "boş", eşiğe bir dakikalık akıştan az kalmasıdır; depo bu yüzden
 kapasitenin bir tutam altında durur, kütle kaybolmaz.
 
+### Olaylar (`core/timeline.gd`)
+
+`Timeline`, `Flow`'un üstünde çalışır ve Şafak'ın geri kalanını olaydan olaya
+taşır. Kuralları kopyalamaz: kararları `Sim`'in kendi işlevleri verir.
+
+| Sürekli (hız × süre) | Kararın verildiği dakika |
+|---|---|
+| İnşaat ve bakım işi | İşin bittiği dakika |
+| Araştırma, enstitü bütçesi, tarama | Puanın dolduğu dakika |
+| Kasa, borç ve faiz birikimi | Gün başı (maaş, faiz) |
+| İskelede bekleyen kargo (tüketim kadar iner) | Varış, yanaşma, boşalma |
+| Stok | Alış çizgisi, kritik çizgi, tam kapsüle yer, satışa değecek miktar |
+
+Stok çizgileri yalnız karar anında çizilir; iki karar arasında oynamaz. Yoksa
+saatte bir eriyen pazar, sonucu adım boyuna bağlardı. Çizgiye takılmayan alım ve
+satışlara gün başında da bakılır.
+
+`tests/test_timeline.gd` hepsi birlikteyken tek adım, dakikalık adım, düzensiz
+adım ve oyuncu emirli koşuyu birebir karşılaştırır.
+
 ## 3. Ölçüm
 
 `tools/flow_report.gd`, 30 gün, geliştirme bilgisayarı, başsız:
@@ -53,11 +73,21 @@ farkın iki yeri var. Az güçte üretim artar, çünkü yarım kalan çevrim be
 Çevrimi depoya sığmayan üretim (kontrol modülünün 5.000'lik yakıt deposuna
 7.000'lik çevrim) bugün hiç başlamaz, formülde tüketildiği kadar sürer.
 
+**Olaylarla birlikte** (27 modül, sürekli su alıp yakıt satan üs): 30 gün
+0,8 sn, yani 1 hafta ~0,2 sn (günde ~30 karar, ~20 hesap). Süreyi alıcı ve su kapsülü
+seferleri belirler. Saniyede 1 hafta bilgisayarda döner, telefonda sınırda
+olabilir; 4. aşamada ölçülür.
+
+Bu üste yakıt satışı bugünkünden ~%15 düşük: bugün gecenin bir kısmı karartmada
+geçer ve o sırada ödenmeyen taban yük üretime kalır. Formülde karartma olmaz.
+
 ## 4. Aşamalar
 
 1. **Tek istasyon** (güç, ısı, üretim, depo, ekip yaşam desteği, aşınma,
    irtifa) ve eşitlik testi. **Bitti; oyun henüz kullanmıyor.**
 2. **Olaylar.** İnşaat, bakım işi, araştırma, tarama, sipariş, alıcı, maaş, faiz.
+   **Bitti (yalnız Şafak); oyun henüz kullanmıyor.** Kesirler kayda girmiyor,
+   4. aşamada eklenecek.
 3. **Asteroit istasyonları ve gemiler.** Regolit tenörü yalnız gemi gelince
    değişir. Tankerin liman beklemesi de burada.
 4. **Oyuna bağlama.** Formül `Sim`'in yerine geçer, dakika hesabı silinir; yeni
