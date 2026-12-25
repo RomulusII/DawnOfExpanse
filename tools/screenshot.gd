@@ -473,6 +473,7 @@ func _process(_delta: float) -> bool:
 	if frame == 12 and OS.get_cmdline_user_args().has("ekipipucu"):
 		for wv in main._work_views:
 			if (main._builds as Control).is_ancestor_of(wv["root"]):
+				main._set_work_fold(true)
 				(wv["chint"] as Button).pressed.emit()
 	# "akordeon": is gucu akordeonu acik.
 	if frame == 6 and OS.get_cmdline_user_args().has("akordeon"):

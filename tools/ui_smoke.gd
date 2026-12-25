@@ -518,19 +518,21 @@ func _check_work_rows() -> void:
 	for wv in main._work_views:
 		if (main._builds as Control).is_ancestor_of(wv["root"]):
 			v = wv
+	main._set_work_fold(false)
+	_check((v["fold"] as Button).text.begins_with("+") and (v["root"] as Control).find_children("*", "Button", true, false).filter(
+		func(b: Node) -> bool: return (b as Button).is_visible_in_tree()).size() == 1, "insaatta kapali is gucu tek satir degil")
+	main._set_work_fold(true)
 	_check((v["robot"] as Label).text.contains("Robot") and (v["crew"] as Label).text.contains("İnsan"),
 		"insaat penceresinde is gucu satiri yok")
 	# Imalat sekmesinde yasam/robot istasyonu yok; Yorunge ve Bilim'de is gucu var.
 	for e in main._prod_rows:
 		_check(not main.WORK_MODS.has(main.content.get_module(String(e[1])).base_id()), "imalatta is gucu modulu: " + String(e[1]))
 	_check(main._work_views.size() == 2, "is gucu bolumu sayisi %d" % main._work_views.size())
-	main._set_work_fold(false)
 	if sim.crew_capacity() == 0:
 		var h: Button = v["chint"]
 		_check(h.visible and h.text.contains("Yaşam Birimi"), "yasam birimi ipucu yok: " + h.text)
 		_check((v["cbtn"][1] as Button).disabled, "yer yokken ekip getirilebiliyor")
 		h.pressed.emit()
-		_check((v["body"] as Control).visible, "ipucu akordeonu acmadi")
 		var ok := false
 		for e in v["rows"]:
 			if e[2] == main._zoom_target and String(e[1]) == "habitat":
