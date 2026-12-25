@@ -265,7 +265,6 @@ const FUEL_RIDS := ["water", "o2", "propellant"]
 const PROD_RIDS := ["regolith", "carbon", "feni", "metal", "pgm", "ree"]
 ## Tasarim ekranina girmeden kurulabilen moduller, sekme sekme (omurga otomatik).
 const QUICK_KASA := ["docking", "ship_port", "o2_transfer", "fuel_depot", "tug"]
-const QUICK_ENERGY := ["solar", "battery", "radiator"]
 const QUICK_ORBIT := ["thruster"]
 ## Uretim sekmesindeki kategoriler (rehber modulun sekmesini bulur).
 const PRODUCTION_CATS := ["process", "mining", "refining", "manufacture", "industry", "sink", "crew", "science"]
@@ -284,7 +283,6 @@ var _info_pages := {}
 var _info_scroll: ScrollContainer
 var _energy_summary: Label
 var _energy_bars := {}
-var _energy_quick: VBoxContainer
 var _energy_help := ""
 var _energy_grid: GridContainer
 var _orbit_summary: Label
@@ -459,6 +457,8 @@ var _sci_key := ""
 var _sci_live: Array[Callable] = []  ## her tick yazisi tazelenen kontroller
 var _sci_live_tick := -1
 var _staff_drag := false   ## bilim/gozlem cubugu suruklenirken bilim sayfasi yeniden kurulmaz
+var _sci_notes_card: Control
+var _sci_notes: Label                  ## arastirma ve tarama eksikleri (is gucu kutusunun altinda)
 var _share_box: VBoxContainer         ## is gucu dagilimi satirlari (Bilim > Yorunge ve Kesif)
 var _share_key := ""
 var _share_paint: Array[Callable] = []
@@ -2707,27 +2707,112 @@ func _with_help(c: Control, title: String, text: Variant) -> HBoxContainer:
 	return row
 
 
-## Katlanir ayrinti: "▸ Ayrıntı" dugmesi ve altinda gizli kutu. Acik/kapali
-## durumu anahtarla hatirlanir. Kutuyu dondurur.
-func _fold(parent: Control, key: String, title := "Ayrıntı") -> VBoxContainer:
+## Katlanir bolumun basligi: solda kucuk kutuda + / − dugmesi, yaninda yazi;
+## ikisi de acip kapatir. Doner: [kutu dugme, yazi dugmesi].
+func _fold_head(parent: Control, on_press: Callable) -> Array:
+	var row := _hbox(12)
+	parent.add_child(row)
+	var t := _button("+", on_press, Vector2(FOLD_BOX, FOLD_BOX))
+	t.focus_mode = Control.FOCUS_NONE
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	t.clip_text = false
+	t.add_theme_font_size_override("font_size", FONT_BASE)
+	row.add_child(t)
 	var b := Button.new()
 	b.theme_type_variation = "FoldButton"
 	b.focus_mode = Control.FOCUS_NONE
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.add_theme_font_size_override("font_size", FONT_SMALL)
-	b.custom_minimum_size = Vector2(0, TOUCH_HEIGHT - 30)
+	b.custom_minimum_size = Vector2(0, FOLD_BOX)
+	b.pressed.connect(on_press)
+	row.add_child(b)
+	return [t, b]
+
+
+const FOLD_BOX := 60
+## Kutu dugmenin zemini: icerideki en agir uyari (0 yok, 1 sari, 2 kirmizi).
+const FOLD_COLORS: Array[Color] = [Color(0.2, 0.27, 0.38), Color(1.0, 0.8, 0.25), Color(1.0, 0.42, 0.38)]
+
+
+func _paint_fold(t: Button, open: bool, level := 0) -> void:
+	var sign := "−" if open else "+"
+	if t.text != sign:
+		t.text = sign
+	if int(t.get_meta("lv", -1)) == level:
+		return
+	t.set_meta("lv", level)
+	var bg := FOLD_COLORS[level]
+	for n in ["normal", "hover", "pressed", "hover_pressed"]:
+		var sb := _box(bg if n == "normal" else bg.lightened(0.15), bg.lightened(0.35), 12)
+		sb.set_content_margin_all(0)
+		t.add_theme_stylebox_override(n, sb)
+	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		t.add_theme_color_override(n, C_TEXT if level == 0 else Color(0.08, 0.05, 0.02))
+
+
+## Katlanir ayrinti: baslik ve altinda gizli kutu. Kapali baslar; acik/kapali
+## durumu anahtarla hatirlanir. Kutuyu dondurur.
+func _fold(parent: Control, key: String, title := "Ayrıntı") -> VBoxContainer:
 	var body := _vbox(6)
 	body.visible = bool(_fold_open.get(key, false))
-	b.text = ("▾ " if body.visible else "▸ ") + title
-	b.pressed.connect(func() -> void:
+	var head: Array = []
+	head.append_array(_fold_head(parent, func() -> void:
 		body.visible = not body.visible
 		_fold_open[key] = body.visible
-		b.text = ("▾ " if body.visible else "▸ ") + title
+		_paint_fold(head[0], body.visible)
 		if persist:
-			_save_settings())
-	parent.add_child(b)
+			_save_settings()))
+	_paint_fold(head[0], body.visible)
+	(head[1] as Button).text = title
 	parent.add_child(body)
 	return body
+
+
+## Gruplari ayiran ince golgeli cizgi: uclara dogru soner, altinda golge.
+func _soft_line() -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(0, 26)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func() -> void:
+		var w := c.size.x
+		var y := floorf(c.size.y * 0.5)
+		for e in [[y + 2.0, 3.0, Color(0, 0, 0, 0.55)], [y, 2.0, Color(0.72, 0.84, 1.0, 0.38)]]:
+			var col: Color = e[2]
+			var off := Color(col, 0.0)
+			var x := [0.0, w * 0.12, w * 0.88, w]
+			var cs := [off, col, col, off]
+			for i in 3:
+				c.draw_polygon(PackedVector2Array([Vector2(x[i], e[0]), Vector2(x[i + 1], e[0]),
+					Vector2(x[i + 1], e[0] + e[1]), Vector2(x[i], e[0] + e[1])]),
+					PackedColorArray([cs[i], cs[i + 1], cs[i + 1], cs[i]])))
+	c.resized.connect(c.queue_redraw)
+	return c
+
+
+## Kutunun icinde tek bir nesnenin (asteroit, anomali) kendi kutusu.
+func _item_card(parent: Control) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_PASS
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := _box(Color(0.03, 0.05, 0.09, 0.75), Color(0.72, 0.84, 1.0, 0.28), 14)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 12
+	p.add_theme_stylebox_override("panel", sb)
+	var inner := _vbox(6)
+	p.add_child(inner)
+	parent.add_child(p)
+	return inner
+
+
+func _wrap_label(text: String, size: int, color := C_TEXT) -> Label:
+	var l := _label(size, color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.text = text
+	return l
 
 
 ## Yapi tasi listesi sembollerle: "▦28 ⚙2 ▣3".
@@ -6836,14 +6921,19 @@ func _build_science() -> void:
 	var page := _vbox(14)
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(page)
-	# Is gucu Yorunge ve Kesif sekmelerinde; sayfayla kayar. Ustte bilim/gozlem
-	# cubugu, altinda siparis ve kurma dugmelerinin akordeonu.
+	# Is gucu Yorunge ve Kesif sekmelerinde; sayfayla kayar. Tamami akordeon:
+	# bilim/gozlem cubugu, siparis ve kurma dugmeleri. Bilim ve taramanin kendi
+	# eksikleri altindaki kutuda.
 	# _sci_body her yenilemede bosaltildigi icin onun disinda durur.
 	_sci_work = _add_work_view(page, scroll)
 	_share_box = _vbox(8)
-	var work_card := (_sci_work["fold"] as Control).get_parent()
-	work_card.add_child(_share_box)
-	work_card.move_child(_share_box, 0)
+	(_sci_work["body"] as Control).add_child(_share_box)
+	(_sci_work["body"] as Control).move_child(_share_box, 0)
+	var notes := _card(page)
+	_sci_notes_card = _card_of(notes)
+	notes.add_child(_wrap_label("Bilim ve gözlem", FONT_SMALL, C_ACCENT))
+	_sci_notes = _wrap_label("", FONT_SMALL, C_CAUTION)
+	notes.add_child(_sci_notes)
 	_sci_body = _vbox(14)
 	_sci_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	page.add_child(_sci_body)
@@ -6951,6 +7041,8 @@ func _refresh_science() -> void:
 	(_sci_work["root"] as Control).visible = _sci_tab != "D"
 	if _sci_tab != "D":
 		_refresh_share()
+	else:
+		_sci_notes_card.visible = false
 	_refresh_work_views()
 	_sci_ground.visible = _sci_tab == "D"
 	_sci_shade.visible = _sci_ground.visible
@@ -7358,9 +7450,11 @@ func _sci_state_text(nid: String) -> String:
 var _sci_lab_help := ""
 
 
-func _sci_lab_box() -> bool:
+func _sci_lab_box(host: Control = null) -> bool:
+	if host == null:
+		host = _sci_body
 	var box := _vbox(8)
-	_sci_body.add_child(box)
+	host.add_child(box)
 	var text := _label(FONT_SMALL)
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_with_help(text, "Laboratuvar", func() -> String: return _sci_lab_help))
@@ -7484,17 +7578,13 @@ func _ship_anomaly_text(sh: Sim.Ship) -> String:
 ## Gemi sekmesi: bilinen anomaliler, gereken alet, ilerleme, actigi dugumler.
 func _sci_anomaly_list() -> void:
 	var known := sim.known_anomalies()
-	var h := _label(FONT_BASE)
-	h.text = "✦ Anomaliler (%d)" % known.size()
-	_sci_body.add_child(h)
-	var lab := _sci_lab_box()
+	var card := _card(_sci_body, 12)
+	card.add_child(_wrap_label("✦ Anomaliler (%d)" % known.size(), FONT_BASE))
+	var lab := _sci_lab_box(card)
 	if known.is_empty():
-		var none := _label(FONT_SMALL, C_DIM)
-		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		none.text = "Henüz anomali bulunmadı."
-		_sci_body.add_child(none)
-	var box := _vbox(10)
-	_sci_body.add_child(box)
+		card.add_child(_wrap_label("Henüz anomali bulunmadı.", FONT_SMALL, C_DIM))
+	var box := _vbox(12)
+	card.add_child(box)
 	if not lab:
 		box.modulate = Color(1, 1, 1, 0.42)
 	for a in known:
@@ -7507,29 +7597,37 @@ func _sci_anomaly_list() -> void:
 		if not sim.anomaly_solved(an.id):
 			state = "%s gerekli · %d / %d saat" % [content.get_ship_part(an.instrument).name,
 				sim.anomaly_hours(an.id), an.hours]
-		var b := _flow_button("%s · %s\n%s\nAçar: %s" % [an.name, t.name, state, ", ".join(opens)],
-			_sci_show_target.bind(t.id))
-		b.add_theme_font_size_override("font_size", FONT_SMALL)
-		b.custom_minimum_size = Vector2(0, TOUCH_HEIGHT + 60)
-		b.tooltip_text = an.description
-		b.set_meta("uzun_bas", true)
-		if sim.anomaly_solved(an.id):
-			b.add_theme_color_override("font_color", C_OK)
-		box.add_child(b)
+		var item := _item_card(box)
+		var done := sim.anomaly_solved(an.id)
+		item.add_child(_wrap_label("✦ " + an.name, FONT_BASE, C_OK if done else C_TEXT))
+		item.add_child(_wrap_label("Yeri: " + t.name, FONT_SMALL))
+		item.add_child(_wrap_label(state, FONT_SMALL, C_OK if done else C_TEXT))
+		if not opens.is_empty():
+			item.add_child(_wrap_label("Açar: " + ", ".join(opens), FONT_SMALL, C_DIM))
+		item.add_child(_target_button(t.id, an.description))
 	var hidden := content.anomaly_order.size() - known.size()
 	var foot := _label(FONT_SMALL, C_DIM)
 	foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	foot.text = "Anomaliler de gözlemevleriyle bulunur: tarama yeni asteroit buldukça üzerindeki anomali de ortaya çıkar."
 	foot.visible = hidden > 0
-	_sci_body.add_child(foot)
+	card.add_child(foot)
+
+
+func _target_button(target_id: String, tip := "Haritada göster") -> Button:
+	var b := _flow_button("Haritada göster ▸", _sci_show_target.bind(target_id))
+	b.add_theme_font_size_override("font_size", FONT_SMALL)
+	b.custom_minimum_size = Vector2(0, TOUCH_HEIGHT - 24)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	b.tooltip_text = tip
+	b.set_meta("uzun_bas", true)
+	return b
 
 
 ## Kesif sekmesi: once asteroit taramasi, altinda gozlemevi kur ve sayisi,
 ## sonra bulunan asteroitler, en altta anomaliler.
 func _sci_discovery() -> void:
-	var h := _label(FONT_BASE)
-	h.text = "☄ Asteroit taraması"
-	_sci_body.add_child(h)
+	var card := _card(_sci_body, 12)
+	card.add_child(_wrap_label("☄ Asteroit taraması", FONT_BASE))
 	var scan := _label(FONT_SMALL)
 	scan.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	scan.text = _sci_scan_text()
@@ -7538,13 +7636,13 @@ func _sci_discovery() -> void:
 	_sci_live.append(func() -> void:
 		scan.text = _sci_scan_text()
 		fill.queue_redraw())
-	_sci_body.add_child(_with_help(scan, "Asteroit taraması",
+	card.add_child(_with_help(scan, "Asteroit taraması",
 		"Gözlemevleri gökyüzünü tarar ve adayları tek tek bulur. Taramaya Spektroskopi I: Su araştırması ve en az bir gözlemevi gerekir.\n"
 		+ "Kadrosuz gözlemevi Dünya'dan kumandayla bir çalışan hızında tarar. Bir gözlemevinde 5 insan ya da robot çalışabilir; her çalışan taramayı hızlandırır. Tam kadrolu bir gözlemevi bir adayı %s içinde bulur, iki gözlemevi yarı sürede. Büyük ve Dev gözlemevine 10 ve 100 kat çalışan sığar, her biri %%10 ve %%20 daha verimlidir.\n" % _span_text(content.nea.search_ticks)
 		+ "Kaç kişinin gözlem yapacağını üstteki çubuk belirler; inşaat ya da bakım çıkınca bir kısmı ona gider.\n"
 		+ "Kaç aday bulunabileceğini keşif araştırmaları belirler (gözlem menzili, Spektroskopi II)."))
 	var obs := _hbox(10)
-	_sci_body.add_child(obs)
+	card.add_child(obs)
 	var ol := _label(FONT_SMALL)
 	ol.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -7568,23 +7666,19 @@ func _sci_discovery() -> void:
 			b.theme_type_variation = "PrimaryButton"
 		kinds.add_child(b)
 	var found := sim.visible_targets()
-	var fh := _label(FONT_BASE)
-	fh.text = "Bulunan asteroitler (%d)" % found.size()
-	_sci_body.add_child(fh)
+	card.add_child(_soft_line())
+	card.add_child(_wrap_label("Bulunan asteroitler (%d)" % found.size(), FONT_BASE))
 	if found.is_empty():
-		var none := _label(FONT_SMALL, C_DIM)
-		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		none.text = "Henüz asteroit bulunmadı."
-		_sci_body.add_child(none)
-	var list := _vbox(8)
-	_sci_body.add_child(list)
+		card.add_child(_wrap_label("Henüz asteroit bulunmadı.", FONT_SMALL, C_DIM))
+	var list := _vbox(12)
+	card.add_child(list)
 	for t in found:
 		var target: ContentDb.NeaTarget = t
-		var ab := _flow_button(_sci_target_text(target), _sci_show_target.bind(target.id))
-		ab.add_theme_font_size_override("font_size", FONT_SMALL)
-		ab.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		ab.tooltip_text = "Haritada göster"
-		list.add_child(ab)
+		var item := _item_card(list)
+		var lines := _sci_target_text(target).split("\n")
+		item.add_child(_wrap_label(lines[0], FONT_BASE))
+		item.add_child(_wrap_label(lines[1], FONT_SMALL))
+		item.add_child(_target_button(target.id))
 	_sci_anomaly_list()
 
 
@@ -7616,6 +7710,13 @@ func _refresh_share() -> void:
 			_share_row(stn, list.size() > 1 or (stn as Sim).station_id != 0)
 	for f in _share_paint:
 		f.call()
+	var notes: Array[String] = []
+	for stn in list:
+		var where := _station_name((stn as Sim).station_id) + ": " if list.size() > 1 else ""
+		for w in _science_notes(stn, (stn as Sim).staff_split()):
+			notes.append(SYM_WARN + " " + where + w)
+	_sci_notes.text = "\n".join(notes)
+	_sci_notes_card.visible = _sci_tab != "D" and not notes.is_empty()
 
 
 func _is_staffed(mid: String) -> bool:
@@ -7685,8 +7786,7 @@ func _share_row(here: Sim, named: bool) -> void:
 	var info := _label(FONT_SMALL)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_share_box.add_child(info)
-	var warn := _label(FONT_SMALL, C_WARN)
-	warn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var warn := _wrap_label("", FONT_SMALL, C_CAUTION)
 	_share_box.add_child(warn)
 	# Android robotlar tek adimdaysa: arastirmayla acilir gorunumunde.
 	var android := _flow_button("Android robotlar: robotlar da araştırmacı olur",
@@ -7704,7 +7804,7 @@ func _share_row(here: Sim, named: bool) -> void:
 		to_obs.disabled = sci <= 0
 		var split := here.staff_split()
 		info.text = _share_info(here, split)
-		var bad := _share_warnings(here, split)
+		var bad := _share_warnings(split)
 		warn.text = "\n".join(bad)
 		warn.visible = not bad.is_empty()
 		android.visible = int(split["labs"]) > 0 and here.robot_count() > 0 and here.android_level() <= 0 \
@@ -7740,8 +7840,19 @@ func _share_info(here: Sim, split: Dictionary) -> String:
 	return "\n".join(lines)
 
 
-## Eksikler: merkez ya da gozlemevi yok, calismiyor, isi yok, yeri yetmiyor.
-func _share_warnings(here: Sim, split: Dictionary) -> Array[String]:
+## Is gucunun kendi eksigi: payini alacak yer yetmiyor.
+func _share_warnings(split: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	if int(split["sci_short"]) > 0:
+		out.append(SYM_WARN + " Araştırma merkezi yetersiz: %s kişilik yer eksik" % _people(int(split["sci_short"])))
+	if int(split["obs_short"]) > 0:
+		out.append(SYM_WARN + " Gözlemevi yetersiz: %s kişilik yer eksik" % _people(int(split["obs_short"])))
+	return out
+
+
+## Bilim ve taramanin eksikleri: merkez ya da gozlemevi yok, calismiyor, isi
+## yok. Kesif sekmesinde taramanin durumu asteroit kutusunda yazar.
+func _science_notes(here: Sim, split: Dictionary) -> Array[String]:
 	var out: Array[String] = []
 	var lab := false
 	var obs := false
@@ -7751,18 +7862,14 @@ func _share_warnings(here: Sim, split: Dictionary) -> Array[String]:
 			lab = lab or d.researchers > 0
 			obs = obs or d.observers > 0
 	if int(split["labs"]) == 0:
-		out.append(SYM_WARN + (" Araştırma merkezi çalışmıyor" if lab else " Araştırma merkezi yok"))
+		out.append("Araştırma merkezi çalışmıyor" if lab else "Araştırma merkezi yok")
 	elif not split["sci_on"]:
-		out.append(SYM_WARN + " Sırada araştırma yok: bilim payı öteki işlerde")
-	elif int(split["sci_short"]) > 0:
-		out.append(SYM_WARN + " Araştırma merkezi yetersiz: %s kişilik yer eksik" % _people(int(split["sci_short"])))
+		out.append("Sırada araştırma yok: bilim payı öteki işlerde")
 	if int(split["obs"]) == 0:
-		out.append(SYM_WARN + (" Gözlemevi çalışmıyor" if obs else " Gözlemevi yok"))
-	elif not split["obs_on"]:
-		out.append(SYM_WARN + (" Tarama için Spektroskopi I gerekli" if sim.asteroid_search_blocker() == "research"
-			else " Bulunacak asteroit kalmadı") + ": gözlem payı öteki işlerde")
-	elif int(split["obs_short"]) > 0:
-		out.append(SYM_WARN + " Gözlemevi yetersiz: %s kişilik yer eksik" % _people(int(split["obs_short"])))
+		out.append("Gözlemevi çalışmıyor" if obs else "Gözlemevi yok")
+	elif not split["obs_on"] and _sci_tab != "K":
+		out.append(("Tarama için Spektroskopi I gerekli" if sim.asteroid_search_blocker() == "research"
+			else "Bulunacak asteroit kalmadı") + ": gözlem payı öteki işlerde")
 	return out
 
 
@@ -9000,9 +9107,13 @@ func _add_work_view(box: VBoxContainer, scroll: ScrollContainer = null) -> Dicti
 	var v := { "scroll": scroll, "rows": [] }
 	var card := _card(box)
 	v["root"] = _card_of(card)
-	var fold := Button.new()
 	var body := _vbox(6)
-	card.add_child(fold)
+	# Akordeon: kapali gelir; acik/kapali durumu bolumler arasinda ortak.
+	var fh := _fold_head(card, func() -> void:
+		_set_work_fold(not bool(_fold_open.get("isgucu", false))))
+	v["toggle"] = fh[0]
+	v["fold"] = fh[1]
+	v["body"] = body
 	card.add_child(body)
 	for kind in ["robot", "crew"]:
 		var row := _hbox(10)
@@ -9023,7 +9134,7 @@ func _add_work_view(box: VBoxContainer, scroll: ScrollContainer = null) -> Dicti
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		hint.add_theme_font_size_override("font_size", FONT_SMALL - 2)
 		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			hint.add_theme_color_override(k, C_WARN)
+			hint.add_theme_color_override(k, C_CAUTION)
 		hint.visible = false
 		hint.pressed.connect(func() -> void:
 			if String(hint.get_meta("mid", "")) != "":
@@ -9032,16 +9143,6 @@ func _add_work_view(box: VBoxContainer, scroll: ScrollContainer = null) -> Dicti
 		v["robot" if kind == "robot" else "crew"] = l
 		v["rbtn" if kind == "robot" else "cbtn"] = [minus, plus]
 		v["rhint" if kind == "robot" else "chint"] = hint
-	# Akordeon: kapali gelir; acik/kapali durumu bolumler arasinda ortak.
-	fold.theme_type_variation = "FoldButton"
-	fold.focus_mode = Control.FOCUS_NONE
-	fold.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	fold.add_theme_font_size_override("font_size", FONT_SMALL)
-	fold.custom_minimum_size = Vector2(0, TOUCH_HEIGHT - 16)
-	fold.pressed.connect(func() -> void:
-		_set_work_fold(not bool(_fold_open.get("isgucu", false))))
-	v["fold"] = fold
-	v["body"] = body
 	for mid in content.module_order:
 		if not WORK_MODS.has(content.get_module(mid).base_id()):
 			continue
@@ -9075,7 +9176,22 @@ func _set_work_fold(open: bool) -> void:
 func _refresh_work_fold(v: Dictionary) -> void:
 	var open := bool(_fold_open.get("isgucu", false))
 	(v["body"] as Control).visible = open
-	(v["fold"] as Button).text = ("−  " if open else "+  ") + _work_summary()
+	_paint_fold(v["toggle"], open, _work_level())
+	(v["fold"] as Button).text = _work_summary()
+
+
+## Is gucu kutusundaki en agir uyari: 2 yasam destegi yok, 1 yeni robot ya da
+## insana yer yok ya da pay verilen yer yetmiyor, 0 uyari yok.
+func _work_level() -> int:
+	if sim == null:
+		return 0
+	var here := st()
+	if here.crew > 0 and not here.crew_supplied:
+		return 2
+	if here.robots_built + here.robots_queued >= here.robot_slots() \
+			or here.crew + here.crew_on_way() >= here.crew_capacity():
+		return 1
+	return 0 if _share_warnings(here.staff_split()).is_empty() else 1
 
 
 ## Is gucunun tek satirlik ozeti: calisan robot ve insan, sirada/yolda olanlar.
@@ -9893,7 +10009,6 @@ func _build_info() -> void:
 	_build_orbit_page(_info_pages["yorunge"])
 	_build_store_page(_info_pages["depo"])
 	_add_quick(_info_pages["kasa"], "Ticaret ve lojistik modülü kur", QUICK_KASA)
-	_add_quick(_energy_quick, "Güç ve ısı modülü kur", QUICK_ENERGY)
 	_add_quick(_info_pages["yorunge"], "İtici kur", QUICK_ORBIT)
 	# Depo kurma dugmeleri doluluk cubuklarinin saginda (_refresh_store_page).
 	var supply := _card(_info_pages["depo"])
@@ -9983,6 +10098,22 @@ func _add_quick(box: VBoxContainer, title: String, ids: Array) -> void:
 			var b := _quick_button(String(mid), "+ " + content.get_module(String(mid)).short_name)
 			flow.add_child(_count_cell(b, String(mid), _quick_counts))
 			mids.append(String(mid))
+
+
+## Kutunun son satiri: "+ Modul" dugmesi, adedi ve cok kisa aciklamasi.
+func _add_quick_row(box: Control, base: String, note: String) -> void:
+	var row := _hbox(14)
+	box.add_child(row)
+	var mids: Array = []
+	for mid in content.size_variants.get(base, [base]):
+		var b := _quick_button(String(mid), "+ " + content.get_module(String(mid)).short_name)
+		row.add_child(_count_cell(b, String(mid), _quick_counts))
+		mids.append(String(mid))
+	var l := _wrap_label(note, FONT_SMALL, C_DIM)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(l)
+	_prod_heads.append([l, mids, row])
 
 
 func _quick_button(mid: String, text: String) -> Button:
@@ -10218,12 +10349,15 @@ func _add_prod_group(box: VBoxContainer, title: String, ids: Array) -> void:
 		var b := _quick_button(mid, "+ Kur")
 		b.custom_minimum_size.x = 120
 		row.add_child(b)
+		var line := _soft_line()
+		box.add_child(line)
 		box.add_child(row)
-		_prod_rows.append([l, mid, row, lic])
+		_prod_rows.append([l, mid, row, lic, line])
 
 
 func _refresh_production_page() -> void:
 	var here := st()
+	var first := {}
 	for e in _prod_rows:
 		# Yalniz acik sayfanin satirlari (Maden, Imalat, Yakit ayni listede).
 		if not (_info_pages[_info_tab] as Control).is_ancestor_of(e[2]):
@@ -10233,8 +10367,12 @@ func _refresh_production_page() -> void:
 		var vis := d.tier == _info_tier and _tier_shown(mid)
 		if (e[2] as Control).visible != vis:
 			(e[2] as Control).visible = vis
+		# Cizgi yalniz gorunen iki satirin arasinda.
+		var group := (e[2] as Control).get_parent()
+		(e[4] as Control).visible = vis and first.has(group)
 		if not vis:
 			continue
+		first[group] = true
 		var built := 0
 		var pending := 0
 		for m in here.modules:
@@ -10368,9 +10506,14 @@ func _build_energy_page(box: VBoxContainer) -> void:
 		sum.add_child(val)
 		sum.add_child(pb)
 		_energy_bars[k] = [val, pb]
-	# Kurma dugmeleri ozetin hemen altinda, ayrinti en altta.
-	_energy_quick = _vbox(0)
-	box.add_child(_energy_quick)
+		# Kurma dugmesi ilgili kutunun son satiri.
+		match k:
+			"max":
+				_add_quick_row(sum.get_parent().get_parent(), "solar", "Güneşte elektrik üretir")
+			"batt":
+				_add_quick_row(sum, "battery", "Gölgede kullanılacak elektriği saklar")
+			"heat":
+				_add_quick_row(sum, "radiator", "Fazla ısıyı uzaya atar")
 	box = _fold(_card(box), "enerji", "Modül modül tüketim ve üretim")
 	_energy_grid = _info_grid(4)
 	box.add_child(_energy_grid)
@@ -10728,6 +10871,8 @@ func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 				tabs.add_child(tb)
 				tier_tabs[t] = tb
 		for g in groups:
+			if g != groups[0]:
+				bars.add_child(_soft_line())
 			var row := _hbox(12)
 			bars.add_child(row)
 			var col := _vbox(4)

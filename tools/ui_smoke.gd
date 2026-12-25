@@ -519,8 +519,8 @@ func _check_work_rows() -> void:
 		if (main._builds as Control).is_ancestor_of(wv["root"]):
 			v = wv
 	main._set_work_fold(false)
-	_check((v["fold"] as Button).text.begins_with("+") and (v["root"] as Control).find_children("*", "Button", true, false).filter(
-		func(b: Node) -> bool: return (b as Button).is_visible_in_tree()).size() == 1, "insaatta kapali is gucu tek satir degil")
+	_check((v["toggle"] as Button).text == "+" and (v["root"] as Control).find_children("*", "Button", true, false).filter(
+		func(b: Node) -> bool: return (b as Button).is_visible_in_tree()).size() == 2, "insaatta kapali is gucu tek satir degil")
 	main._set_work_fold(true)
 	_check((v["robot"] as Label).text.contains("Robot") and (v["crew"] as Label).text.contains("İnsan"),
 		"insaat penceresinde is gucu satiri yok")
@@ -547,12 +547,17 @@ func _check_work_rows() -> void:
 	var yv: Dictionary = main._sci_work
 	main._set_work_fold(false)
 	var yf: Button = yv["fold"]
-	_check(yf.is_visible_in_tree() and yf.text.begins_with("+") and yf.text.contains("robot") and yf.text.contains("insan"),
+	var yt: Button = yv["toggle"]
+	_check(yf.is_visible_in_tree() and yt.text == "+" and yf.text.contains("robot") and yf.text.contains("insan"),
 		"bilim/yorunge sekmesinde is gucu ozeti yok: %s" % yf.text)
 	_check(not (yv["body"] as Control).is_visible_in_tree(), "kapali is gucunde dugme gorunuyor")
+	_check(not main._share_box.is_visible_in_tree(), "kapali is gucunde cubuk gorunuyor")
+	yt.pressed.emit()
 	_check(main._share_box.is_visible_in_tree(), "yorungede is gucu cubugu yok")
-	yf.pressed.emit()
-	_check(yf.text.begins_with("−") and (yv["crew"] as Label).is_visible_in_tree()
+	# Yer yoksa kutu dugmesi sari, yasam destegi yoksa kirmizi.
+	var full: bool = sim.robots_built + sim.robots_queued >= sim.robot_slots() or sim.crew + sim.crew_on_way() >= sim.crew_capacity()
+	_check(int(yt.get_meta("lv")) == (1 if full else 0), "is gucu uyari rengi yanlis: %d" % int(yt.get_meta("lv")))
+	_check(yt.text == "−" and (yv["crew"] as Label).is_visible_in_tree()
 		and (yv["crew"] as Label).text.contains("İnsan"), "is gucu acilmadi")
 	var hb: Button = null
 	for e in yv["rows"]:
@@ -1010,6 +1015,7 @@ func _check_science() -> void:
 	if main.sim.observatory_count() == 0:
 		_place_built_main("observatory")
 	main._sci_key = ""
+	main._set_work_fold(true)
 	main._refresh_science()
 	var sliders: Array = main._share_box.find_children("*", "HSlider", true, false)
 	_check(sliders.size() == 1 and (sliders[0] as Control).is_visible_in_tree(), "Kesifte bilim/gozlem cubugu yok")
@@ -1020,8 +1026,9 @@ func _check_science() -> void:
 		_check(main.sim.science_share == 0, "cubuk gozlemi %100 yapmadi")
 		(sl.get_parent().get_child(0) as Button).pressed.emit()
 		_check(main.sim.science_share == 100 and sl.value == 90.0, "bilime %10 dugmesi calismadi")
-		_check(_texts(main._share_box).any(func(s: String) -> bool: return s.contains("Araştırma merkezi yok")),
-			"arastirma merkezi yok mesaji yok")
+		_check(main._sci_notes.is_visible_in_tree() and main._sci_notes.text.contains("Araştırma merkezi yok")
+			and not _texts(main._share_box).any(func(s: String) -> bool: return s.contains("Araştırma merkezi yok")),
+			"arastirma merkezi yok mesaji kendi kutusunda degil")
 		_check(_texts(main._share_box).any(func(s: String) -> bool: return s.contains("☄ Gözlem:")), "gozlem uretimi yazmiyor")
 		sl.value = 50
 	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("Bulunan asteroitler")),
@@ -1125,7 +1132,11 @@ func _check_auto_water() -> void:
 	_check(main._info_tab == "enerji" and (main._info_pages["enerji"] as Control).visible, "guce dokununca guc sekmesi acilmadi")
 	_check((main._energy_bars["now"][0] as Label).text.begins_with(main.SYM_POWER) and main._energy_help.begins_with("Şimdi: tüketim"), "guc ozeti yok")
 	_check((main._energy_bars["batt"][0] as Label).text.begins_with("▮ Pil:") and (main._energy_bars["heat"][0] as Label).text.contains("atım"), "pil/isi satiri yok")
-	_check(main._energy_quick.get_index() == 3 and main._energy_quick.get_child_count() > 0, "guc kurma dugmeleri ozetin altinda degil")
+	for q in [["now", "+ Panel"], ["batt", "+ Batarya"], ["heat", "+ Radyatör"]]:
+		var card: Control = main._energy_bars[q[0]][0]
+		while card != null and not card is PanelContainer:
+			card = card.get_parent()
+		_check(_button_with(card, q[1]) != null, "%s dugmesi kendi kutusunda degil" % q[1])
 	_check(_grid_has(main._energy_grid, main.content.get_module("control").short_name), "guc tablosunda kontrol modulu yok")
 	_check(_grid_has(main._energy_grid, "Batarya"), "guc tablosunda batarya bolumu yok")
 	main._clock.gui_input.emit(tap)
