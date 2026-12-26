@@ -891,10 +891,14 @@ func _check_nea() -> void:
 	var placed: Dictionary = main._ops[main._ops.size() - 1] if not main._ops.is_empty() else {}
 	_check(main._dst().modules.size() > n0 and String(placed.get("module", "")) == "radiator",
 		"otomatik yerlestir modulu koymadi")
-	_check(main.view._glide != null and main.view._glide.is_valid(), "kamera kayma hareketi baslamadi")
-	main.view._glide.custom_step(1.0)
-	_check(main.view.target.distance_to(main.view.cell_to_world(Vector2i(int(placed.get("x", 0)), int(placed.get("y", 0))))) < 0.01,
-		"kamera yeni module kaymadi")
+	_check(main.view.gliding(), "kamera kayma hareketi baslamadi")
+	for _i in 200:
+		main.view.step_glide(0.05)
+	_check(not main.view.gliding(), "kamera kaymasi bitmedi")
+	main.view.pitch = main.view.PITCH_TOP
+	main.view._update_camera()
+	var seen: Vector2 = main.view.screen_of(Vector2i(int(placed.get("x", 0)), int(placed.get("y", 0))))
+	_check(seen.y > 0.0 and seen.y < main._design_bar.get_global_rect().position.y, "yeni modul gorunen alanda degil: %s" % seen)
 	main._auto_check.button_pressed = auto0
 	main._cancel_design()
 
@@ -2390,7 +2394,9 @@ func _check_plus() -> void:
 	var auto: bool = main.auto_place
 	main.auto_place = true
 	(main._palette_buttons["warehouse"] as Button).pressed.emit()
-	_check(main._ops.size() > 0 and not main._mark_frame.is_visible_in_tree(), "secince modul konmadi ya da isaret kaldi")
+	_check(main._ops.size() > 0 and main._open_group == gid, "secince modul konmadi ya da menu kapandi")
+	(main._palette_buttons["warehouse"] as Button).pressed.emit()
+	_check(main._change_counts().x >= 2, "ayni modul art arda konmadi")
 	main.auto_place = auto
 	var n: int = sim.modules.size()
 	main._accept_design()

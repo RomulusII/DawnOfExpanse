@@ -1565,22 +1565,47 @@ func set_ground_track(tick: float) -> void:
 
 
 func focus_on(cell: Vector2i) -> void:
+	_glide_goal = null
 	target = cell_to_world(cell)
 	_update_camera()
 
 
-var _glide: Tween
+const GLIDE_SPEED := 9.0
+var _glide_goal: Variant = null       ## kameranin kaydigi nokta; null = durgun
 
-## Kamera hucreye yumusak bir hareketle kayar (varsayilan 0,3 sn).
-func glide_to(cell: Vector2i, sec := 0.3) -> void:
-	if _glide != null and _glide.is_valid():
-		_glide.kill()
-	var goal := cell_to_world(cell)
-	_glide = create_tween()
-	_glide.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_glide.tween_method(func(p: Vector3) -> void:
-		target = p
-		_update_camera(), target, goal, sec)
+## Kamera hucreye yumusakca kayar. off: hucrenin ekran ortasindan sapmasi,
+## ekran boyunun kesri olarak (menu alt yariyi ortuyorsa yukarida dursun).
+func glide_to(cell: Vector2i, off := Vector2.ZERO) -> void:
+	# Onceki dokunusun tuttugu zemin unutulur: yoksa gec gelen bir surukleme
+	# olayi kamerayi eski yerine geri cekerdi.
+	_grab = null
+	_moved = false
+	_pinch = {}
+	var side := Vector3(cos(yaw), 0, -sin(yaw))
+	var down := Vector3(sin(yaw), 0, cos(yaw))
+	var unit := dist * 2.0 * tan(deg_to_rad(_camera.fov) * 0.5)    # ekran boyu, metre
+	_glide_goal = cell_to_world(cell) - (side * off.x + down * off.y) * unit
+
+
+## Hucrenin ekrandaki yeri.
+func screen_of(cell: Vector2i) -> Vector2:
+	return _camera.unproject_position(cell_to_world(cell))
+
+
+func gliding() -> bool:
+	return _glide_goal != null
+
+
+## Kare basina ilerleme sinirli: agir bir kareden sonra kamera sicramaz.
+func step_glide(delta: float) -> void:
+	if _glide_goal == null:
+		return
+	var goal: Vector3 = _glide_goal
+	target = target.lerp(goal, 1.0 - exp(-GLIDE_SPEED * minf(delta, 0.05)))
+	if target.distance_to(goal) < 0.05:
+		target = goal
+		_glide_goal = null
+	_update_camera()
 
 
 func reset_north() -> void:
@@ -1591,6 +1616,7 @@ func reset_north() -> void:
 
 func _process(delta: float) -> void:
 	_step_merge()
+	step_glide(delta)
 	anim_clock += delta * maxf(_traffic.time_scale, 0.0)
 	# Kamera egimi moda gore yumusakca gecer.
 	var goal := PITCH_TOP if (design or top_down) else PITCH_VIEW
@@ -1850,6 +1876,9 @@ func _on_touch(e: InputEventScreenTouch) -> void:
 
 
 func _on_drag(e: InputEventScreenDrag) -> void:
+	# Basisi burada gorulmeyen parmak (menude basladi) sahneyi oynatmaz.
+	if not _touches.has(e.index):
+		return
 	_touches[e.index] = e.position
 	if _touches.size() == 1:
 		_drag_to(e.position)
@@ -1868,6 +1897,7 @@ func _pinch_info() -> Dictionary:
 
 
 func _begin_press(p: Vector2) -> void:
+	_glide_goal = null
 	_press_on_ui = ui_at.is_valid() and bool(ui_at.call(p))
 	_press_pos = p
 	_last_drag = p

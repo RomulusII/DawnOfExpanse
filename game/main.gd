@@ -2021,8 +2021,16 @@ func _build_group_menus() -> void:
 				tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				tabs.add_child(tb)
 				_group_tier_tabs[gid][t] = tb
+		# Uzun liste kayar: menu ekranin alt yarisini asmaz (_place_menu).
+		var scroll := ScrollContainer.new()
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		box.add_child(scroll)
+		var items := _vbox(6)
+		items.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.add_child(items)
+		menu.set_meta("scroll", scroll)
 		for mid in _group_members[gid]:
-			box.add_child(_menu_item(mid))
+			items.add_child(_menu_item(mid))
 
 
 ## Acilir hiz menusu (sagdaki hiz dugmesinin solunda): 1x..64x. Ortu palet
@@ -2122,12 +2130,23 @@ func _place_menu(menu: Control, button: Control) -> void:
 	if not menu.visible:
 		return
 	_ui.move_child(_menu_shade, -1)
-	menu.reset_size()
-	var msize := menu.get_combined_minimum_size()
 	var btn := button.get_global_rect()
 	var screen := _ui.get_rect().size
+	# Tasarim menusu cubugun tamaminin ustunde durur: ✓ ✗ ↶ hep gorunur.
+	var floor_y := btn.position.y - 12.0
+	if menu.has_meta("scroll") and _design_bar.is_visible_in_tree():
+		floor_y = _design_bar.get_global_rect().position.y - 8.0
+	if menu.has_meta("scroll"):
+		# Ustte us gorunsun: modul konurken menu acik kalir.
+		var sc: ScrollContainer = menu.get_meta("scroll")
+		sc.custom_minimum_size.y = 0.0
+		var rest := menu.get_combined_minimum_size().y
+		var room := minf(floor_y - 24.0, maxf(screen.y * 0.45, 400.0)) - rest
+		sc.custom_minimum_size.y = minf((sc.get_child(0) as Control).get_combined_minimum_size().y, maxf(room, 180.0))
+	menu.reset_size()
+	var msize := menu.get_combined_minimum_size()
 	var x := clampf(btn.position.x + btn.size.x * 0.5 - msize.x * 0.5, 16.0, maxf(16.0, screen.x - msize.x - 16.0))
-	var y := maxf(16.0, btn.position.y - msize.y - 12.0)
+	var y := maxf(16.0, floor_y - msize.y)
 	menu.position = Vector2(x, y)
 
 
@@ -2268,6 +2287,7 @@ func _close_group_menu() -> void:
 		return
 	(_group_menus[_open_group] as Control).visible = false
 	_menu_shade.visible = false
+	_stats_panel.visible = true
 	_open_group = ""
 	_mark_base = ""
 	_place_mark()
@@ -2338,10 +2358,31 @@ func _on_shade_input(event: InputEvent) -> void:
 			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT) \
 		or (event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed)
 	if press:
+		# Menu acikken tasarim cubugundaki dugmeler tek dokunusla calisir.
+		var hit := _design_button_at(_menu_shade.get_global_mouse_position()) if _open_group != "" else null
+		if hit != null:
+			_menu_shade.accept_event()
+			if event is InputEventScreenTouch:
+				return    # ayni dokunusun fare olayi isler
+			if hit != _group_buttons.get(_open_group) and hit != _undo_button and hit != _redo_button:
+				_close_group_menu()
+			hit.pressed.emit()
+			if _open_group != "":
+				_refresh_menu_counts()
+			return
 		_close_group_menu()
 		_close_speed_menu()
 		_close_pick_menu()
 		_menu_shade.accept_event()
+
+
+## Tasarim cubugunda bu noktadaki basilabilir dugme.
+func _design_button_at(p: Vector2) -> Button:
+	for c in _design_bar.find_children("*", "Button", true, false):
+		var b := c as Button
+		if b != _auto_check and b.is_visible_in_tree() and not b.disabled and b.get_global_rect().has_point(p):
+			return b
+	return null
 
 
 func _pick_module(mid: String) -> void:
@@ -2351,13 +2392,22 @@ func _pick_module(mid: String) -> void:
 		_offer_unlock(content.get_module(mid))
 		return
 	_set_tool(mid)
-	_close_group_menu()
-	if design and auto_place:
-		_auto_place(mid)
+	if not (design and auto_place):
+		_close_group_menu()
+		return
+	# Menu acik kalir: ayni modulden art arda kurulabilsin. Bilgi kutusu
+	# kapanana kadar gizlenir ki us gorunsun.
+	if _open_group != "":
+		_stats_panel.visible = false
+		_mark_base = content.base_of(mid)
+		_place_mark()
+	_auto_place(mid)
+	_refresh_menu_counts()
+	_menu_settle = 3    # fatura satiri uzayinca cubuk yukselir
 
 
 ## Otomatik yerlestir: hizli kurmanin yer secimi taslakta; gerekirse omurgayla.
-## Kamera yeni modulun hucresine 0,3 sn'de kayar.
+## Kamera yeni modulu gorunen alanin ortasina kaydirir.
 func _auto_place(mid: String) -> bool:
 	var d := content.get_module(mid)
 	if _dst().quick_block(mid) != Sim.PlaceError.OK:
@@ -2376,8 +2426,28 @@ func _auto_place(mid: String) -> bool:
 	if not _push_change(_ops + ops):
 		_toast_msg("%s yerleştirilemedi" % d.short_name)
 		return false
-	view.glide_to(at)
+	_show_cell(at)
 	return true
+
+
+## Hucreyi menu ve cubuklarin orttugu yerin disinda kalan alanin ortasina
+## getirir. Zaten ortalardaysa kamera oynamaz: art arda kurarken gidip gelmez.
+func _show_cell(cell: Vector2i) -> void:
+	var screen := _ui.get_rect().size
+	var bottom: float = _design_bar.get_global_rect().position.y
+	if _open_group != "":
+		bottom = minf(bottom, (_group_menus[_open_group] as Control).position.y)
+	var top := 0.0
+	if _stats_panel.visible:
+		top = _stats_panel.get_global_rect().end.y
+	if bottom - top < 160.0:
+		top = 0.0
+	var free := Rect2(0.0, top, screen.x, bottom - top)
+	var p := view.screen_of(cell) * screen.y / maxf(view.get_viewport().get_visible_rect().size.y, 1.0)
+	if not view.gliding() and free.grow_individual(-free.size.x * 0.3, -free.size.y * 0.3,
+			-free.size.x * 0.3, -free.size.y * 0.3).has_point(p):
+		return
+	view.glide_to(cell, (free.get_center() - screen * 0.5) / screen.y)
 
 
 ## Kilitli modulun nedeni (docs/13): eksik lisans ya da kilometre tasi.
@@ -3168,6 +3238,8 @@ func _process(delta: float) -> void:
 		_menu_settle -= 1
 		if _open_group != "":
 			_place_menu(_group_menus[_open_group], _group_buttons[_open_group])
+			if _mark_frame != null and _mark_frame.is_visible_in_tree():
+				(_group_menus[_open_group].get_meta("scroll") as ScrollContainer).ensure_control_visible(_mark_frame)
 	if not _scroll_back.is_empty():
 		_restore_scrolls()
 	# Simulasyon delta ALMAZ. Gercek zaman yalnizca burada, kac tick'in
