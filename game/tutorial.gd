@@ -255,7 +255,7 @@ func _after_step() -> Array:
 				"Robotlar kurunca çalışmaya başlar. Sıra burada görünür.", queue_box, "Devam ›", next]
 		return [head + " Eksik yapı taşları sipariş edildi %s" % K.SYM_SHIP,
 			"Roket yanaşınca malzeme depoya iner, robotlar kurar.", queue_box, "Devam ›", next]
-	if here.auto_comp_buy:
+	if here.comp_auto_buys():
 		return [head + " Depoda eksik yapı taşı var: %s" % main._blocks_short(short),
 			"Otomatik sipariş açık: eksikler kendiliğinden ısmarlanır (oyun akarken).", null, "Devam ›", next]
 	return [head + " Depoda eksik yapı taşı var: %s. Sipariş listesine eklendi." % main._blocks_short(short),

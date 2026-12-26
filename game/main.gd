@@ -4673,7 +4673,10 @@ func _refresh_supply() -> void:
 	_auto_row.visible = not outpost
 	_auto_comp_button.text = "Bileşen " + ("✓" if st().auto_comp_buy else "✗")
 	_auto_water_button.text = "Su " + ("✓" if st().auto_water else "✗")
-	_hud_order_row.visible = not outpost and not (st().auto_comp_buy and st().auto_water)
+	# Kendiliginden ismarlananin dugmesi gorunmez.
+	_hud_order_button.visible = not st().comp_auto_buys()
+	_hud_water_button.visible = not st().water_auto_buys()
+	_hud_order_row.visible = not outpost and (_hud_order_button.visible or _hud_water_button.visible)
 	var bill := st().pending_bill()
 	var short := st().shortfall()
 	var parts: Array[String] = []

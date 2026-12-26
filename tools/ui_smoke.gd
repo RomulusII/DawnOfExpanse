@@ -1572,6 +1572,7 @@ func _drive() -> void:
 	_check(not main._hud_order_row.visible, "ikisi otomatikken bilgi kutusunda siparis dugmeleri var")
 	main._toggle_auto_water()
 	_check(not sim.auto_water and main._hud_order_row.visible, "oto su kapaninca siparis dugmeleri gorunmedi")
+	_check(main._hud_water_button.visible and main._hud_order_button.visible == not sim.comp_auto_buys(), "otomatik olanin siparis dugmesi gorunuyor")
 	main._toggle_auto_water()
 	main._toggle_auto_comp()
 	_check(not sim.auto_comp_buy and main._hud_order_row.visible, "oto bilesen kapaninca siparis dugmeleri gorunmedi")

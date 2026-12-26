@@ -5353,6 +5353,16 @@ func _dock_orders() -> void:
 			o.state = OrderState.BERTHED
 
 
+## Bilesen / su kendiliginden ismarlaniyor mu: anahtar acik ya da Lojistik'te
+## alt sinir konmus.
+func comp_auto_buys() -> bool:
+	return auto_comp_buy or _comp_lim_buy()
+
+
+func water_auto_buys() -> bool:
+	return auto_water or (has_lim("water") and _lim_lo("water") > 0)
+
+
 ## Otomatik alim kararlari (su, bilesen, yakit ve gaz).
 func _auto_buys() -> void:
 	if auto_water or (_world == null and has_lim("water") and (_lim_lo("water") > 0 or outpost_demand("water") > 0)):
