@@ -4765,6 +4765,11 @@ func advance(minutes: int, turns: int = 0) -> int:
 	return done
 
 
+## Bugune dek islenen olay sayisi: arayuz bir olayin suresini bununla olcer.
+func events_done() -> int:
+	return 0 if _line == null else _line.steps
+
+
 ## Testler ve araclar: durum elle degistirilmis olabilir (sim.store[..] = ..).
 ## Oyun advance() kullanir; elle degisiklik yoksa sonuc aynidir.
 func run_ticks(count: int) -> void:
@@ -4826,7 +4831,8 @@ func _step_builds() -> void:
 	var reserved := {}
 	# 0) Siparisi verilmis robotlar once: yapi taslari modullere gitmeden alinir,
 	#    eksikse ayrilir (yoksa mekanizma ve elektronik depoda hic bir arada durmaz).
-	robots_queued = clampi(robots_queued, 0, maxi(robot_slots() - robots_built, 0))
+	if robots_queued != 0:
+		robots_queued = clampi(robots_queued, 0, maxi(robot_slots() - robots_built, 0))
 	var bill: Dictionary = content.scenario.robot_cost
 	while robots_queued > 0:
 		var enough := true

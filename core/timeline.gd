@@ -19,6 +19,7 @@ var posts: Array = []              ## Post, istasyon sirasiyla
 var flow: Flow                     ## Safak'in akislari
 var now: int = 0
 var money: int = 0                 ## kasa * SCALE
+var steps: int = 0                 ## islenen olay sayisi (kare butcesi)
 var turns: int = 0                 ## karar dakikasi sayisi (olcum)
 
 var _debt: int = 0                 ## bugun biriken borc * dakika * SCALE
@@ -108,6 +109,7 @@ func advance(minutes: int, events: int = 0) -> int:
 				if p.built:
 					_ship_at = now + 1
 			p.flow.worn = false
+		steps += 1
 		events -= 1
 		if events == 0:
 			break
@@ -305,7 +307,7 @@ func _owe(n: int) -> void:
 ## gemiler, gun basi, bilim.
 func _decide() -> void:
 	turns += 1
-	_pull()
+	_pull(false)
 	var cash := sim.credits
 	var ships := now >= _ship_due
 	for p in posts:
@@ -335,7 +337,7 @@ func _decide() -> void:
 	for p in posts:
 		p.close()
 		if learned or p.moved or chosen.has(p):
-			p.settle(p.quick and not learned and not ships)
+			p.settle(not p.shifted and not learned and not ships)
 			if p.built and not sim.ships.is_empty():
 				_ship_at = now + 1
 	for p in chosen:
@@ -487,7 +489,7 @@ func _rise(p: Post, rid: String, want: int) -> void:
 # --------------------------------------------------------------- Sim ile esleme ---
 
 ## Ince olcekli degerleri Sim'in tamsayilarina yazar (asagi yuvarlayarak).
-func _pull() -> void:
+func _pull(wear := true) -> void:
 	# Defter once yazilir: birikenler biten gunundur.
 	for cat in _open.keys():
 		var whole: int = int(_open[cat]) / SCALE
@@ -496,7 +498,7 @@ func _pull() -> void:
 			sim._book(cat, whole)
 	_fade()
 	for p in posts:
-		p.pull(now)
+		p.pull(now, wear)
 	sim.credits = Fixed.div_floor(money, SCALE)
 	sim.debt_minutes = _debt / SCALE
 

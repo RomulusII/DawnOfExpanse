@@ -15,6 +15,12 @@ func _initialize() -> void:
 	for start in suite.db.scenario.starts.keys():
 		_measure("baslangic " + String(start), Sim.new(suite.db, "", null, start))
 	_measure("isleyen us", suite._busy("normal", 0))
+	var big: Sim = suite._busy("normal", 0)
+	for e in [["solar", 60], ["electrolyzer", 10], ["tank_water", 12], ["radiator", 18], ["tank_cryo", 3]]:
+		for _i in e[1]:
+			suite._put(big, [e[0]])
+	big.credits = 100000000
+	_measure("isleyen us, 130+ modul", big)
 	_measure("us + 1 maden + 2 gemi", suite._fleet(1, 0))
 	_measure("us + 2 maden + 3 gemi", suite._fleet(2, 0))
 	quit()

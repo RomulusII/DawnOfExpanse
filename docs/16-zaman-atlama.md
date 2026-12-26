@@ -87,8 +87,15 @@ adım ve oyuncu emirli koşuyu birebir karşılaştırır.
 | Üs | Süre |
 |---|---|
 | Başlangıç üsleri | 4–20 ms |
-| 27 modül, sürekli alım satım | ~200 ms |
-| Aynı üs + 2 maden + 3 gemi | ~470 ms |
+| 27 modül, sürekli alım satım | ~150 ms |
+| 130+ modül, sürekli alım satım | ~360 ms (önce ~880) |
+| 27 modül + 2 maden + 3 gemi | ~360 ms |
+
+**Telefonda** (build 239, 121–139 modül): 1 hafta/sn seçiliyken 0,3–0,6 gün/sn,
+7–19 kare/sn. Bunun üzerine art arda aynı modüller tek süreç sayıldı
+(`Proc.mods`; sırayla dağıtımla aynı sonuç), aşınma toplu yazıldı, yalnız
+sipariş ve stok değişen kararda modüllere bakılmaz oldu. Kare bütçesi olay
+süresini ölçerek kaç olay işleneceğini seçer. Yeni ölçüm bekleniyor.
 
 Dakika dakika hesapta 11 modüllük üssün haftası ~2,3 sn idi. Telefondaki süre
 telemetriden okunur (`speed` ve kare başına `sim` süresi).
@@ -103,7 +110,8 @@ telemetriden okunur (`speed` ve kare başına `sim` süresi).
    değişir. **Bitti.**
 4. **Oyuna bağlama.** Formül `Sim`'in yerine geçti, dakika hesabı silindi; yeni
    hızlar (6 saat, 1 gün, 1 hafta / sn), yavaşlama, "sıradaki olay". **Bitti;**
-   telefonda hız henüz ölçülmedi.
+   telefonda büyük üs hedefin gerisinde. Sıradaki aday: küçük kapsül seferlerini
+   birleştirmek (kuralı biraz değiştirir).
 5. **Süreleri uzatma.** Araştırma, inşaat ve yolculuk 200–500 yıla göre.
 
 

@@ -21,6 +21,7 @@ var again: bool = true             ## bir sey degisti: sonraki dakika yeniden ba
 var plan_due: bool = true
 var top_due: bool = false          ## arastirilabilen dugum degismis olabilir
 var built: bool = false            ## son settle'da modul/ekip/gemi degisti
+var shifted: bool = false          ## son kararda moduller ya da ekip degismis olabilir
 var moved: bool = false            ## son kararda stok degisti
 var points: int = 0                ## saatlik yorunge puani
 var scan: int = 0                  ## dakikalik tarama puani
@@ -32,6 +33,8 @@ var _cargo_of: Dictionary = {}     ## kaynak -> kargosu sirada olan siparis
 var _marks: Array = [0, 0, 0, 0]
 var _lines: Array = []             ## [[kaynak, stok * SCALE, yukari mi], ...]
 var _supplied: bool = true
+var _fresh: bool = true            ## moduller son karardan beri degisti
+var _waiting: bool = true          ## kurulmamis modul var mi (son _look)
 var _seen: Dictionary = {}         ## karar basindaki stok
 var _own: int = 0                  ## kendi kararlarindan sonraki stogun ozeti
 
@@ -95,6 +98,8 @@ func absorb() -> void:
 	_aim_cargo()
 	_set_grade()
 	flow.resync()
+	_waiting = true
+	_fresh = true
 	plan_due = true
 	again = true
 
@@ -184,7 +189,7 @@ func _parts_ready() -> int:
 	var need := {}
 	if sim.robots_queued > 0:
 		need = sim.content.scenario.robot_cost
-	else:
+	elif _waiting:
 		for m in sim.build_queue():
 			if m.state == Sim.ModuleState.AWAITING:
 				need = m.bill_left(sim.content.get_module(m.def_id).cost)
@@ -197,13 +202,15 @@ func _parts_ready() -> int:
 
 func run(n: int) -> void:
 	flow.run(n)
-	if _work.is_empty():
-		return
-	_copy_wear()
+	# Kararlar yalniz bakim DURUMUNA bakar: asinma, durum degisince yazilir.
+	if flow.worn:
+		_copy_wear()
 	for a in _work:
 		sim._add_work(a[0], int(a[1]) * n)
-	for i in sim.modules.size():
-		flow.wear[i] = sim.modules[i].wear
+		if a[0]["kind"] == "maint" and a[0]["ref"].wear == 0:
+			var i := flow.mods.find(a[0]["ref"])
+			if i >= 0:
+				flow.set_wear(i, 0)
 
 
 # ------------------------------------------------------------------ kararlar ---
@@ -229,6 +236,7 @@ func close() -> void:
 ## O dakikanin istasyon kararlari, Sim.step() ile ayni sirada.
 func decide() -> void:
 	again = false
+	shifted = false
 	if quick:
 		# Kapsul ya da alici yol aldi: stoga dokunan bir sey olmadi.
 		sim._dock_orders()
@@ -245,9 +253,13 @@ func decide() -> void:
 		sim._auto_buys()
 		if sim._next_order_id == next_order:
 			break
-	sim._step_builds()
-	sim._land_crew()
-	sim._run_replacements()
+	# Bunlar yalniz moduller degistiyse ya da bekleyen varsa is yapar.
+	shifted = _fresh or _waiting or sim.robots_queued > 0 or not sim.crew_incoming.is_empty()
+	if shifted:
+		_fresh = false
+		sim._step_builds()
+		sim._land_crew()
+		sim._run_replacements()
 	_own = sim.store.hash()
 
 
@@ -270,8 +282,10 @@ func draw_lines() -> void:
 ## Yalniz degisenin gerektirdigi yeniden hesaplanir. again: biri otekini
 ## acabilir (biten modul yer, bosalan iskele sira acar), bir daha bakilir.
 func settle(light := false) -> void:
-	if light and not moved:
-		# Yalniz siparis ve alici yol aldi: moduller ve ekip ayni.
+	if light:
+		# Yalniz siparis, alici ve stok degisti: moduller ve ekip ayni.
+		if moved:
+			flow.stir()
 		var berths := _berths()
 		if berths != _marks[2]:
 			_marks[2] = berths
@@ -282,6 +296,8 @@ func settle(light := false) -> void:
 	var marks := _look()
 	built = marks[0] != _marks[0]
 	if built:
+		_fresh = true
+		_copy_wear()
 		flow.resync()
 	elif moved:
 		flow.stir()
@@ -326,11 +342,15 @@ func _look() -> Array:
 	var a := [sim.crew, _tally(w.research), sim.modules.size(), sim.grade_water, sim.grade_carbon,
 		sim.grade_metal, sim.grade_pgm, sim.grade_ree]
 	var b := [sim.robots_built, w.nea_found.size()]
+	var known := flow._cond.size()
+	_waiting = false
 	for i in sim.modules.size():
 		var m: Sim.StationModule = sim.modules[i]
-		var c := flow._condition(i) if i < flow.wear.size() and flow._iv[i] > 0 else sim.condition(m)
-		a.append(m.id * 16 + maxi(c, Sim.Condition.DUE) * 4 + (2 if m.enabled else 0) + (1 if m.is_built() else 0))
-		if m.is_paid():
+		var c: int = flow._cond[i] if i < known and flow._iv[i] > 0 else sim.condition(m)
+		var done: bool = m.state >= Sim.ModuleState.IDLE
+		_waiting = _waiting or not done
+		a.append(m.id * 16 + (c if c > 1 else 1) * 4 + (2 if m.enabled else 0) + (1 if done else 0))
+		if m.state >= Sim.ModuleState.BUILDING:
 			b.append(m.id * 4 + c)
 	# Kizaktaki geminin kutlesi, buradaki geminin robotu ve murettebati sayilir.
 	for sh in w.ships:
@@ -405,12 +425,14 @@ func _aim_cargo() -> void:
 # --------------------------------------------------------------- Sim ile esleme ---
 
 func _copy_wear() -> void:
-	for i in sim.modules.size():
-		sim.modules[i].wear = flow.wear[i]
+	flow.sync_wear()
+	for i in flow.mods.size():
+		flow.mods[i].wear = flow.wear[i]
 
 
 ## Ince olcekli degerleri Sim'in tamsayilarina yazar (asagi yuvarlayarak).
-func pull(now: int) -> void:
+## wear: asinma da yazilsin mi (gosterim, kayit, is sirasi).
+func pull(now: int, wear := true) -> void:
 	sim.tick = now
 	sim.sunlit = sim.site != "" or Fixed.is_sunlit(now)
 	for rid in flow.stock.keys():
@@ -421,5 +443,6 @@ func pull(now: int) -> void:
 				if int(_cargo_of.get(rid, 0)) == o.id:
 					_hold[o.id][rid] = flow.cargo[rid]
 				o.items[rid] = Fixed.div_ceil(_hold[o.id][rid], SCALE)
-	_copy_wear()
+	if wear:
+		_copy_wear()
 	sim.altitude = flow.altitude / SCALE

@@ -28,8 +28,8 @@ const CALM_SPEED := 4
 ## Bir karede hesaba ayrilan sure (us). Cihaz yetisemezse oyun saati yavaslar,
 ## sonuc degismez: hesap adim boyundan bagimsizdir.
 const SIM_BUDGET_USEC := 14000
-## Hesap bu kadar olayda bir sureye bakar.
-const SIM_BATCH := 4
+## Bir cagrida en cok bu kadar olay.
+const SIM_BATCH_MAX := 200
 ## Ayni uyari kesildikten sonra bu kadar oyun suresi gecmeden yeniden yavaslatmaz.
 const ALARM_REST := 5 * Fixed.TICKS_PER_DAY
 ## "Siradaki olay" en cok bu kadar ileri gider.
@@ -370,6 +370,7 @@ var _menu_counts: Dictionary = {}         ## modul id -> menu satirindaki sayi e
 var _menu_costs: Dictionary = {}   ## modul id -> menu satirinin fatura etiketi
 var _menu_names: Dictionary = {}   ## modul id -> menu satirinin ad etiketi
 var _menu_flasks: Dictionary = {}  ## modul id -> "arastirmayla acilir" simgesi
+var _event_usec := 3000.0            ## bir olayin olculen suresi (kayan ortalama)
 var _skip_until := 0                 ## "siradaki olay" kosusunun son dakikasi; 0 = kapali
 var _news_mark: Dictionary = {}      ## olay izleme: son bakistaki kurulu modul, bilim, gemi
 var _alarms: Dictionary = {}         ## acik uyari -> en son goruldugu dakika
@@ -3228,8 +3229,16 @@ func _run_sim(want: int) -> int:
 	var t0 := Time.get_ticks_usec()
 	var done := 0
 	while done < want and not sim.deorbited:
-		done += sim.advance(want - done, SIM_BATCH)
-		if _watch_events() or Time.get_ticks_usec() - t0 > SIM_BUDGET_USEC:
+		var t1 := Time.get_ticks_usec()
+		# Son olcumlere gore kalan sureye sigacak kadar olay; "siradaki olay"
+		# tam yerinde dursun diye tek tek.
+		var turns := 1 if _skip_until > 0 else \
+			clampi(int((SIM_BUDGET_USEC - (t1 - t0)) / _event_usec), 1, SIM_BATCH_MAX)
+		var n0 := sim.events_done()
+		done += sim.advance(want - done, turns)
+		var now := Time.get_ticks_usec()
+		_event_usec = lerpf(_event_usec, maxf(float(now - t1) / maxi(sim.events_done() - n0, 1), 20.0), 0.3)
+		if _watch_events() or now - t0 + _event_usec > SIM_BUDGET_USEC:
 			break
 	return done
 
