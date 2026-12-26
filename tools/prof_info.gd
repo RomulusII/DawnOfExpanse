@@ -25,8 +25,8 @@ func _process(_d: float) -> bool:
 	for tab in main.INFO_TABS:
 		main._open_info(tab)
 		main._refresh_info()
-		print("%-8s total %.2f  tiers %.2f  quick %.2f  page %.2f" % [tab, _t(main._refresh_info),
-			_t(main._refresh_info_tiers), _t(main._refresh_quick), _t(_page.bind(tab))])
+		print("%-8s total %.2f  quick %.2f  page %.2f" % [tab, _t(main._refresh_info),
+			_t(main._refresh_quick), _t(_page.bind(tab))])
 	print("refresh() whole %.2f" % _t(main._refresh))
 	print("input_warning all rows %.2f  prod_page %.2f  store_views %.2f  energy %.2f" % [_t(_iw_all), _t(main._refresh_production_page), _t(main._refresh_store_views), _t(main._refresh_energy_page)])
 	return true

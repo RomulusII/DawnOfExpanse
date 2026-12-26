@@ -196,7 +196,7 @@ var _idle_t := 0.0
 var antialias := true
 var _aa_check: CheckBox
 ## Tasarimda secilen modul kendiliginden en iyi yere konur (ayarlarda saklanir).
-var auto_place := false
+var auto_place := true
 var _auto_check: CheckBox
 ## Dusuk grafik: golge, kaynak isigi, puskurtme ve kenar yumusatma kapali.
 ## Us ekraninda kare hizi uzun sure dusuk kalirsa kendiliginden acilir.
@@ -296,6 +296,8 @@ var _info_tab := "kasa"
 var _info_tab_buttons := {}
 var _info_pages := {}
 var _info_scroll: ScrollContainer
+var _sci_scroll: ScrollContainer
+var _builds_scroll: ScrollContainer
 var _energy_summary: Label
 var _energy_bars := {}
 var _energy_help := ""
@@ -313,7 +315,6 @@ var _store_bars: VBoxContainer
 ## counts, tabs }. Depo sekmesininkinin sozlukleri asagidaki adlarla da erisilir.
 var _store_views: Array = []
 var _store_bar_rows := {}             ## kaynak -> [Label, ProgressBar] (Depo sekmesi)
-var _store_tier_tabs := {}            ## boy -> sekme dugmesi (Depo sekmesi)
 var _store_counts := {}               ## modul id -> [kurulu Label, insaatta Label, satir] (Depo sekmesi)
 ## Depo sekmesinde bilesenler: otomatik alis/satis secenekleri ve sinir cubuklari.
 var _comp_box: VBoxContainer
@@ -663,6 +664,7 @@ func _ready() -> void:
 
 
 func _new_run(start_id := "") -> void:
+	_return_to = {}
 	if design:
 		_exit_design()
 	sim = Sim.new(content, "", null, start_id)
@@ -962,7 +964,7 @@ func _load_settings() -> void:
 	ib_open = bool(cfg.get_value("arayuz", "bilgi_kutusu", true))
 	warn_open = bool(cfg.get_value("arayuz", "uyari_kutusu", true))
 	_tut_auto_taught = bool(cfg.get_value("egitim", "oto_siparis", false))
-	auto_place = bool(cfg.get_value("tasarim", "otomatik_yerlestir", false))
+	auto_place = bool(cfg.get_value("tasarim", "oto_yerlestir", true))
 
 
 func _save_settings() -> void:
@@ -975,7 +977,7 @@ func _save_settings() -> void:
 	cfg.set_value("egitim", "acik", tutorial)
 	cfg.set_value("arayuz", "bilgi_kutusu", ib_open)
 	cfg.set_value("arayuz", "uyari_kutusu", warn_open)
-	cfg.set_value("tasarim", "otomatik_yerlestir", auto_place)
+	cfg.set_value("tasarim", "oto_yerlestir", auto_place)
 	cfg.set_value("egitim", "oto_siparis", _tutorial.auto_taught if _tutorial != null else _tut_auto_taught)
 	cfg.save(SETTINGS_PATH)
 
@@ -1881,6 +1883,7 @@ func _build_design_bar() -> Control:
 	cancel.tooltip_text = "Tasarımdan çık, değişiklikleri at (Esc)"
 	acts.add_child(cancel)
 	var accept := _button("✓", _accept_design, icon)
+	_accept_button = accept
 	accept.theme_type_variation = "PrimaryButton"
 	accept.tooltip_text = "Değişiklikleri kabul et ve çık"
 	acts.add_child(accept)
@@ -2177,6 +2180,7 @@ func _menu_item(mid: String) -> Button:
 func _set_group_tier(gid: String, tier: int) -> void:
 	_group_tier[gid] = tier
 	_apply_group_tier(gid)
+	_place_mark()
 	if _open_group == gid:
 		_place_menu(_group_menus[gid], _group_buttons[gid])
 
@@ -2213,6 +2217,13 @@ func _module_symbol(mid: String) -> String:
 	return MODULE_SYMBOLS.get(content.base_of(mid), "■")
 
 
+func _group_title(gid: String) -> String:
+	for g in PALETTE_GROUPS:
+		if g["id"] == gid:
+			return g["title"]
+	return ""
+
+
 func _group_of(tool: String) -> String:
 	for gid in _group_members.keys():
 		if (_group_members[gid] as Array).has(tool):
@@ -2245,6 +2256,7 @@ func _open_group_menu(gid: String) -> void:
 	menu.visible = true
 	_menu_shade.visible = true
 	_refresh_menu_counts()
+	_place_mark()
 	_place_menu(menu, _group_buttons[gid])
 	for k in _group_buttons.keys():
 		_update_group_button(k)
@@ -2256,6 +2268,8 @@ func _close_group_menu() -> void:
 	(_group_menus[_open_group] as Control).visible = false
 	_menu_shade.visible = false
 	_open_group = ""
+	_mark_base = ""
+	_place_mark()
 	for k in _group_buttons.keys():
 		_update_group_button(k)
 
@@ -3149,6 +3163,12 @@ func _process(delta: float) -> void:
 	_sync_warn(delta)
 	_map_keep_visible()
 	_watch_launches()
+	if _menu_settle > 0:
+		_menu_settle -= 1
+		if _open_group != "":
+			_place_menu(_group_menus[_open_group], _group_buttons[_open_group])
+	if not _scroll_back.is_empty():
+		_restore_scrolls()
 	# Simulasyon delta ALMAZ. Gercek zaman yalnizca burada, kac tick'in
 	# isletilecegine karar vermek icin kullanilir (docs/02, §3.3).
 	var t0 := Time.get_ticks_usec()
@@ -4122,6 +4142,7 @@ func _exit_design() -> void:
 	# Kabul edilen tasarim hemen kayda girer. Iptalde kosu degismedigi icin
 	# _autosave yazmaz (taslak hicbir zaman kaydedilmez).
 	_autosave()
+	_go_back()
 
 
 ## ✗: degisiklik yoksa hemen cikar; varsa once sorar.
@@ -7072,6 +7093,7 @@ func _build_science() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vb.add_child(scroll)
+	_sci_scroll = scroll
 	var page := _vbox(14)
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(page)
@@ -7802,23 +7824,14 @@ func _sci_discovery() -> void:
 	ol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ol.text = _sci_obs_text()
 	obs.add_child(ol)
-	var kinds := _vbox(6)
-	kinds.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	obs.add_child(kinds)
-	for mid in content.size_variants.get("observatory", ["observatory"]):
-		var vd := content.get_module(String(mid))
-		var sci := sim.research_unlock(vd.id)
-		if vd.tier > 1 and not sim.module_unlocked(vd.id) and sci == "":
-			continue
-		var text := "+ Gözlemevi kur" if vd.tier == 1 else "+ %s" % vd.short_name
-		var b := _flow_button(text, _quick_build.bind(vd.id))
-		b.add_theme_font_size_override("font_size", FONT_SMALL)
-		if sci != "":
-			b.text = "%s\n%s" % [text, _sci_line(sci)]
-			_mark_research(b, true, sci)
-		elif vd.tier == 1 and sim.observatory_count() == 0 and _sci_obs_pending() == 0:
-			b.theme_type_variation = "PrimaryButton"
-		kinds.add_child(b)
+	var plus := _button("+", _build_open.bind("observatory"), Vector2(TOUCH_HEIGHT, TOUCH_HEIGHT - 8))
+	plus.add_theme_font_size_override("font_size", FONT_TITLE)
+	plus.size_flags_horizontal = Control.SIZE_SHRINK_END
+	plus.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	plus.tooltip_text = "Gözlemevi kur: tasarım ekranını açar"
+	if sim.observatory_count() == 0 and _sci_obs_pending() == 0:
+		plus.theme_type_variation = "PrimaryButton"
+	obs.add_child(plus)
 	var found := sim.visible_targets()
 	card.add_child(_soft_line())
 	card.add_child(_wrap_label("Bulunan asteroitler (%d)" % found.size(), FONT_BASE))
@@ -8465,14 +8478,11 @@ func _unqueue_research(nid: String) -> void:
 	_sci_key = ""
 
 
-## Yorunge laboratuvari yok: Safak'ta tasarim moduna gecip cekirdegi secer.
+## Yorunge laboratuvari yok: tasarim ekraninda cekirdegi isaretler.
 func _sci_build_core() -> void:
-	_close_science()
-	if not content.get_module("rd_core").allowed_at(st().site_kind()):
-		_set_focus(0)
-	_enter_design()
-	_pick_module("rd_core")
-	_toast_msg("Çekirdeği gövdeye bitişik koy", "ARGE çekirdeğini basınçlı gövdeye bitişik koy; laboratuvar eklentileri de gövdeye.")
+	_build_open("rd_core")
+	if design:
+		_toast_msg("Çekirdeği gövdeye bitişik koy", "ARGE çekirdeğini basınçlı gövdeye bitişik koy; laboratuvar eklentileri de gövdeye.")
 
 
 func _sci_goto_slipway() -> void:
@@ -9201,6 +9211,7 @@ func _build_builds() -> void:
 	scroll.custom_minimum_size = Vector2(0, 760)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_fit_scrolls.append([scroll, 1000, 400])
+	_builds_scroll = scroll
 	box.add_child(scroll)
 	var inner := _vbox(CARD_GAP)
 	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -9282,17 +9293,14 @@ func _add_work_view(box: VBoxContainer, scroll: ScrollContainer = null) -> Dicti
 		v["rbtn" if kind == "robot" else "cbtn"] = [minus, plus]
 		v["rhint" if kind == "robot" else "chint"] = hint
 	for mid in content.module_order:
-		if not WORK_MODS.has(content.get_module(mid).base_id()):
+		if not WORK_MODS.has(mid):
 			continue
 		var row := _hbox(12)
 		var l := _label(FONT_SMALL)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(l)
-		var b := _flow_button("", _quick_build.bind(String(mid)))
-		b.add_theme_font_size_override("font_size", FONT_SMALL)
-		b.custom_minimum_size.x = 150
-		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		var b := _plus_button(String(mid))
 		row.add_child(b)
 		body.add_child(row)
 		(v["rows"] as Array).append([l, String(mid), b, row])
@@ -9402,53 +9410,18 @@ func _refresh_work_view(v: Dictionary) -> void:
 	elif here.crew + here.crew_on_way() >= cap:
 		ch = "Yaşam yeri dolu: yeni %s gerekli ›" % _work_mod_name(cmod, "Yaşam Birimi")
 	_set_work_hint(v["chint"], ch, cmod)
-	# Akordeon satirlari: adet, fatura, kurma dugmesi (Imalat satirlari gibi).
+	# Akordeon satirlari: adet ve "+" (Imalat satirlari gibi).
 	for e in v["rows"]:
 		var mid: String = e[1]
 		var d := content.get_module(mid)
-		var shown := _work_row_shown(mid)
+		var shown := _family_shown(mid)
 		(e[3] as Control).visible = shown
 		if not shown:
 			continue
-		var built := 0
-		var pending := 0
-		for m in here.modules:
-			if m.def_id == mid:
-				if m.is_built():
-					built += 1
-				else:
-					pending += 1
-		(e[0] as Label).text = "%s %s  ×%d%s  ·  %s" % [_module_symbol(mid), d.display_name, built,
-			"" if pending == 0 else " +%d" % pending, _blocks_short(d.cost)]
-		(e[0] as Label).add_theme_color_override("font_color", C_TEXT if built + pending > 0 else C_DIM)
-		var b: Button = e[2]
-		var why := here.quick_block(mid)
-		var sci := here.research_unlock(mid) if why == Sim.PlaceError.LOCKED else ""
-		b.disabled = why != Sim.PlaceError.OK and sci == ""
-		var price := here.blocks_value(d.cost)
-		b.text = "+ %s" % d.short_name if price <= 0 else "+ %s\n%s" % [d.short_name, _money_short(price)]
-		if sci != "":
-			b.text = "+ %s\n%s" % [d.short_name, _sci_line(sci)]
-		_mark_research(b, sci != "", sci)
-		var tip := "%s · fatura %s" % [d.display_name, _cost_text(d)]
-		if why != Sim.PlaceError.OK:
-			tip += "\n" + _quick_why(mid, why)
-		b.tooltip_text = tip
-
-
-## Akordeonda gosterilir mi: bu istasyonda kurulabilir; buyuk boy ancak
-## kilidi aciksa, arastirmayla aciliyorsa ya da zaten varsa.
-func _work_row_shown(mid: String) -> bool:
-	var here := st()
-	var d := content.get_module(mid)
-	if not d.allowed_at(here.site_kind()) or here.module_hidden(mid):
-		return false
-	if d.tier > 1 and not here.module_unlocked(mid) and here.research_unlock(mid) == "":
-		for m in here.modules:
-			if m.def_id == mid:
-				return true
-		return false
-	return true
+		var n := _family_count(mid, here)
+		(e[0] as Label).text = "%s %s  %s%s" % [_module_symbol(mid), d.display_name, n["text"],
+			"" if int(n["pending"]) == 0 else "  +%d inşaatta" % n["pending"]]
+		(e[0] as Label).add_theme_color_override("font_color", C_TEXT if int(n["built"]) + int(n["pending"]) > 0 else C_DIM)
 
 
 func _set_work_hint(b: Button, text: String, mid: String) -> void:
@@ -10118,15 +10091,6 @@ func _build_info() -> void:
 		b.toggle_mode = true
 		tabs.add_child(b)
 		_info_tab_buttons[t] = b
-	# Boy sekmeleri (docs/15): sayfadaki "+ Kur" dugmelerini boya gore suzer.
-	_info_tier_row = _grid_row(TIER_TABS.size(), 3)
-	box.add_child(_info_tier_row)
-	for t in range(1, TIER_TABS.size() + 1):
-		var tb := _button(TIER_TABS[t - 1], _set_info_tier.bind(t))
-		tb.add_theme_font_size_override("font_size", FONT_SMALL)
-		tb.toggle_mode = true
-		_info_tier_row.add_child(tb)
-		_info_tier_tabs[t] = tb
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 1100)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -10146,8 +10110,8 @@ func _build_info() -> void:
 	_build_energy_page(_info_pages["enerji"])
 	_build_orbit_page(_info_pages["yorunge"])
 	_build_store_page(_info_pages["depo"])
-	_add_quick(_info_pages["kasa"], "Ticaret ve lojistik modülü kur", QUICK_KASA)
-	_add_quick(_info_pages["yorunge"], "İtici kur", QUICK_ORBIT)
+	_add_quick(_info_pages["kasa"], "Ticaret ve lojistik modülleri", QUICK_KASA)
+	_add_quick(_info_pages["yorunge"], "İrtifa modülleri", QUICK_ORBIT)
 	# Depo kurma dugmeleri doluluk cubuklarinin saginda (_refresh_store_page).
 	var supply := _card(_info_pages["depo"])
 	supply.add_child(_supply_box)
@@ -10190,7 +10154,6 @@ func _refresh_info() -> void:
 
 
 func _refresh_info_body() -> void:
-	_refresh_info_tiers()
 	match _info_tab:
 		"kasa": _refresh_cash()
 		"enerji": _refresh_energy_page()
@@ -10202,71 +10165,193 @@ func _refresh_info_body() -> void:
 		"maden", "uretim":
 			_refresh_production_page()
 			_refresh_store_views()
-	_refresh_info_tiers()
 	_refresh_quick()
 
 
-# --- Hizli kurulum: "+ Modul" dugmeleri (tasarim ekranina girmeden)
+# --- "+" dugmeleri: tasarim ekraninda modulun menusunu acar, donuste ayni yere gelinir
 
-var _quick_buttons: Array = []        ## [Button, modul id]
-var _quick_counts := {}               ## modul id -> adet etiketleri (Kasa/Guc/Yorunge dugmeleri)
-var _info_tier := 1                   ## bilgi penceresinde secili boy (docs/15)
-var _info_tier_row: Control
-var _info_tier_tabs: Dictionary = {}  ## boy -> sekme dugmesi
-var _prod_rows: Array = []            ## [RichTextLabel, modul id, satir, lisans] (Uretim sekmesi)
+var _quick_buttons: Array = []        ## [Button, taban modul id]
+var _quick_counts := {}               ## taban id -> adet etiketi (Kasa/Guc/Yorunge satirlari)
+var _return_to: Dictionary = {}       ## "+"dan girilen tasarimdan donulecek ekran; bos = us
+var _scroll_back: Array = []          ## [[ScrollContainer, konum, kalan kare], ...]
+var _accept_button: Button            ## tasarim cubugundaki ✓ (rehber isaretler)
+var _menu_settle := 0                 ## menu bu kadar kare yeniden yerlestirilir (cubuk yeni acildi)
+var _mark_base := ""                  ## menude isaretli modul ailesi ("+"dan gelen)
+var _mark_frame: Panel
+var _prod_rows: Array = []            ## [RichTextLabel, taban modul id, satir, cizgi] (Uretim sekmesi)
 var _prod_heads: Array = []           ## [Label, [modul id...]]
 
 
-## Sayfanin basina baslik ve "+ Modul" dugmeleri ekler.
+## Sayfanin basina baslik ve her modul icin bir satir (ad, adet, "+") ekler.
 func _add_quick(box: VBoxContainer, title: String, ids: Array) -> void:
 	# Ozetin ve katli ayrintinin altinda: once en onemli bilgi, sonra eylem.
 	box = _card(box)
 	var head := _label(FONT_SMALL, C_ACCENT)
 	head.text = title
 	box.add_child(head)
-	var mids: Array = []
-	_prod_heads.append([head, mids, _card_of(box)])
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", 8)
-	flow.add_theme_constant_override("v_separation", 8)
-	box.add_child(flow)
-	# Boy basamaklari (docs/15) tabanin ardinda; boy sekmesi suzer.
+	_prod_heads.append([head, ids, _card_of(box)])
 	for base in ids:
-		for mid in content.size_variants.get(String(base), [base]):
-			var b := _quick_button(String(mid), "+ " + content.get_module(String(mid)).short_name)
-			flow.add_child(_count_cell(b, String(mid), _quick_counts))
-			mids.append(String(mid))
+		_add_quick_row(box, String(base), "%s %s" % [_module_symbol(String(base)), content.get_module(String(base)).display_name], C_TEXT)
 
 
-## Kutunun son satiri: "+ Modul" dugmesi, adedi ve cok kisa aciklamasi.
-func _add_quick_row(box: Control, base: String, note: String) -> void:
+## Satir: aciklama, altinda adet, sagda "+".
+func _add_quick_row(box: Control, base: String, note: String, col := C_DIM, prefix := "") -> void:
 	var row := _hbox(14)
 	box.add_child(row)
-	var mids: Array = []
-	for mid in content.size_variants.get(base, [base]):
-		var b := _quick_button(String(mid), "+ " + content.get_module(String(mid)).short_name)
-		row.add_child(_count_cell(b, String(mid), _quick_counts))
-		mids.append(String(mid))
-	var l := _wrap_label(note, FONT_SMALL, C_DIM)
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(l)
-	_prod_heads.append([l, mids, row])
+	var text := _vbox(2)
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(text)
+	var l := _wrap_label(note, FONT_SMALL, col)
+	text.add_child(l)
+	text.add_child(_count_line(base, _quick_counts, prefix))
+	row.add_child(_plus_button(base))
+	_prod_heads.append([l, [base], row])
 
 
-func _quick_button(mid: String, text: String) -> Button:
-	var b := _flow_button(text, _quick_build.bind(mid))
-	b.add_theme_font_size_override("font_size", FONT_SMALL)
-	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	b.custom_minimum_size.x = 150
-	_quick_buttons.append([b, mid])
+## Kare "+" dugmesi: modulun butun boylari icin tektir.
+func _plus_button(base: String) -> Button:
+	var b := _button("+", _build_open.bind(base), Vector2(TOUCH_HEIGHT, TOUCH_HEIGHT - 8))
+	b.add_theme_font_size_override("font_size", FONT_TITLE)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_END
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.tooltip_text = "%s kur: tasarım ekranını açar" % content.get_module(base).display_name
+	_quick_buttons.append([b, base])
 	return b
 
 
-func _set_info_tier(tier: int) -> void:
-	_info_tier = tier
-	_info_scroll.scroll_vertical = 0
-	_refresh_info()
+## Modulun butun boylari (docs/15), kucukten buyuge.
+func _family(base: String) -> Array:
+	return content.size_variants.get(base, [base])
+
+
+## Ailenin adedi: { "text": "×3 · Büyük ×1", "built", "pending" }.
+func _family_count(base: String, here: Sim) -> Dictionary:
+	var by_tier := {}
+	var built := 0
+	var pending := 0
+	for m in here.modules:
+		if m.state == Sim.ModuleState.PLANNED or content.base_of(m.def_id) != base:
+			continue
+		if not m.is_built():
+			pending += 1
+			continue
+		built += 1
+		var t := content.get_module(m.def_id).tier
+		by_tier[t] = int(by_tier.get(t, 0)) + 1
+	var parts: Array[String] = []
+	for t in range(1, TIER_TABS.size() + 1):
+		if by_tier.has(t):
+			parts.append("×%d" % by_tier[t] if t == 1 else "%s ×%d" % [TIER_TABS[t - 1], by_tier[t]])
+	return { "text": "×0" if parts.is_empty() else " · ".join(parts), "built": built, "pending": pending }
+
+
+## "+": tasarim ekranini acar, modulun menusunu acip satirini isaretler. Hicbir
+## sey kendiliginden konmaz. Cikinca (✓ ya da ✗) bu ekrana donulur.
+func _build_open(base: String) -> void:
+	if design:
+		return
+	var back := _where_now()
+	var here := st()
+	if not content.get_module(base).allowed_at(here.site_kind()):
+		here = sim
+	var why := Sim.PlaceError.OK
+	for mid in _family(base):
+		why = here.quick_block(String(mid))
+		if why == Sim.PlaceError.OK or why == Sim.PlaceError.LOCKED:
+			break
+	if why == Sim.PlaceError.MAX_INSTANCES or why == Sim.PlaceError.REQUIRES:
+		_toast_msg("%s kurulamaz: %s" % [content.get_module(base).display_name, _quick_why(base, why)])
+		return
+	_close_info()
+	_close_science()
+	_close_builds()
+	if here != st():
+		_set_focus(0)
+	_enter_design()
+	_return_to = back
+	_mark_base = base
+	var gid := _group_of(base)
+	_group_tier[gid] = _last_tier(base)
+	_apply_group_tier(gid)
+	_open_group_menu(gid)
+	_menu_settle = 4
+
+
+## Bu modulun en son kurulan boyu; hic yoksa kucuk.
+func _last_tier(base: String) -> int:
+	var newest := 0
+	var tier := 1
+	for m in st().modules:
+		if m.id > newest and content.base_of(m.def_id) == base:
+			newest = m.id
+			tier = content.get_module(m.def_id).tier
+	return tier
+
+
+## Acik pencereler, sekmeleri ve kaydirma yerleri.
+func _where_now() -> Dictionary:
+	var out := { "focus": _focus }
+	if _sci_open:
+		out["sci"] = [_sci_tab, _sci_scroll.scroll_vertical]
+	if _info.visible:
+		out["info"] = [_info_tab, _info_scroll.scroll_vertical]
+	if _builds.visible:
+		out["builds"] = [_builds_tab, _builds_scroll.scroll_vertical]
+	return out
+
+
+## Tasarimdan cikinca "+"nin basildigi ekrana doner. Pencerenin boyu birkac
+## karede oturur; kaydirma o yuzden _process'te birkac kez uygulanir.
+func _go_back() -> void:
+	var back := _return_to
+	_return_to = {}
+	if back.is_empty():
+		return
+	if int(back["focus"]) != _focus:
+		_set_focus(int(back["focus"]))
+	if back.has("sci"):
+		_open_science_tab(back["sci"][0])
+		_scroll_back.append([_sci_scroll, back["sci"][1], 4])
+	if back.has("info"):
+		_open_info(back["info"][0])
+		_scroll_back.append([_info_scroll, back["info"][1], 4])
+	if back.has("builds"):
+		_open_builds()
+		_set_builds_tab(back["builds"][0])
+		_scroll_back.append([_builds_scroll, back["builds"][1], 4])
+
+
+func _restore_scrolls() -> void:
+	for e in _scroll_back:
+		(e[0] as ScrollContainer).scroll_vertical = e[1]
+		e[2] -= 1
+	_scroll_back = _scroll_back.filter(func(e: Array) -> bool: return e[2] > 0)
+
+
+## Menude "+"dan gelen modulun satirini kalin cerceveyle isaretler; boy sekmesi
+## degisince o boydaki satira gecer.
+func _place_mark() -> void:
+	if _mark_frame == null:
+		_mark_frame = Panel.new()
+		_mark_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var box := _box(Color(C_ACCENT, 0.14), C_ACCENT, 16)
+		box.set_border_width_all(5)
+		_mark_frame.add_theme_stylebox_override("panel", box)
+	if _mark_frame.get_parent() != null:
+		_mark_frame.get_parent().remove_child(_mark_frame)
+	_menu_shade.add_child(_mark_frame)
+	_mark_frame.visible = false
+	if _mark_base == "" or _open_group == "":
+		return
+	for mid in _family(_mark_base):
+		var b: Button = _palette_buttons.get(String(mid))
+		if b != null and b.visible:
+			_menu_shade.remove_child(_mark_frame)
+			b.add_child(_mark_frame)
+			_mark_frame.visible = true
+			_mark_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			return
 
 
 ## Sayfadaki dugme ya da satir bu boyda gosterilebilir mi: istasyonda
@@ -10294,35 +10379,11 @@ func _on_info_page(c: Control) -> bool:
 	return page != null and page.is_ancestor_of(c)
 
 
-## Boy sekmeleri: acik sayfada gosterilecek modulu olan boylar gorunur; tek
-## boy varsa satir gizli. Secili boy bosaldiysa en kucuk dolu boya donulur.
-func _refresh_info_tiers() -> void:
-	var filled := {}
-	for e in _quick_buttons:
-		if _on_info_page(e[0]) and _tier_shown(String(e[1])):
-			filled[content.get_module(String(e[1])).tier] = true
-	if not filled.has(_info_tier):
-		_info_tier = 1
-		for t in range(1, TIER_TABS.size() + 1):
-			if filled.has(t):
-				_info_tier = t
-				break
-	# Depo sayfasinda boy sekmeleri kurma dugmelerinin ustunde durur.
-	_info_tier_row.visible = filled.size() > 1 and _info_tab != "depo"
-	var all_tabs: Array = [_info_tier_tabs]
-	for v in _store_views:
-		all_tabs.append(v["tabs"])
-	for tabs in all_tabs:
-		for t in tabs.keys():
-			var tb := tabs[t] as Button
-			if not is_instance_valid(tb):
-				continue
-			tb.visible = filled.has(t) and filled.size() > 1
-			tb.set_pressed_no_signal(t == _info_tier)
+## Ailenin en az bir boyu bu istasyonda gosterilebilir mi?
+func _family_shown(base: String) -> bool:
+	return _family(base).any(func(mid: Variant) -> bool: return _tier_shown(String(mid)))
 
 
-## Dugmeler: bu istasyonda olmayan ya da secili boyda olmayan gizli; kilitli
-## ya da sinirdaki soluk, sebebi ipucunda.
 ## Dugmenin bulundugu bilgi sayfasi ("" = sayfa disinda); bir kez bulunur.
 func _quick_page(b: Button) -> String:
 	if b.has_meta("page"):
@@ -10335,60 +10396,21 @@ func _quick_page(b: Button) -> String:
 	return page
 
 
+## Bu istasyonda kurulamayan modulun satiri ve "+"si gizlenir; adetler yazilir.
+## Telefonda pahali oldugu icin yalniz acik sayfaninkiler.
 func _refresh_quick() -> void:
-	var here := st()
-	_refresh_counts(_quick_counts, here)
-	# Telefonda en pahali is buydu: yalniz acik sayfanin dugmeleri yenilenir
-	# (sekme degisince sayfa yeniden yenilenir); durumu degismeyen dugmenin
-	# yazisina ve temasina dokunulmaz (her atama yeniden dizim ister).
-	var prices := {}
+	_refresh_counts(_quick_counts, st())
 	for e in _quick_buttons:
 		var b: Button = e[0]
 		var page := _quick_page(b)
 		if page != "" and (page != _info_tab or not _info.visible):
 			continue
-		var mid: String = e[1]
-		var d := content.get_module(mid)
-		var why := here.quick_block(mid)
-		var vis := why != Sim.PlaceError.SITE and why != Sim.PlaceError.UNKNOWN \
-			and d.tier == _info_tier and _tier_shown(mid)
+		var vis := _family_shown(String(e[1]))
 		if b.visible != vis:
 			b.visible = vis
-		if b.has_meta("cell") and (b.get_meta("cell") as Control).visible != vis:
-			(b.get_meta("cell") as Control).visible = vis
-		if not vis:
-			continue
-		var sci := here.research_unlock(mid) if why == Sim.PlaceError.LOCKED else ""
-		var ckey := str(d.cost)
-		if not prices.has(ckey):
-			prices[ckey] = here.blocks_value(d.cost)
-		var price: int = prices[ckey]
-		var qkey := "%d|%s|%d|%s" % [why, sci, price, str(sim.is_queued(sci)) if sci != "" else ""]
-		if String(b.get_meta("qkey", "")) == qkey:
-			continue
-		b.set_meta("qkey", qkey)
-		b.disabled = why != Sim.PlaceError.OK and sci == ""
-		var label := "+ %s" % d.short_name
-		if b.has_meta("label"):
-			label = String(b.get_meta("label"))
-		b.text = label if price <= 0 else "%s\n%s" % [label, _money_short(price)]
-		if sci != "":
-			b.text = "%s\n%s" % [label, _sci_line(sci)]
-		_mark_research(b, sci != "", sci)
-		var tip := "%s · fatura %s" % [d.display_name, _cost_text(d)]
-		if price > 0:
-			tip += " · bugünkü fiyatı ~%s ₢ (depodaki yapı taşları önce kullanılır)" % _thousands(price)
-		if why != Sim.PlaceError.OK:
-			tip += "\n" + _quick_why(mid, why)
-		b.tooltip_text = tip
 	for h in _prod_heads:
-		if not _on_info_page(h[2]):
-			continue
-		var any := false
-		for mid in h[1]:
-			if content.get_module(String(mid)).tier == _info_tier and _tier_shown(String(mid)):
-				any = true
-		(h[2] as Control).visible = any
+		if _on_info_page(h[2]):
+			(h[2] as Control).visible = (h[1] as Array).any(func(mid: Variant) -> bool: return _family_shown(String(mid)))
 
 
 func _quick_why(mid: String, why: int) -> String:
@@ -10404,68 +10426,31 @@ func _quick_why(mid: String, why: int) -> String:
 	return ""
 
 
-## Uygun yere (gerekirse omurgayla) kurar; malzeme kuyruguna girer. Kasayi
-## zorlayacak bir harcamaysa once sorar.
-func _quick_build(mid: String) -> void:
-	var d := content.get_module(mid)
-	var why := st().quick_block(mid)
-	if why == Sim.PlaceError.LOCKED and st().research_unlock(mid) != "":
-		_offer_unlock(d)
-		return
-	if why != Sim.PlaceError.OK:
-		_toast_msg("%s kurulamaz: %s" % [d.display_name, _quick_why(mid, why)])
-		return
-	var bill := d.cost.duplicate()
-	var spot := st().quick_spot(mid)
-	var tc := content.get_module("truss").cost
-	for _t in spot.get("truss", []):
-		for rid in tc.keys():
-			bill[rid] = int(bill.get(rid, 0)) + int(tc[rid])
-	_ask_if_heavy(d.display_name, bill, "Yine de kur", _quick_build_go.bind(mid))
-
-
-func _quick_build_go(mid: String) -> void:
-	var d := content.get_module(mid)
-	var before := st().modules.size()
-	if _do(_at({ "type": "quick_build", "module": mid })):
-		var trusses := st().modules.size() - before - 1
-		var iw := _input_warning(mid)
-		if iw != "":
-			_toast_msg("%s %s sırada" % [SYM_BUILD, d.short_name], iw)
-		else:
-			_toast_msg("%s %s sırada" % [SYM_BUILD, d.short_name],
-				"" if trusses <= 0 else "%s, %d omurgayla birlikte inşaat sırasına girdi." % [d.display_name, trusses])
-		_refresh_info()
-	else:
-		_toast_msg("%s için yer yok" % d.short_name, "Kurallara uyan boş yer bulunamadı: tasarım modunda yer aç.")
-
-
 ## Maden ve Imalat sekmeleri: modullerin tipleri, sayilari ve "+"; Maden altinda depolar.
 func _build_production_page() -> void:
 	for g in PRODUCTION_GROUPS:
 		var ids: Array = []
 		for mid in content.module_order:
-			if (g[2] as Array).has(content.get_module(mid).category) and not FUEL_MODS.has(content.get_module(mid).base_id()) \
+			if content.get_module(mid).tier == 1 and (g[2] as Array).has(content.get_module(mid).category) and not FUEL_MODS.has(content.get_module(mid).base_id()) \
 					and not WORK_MODS.has(content.get_module(mid).base_id()):
 				ids.append(mid)
 		if ids.is_empty():
 			continue
 		_add_prod_group(_info_pages[String(g[0])], String(g[1]), ids)
-	_add_store_view(_info_pages["maden"], PROD_RIDS, false, "Depolar")["hide_empty"] = true
+	_add_store_view(_info_pages["maden"], PROD_RIDS, "Depolar")["hide_empty"] = true
 
 
 ## Yakit ve O2 sekmesi: ayristirma/yakit modulleri, altinda ilgili depolar.
 func _build_fuel_page(box: VBoxContainer) -> void:
 	var ids: Array = []
 	for mid in content.module_order:
-		# Buyuk ve Dev boylari da (electrolyzer_2 ...) bu sekmede.
-		if FUEL_MODS.has(content.get_module(mid).base_id()):
+		if FUEL_MODS.has(mid):
 			ids.append(mid)
 	_add_prod_group(box, "Su ayrıştırma ve yakıt", ids)
-	_add_store_view(box, FUEL_RIDS, false, "Depolar")
+	_add_store_view(box, FUEL_RIDS, "Depolar")
 
 
-## Uretim satirlari: basligi ve her modul icin ad, adet, fatura, "+ Kur".
+## Uretim satirlari: basligi ve her modul icin ad, adet, tarif, "+".
 func _add_prod_group(box: VBoxContainer, title: String, ids: Array) -> void:
 	box = _card(box)
 	var head := _label(FONT_SMALL, C_ACCENT)
@@ -10476,21 +10461,11 @@ func _add_prod_group(box: VBoxContainer, title: String, ids: Array) -> void:
 		var row := _hbox(12)
 		var l := _rich(FONT_SMALL)
 		row.add_child(l)
-		# Yalniz lisansi eksikse "+ Kur"un onunde lisans alma dugmesi.
-		var lic := _button("", _offer_unlock.bind(content.get_module(mid)))
-		lic.add_theme_font_size_override("font_size", FONT_SMALL - 6)
-		lic.theme_type_variation = "PrimaryButton"
-		lic.clip_text = false
-		lic.custom_minimum_size.x = 150
-		lic.visible = false
-		row.add_child(lic)
-		var b := _quick_button(mid, "+ Kur")
-		b.custom_minimum_size.x = 120
-		row.add_child(b)
+		row.add_child(_plus_button(mid))
 		var line := _soft_line()
 		box.add_child(line)
 		box.add_child(row)
-		_prod_rows.append([l, mid, row, lic, line])
+		_prod_rows.append([l, mid, row, line])
 
 
 func _refresh_production_page() -> void:
@@ -10502,39 +10477,31 @@ func _refresh_production_page() -> void:
 			continue
 		var mid: String = e[1]
 		var d := content.get_module(mid)
-		var vis := d.tier == _info_tier and _tier_shown(mid)
+		var vis := _family_shown(mid)
 		if (e[2] as Control).visible != vis:
 			(e[2] as Control).visible = vis
 		# Cizgi yalniz gorunen iki satirin arasinda.
 		var group := (e[2] as Control).get_parent()
-		(e[4] as Control).visible = vis and first.has(group)
+		(e[3] as Control).visible = vis and first.has(group)
 		if not vis:
 			continue
 		first[group] = true
-		var built := 0
-		var pending := 0
-		for m in here.modules:
-			if m.def_id == mid:
-				if m.is_built():
-					built += 1
-				else:
-					pending += 1
+		var n := _family_count(mid, here)
+		var built: int = n["built"]
+		var pending: int = n["pending"]
 		var rl: RichTextLabel = e[0]
-		var head := "%s %s  ×%d%s  ·  %s" % [_module_symbol(mid), d.display_name, built,
-			"" if pending == 0 else " +%d" % pending, _blocks_short(d.cost)]
-		rl.tooltip_text = "%s: %d kurulu%s · fatura %s" % [d.display_name, built,
-			"" if pending == 0 else ", %d inşaatta" % pending, _cost_text(d)]
+		var head := "%s %s  %s" % [_module_symbol(mid), d.display_name, n["text"]]
 		# Oksijen isteyen modul (Metan): kaynak yok/yetersizse satirda uyari;
 		# girdi yuzunden duran kurulu modulde ya da kurmadan once kaynaksiz girdi.
 		var warn := ""
 		var miss: Array = []
 		for m in here.modules:
-			if m.def_id == mid and m.is_built():
+			if content.base_of(m.def_id) == mid and m.is_built():
 				warn = _o2_warning(m)
 				if warn == "":
-					warn = _input_warning(mid, m)
+					warn = _input_warning(m.def_id, m)
 					if warn != "":
-						miss = here.missing_inputs(mid, m)
+						miss = here.missing_inputs(m.def_id, m)
 				if warn != "":
 					break
 		if warn == "" and built + pending == 0 and d.has_process() and here.module_unlocked(mid):
@@ -10542,22 +10509,14 @@ func _refresh_production_page() -> void:
 			if warn != "":
 				miss = here.missing_inputs(mid)
 		var bb := _bb_col(head, C_TEXT if built + pending > 0 else C_DIM)
+		if pending > 0:
+			bb += "  " + _bb_col("+%d inşaatta" % pending, C_OK)
 		if d.has_process():
 			bb += "\n[font_size=%d][color=#%s]%s[/color][/font_size]" % [FONT_SMALL - 4, C_DIM.to_html(false),
 				_recipe_line(d, null, miss, true)]
 		if warn != "":
 			bb += "\n" + _bb_col(warn, C_WARN)
 		_set_rich(rl, bb)
-		var lic: Button = e[3]
-		var lv := _license_only(d)
-		if lic.visible != lv:
-			lic.visible = lv
-		if lv:
-			var price := content.get_license(d.requires_license).credits
-			var lt := "Lisans al\n%s ₢" % _thousands(price)
-			if lic.text != lt:
-				lic.text = lt
-			lic.disabled = sim.spendable() < price
 
 
 func _build_cash_page(box: VBoxContainer) -> void:
@@ -10647,11 +10606,11 @@ func _build_energy_page(box: VBoxContainer) -> void:
 		# Kurma dugmesi ilgili kutunun son satiri.
 		match k:
 			"max":
-				_add_quick_row(sum.get_parent().get_parent(), "solar", "Güneşte elektrik üretir")
+				_add_quick_row(sum.get_parent().get_parent(), "solar", "Güneşte elektrik üretir", C_DIM, "Panel  ")
 			"batt":
-				_add_quick_row(sum, "battery", "Gölgede kullanılacak elektriği saklar")
+				_add_quick_row(sum, "battery", "Gölgede kullanılacak elektriği saklar", C_DIM, "Batarya  ")
 			"heat":
-				_add_quick_row(sum, "radiator", "Fazla ısıyı uzaya atar")
+				_add_quick_row(sum, "radiator", "Fazla ısıyı uzaya atar", C_DIM, "Radyatör  ")
 	box = _fold(_card(box), "enerji", "Modül modül tüketim ve üretim")
 	_energy_grid = _info_grid(4)
 	box.add_child(_energy_grid)
@@ -10910,11 +10869,10 @@ func _build_store_page(box: VBoxContainer) -> void:
 	lb.add_theme_font_size_override("font_size", FONT_SMALL)
 	lrow.add_child(lb)
 	lrow.add_child(_help_btn("Sınırlar", "Alış, satış ve taşıma sınırları (en az / en çok) Lojistik ekranında, istasyon başına ayarlanır."))
-	_store_bars = _add_store_view(box, [], true, "Doluluk")["box"]
+	_store_bars = _add_store_view(box, [], "Doluluk")["box"]
 	var main_view: Dictionary = _store_views[_store_views.size() - 1]
 	_store_bar_rows = main_view["rows"]
 	_store_counts = main_view["counts"]
-	_store_tier_tabs = main_view["tabs"]
 	_store_grid = _info_grid(3)
 	_fold(_card(box), "depolar", "Kurulu depolar").add_child(_store_grid)
 
@@ -10948,11 +10906,11 @@ func _refresh_store_page() -> void:
 
 
 ## Depo gorunumu ekler (bos kutu; ilk yenilemede kurulur). only: gosterilecek
-## kaynaklar (bos: hepsi); tiers: boy sekmeleri basligin saginda mi.
-func _add_store_view(box: VBoxContainer, only: Array, tiers: bool, title: String) -> Dictionary:
+## kaynaklar (bos: hepsi).
+func _add_store_view(box: VBoxContainer, only: Array, title: String) -> Dictionary:
 	var vb := _card(box)
-	var v := { "box": vb, "host": box, "only": only, "tiers": tiers, "title": title, "key": "",
-		"rows": {}, "counts": {}, "tabs": {} }
+	var v := { "box": vb, "host": box, "only": only, "title": title, "key": "",
+		"rows": {}, "counts": {} }
 	_store_views.append(v)
 	return v
 
@@ -10980,7 +10938,6 @@ func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 	var bars: VBoxContainer = v["box"]
 	var rows: Dictionary = v["rows"]
 	var counts: Dictionary = v["counts"]
-	var tier_tabs: Dictionary = v["tabs"]
 	var key := str(groups) + here.site_kind()
 	if key != String(v["key"]):
 		v["key"] = key
@@ -10990,7 +10947,6 @@ func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 			bars.remove_child(c)
 			c.queue_free()
 		rows.clear()
-		tier_tabs.clear()
 		counts.clear()
 		var top := _hbox(12)
 		bars.add_child(top)
@@ -10999,15 +10955,6 @@ func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(head)
 		_card_of(bars).visible = not groups.is_empty()
-		if bool(v["tiers"]):
-			var tabs := _hbox(6)
-			top.add_child(tabs)
-			for t in range(1, TIER_TABS.size() + 1):
-				var tb := _flow_button(String(TIER_TABS[t - 1]), _set_info_tier.bind(t))
-				tb.add_theme_font_size_override("font_size", FONT_SMALL - 2)
-				tb.toggle_mode = true
-				tabs.add_child(tb)
-				tier_tabs[t] = tb
 		for g in groups:
 			if g != groups[0]:
 				bars.add_child(_soft_line())
@@ -11030,13 +10977,12 @@ func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 			btns.alignment = BoxContainer.ALIGNMENT_CENTER
 			row.add_child(btns)
 			for base in g["mods"]:
-				var fam: Array = content.size_variants.get(base, [base])
-				for vid in fam:
-					var b := _quick_button(String(vid), "+ " + content.get_module(String(vid)).short_name)
-					b.size_flags_horizontal = Control.SIZE_FILL
-					b.custom_minimum_size.x = STORE_BUTTON_W
-					b.add_theme_font_size_override("font_size", FONT_SMALL - 6)
-					btns.add_child(_count_cell(b, String(vid), counts))
+				var b := _plus_button(String(base))
+				b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+				btns.add_child(b)
+				var cnt := _count_line(String(base), counts, content.get_module(String(base)).short_name + "  ")
+				cnt.alignment = FlowContainer.ALIGNMENT_CENTER
+				btns.add_child(cnt)
 	_refresh_counts(counts, here)
 	for rid in rows.keys():
 		var r: Array = rows[rid]
@@ -11052,40 +10998,28 @@ func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 const STORE_BUTTON_W := 190
 
 
-## Dugme ve altinda adet: "3 +1" (kurulu, yesil insaatta). Hucreyi doner;
-## dugmeyle birlikte gizlenir (_refresh_quick, "cell" meta).
-func _count_cell(b: Button, mid: String, counts: Dictionary) -> VBoxContainer:
-	var cell := _vbox(2)
-	cell.add_child(b)
-	b.set_meta("cell", cell)
-	var cnt := _hbox(6)
-	cnt.alignment = BoxContainer.ALIGNMENT_CENTER
-	cell.add_child(cnt)
+## Adet satiri: "×3 · Büyük ×1", yanda yesil "+1 inşaatta".
+func _count_line(base: String, counts: Dictionary, prefix := "") -> HFlowContainer:
+	var cnt := HFlowContainer.new()
+	cnt.add_theme_constant_override("h_separation", 10)
+	cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var nl := _label(FONT_SMALL - 4, C_DIM)
 	var pl := _label(FONT_SMALL - 4, C_OK)
 	cnt.add_child(nl)
 	cnt.add_child(pl)
-	counts[mid] = [nl, pl, cnt]
-	return cell
+	counts[base] = [nl, pl, prefix]
+	return cnt
 
 
 func _refresh_counts(counts: Dictionary, here: Sim) -> void:
-	var built := {}
-	var pending := {}
-	for m in here.modules:
-		if m.state == Sim.ModuleState.PLANNED:
+	for base in counts.keys():
+		var c: Array = counts[base]
+		if not (c[0] as Label).is_visible_in_tree():
 			continue
-		var into := built if m.is_built() else pending
-		into[m.def_id] = int(into.get(m.def_id, 0)) + 1
-	for mid in counts.keys():
-		var c: Array = counts[mid]
-		var n := int(built.get(mid, 0))
-		var p := int(pending.get(mid, 0))
-		(c[0] as Label).text = "×%d" % n
-		(c[1] as Label).text = "+%d" % p
-		(c[1] as Label).visible = p > 0
-		# Yer hep ayrilir: hic yoksa saydam (satir yukseklikleri esit kalir).
-		(c[2] as Control).modulate.a = 1.0 if n + p > 0 else 0.0
+		var n := _family_count(String(base), here)
+		(c[0] as Label).text = String(c[2]) + String(n["text"])
+		(c[1] as Label).text = "+%d inşaatta" % n["pending"]
+		(c[1] as Label).visible = int(n["pending"]) > 0
 
 
 ## Depo sayfasinin gruplari: [{ "rids": [kaynak...], "mods": [taban depo...] }].

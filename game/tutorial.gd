@@ -158,10 +158,12 @@ func _advance(to: String) -> void:
 	_sig = ""
 
 
-## Modulu kurdurmak icin: bilgi penceresini ac, sekmeye gec, "+ Modul"e bas.
+## Modulu kurdurmak icin: bilgi penceresini ac, sekmeye gec, "+"ya bas.
 func _find_step(mid: String) -> Array:
 	var d = main.content.get_module(mid)
 	var reason := _goal_reason(mid)
+	if main.design:
+		return _design_step(d, reason)
 	if K.WORK_MODS.has(d.base_id()):
 		return _work_step(d, reason)
 	var btn: Button = null
@@ -199,14 +201,20 @@ func _find_step(mid: String) -> Array:
 	if main._info_tab != tab:
 		return [reason, "\"%s\" sekmesine geç." % tab_name, main._info_tab_buttons[tab], "Düğmeyi göster", _on_go]
 	if btn == null:
-		return [reason, "Sayfada \"+ %s\" düğmesini bul." % d.short_name, null, "Düğmeyi göster", _on_go]
-	if not btn.is_visible_in_tree() and d.tier != main._info_tier:
-		var tabs: Dictionary = main._info_tier_tabs
-		for v in main._store_views:
-			if (v["box"] as Control).is_ancestor_of(btn) and not (v["tabs"] as Dictionary).is_empty():
-				tabs = v["tabs"]
-		return [reason, "Boy sekmesini değiştir.", tabs.get(d.tier), "Düğmeyi göster", _on_go]
-	return [reason, "\"+ %s\" düğmesine bas: modül inşaat sırasına girer." % d.short_name, btn, "Düğmeyi göster", _on_go]
+		return [reason, "Sayfada %s satırını bul." % d.short_name, null, "Düğmeyi göster", _on_go]
+	return [reason, "%s satırındaki + düğmesine bas: tasarım ekranı açılır." % d.short_name, btn, "Düğmeyi göster", _on_go]
+
+
+## Tasarim ekraninda: menuden sec, gerekirse yerlestir, ✓ ile bitir.
+func _design_step(d, reason: String) -> Array:
+	var gid: String = main._group_of(d.id)
+	if main._dst().has_module_type(d.id):
+		return [reason, "Yerine kondu. ✓ ile onayla: modül inşaat sırasına girer.", main._accept_button, "Düğmeyi göster", _on_go]
+	if main._open_group == gid:
+		return [reason, "\"%s\" satırına dokun." % d.short_name, main._palette_buttons[d.id], "Düğmeyi göster", _on_go]
+	if main._tool == d.id and not main.auto_place:
+		return [reason, "Yeşil karelerden birine dokun: modül oraya konur.", null, "Düğmeyi göster", _on_go]
+	return [reason, "\"%s\" menüsünü aç." % main._group_title(gid), main._group_buttons[gid], "Düğmeyi göster", _on_go]
 
 
 ## Is gucu modulleri (Yasam, Robot Istasyonu): Bilim > Yorunge sekmesindeki
@@ -222,9 +230,9 @@ func _work_step(d, reason: String) -> Array:
 		return [reason, "\"+ İş gücü\" satırına dokun: bölüm açılır.", v["fold"], "Düğmeyi göster", _on_go]
 	for e in v["rows"]:
 		if String(e[1]) == d.id:
-			return [reason, "\"+ %s\" düğmesine bas: modül inşaat sırasına girer." % d.short_name, e[2],
+			return [reason, "%s satırındaki + düğmesine bas: tasarım ekranı açılır." % d.short_name, e[2],
 				"Düğmeyi göster", _on_go]
-	return [reason, "Bölümde \"+ %s\" düğmesini bul." % d.short_name, null, "Düğmeyi göster", _on_go]
+	return [reason, "Bölümde %s satırını bul." % d.short_name, null, "Düğmeyi göster", _on_go]
 
 
 ## Bilim ekrani yalniz is gucu modulu kurdurulurken rehberi gizlemez.
@@ -285,7 +293,7 @@ func _on_go() -> void:
 # ------------------------------------------------------------- yenileme ---
 
 func _hidden_now() -> bool:
-	return main._main_menu.visible or main.design or main._map.visible or main._confirm.visible \
+	return main._main_menu.visible or (main.design and phase != "find") or main._map.visible or main._confirm.visible \
 		or main._help.visible or (main._sci != null and main._sci.visible and not _work_goal()) \
 		or main._ship_open != 0
 

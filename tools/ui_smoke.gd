@@ -22,6 +22,7 @@ func _initialize() -> void:
 func _process(_delta: float) -> bool:
 	frame += 1
 	if frame == 2:
+		main._auto_check.button_pressed = false    # taslak denemeleri elle yerlestirir
 		_drive()
 		_drag_setup()
 	if frame == 4:
@@ -184,8 +185,17 @@ func _check_tutorial() -> void:
 	_check(s[2] == main._info_tab_buttons["yorunge"], "rehber Yorunge sekmesini isaretlemedi")
 	main._show_info_tab("yorunge")
 	s = tut._current()
-	_check(s[2] is Button and (s[2] as Button).text.begins_with("+ "), "rehber '+ İtici' dugmesini isaretlemedi")
-	main._quick_build_go("thruster")
+	_check(s[2] is Button and (s[2] as Button).text == "+", "rehber itici satirindaki + dugmesini isaretlemedi")
+	(s[2] as Button).pressed.emit()
+	s = tut._current()
+	_check(main.design and s[2] == main._palette_buttons["thruster"], "rehber menudeki iticiyi isaretlemedi")
+	main.auto_place = true
+	(s[2] as Button).pressed.emit()
+	main.auto_place = false
+	s = tut._current()
+	_check(s[2] == main._accept_button, "rehber onay dugmesini isaretlemedi: %s" % s[1])
+	(s[2] as Button).pressed.emit()
+	_check(main._info.visible and main._info_tab == "yorunge", "onaydan sonra Yorunge sayfasina donulmedi")
 	s = tut._current()
 	_check(tut.phase == "after" and String(s[3]).begins_with("Devam"), "kurunca malzeme adimina gecilmedi")
 	tut.auto_taught = false
@@ -580,19 +590,14 @@ func _check_work_rows() -> void:
 ## gizli; soluk kizaga dokunmak lisansi sorar, onay lisansi alir ve acar.
 func _check_unlocks() -> void:
 	var sim: Sim = main.sim
-	# Uretim sayfasinda: lisansi eksik kizagin "+ Kur"unun onunde lisans dugmesi.
+	# Uretim sayfasinda lisansi eksik kizagin "+"si: menude isaretli, dokununca lisansi sorar.
 	main._open_info("uretim")
-	var lic_b: Button = null
-	for e in main._prod_rows:
-		if String(e[1]) == "slipway":
-			lic_b = e[3]
-	_check(lic_b != null and lic_b.visible and lic_b.text.begins_with("Lisans al"), "uretim sayfasinda kizak lisans dugmesi yok")
-	if lic_b != null:
-		lic_b.pressed.emit()
-		_check(main._confirm.visible, "lisans dugmesi onay sormadi")
-		main._close_confirm()
-	main._close_info()
-	main._enter_design()
+	main._build_open("slipway")
+	_check(main.design and main._mark_frame.get_parent() == main._palette_buttons["slipway"], "kizak menude isaretli degil")
+	(main._palette_buttons["slipway"] as Button).pressed.emit()
+	_check(main._confirm.visible, "lisanssiz kizak onay sormadi")
+	main._close_confirm()
+	main._return_to = {}
 	var slip := main._palette_buttons["slipway"] as Button
 	# Yalniz lisansi eksik kizak normal gorunur, faturasi yerine lisans bedeli yazar.
 	_check(slip.visible and slip.modulate.a > 0.9 and (main._menu_costs["slipway"] as Label).text.begins_with("lisans"),
@@ -1001,15 +1006,16 @@ func _check_science() -> void:
 	_check(core != null, "cekirdek kur dugmesi yok")
 	if core != null:
 		core.pressed.emit()
-		_check(main.design and main._tool == "rd_core" and not main._sci_open, "cekirdek dugmesi tasarima gecmedi")
+		_check(main.design and main._mark_base == "rd_core" and not main._sci_open, "cekirdek dugmesi tasarima gecmedi")
 		main._cancel_design()
+		_check(main._sci_open and main._sci_tab == "Y", "iptal Bilim'e donmedi")
 	main._open_science()
 	main._set_sci_tab("K")
 	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("Laboratuvar yok")),
 		"kesif sekmesinde laboratuvar yok mesaji yok")
 	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("☄ Asteroit taraması")),
 		"kesif sekmesinde tarama basligi yok")
-	_check(_button_with(main._sci_body, "+ Gözlemevi kur") != null, "Kesifte gozlemevi kur dugmesi yok")
+	_check(_button_with(main._sci_body, "+") != null, "Kesifte gozlemevi kur dugmesi yok")
 	# Is gucu dagilimi: tek cubuk, bilim <-> gozlem.
 	if main.sim.observatory_count() == 0:
 		_place_built_main("observatory")
@@ -1131,11 +1137,11 @@ func _check_auto_water() -> void:
 	_check(main._info_tab == "enerji" and (main._info_pages["enerji"] as Control).visible, "guce dokununca guc sekmesi acilmadi")
 	_check((main._energy_bars["now"][0] as Label).text.begins_with(main.SYM_POWER) and main._energy_help.begins_with("Şimdi: tüketim"), "guc ozeti yok")
 	_check((main._energy_bars["batt"][0] as Label).text.begins_with("▮ Pil:") and (main._energy_bars["heat"][0] as Label).text.contains("atım"), "pil/isi satiri yok")
-	for q in [["now", "+ Panel"], ["batt", "+ Batarya"], ["heat", "+ Radyatör"]]:
+	for q in [["now", "solar"], ["batt", "battery"], ["heat", "radiator"]]:
 		var card: Control = main._energy_bars[q[0]][0]
 		while card != null and not card is PanelContainer:
 			card = card.get_parent()
-		_check(_button_with(card, q[1]) != null, "%s dugmesi kendi kutusunda degil" % q[1])
+		_check(main._quick_buttons.any(func(e: Array) -> bool: return e[1] == q[1] and card.is_ancestor_of(e[0])), "%s dugmesi kendi kutusunda degil" % q[1])
 	_check(_grid_has(main._energy_grid, main.content.get_module("control").short_name), "guc tablosunda kontrol modulu yok")
 	_check(_grid_has(main._energy_grid, "Batarya"), "guc tablosunda batarya bolumu yok")
 	main._clock.gui_input.emit(tap)
@@ -1149,17 +1155,16 @@ func _check_auto_water() -> void:
 	main._show_info_tab("depo")
 	_check(_grid_has(main._store_grid, main.content.get_module("control").short_name), "depo tablosunda kontrol modulu yok")
 	_check(main._store_bar_rows.has("water"), "depo sekmesinde su cubugu yok")
-	# Boy sekmeleri (docs/15): Depo sayfasi secili boyun "+ Kur" dugmelerini gosterir.
+	# Her depo ailesinin tek "+"si var; butun boylar tasarim menusunde.
 	sim.world().research["rob_truss"] = 1
 	var had_wh: bool = sim.world().ever_built.has("warehouse")
 	sim.world().ever_built["warehouse"] = true
-	main._set_info_tier(1)
+	main._refresh_info()
 	var tq := {}
 	for e in main._quick_buttons:
 		if main._on_info_page(e[0]):
 			tq[String(e[1])] = e[0]
-	_check(not main._info_tier_row.visible and (main._store_tier_tabs[2] as Control).visible,
-		"depo sayfasinda boy sekmeleri dugmelerin ustunde degil")
+	_check((tq["warehouse"] as Button).text == "+" and not tq.has("warehouse_2"), "depo sayfasinda boy basina dugme var")
 	# Bilesenler tek grup ve tek "+" dugmesi (Ambar); H2 ve O2 tek grup.
 	var grs: Array = main._store_groups(sim)
 	_check(str(grs[0]["rids"]) == str(["struct", "mech", "elec"]) and (grs[0]["mods"] as Array) == ["warehouse"], "bilesen grubu: %s" % str(grs[0]))
@@ -1173,18 +1178,12 @@ func _check_auto_water() -> void:
 	for m in sim.modules:
 		if m.def_id == "warehouse" and m.is_built():
 			have_wh += 1
-	main._quick_build("warehouse")
+	main._do({ "type": "quick_build", "module": "warehouse" })
 	main._refresh_info()
 	var wc: Array = main._store_counts["warehouse"]
-	_check((wc[0] as Label).text == "×%d" % have_wh and (wc[1] as Label).visible and (wc[1] as Label).text == "+1",
+	_check((wc[0] as Label).text.ends_with("×%d" % have_wh) and (wc[1] as Label).visible and (wc[1] as Label).text == "+1 inşaatta",
 		"depo dugmesinin altinda adet yok: %s %s" % [(wc[0] as Label).text, (wc[1] as Label).text])
-	_check((tq["warehouse"] as Control).visible and not (tq["warehouse_2"] as Control).visible,
-		"kucuk sekmede buyuk ambar gorunuyor")
-	_check(not (tq["warehouse_3"] as Control).visible, "acilmamis dev ambar gorunuyor")
-	_check(not (main._info_tier_tabs[3] as Control).visible, "acilmamis dev boy sekmesi gorunuyor")
-	# Kucuk modul sorulmadan kuyruga girdi (yukarida); dugmede fiyat var.
-	_check(not main._confirm.visible, "ucuz depo kurulurken soruldu")
-	_check(String((tq["warehouse"] as Button).text).contains("₢"), "kurma dugmesinde fiyat yok")
+	_check_plus()
 	# Kasayi asan insaat once sorulur; vazgecilirse kuyruga girmez.
 	var asked := [false]
 	main._ask_if_heavy("Dev döküm", main.content.get_module("foundry_3").cost, "Yine de kur",
@@ -1194,13 +1193,9 @@ func _check_auto_water() -> void:
 	_check(main._confirm_text.text.contains("bakiye") and main._confirm_detail.contains("Bakiye") and main._confirm_help.visible,
 		"buyuk harcama sorusunda bakiye yok: " + main._confirm_text.text)
 	main._close_confirm()
-	main._set_info_tier(2)
-	_check((tq["warehouse_2"] as Control).visible and not (tq["warehouse"] as Control).visible,
-		"buyuk sekmede ambarlar yanlis")
 	sim.world().research.erase("rob_truss")
 	if not had_wh:
 		sim.world().ever_built.erase("warehouse")
-	main._set_info_tier(1)
 	# Karartmaya tekerlek/kaydirma pencereyi kapatmaz.
 	var wheel := InputEventMouseButton.new()
 	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
@@ -1216,21 +1211,20 @@ func _check_auto_water() -> void:
 	_check(is_equal_approx(main.view.dist, d0), "pencere acikken sahne zoom yapti")
 	# Sinirlar artik Lojistik ekraninda; depo sekmesi oraya yonlendirir.
 	_check(main._comp_box.visible and _button_with(main._comp_box, "Sınırlar: Lojistik") != null, "depo sekmesi Lojistik'e yonlendirmiyor")
-	# Hizli kurulum: Guc ve Isi sekmesinde "+ Panel" tasarim ekranina girmeden kuyruga ekler.
+	# Guc ve Isi sekmesinde panel satirinin "+"si tasarimi acar; iptal ayni sekmeye doner.
 	main._show_info_tab("enerji")
 	var solar_btn: Button = null
 	for qb in main._quick_buttons:
 		if String(qb[1]) == "solar" and (qb[0] as Button).is_visible_in_tree():
 			solar_btn = qb[0]
-	_check(solar_btn != null and not solar_btn.disabled, "Guc sekmesinde + Panel yok")
+	_check(solar_btn != null and not solar_btn.disabled, "Guc sekmesinde panel + yok")
 	if solar_btn != null:
 		var n_before: int = sim.modules.size()
 		solar_btn.pressed.emit()
-		var qlast: Sim.StationModule = sim.modules[sim.modules.size() - 1]
-		_check(sim.modules.size() > n_before and qlast.def_id == "solar" and qlast.state == Sim.ModuleState.AWAITING,
-			"+ Panel modul kurmadi")
-		while sim.modules.size() > n_before:
-			sim._do_remove(sim.modules[sim.modules.size() - 1].id)
+		_check(main.design and main._open_group == main._group_of("solar") and not main._info.visible, "+ tasarimi acmadi")
+		_check(sim.modules.size() == n_before and main._ops.is_empty(), "+ kendiliginden modul koydu")
+		main._cancel_design()
+		_check(not main.design and main._info.visible and main._info_tab == "enerji", "iptal Guc sekmesine donmedi")
 	main._show_info_tab("uretim")
 	_check(not main._prod_rows.is_empty(), "uretim sekmesi bos")
 	# Yakit ve O2 sekmesi: ayristirma/yakit modulleri burada, Uretim'de degil;
@@ -1253,7 +1247,7 @@ func _check_auto_water() -> void:
 	for rid in (mv["rows"] as Dictionary).keys():
 		_check(sim.capacity_of(rid) > 0 or sim.amount_of(rid) > 0, "Maden sekmesinde deposuz satir: " + String(rid))
 	main._show_info_tab("kasa")
-	main._quick_build("docking")
+	main._do({ "type": "quick_build", "module": "docking" })
 	main._refresh_info()
 	var dc: Array = main._quick_counts.get("docking", [])
 	_check(not dc.is_empty() and (dc[1] as Label).visible and (dc[1] as Label).text.begins_with("+"),
@@ -1293,11 +1287,8 @@ func _check_auto_water() -> void:
 	if not had_ref:
 		sim.ever_built.erase("refinery")
 	sim.research["itk_methane"] = had_res
-	# Buyuk boylar da yakit sekmesinde, Imalat'ta degil.
 	for e in main._prod_rows:
-		if String(e[1]) == "electrolyzer_2":
-			_check((main._info_pages["yakit"] as Control).is_ancestor_of(e[2]),
-				"buyuk elektroliz yakit sekmesinde degil")
+		_check(main.content.get_module(String(e[1])).tier == 1, "boy basina satir var: " + String(e[1]))
 	main._show_info_tab("depo")
 	main._close_info()
 	_check(not main._info.visible, "bilgi penceresi kapanmadi")
@@ -2383,3 +2374,35 @@ func _check_alarm(sim: Sim) -> void:
 	m.state = state
 	main._on_speed_selected(0)
 	main._run_sim(500)
+
+
+## Depo sayfasindaki "+": son kurulan boy acilir, satir isaretlenir, onaydan
+## sonra ayni sayfaya donulur. Cagiran buyuk ambarin arastirmasini acti.
+func _check_plus() -> void:
+	var sim: Sim = main.sim
+	main._build_open("warehouse")
+	var gid: String = main._group_of("warehouse")
+	_check(main.design and main._open_group == gid, "+ depo menusunu acmadi")
+	_check(main._mark_frame.get_parent() == main._palette_buttons["warehouse"], "ambar satiri isaretli degil")
+	main._set_group_tier(gid, 2)
+	_check(main._mark_frame.get_parent() == main._palette_buttons["warehouse_2"], "buyuk boya gecince isaret gecmedi")
+	main._set_group_tier(gid, 1)
+	var auto: bool = main.auto_place
+	main.auto_place = true
+	(main._palette_buttons["warehouse"] as Button).pressed.emit()
+	_check(main._ops.size() > 0 and not main._mark_frame.is_visible_in_tree(), "secince modul konmadi ya da isaret kaldi")
+	main.auto_place = auto
+	var n: int = sim.modules.size()
+	main._accept_design()
+	if main._confirm.visible:
+		main._on_confirm_ok()
+	_check(sim.modules.size() > n and not main.design, "onay modulu eklemedi")
+	_check(main._info.visible and main._info_tab == "depo" and main._return_to.is_empty(), "onaydan sonra Depo sayfasina donulmedi")
+	while sim.modules.size() > n:
+		sim._do_remove(sim.modules[sim.modules.size() - 1].id)
+	# Alt cubuktan girilen tasarim usse doner.
+	main._close_info()
+	main._enter_design()
+	main._cancel_design()
+	_check(not main._info.visible, "kalemle girilen tasarim bilgi penceresi acti")
+	main._open_info("depo")

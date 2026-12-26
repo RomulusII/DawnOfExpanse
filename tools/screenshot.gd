@@ -122,7 +122,7 @@ func _process(_delta: float) -> bool:
 				main._open_science_tab("Y")
 			if frame == 5 and parts.size() > 1 and parts[1] == "kur":
 				main._open_info("yorunge")
-				main._quick_build_go("thruster")
+				main._do({ "type": "quick_build", "module": "thruster" })
 	if frame == 2:
 		for a in OS.get_cmdline_user_args():
 			if String(a).begins_with("olcek="):
@@ -446,9 +446,6 @@ func _process(_delta: float) -> bool:
 			main.sim.run_ticks(300)
 			main._refresh()
 			main._open_info(String(a).substr(6))
-			for t in OS.get_cmdline_user_args():
-				if String(t).begins_with("boy="):
-					main._set_info_tier(int(String(t).substr(4)))
 	# "kaydir=N": bilgi penceresi N piksel asagi kaydirilir.
 	for a in OS.get_cmdline_user_args():
 		if frame == 7 and asteroid and String(a).begins_with("bilgi="):
