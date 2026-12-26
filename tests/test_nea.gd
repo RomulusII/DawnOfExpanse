@@ -748,6 +748,8 @@ func _test_b5(db: ContentDb, sim: Sim) -> void:
 func _test_tanker(db: ContentDb, sim: Sim) -> void:
 	var slip := sim.module_at(2, 0)
 	var o: Sim = sim.outposts[0]
+	# Madenin %90 bilesen istegi kapali: Safak'in taslari tankere kalsin.
+	sim.apply_action({ "type": "set_limit", "shared": true, "key": "comp", "clear": true })
 	sim.store["struct"] = sim.capacity_of("struct")
 	sim.store["mech"] = sim.capacity_of("mech")
 	sim.store["elec"] = sim.capacity_of("elec")

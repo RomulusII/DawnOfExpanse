@@ -453,6 +453,8 @@ func _test_trip(db: ContentDb) -> void:
 	var sh := _tanker(sim)
 	sim.apply_action({ "type": "allocate", "ship": sh.id, "to": 1, "on": true })
 	sim.apply_action({ "type": "set_rule", "station": 1, "resource": "water", "min": 0, "max": 0 })
+	# Eski kural yalniz sinir konmamissa gecer (%90 bilesen istegi kaldirilir).
+	sim.apply_action({ "type": "set_limit", "shared": true, "key": "comp", "clear": true })
 	sim.apply_action({ "type": "set_rule", "station": 1, "resource": "struct", "min": 10, "max": -1 })
 	o.store["water"] = 4000
 	sim.store["struct"] = 30
@@ -695,6 +697,27 @@ func _test_home_limits(db: ContentDb) -> void:
 	sim2.ships.erase(cargo2)
 	sim2.store["water"] = 0
 	check(not sim2.transfer_plan(o2, sim2, sh).is_empty(), "Safak'in eksigi asteroitten cekilmiyor")
+	# Madenler bilesende %90 ister; Safak'ta yalniz anahtar acikken de sayilir.
+	var sim5 := _world(db)
+	var o5: Sim = sim5.outposts[0]
+	eq(o5.lim("struct"), [90, 100], "madenin bilesen istegi %90 degil")
+	for rid in Sim.COMPONENTS:
+		o5.store[rid] = 0
+	var plain := sim5.capacity_of("struct") * sim5.comp_buy_pct / 100
+	sim5.auto_comp_buy = false
+	eq(sim5.comp_buy_below("struct"), plain, "otomatik alim kapaliyken madenin istegi sayildi")
+	sim5.auto_comp_buy = true
+	eq(sim5.comp_buy_below("struct"), plain + sim5.outpost_demand("struct"), "madenin istegi Safak'in alimina eklenmedi")
+	for rid in Sim.COMPONENTS:
+		sim5.store[rid] = 1000
+	check(o5._auto_comp_order() and o5.orders.size() == 1, "madene bilesen kapsulu cikmadi")
+	# Eski kayit: istek konmamissa %90 gelir, konmussa korunur.
+	var old := sim5.to_dict()
+	old.erase("mine_comp")
+	old["outpost_limits"] = {}
+	eq(Sim.from_dict(db, old).outpost_limits["comp"], [90, 100], "eski kayitta istek gelmedi")
+	old["outpost_limits"] = { "comp": [10, 80] }
+	eq(Sim.from_dict(db, old).outpost_limits["comp"], [10, 80], "eski kayitta oyuncunun siniri degisti")
 	# Madenin istegi satilmaz; Safak'in en azi 0 olsa da alinir.
 	var sim3 := _world(db)
 	var o3: Sim = sim3.outposts[0]

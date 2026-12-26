@@ -389,6 +389,8 @@ var limits: Dictionary = {}
 ## Tum maden istasyonlarinin ortak sinirlari (yalniz dunyada tutulur). Asteroit
 ## limits_own acik degilse bunlari kullanir; aciksa kendi limits'ini.
 var outpost_limits: Dictionary = {}
+## Yeni oyunda madenlerin ortak bilesen siniri (en az %90).
+const MINE_COMP_LIMIT := [90, 100]
 var limits_own: bool = false
 ## Madenden Safak'a su geldi mi (bir kez: arayuz satin almayi kismayi onerir).
 var mine_water: bool = false
@@ -430,6 +432,7 @@ func _init(content_db: ContentDb, outpost_site: String = "", world: Sim = null,
 		sunlit = true
 		_recalc_station()
 		return
+	outpost_limits["comp"] = MINE_COMP_LIMIT.duplicate()
 	altitude = content.scenario.start_altitude
 	target_altitude = content.scenario.thrust_setpoint
 	credits = content.scenario.start_credits
@@ -5891,7 +5894,7 @@ func comp_capacity() -> int:
 func comp_buy_below(rid: String) -> int:
 	if has_lim(rid):
 		return lim_lo_amt(rid) + (outpost_demand(rid) if _world == null else 0)
-	return capacity_of(rid) * comp_buy_pct / 100
+	return capacity_of(rid) * comp_buy_pct / 100 + _comp_demand(rid)
 
 
 func comp_sell_above(rid: String) -> int:
@@ -5992,7 +5995,7 @@ func _auto_comp_order() -> bool:
 
 
 func _comp_demand(rid: String) -> int:
-	return outpost_demand(rid) if _world == null and has_lim(rid) else 0
+	return outpost_demand(rid) if _world == null and (has_lim(rid) or auto_comp_buy) else 0
 
 
 ## Kapsulde en agir bilesenden bir adetlik bile yer kalmadi mi?
@@ -6890,6 +6893,7 @@ func to_dict() -> Dictionary:
 		"limits": limits.duplicate(true),
 		"outpost_limits": outpost_limits.duplicate(true),
 		"limits_own": limits_own,
+		"mine_comp": true,
 		"mine_water": mine_water,
 		"auto_log": auto_log.duplicate(true),
 		"asteroids_found": asteroids_found,
@@ -7098,6 +7102,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 				"auto_buy": bool(f.get("auto_buy", false)), "auto_sell": bool(f.get("auto_sell", true)) }
 	s.auto_comp_buy = bool(d.get("auto_comp_buy", false))
 	s.auto_comp_sell = bool(d.get("auto_comp_sell", false))
+	s.outpost_limits.clear()
 	for pair in [["limits", s.limits], ["outpost_limits", s.outpost_limits]]:
 		var raw_lim: Dictionary = d.get(String(pair[0]), {})
 		var dst: Dictionary = pair[1]
@@ -7111,6 +7116,11 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 					dst[String(k)].append(0 if int(v[2]) <= 0 else clampi(int(v[2]), lo, hi))
 	# Ortak sinirdan once kendi siniri olan asteroit ayri ayarli sayilir.
 	s.limits_own = bool(d.get("limits_own", not s.limits.is_empty() and d.get("site", "") != ""))
+	# Madenlerin %90 bilesen istegi yokken yazilmis kayit: konmamissa eklenir.
+	if not bool(d.get("mine_comp", false)):
+		var own: Dictionary = s.outpost_limits if String(d.get("site", "")) == "" else s.limits
+		if (String(d.get("site", "")) == "" or s.limits_own) and not own.has("comp"):
+			own["comp"] = MINE_COMP_LIMIT.duplicate()
 	s.mine_water = bool(d.get("mine_water", false))
 	for e in d.get("auto_log", []):
 		if e is Array and e.size() == 2:
