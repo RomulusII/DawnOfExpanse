@@ -69,7 +69,7 @@ func _test_coverage(db: ContentDb) -> void:
 	gte(_script_vars(sim).size(), 25, "Sim degiskenleri okunamadi")    # A1: zafer sayaclari kalkti (30 -> 28)
 	gte(_script_vars(sim.modules[0]).size(), 12, "StationModule degiskenleri okunamadi")
 	for name in _script_vars(sim):
-		if name == "content" or name == "_world" or name.begins_with("_effects") \
+		if name == "content" or name == "_world" or name.begins_with("_effects") or name.begins_with("_kinds") \
 				or name.begins_with("_line") or name == "_touched" or name == "_left_hash":
 			continue    # icerik, alt istasyonun dunyasi ve bilim etkisi onbellegi kayda girmez; cizelge "line" adiyla girer
 		check(state.has(name), "Sim.%s kayda (to_dict) girmiyor" % name)

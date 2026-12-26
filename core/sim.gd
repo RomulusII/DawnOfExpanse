@@ -308,6 +308,8 @@ var research_rate: Dictionary = {}
 ## Etki onbellegi: turetilmis veridir, kayda girmez; arastirma degisince bosalir.
 var _effects: Dictionary = {}
 var _effects_valid: bool = false
+var _kinds: Dictionary = {}            ## _mods_of onbellegi
+var _kinds_key: Array = []
 var _effects_iv: Dictionary = {}       ## yer -> { modul: bakim araligi } (onbellek)
 
 ## --- Cok istasyon (docs/10 §2.1) ---
@@ -1934,7 +1936,7 @@ func _do_order(supplier_id: String, raw_items: Variant) -> bool:
 	if cost < 0 or cost > spendable():
 		return false
 	# Roketin tasima kapasitesi: asan siparis hic verilemez.
-	if s.max_payload > 0 and content.order_payload(items) > s.max_payload:
+	if s.max_payload > 0 and content.order_payload(items) > supplier_payload(supplier_id):
 		return false
 
 	credits -= cost
@@ -2204,7 +2206,7 @@ func orbit_points() -> int:
 func station_points(split := {}) -> int:
 	var sc := content.science
 	var total := 0
-	for m in modules:
+	for m in _mods_of("staff"):
 		var d := content.get_module(m.def_id)
 		if not d.rd_core or not _rd_working(m):
 			continue
@@ -2517,7 +2519,7 @@ func observe_rate() -> int:
 ## gozlem payindaki calisanlar, boy basamagina gore verimli.
 func station_observe(split := {}) -> int:
 	var n := 0
-	for m in modules:
+	for m in _mods_of("staff"):
 		var d := content.get_module(m.def_id)
 		if d.observers <= 0 or not _rd_working(m):
 			continue
@@ -2534,8 +2536,9 @@ const WORK_SHARE := 600
 
 ## Yapilacak insaat ya da bakim var mi (_work_tasks bos degil mi).
 func has_work() -> bool:
+	var low := content.least_maint()
 	for m in modules:
-		if m.state == ModuleState.BUILDING or condition(m) != Condition.OK:
+		if m.state == ModuleState.BUILDING or (m.wear >= low and condition(m) != Condition.OK):
 			return true
 	for sh in world().ships:
 		if sh.at == station_id and sh.slipway != 0 and sh.state == ShipState.BUILDING:
@@ -2551,12 +2554,13 @@ func has_work() -> bool:
 ## { busy, labs, obs, sci_on, obs_on, sci: [insan, robot], look: [insan, robot],
 ##   build: [insan, robot], sci_short, obs_short, alloc: { modul: [insan, robot] } }
 ## y_open: yorungede arastirilacak dugum var mi; -1 = kuyruga bakilir.
-func staff_split(force_busy := false, y_open := -1) -> Dictionary:
+## busy: has_work() biliniyorsa 0/1.
+func staff_split(force_busy := false, y_open := -1, busy := -1) -> Dictionary:
 	var labs: Array = []
 	var obs: Array = []
 	var lab_seats := 0
 	var obs_seats := 0
-	for m in modules:
+	for m in _mods_of("staff"):
 		var d := content.get_module(m.def_id)
 		if d.observers + d.researchers <= 0 or not _rd_working(m):
 			continue
@@ -2566,7 +2570,7 @@ func staff_split(force_busy := false, y_open := -1) -> Dictionary:
 		else:
 			obs.append(m)
 			obs_seats += d.observers * 1000
-	var out := { "busy": force_busy or has_work(), "labs": labs.size(), "obs": obs.size(),
+	var out := { "busy": force_busy or (busy > 0 if busy >= 0 else has_work()), "labs": labs.size(), "obs": obs.size(),
 		"sci_on": not labs.is_empty() and (y_open > 0 if y_open >= 0 else research_active("Y")),
 		"obs_on": not obs.is_empty() and asteroid_search_blocker() == "",
 		"sci": [0, 0], "look": [0, 0], "sci_short": 0, "obs_short": 0, "alloc": {} }
@@ -2738,7 +2742,7 @@ func ship_fuel_order_cost(sh: Ship) -> int:
 func ship_fuel_order_ticks(sh: Ship) -> int:
 	var s := content.get_supplier(SHIP_FUEL_SUPPLIER)
 	var far := mini(_ship_far_dv(sh), s.delta_v / 2)
-	return s.transit_ticks * SHIP_FUEL_SLOW * (s.delta_v / 2 + far) / maxi(s.delta_v / 2, 1)
+	return _earth_transit() * SHIP_FUEL_SLOW * (s.delta_v / 2 + far) / maxi(s.delta_v / 2, 1)
 
 
 ## Gemi gereken yakitin en az bu kadariyla (binde) kalkar; eksikse yavas gider.
@@ -2911,7 +2915,18 @@ func is_supplier_open(supplier_id: String) -> bool:
 	var s := content.get_supplier(supplier_id)
 	if s == null:
 		return false
+	if s.needs_port:
+		return (s.follows == "" or is_supplier_open(s.follows)) and world().has_port()
 	return not s.needs_invest() or unlocked.has(supplier_id)
+
+
+## Bir seferin tasiyabilecegi hacim: kapsulde her Agir kapsul seviyesi iki
+## katina cikarir; yuk gemisi degismez. 0 = sinir yok.
+func supplier_payload(supplier_id: String) -> int:
+	var s := content.get_supplier(supplier_id)
+	if s == null:
+		return 0
+	return s.max_payload if s.needs_port else s.max_payload << effect("capsule_load", "*")
 
 
 ## Su anki yatirim bedeli; pencere acilmadiysa -1, hat aciksa 0.
@@ -4265,8 +4280,7 @@ func _do_dismiss_crew(count: int) -> bool:
 
 
 func _earth_transit() -> int:
-	var s := content.get_supplier(content.supplier_order[0]) if not content.supplier_order.is_empty() else null
-	return 30 if s == null else s.transit_ticks
+	return content.scenario.earth_transit_ticks
 
 
 func _leave_slipway(sh: Ship) -> void:
@@ -4797,14 +4811,17 @@ func _recalc_station() -> void:
 		if m.is_built():
 			mass += content.get_module(m.def_id).mass
 	station_mass = maxi(mass, 1)
+	var pm_bat := effect_pm("battery", "*")
+	var pm_rad := effect_pm("radiator", "*")
 	for m in modules:
 		if not m.is_built() or not m.enabled:
 			continue
 		var d := content.get_module(m.def_id)
 		for rid in d.storage.keys():
 			store_capacity[rid] = int(store_capacity.get(rid, 0)) + int(d.storage[rid])
-		battery_capacity += d.battery_capacity * effect_pm("battery", "*") / 1000
-		heat_capacity += _effective(m, d.heat_reject * effect_pm("radiator", "*") / 1000)
+		battery_capacity += d.battery_capacity * pm_bat / 1000
+		if d.heat_reject > 0:
+			heat_capacity += _effective(m, d.heat_reject * pm_rad / 1000)
 	battery_charge = mini(battery_charge, battery_capacity)
 	# Kapasite dusunce tasan stok kaybolur (tank sokuldu, icindeki gitti).
 	for rid in store.keys():
@@ -4875,6 +4892,23 @@ func _step_builds() -> void:
 # ---------------------------------------------------------------- isgucu ---
 
 ## Modulun bakim durumu (docs/12 W5).
+## Turune gore moduller (kurulu olsun olmasin, listedeki sirayla): "staff"
+## calisan, laboratuvar ya da robot yeri olanlar, "port" gemi limanlari. Yalniz
+## modul listesi degisince yeniden ayrilir; kisa listeyi dolasmak yeter.
+func _mods_of(kind: String) -> Array:
+	var key := [modules.hash(), _next_id]
+	if key != _kinds_key:
+		_kinds_key = key
+		_kinds = { "staff": [], "port": [] }
+		for m in modules:
+			var d: ContentDb.ModuleDef = content.modules[m.def_id]
+			if d.researchers + d.observers + d.robots + d.robot_slots + d.crew_capacity > 0 or d.rd_core:
+				_kinds["staff"].append(m)
+			if d.port_area > 0:
+				_kinds["port"].append(m)
+	return _kinds[kind]
+
+
 func condition(m: StationModule) -> int:
 	# Arastirma araligi yalniz uzatir: tabanin altindaki asinma her zaman OK.
 	if m.state < ModuleState.IDLE or m.wear < (content.modules[m.def_id] as ContentDb.ModuleDef).maint_interval:
@@ -4922,7 +4956,7 @@ func maint_need(m: StationModule) -> int:
 ## bataryasi vardir: ilk paneller guc yokken de kurulabilmeli.
 func robot_count() -> int:
 	var n := 0
-	for m in modules:
+	for m in _mods_of("staff"):
 		var d: ContentDb.ModuleDef = content.modules[m.def_id]
 		if d.robots > 0 and m.is_built() and m.enabled and condition(m) != Condition.BROKEN:
 			n += d.robots
@@ -4941,7 +4975,7 @@ func arm_works_at(sh: Ship, sid: int) -> bool:
 
 func robot_slots() -> int:
 	var n := 0
-	for m in modules:
+	for m in _mods_of("staff"):
 		if m.state >= ModuleState.IDLE and m.enabled:
 			n += (content.modules[m.def_id] as ContentDb.ModuleDef).robot_slots
 	return n
@@ -4950,7 +4984,7 @@ func robot_slots() -> int:
 ## Kalici ekip yeri: kurulu, acik ve arizasiz yasam birimleri.
 func crew_capacity() -> int:
 	var n := 0
-	for m in modules:
+	for m in _mods_of("staff"):
 		var d: ContentDb.ModuleDef = content.modules[m.def_id]
 		if d.crew_capacity > 0 and m.is_built() and m.enabled and condition(m) != Condition.BROKEN:
 			n += d.crew_capacity
@@ -5114,9 +5148,8 @@ func wages_per_day() -> int:
 
 
 ## Kim hangi iste, dakikada kac is: [[is, miktar], ...]; once robotlar.
-func _assign_work(split := {}) -> Array:
+func _assign_work(split := {}, tasks := _work_tasks()) -> Array:
 	var out: Array = []
-	var tasks := _work_tasks()
 	var build: Array = (staff_split() if split.is_empty() else split)["build"]
 	var crew_m := int(build[0])
 	var rob_m := int(build[1])
@@ -5167,8 +5200,9 @@ func _task_ref(t: Dictionary) -> Array:
 ## sirasi (deterministik).
 func maint_queue() -> Array:
 	var due: Array = []
+	var low := content.least_maint()
 	for m in modules:
-		if condition(m) != Condition.OK:
+		if m.wear >= low and condition(m) != Condition.OK:
 			due.append(m)
 	due.sort_custom(func(a, b): return a.wear > b.wear or (a.wear == b.wear and a.id < b.id))
 	return due
@@ -5191,6 +5225,36 @@ func _work_tasks() -> Array:
 		return build
 	maint.append_array(build)
 	return maint
+
+
+## _pick_task'in secebilecegi isler: _work_tasks()'in turune gore ilkleri, ayni
+## sirada. Butun bakim sirasi kurulmaz (cok modullu uste pahali).
+func _first_tasks() -> Array:
+	var low := content.least_maint()
+	var best: Array = [null, null]          # [basit, karmasik]
+	for m in modules:
+		if m.wear < low:
+			continue
+		var k := 1 if (content.modules[m.def_id] as ContentDb.ModuleDef).complex else 0
+		var b: StationModule = best[k]
+		if b != null and (b.wear > m.wear or (b.wear == m.wear and b.id < m.id)):
+			continue
+		if condition(m) != Condition.OK:
+			best[k] = m
+	var maint: Array = []
+	for k in 2:
+		if best[k] != null:
+			maint.append({ "kind": "maint", "ref": best[k], "complex": k == 1 })
+	if maint.size() == 2 and (best[1].wear > best[0].wear or (best[1].wear == best[0].wear and best[1].id < best[0].id)):
+		maint.reverse()
+	var build: Array = []
+	for m in build_queue():
+		if m.state == ModuleState.BUILDING:
+			build.append({ "kind": "build", "ref": m, "complex": content.get_module(m.def_id).complex })
+	for sh in world().ships:
+		if sh.at == station_id and sh.slipway != 0 and sh.state == ShipState.BUILDING:
+			build.append({ "kind": "ship", "ref": sh, "complex": true })
+	return build + maint if build_first else maint + build
 
 
 ## Ilk uygun isin sirasi: want_complex turunden ilki, yoksa ilk is.
@@ -5336,7 +5400,8 @@ func _dock_orders() -> void:
 			else:
 				continue
 		if o.state == OrderState.WAITING_BERTH:
-			var berth := _find_free_berth(occupied)
+			var berth := _find_free_port(occupied) if content.is_freighter(o.supplier_id) \
+				else _find_free_berth(occupied)
 			if _world != null and o.supplier_id == STATION_SUPPLY:
 				# Safak'in kucuk kapsulu kapsul iskelesine baglanir; iskele
 				# doluysa da (sirayla bosaltir) beklemez.
@@ -5351,7 +5416,7 @@ func _dock_orders() -> void:
 			occupied[berth] = int(occupied.get(berth, 0)) + 1
 		# Yanasma: gemi kenetlenene kadar kargo aktarilmaz (animasyonla esit).
 		if o.state == OrderState.DOCKING:
-			if tick < o.dock_tick + content.scenario.dock_ticks:
+			if tick < o.dock_tick + content.scenario.capsule_dock_ticks:
 				continue
 			o.state = OrderState.BERTHED
 
@@ -5461,7 +5526,7 @@ const SELL_FUEL_KEEP_PERMILLE := 100
 
 ## Gemi Limani var mi (alici yalniz limana yanasir)?
 func has_port() -> bool:
-	for m in modules:
+	for m in _mods_of("port"):
 		if m.is_built() and content.get_module(m.def_id).port_area > 0:
 			return true
 	return false
@@ -5627,22 +5692,57 @@ const CRITICAL_PCT := 20
 ## yola cikmis gemiler alis cizgisinin altindaysa ust sinira kadar istenir.
 ## Doner { want, urgent } ya da {}. urgent: depodaki + yoldaki kapsuller kritik
 ## stogun (%20) altinda; tam kapsul beklenmez. Yolu uzun gemiler burada sayilmaz.
+## Yuk gemisi yeni yoldaysa uzaktaki sayilir; kapsulden once varacaksa yakin.
 func _buy_want(rid: String, lo_pct: int, hi_pct: int) -> Dictionary:
 	var cap := capacity_of(rid)
 	var demand := outpost_demand(rid) if has_lim(rid) else 0
 	if cap <= 0 or (lo_pct <= 0 and demand <= 0):
 		return {}
-	var near := amount_of(rid) + incoming_of(rid)
-	var far := incoming(0, rid)
-	var crit := cap * mini(lo_pct, CRITICAL_PCT) / 100 + demand
+	var late := _freight_late(rid)
+	var near := amount_of(rid) + incoming_of(rid) - late
+	var far := incoming(0, rid) + late
+	var top := mini(cap, cap * hi_pct / 100 + demand)
+	var by_ship := _freight_serves(rid, top)
+	# Madenlerin istedigi gemiyi bekler; kapsulle yalniz Safak'in kritik stogu.
+	var crit := cap * mini(lo_pct, CRITICAL_PCT) / 100 + (0 if by_ship else demand)
 	var urgent := near < crit
 	if not urgent and near + far >= cap * lo_pct / 100 + demand:
 		return {}
-	var want := mini(cap, cap * hi_pct / 100 + demand) - near - far
+	var want := top - near - far
 	if urgent:
 		# En az deponun %10'u: stok indikce her dakika minik kapsul cikmasin.
 		want = maxi(want, mini(crit + cap / 10, cap) - near)
-	return {} if want <= 0 else { "want": want, "urgent": urgent }
+	return {} if want <= 0 else { "want": want, "urgent": urgent, "top": top, "ship": by_ship and not urgent }
+
+
+## Yoldaki yuk gemilerinden, simdi kalkacak bir kapsulden sonra varacaklarin yuku.
+func _freight_late(rid: String) -> int:
+	var n := 0
+	for o in orders:
+		if o.state == OrderState.TRANSIT and o.items.has(rid) and content.is_freighter(o.supplier_id) \
+				and o.arrive_tick > tick + content.get_supplier(content.supplier_order[0]).transit_ticks:
+			n += int(o.items[rid])
+	return n
+
+
+## Kritik olmayan siparisin en az yuku. Kapsul: tam dolu. Yuk gemisi: dolu ya da
+## deponun (top) yarisi; geminin 1/6'sindan azi icin yola cikmaz. 0 = sinir yok.
+const FREIGHT_MIN_PART := 6
+
+func trip_load(sid: String, rid: String, top: int) -> int:
+	var full := full_load(sid, rid)
+	if not content.is_freighter(sid):
+		return full
+	return maxi(mini(full, top / 2), full / FREIGHT_MIN_PART)
+
+
+## Bu kaynagi artik yuk gemisi mi getiriyor (liman var, depo bir sefere yeter)?
+func _freight_serves(rid: String, top: int) -> bool:
+	for sid in content.supplier_order:
+		var s := content.get_supplier(sid)
+		if s.needs_port and s.sells(rid) and trip_load(sid, rid, top) <= top and is_supplier_open(sid):
+			return true
+	return false
 
 
 ## _buy_want kararinin degisebilecegi stoklar: miktar bunlardan birinin ALTINA
@@ -5671,15 +5771,20 @@ func buy_lines(rid: String) -> Array:
 		hi = fluid_top_pct(rid)
 	var cap := capacity_of(rid)
 	var demand := outpost_demand(rid) if has_lim(rid) else 0
-	var near := incoming_of(rid)
-	var far := incoming(0, rid)
+	var late := _freight_late(rid)
+	var near := incoming_of(rid) - late
+	var far := incoming(0, rid) + late
+	var brim := mini(cap, cap * hi / 100 + demand)
+	var by_ship := _freight_serves(rid, brim)
 	var top := cap * lo / 100 + demand - near - far
-	var out := [cap * mini(lo, CRITICAL_PCT) / 100 + demand - near]
+	var out := [cap * mini(lo, CRITICAL_PCT) / 100 + (0 if by_ship else demand) - near]
 	for sid in content.supplier_order:
-		var full := full_load(sid, rid)
-		if full > 0 and is_supplier_open(sid) and content.get_supplier(sid).sells(rid):
+		if content.is_freighter(sid) != by_ship or not content.get_supplier(sid).sells(rid):
+			continue
+		var full := trip_load(sid, rid, brim)
+		if full > 0 and is_supplier_open(sid):
 			# Alis cizgisinin altinda VE tam kapsule yer varken alinir.
-			var line := mini(top, mini(cap, cap * hi / 100 + demand) - near - far - full + 1)
+			var line := mini(top, brim - near - far - full + 1)
 			if not out.has(line):
 				out.append(line)
 	return out
@@ -5694,7 +5799,7 @@ func _auto_water_order() -> bool:
 	var w := _buy_want("water", _lim_lo("water") if limited else AUTO_WATER_PCT, _lim_hi("water"))
 	if w.is_empty():
 		return false
-	var plan := buy_plan("water", int(w["want"]), not bool(w["urgent"]))
+	var plan := buy_plan("water", int(w["want"]), not bool(w["urgent"]), int(w["top"]) if bool(w["ship"]) else 0)
 	if plan.is_empty() or not _do_order(String(plan["supplier"]), { "water": int(plan["amount"]) }):
 		return false
 	_note_auto()
@@ -5707,7 +5812,7 @@ func full_load(sid: String, rid: String) -> int:
 	var r := content.get_resource(rid)
 	if s == null or r == null or s.max_payload <= 0 or r.payload <= 0:
 		return 0
-	return s.max_payload * maxi(r.scale, 1) / r.payload
+	return supplier_payload(sid) * maxi(r.scale, 1) / r.payload
 
 
 const COMPONENTS: Array[String] = ["struct", "mech", "elec"]
@@ -5830,7 +5935,7 @@ func fluid_order_plan(rid: String) -> Dictionary:
 	if _world != null:
 		return {}
 	var w := _buy_want(rid, fluid_buy_pct(rid), fluid_top_pct(rid))
-	return {} if w.is_empty() else buy_plan(rid, int(w["want"]), not bool(w["urgent"]))
+	return {} if w.is_empty() else buy_plan(rid, int(w["want"]), not bool(w["urgent"]), int(w["top"]) if bool(w["ship"]) else 0)
 
 
 ## Asteroit istasyonu: yakit/gaz (stok + yoldaki) alis sinirinin altindaysa
@@ -5981,6 +6086,8 @@ func _auto_comp_order() -> bool:
 			low = true
 	if not low:
 		return false
+	if _world == null and _comp_by_ship():
+		return true
 	var plan := comp_order_plan()
 	if plan.is_empty():
 		return false
@@ -5992,6 +6099,26 @@ func _auto_comp_order() -> bool:
 		return false
 	_note_auto()
 	return true
+
+
+## Liman varsa ve depoda yeterince yer varsa bilesenler yuk gemisiyle gelir.
+func _comp_by_ship() -> bool:
+	for sid in content.supplier_order:
+		var s := content.get_supplier(sid)
+		if not s.needs_port or not s.sells(COMPONENTS[0]) or not is_supplier_open(sid):
+			continue
+		var least := s.max_payload / FREIGHT_MIN_PART
+		var room := 0
+		for rid in COMPONENTS:
+			var top := comp_sell_above(rid) if comp_auto_sell(rid) else capacity_of(rid)
+			room += content.order_payload({ rid: maxi(top - amount_of(rid) - incoming_of(rid), 0) })
+		if room < least:
+			continue
+		var plan := comp_order_plan(sid)
+		if not plan.is_empty() and content.order_payload(plan["items"]) >= least and _do_order(sid, plan["items"]):
+			_note_auto()
+			return true
+	return false
 
 
 func _comp_demand(rid: String) -> int:
@@ -6007,7 +6134,7 @@ func _comp_capsule_full(plan: Dictionary) -> bool:
 	for rid in COMPONENTS:
 		if s.sells(rid):
 			big = maxi(big, content.order_payload({ rid: 1 }))
-	return content.order_payload(plan["items"]) + big > s.max_payload
+	return content.order_payload(plan["items"]) + big > supplier_payload(s.id)
 
 
 ## Safak'tan asteroit istasyonuna bilesen kapsulu: Safak'ta hepsi varsa
@@ -6059,8 +6186,7 @@ func _comp_capsule() -> ContentDb.SupplierDef:
 ## olana bir adet eklenir; kapsulun tasima siniri, depo ve (otomatik satis
 ## aciksa) satis siniri asilmaz. Kredi yetmezse sayisi en cok olandan eksiltilir.
 ## Doner { supplier, items } ya da {}.
-func comp_order_plan() -> Dictionary:
-	var sid := comp_supplier()
+func comp_order_plan(sid := comp_supplier()) -> Dictionary:
 	if sid == "":
 		return {}
 	var station := _world != null
@@ -6080,7 +6206,7 @@ func comp_order_plan() -> Dictionary:
 			top = mini(top, comp_sell_above(rid))
 		room[rid] = maxi(top - int(have[rid]), 0)
 		per[rid] = maxi(Fixed.div_ceil(r.payload, maxi(r.scale, 1)), 1)
-	var load := s.max_payload if s.max_payload > 0 else 1 << 30
+	var load := supplier_payload(s.id) if s.max_payload > 0 else 1 << 30
 	# Tavan: en cok olanin seviyesi. Onun ustune ancak hepsi oraya varinca
 	# birlikte cikilir; boylece fazla olana (digerleri depo yuzunden takilsa da)
 	# eklenmez.
@@ -6123,8 +6249,9 @@ func comp_order_plan() -> Dictionary:
 ## En ucuz siparis: { supplier, amount } ya da {}. Her acik hat icin miktar
 ## istenene, roketin tasima sinirina ve krediye gore kisilir; birim basina en
 ## ucuz olan secilir (esitlikte hat sirasi). full_only: yalniz tam kapsul
-## (istenen ya da kredi yetmiyorsa o hat atlanir).
-func buy_plan(rid: String, want: int, full_only := false) -> Dictionary:
+## (istenen ya da kredi yetmiyorsa o hat atlanir). ship_top > 0: yalniz yuk
+## gemileri, deponun ust siniri bu (trip_load); 0: yalniz kapsuller.
+func buy_plan(rid: String, want: int, full_only := false, ship_top := 0) -> Dictionary:
 	var r := content.get_resource(rid)
 	if r == null:
 		return {}
@@ -6133,11 +6260,11 @@ func buy_plan(rid: String, want: int, full_only := false) -> Dictionary:
 	var best_unit := 0
 	for sid in content.supplier_order:
 		var s := content.get_supplier(sid)
-		if not is_supplier_open(sid) or not s.sells(rid):
+		if s.needs_port != (ship_top > 0) or not s.sells(rid) or not is_supplier_open(sid):
 			continue
 		var full := full_load(sid, rid)
 		var amount := want if full <= 0 else mini(want, full)
-		var goal := full if full > 0 else want
+		var goal := trip_load(sid, rid, ship_top) if full > 0 else want
 		# Istasyon alcaldikca Dunya fiyati degisir: krediye sigana kadar kisilir.
 		var price := int(s.prices[rid])
 		if price > 0:
@@ -6218,7 +6345,7 @@ func is_ship_berth(def_id: String) -> bool:
 
 ## Bos Gemi Limani (dok agizlari sayilmaz).
 func _find_free_port(occupied: Dictionary) -> int:
-	for m in modules:
+	for m in _mods_of("port"):
 		if not m.is_built() or not m.enabled:
 			continue
 		var d := content.get_module(m.def_id)
@@ -6611,7 +6738,7 @@ func blocks_value(items: Dictionary) -> int:
 	if sold.is_empty():
 		return 0
 	var goods := content.order_cost(sid, sold) - s.cargo_fee
-	var trips := 1 if s.max_payload <= 0 else maxi(Fixed.div_ceil(content.order_payload(sold), s.max_payload), 1)
+	var trips := 1 if s.max_payload <= 0 else maxi(Fixed.div_ceil(content.order_payload(sold), supplier_payload(sid)), 1)
 	return Fixed.div_ceil((goods + trips * s.cargo_fee) * w.supplier_price_permille(sid), 1000)
 
 

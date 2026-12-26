@@ -4,12 +4,12 @@ extends TestCase
 ## Bu katman oyunun omurgasi: modullerin bedava olmasi, konsept dokumunun
 ## "Dunya'ya bagimliliktan kurtulma" yayini anlamsiz kiliyordu.
 
-const MAX_TICKS := 1200
+const MAX_TICKS := 2400
 
 
 func expected_stages() -> Array[String]:
 	return ["tasari_bedava", "kismi_tedarik", "sokum_iadesi", "siparis_tavanlari",
-		"liman_kilidi", "iki_agizli_dok", "oto_su", "kredi_hatti", "yorunge", "rezerv", "gaz_kilidi", "kasa_defteri", "butce", "ay_hatti", "insaat_yuku"]
+		"liman_kilidi", "iki_agizli_dok", "oto_su", "yuk_gemisi", "agir_kapsul", "kredi_hatti", "yorunge", "rezerv", "gaz_kilidi", "kasa_defteri", "butce", "ay_hatti", "insaat_yuku"]
 
 
 func run() -> void:
@@ -20,6 +20,8 @@ func run() -> void:
 	_test_port_locks_when_full()
 	_test_two_port_dock()
 	_test_auto_water()
+	_test_freighter()
+	_test_heavy_capsule()
 	_test_credit_line()
 	_test_orbit()
 	_test_sale_reserve()
@@ -126,7 +128,7 @@ func _test_order_ceilings() -> void:
 		sim.step()
 	eq(o.state, Sim.OrderState.DOCKING, "transit sonunda gemi yanasmaya baslamadi")
 	eq(int(sim._occupied_berths().get(o.berth_module, 0)), 1, "yanasan gemi iskeleyi tutmuyor")
-	var dock := db.scenario.dock_ticks
+	var dock := db.scenario.capsule_dock_ticks
 	gte(dock, 1, "yanasma suresi yok")
 	for _i in dock - 1:
 		sim.step()
@@ -148,7 +150,7 @@ func _test_port_locks_when_full() -> void:
 	eq(sim.amount_of("water"), sim.capacity_of("water"), "baslangicta su tanki dolu degil")
 	check(sim.apply_action({ "type": "order", "supplier": "earth",
 		"items": { "water": 100000 } }), "su siparisi verilemedi")
-	for _i in s.transit_ticks + db.scenario.dock_ticks + 2:
+	for _i in s.transit_ticks + db.scenario.capsule_dock_ticks + 2:
 		sim.step()
 	check(sim.port_locked, "bosaltilamayan kargo limani kilitlemedi")
 
@@ -169,7 +171,7 @@ func _test_port_locks_when_full() -> void:
 	check(sim2.apply_action({ "type": "order", "supplier": "earth",
 		"items": { "water": 100000 } }), "ikinci su siparisi verilemedi")
 	check(sim2.apply_action({ "type": "purge", "module": 1 }), "kontrol modulu bosaltilamadi")
-	for _i in s.transit_ticks + db.scenario.dock_ticks + 2:
+	for _i in s.transit_ticks + db.scenario.capsule_dock_ticks + 2:
 		sim2.step()
 	var left: int = int(sim2.stuck_order().items["water"])
 	eq(left, 100000 - sim2.capacity_of("water"), "bos tanka sigan kadar inmedi")
@@ -195,7 +197,7 @@ func _test_two_port_dock() -> void:
 	for _i in 3:
 		check(sim.apply_action({ "type": "order", "supplier": "earth", "items": { "water": 100000 } }),
 			"su siparisi verilemedi")
-	for _i in s.transit_ticks + db.scenario.dock_ticks + 2:
+	for _i in s.transit_ticks + db.scenario.capsule_dock_ticks + 2:
 		sim.step()
 	var berthed := 0
 	var waiting := 0
@@ -329,6 +331,96 @@ func _test_auto_water() -> void:
 	thin.step()
 	eq(thin.orders.size(), 1, "kritikte kredinin yettigi kadar ismarlanmadi")
 	stage_done("oto_su")
+
+
+func _port_base(db: ContentDb, tanks: int) -> Sim:
+	var sim := Sim.new(db)
+	sim.credits = 10000000
+	for id in ["ship_port"] + range(tanks).map(func(_i): return "tank_water") + ["warehouse", "warehouse", "warehouse"]:
+		var m := Sim.StationModule.new()
+		m.id = sim._next_id
+		sim._next_id += 1
+		m.def_id = id
+		m.x = 300 + 20 * sim.modules.size()
+		m.state = Sim.ModuleState.IDLE
+		sim.modules.append(m)
+	sim._recalc_station()
+	return sim
+
+
+## Yuk gemisi: liman kurulunca acilir, depo yariya inince buyuk ve ucuz yuk
+## getirir, limana yanasir; kritik stokta yine kapsul cagrilir.
+func _test_freighter() -> void:
+	var db := ContentLoader.new().load_all()
+	var bare := Sim.new(db)
+	check(not bare.is_supplier_open("earth_ship"), "limansiz yuk gemisi acik")
+	var sim := _port_base(db, 10)
+	check(sim.is_supplier_open("earth_ship"), "limanla yuk gemisi acilmadi")
+	check(not sim.is_supplier_open("moon_ship"), "Ay hatti kapaliyken Ay gemisi acik")
+	sim.unlocked["moon"] = true
+	check(sim.is_supplier_open("moon_ship"), "Ay hatti acikken Ay gemisi kapali")
+	sim.unlocked.erase("moon")
+	var cap := sim.capacity_of("water")
+	for x in [["earth", "earth_ship"], ["moon", "moon_ship"]]:
+		var most := sim.full_load(x[1], "water")
+		check(sim.order_cost(x[1], { "water": most }) * 10 < sim.order_cost(x[0], { "water": sim.full_load(x[0], "water") }) \
+			* (most / sim.full_load(x[0], "water")) * 8, "%s kapsulden belirgin ucuz degil" % x[1])
+	sim.auto_water = true
+	sim.store["water"] = cap * 6 / 10
+	check(not sim._auto_water_order(), "depo yariya inmeden siparis verildi")
+	for line in sim.buy_lines("water"):
+		check(line <= cap / 2 + 1, "alis cizgisi yarinin ustunde: %d" % line)
+	sim.store["water"] = cap / 2 - 1000
+	check(sim._auto_water_order(), "depo yarida yuk gemisi cagrilmadi")
+	var o: Sim.Order = sim.orders[-1]
+	eq(o.supplier_id, "earth_ship", "su kapsulle geldi")
+	eq(int(o.items["water"]), cap - sim.amount_of("water"), "gemi depoyu doldurmuyor")
+	check(not sim._auto_water_order(), "gemi yoldayken ikinci siparis")
+	# Gemi gec kalacaksa kritik stok kapsulle beslenir; varmak uzereyse beslenmez.
+	sim.store["water"] = cap / 10
+	o.arrive_tick = sim.tick + 10
+	check(not sim._auto_water_order(), "gemi varmak uzereyken kapsul cagrildi")
+	o.arrive_tick = sim.tick + 10000
+	check(sim._auto_water_order(), "kritik stokta kapsul cagrilmadi")
+	eq(sim.orders[-1].supplier_id, "earth", "kritik stokta kapsul gelmedi")
+	# Liman agzini tutar; dok agzini degil.
+	sim.orders = [o]
+	o.arrive_tick = sim.tick
+	sim._dock_orders()
+	eq(o.state, Sim.OrderState.DOCKING, "yuk gemisi yanasmadi")
+	check(db.get_module(sim.get_module(o.berth_module).def_id).port_area > 0, "yuk gemisi limana yanasmadi")
+	# Depo bir gemi yukune yetmiyorsa kapsul kalir.
+	var small := _port_base(db, 1)
+	small.auto_water = true
+	small.store["water"] = small.capacity_of("water") / 10
+	check(small._auto_water_order(), "kucuk depoda siparis yok")
+	eq(small.orders[-1].supplier_id, "earth", "kucuk depoya yuk gemisi geldi")
+	# Bilesenler de gemiyle.
+	sim.orders = []
+	sim.auto_comp_buy = true
+	for rid in Sim.COMPONENTS:
+		sim.store[rid] = 0
+	check(sim._auto_comp_order(), "bilesen siparisi yok")
+	eq(sim.orders[-1].supplier_id, "earth_ship", "bilesenler yuk gemisiyle gelmedi")
+	stage_done("yuk_gemisi")
+
+
+## Agir kapsul arastirmasi: her seviye kapsulun yukunu iki katina cikarir.
+func _test_heavy_capsule() -> void:
+	var db := ContentLoader.new().load_all()
+	var sim := Sim.new(db)
+	var base := db.get_supplier("earth").max_payload
+	var ship := sim.supplier_payload("earth_ship")
+	for lv in 3:
+		sim.research["itk_capsule"] = lv
+		sim._effects_valid = false
+		eq(sim.supplier_payload("earth"), base << lv, "kapsul yuku, seviye %d" % lv)
+		eq(sim.supplier_payload("moon"), base << lv, "Ay kapsulu, seviye %d" % lv)
+		eq(sim.supplier_payload("earth_ship"), ship, "arastirma yuk gemisini degistirdi")
+	sim.credits = 1000000
+	check(sim.apply_action({ "type": "order", "supplier": "earth", "items": { "water": base * 4000 } }), "x4 kapsul siparisi")
+	check(not sim.apply_action({ "type": "order", "supplier": "earth", "items": { "water": base * 4000 + 1000 } }), "x4 ustu siparis")
+	stage_done("agir_kapsul")
 
 
 ## Kredi hatti: bakiye limite kadar eksiye iner; borcun faizi yillik %50,

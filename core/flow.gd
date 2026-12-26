@@ -281,17 +281,21 @@ func _build() -> void:
 	var last_id := ""
 	var last_half := 0
 	var last_def: ContentDb.ProcessDef = null
+	var pm_solar := sim.effect_pm("solar", "*")
+	var pm_rad := sim.effect_pm("radiator", "*")
+	var pm_use := sim.effect_pm("energy", "*")
+	var pm_bat := sim.effect_pm("battery", "*")
 	for i in sim.modules.size():
 		var m: Sim.StationModule = sim.modules[i]
 		if not m.is_built() or not m.enabled:
 			continue
 		var d := sim.content.get_module(m.def_id)
 		var half := _halves(i)
-		solar += d.power_solar * sim.effect_pm("solar", "*") / 1000 * half / 2
-		reject += d.heat_reject * sim.effect_pm("radiator", "*") / 1000 * half / 2
-		base_use += d.power_use * sim.effect_pm("energy", "*") / 1000
+		solar += d.power_solar * pm_solar / 1000 * half / 2
+		reject += d.heat_reject * pm_rad / 1000 * half / 2
+		base_use += d.power_use * pm_use / 1000
 		base_heat += d.heat_out
-		bat += d.battery_capacity * sim.effect_pm("battery", "*") / 1000
+		bat += d.battery_capacity * pm_bat / 1000
 		bat_rate += d.battery_rate
 		if half == 0:
 			continue

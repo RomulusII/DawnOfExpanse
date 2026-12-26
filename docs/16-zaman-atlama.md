@@ -97,6 +97,12 @@ adım ve oyuncu emirli koşuyu birebir karşılaştırır.
 sipariş ve stok değişen kararda modüllere bakılmaz oldu. Kare bütçesi olay
 süresini ölçerek kaç olay işleneceğini seçer. Yeni ölçüm bekleniyor.
 
+Build 244'te telefonda 0,1–0,45 gün/sn ölçüldü (170 modül, 1 maden, 3 gemi): bir
+oyun günü ~1 sn işlemci, kare başına 14 ms bütçe karenin dörtte biri. Bunun
+üzerine nakliye seyreltildi (docs/11 §4.0) ve tekrarlanan taramalar azaltıldı
+(`Sim._mods_of`, `_first_tasks`); 166 modül + 1 maden + 2 gemilik test üssünün
+günü bilgisayarda 97 → 46 ms.
+
 Dakika dakika hesapta 11 modüllük üssün haftası ~2,3 sn idi. Telefondaki süre
 telemetriden okunur (`speed` ve kare başına `sim` süresi).
 
@@ -110,8 +116,8 @@ telemetriden okunur (`speed` ve kare başına `sim` süresi).
    değişir. **Bitti.**
 4. **Oyuna bağlama.** Formül `Sim`'in yerine geçti, dakika hesabı silindi; yeni
    hızlar (6 saat, 1 gün, 1 hafta / sn), yavaşlama, "sıradaki olay". **Bitti;**
-   telefonda büyük üs hedefin gerisinde. Sıradaki aday: küçük kapsül seferlerini
-   birleştirmek (kuralı biraz değiştirir).
+   telefonda büyük üs hedefin gerisinde. Küçük kapsül seferleri
+   yük gemisiyle birleşti (docs/11 §4.0).
 5. **Süreleri uzatma.** Araştırma, inşaat ve yolculuk 200–500 yıla göre.
 
 

@@ -134,6 +134,8 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		sup.cargo_fee = int(entry.get("cargo_fee", 0))
 		sup.altitude_priced = bool(entry.get("altitude_priced", false))
 		sup.max_payload = int(entry.get("max_payload", 0))
+		sup.needs_port = bool(entry.get("needs_port", false))
+		sup.follows = String(entry.get("follows", ""))
 		sup.prices = _int_map(entry.get("prices", {}))
 		sup.delta_v = int(entry.get("delta_v", 0))
 		var unlock: Dictionary = entry.get("unlock", {})
@@ -147,6 +149,8 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		db.suppliers[sup.id] = sup
 		db.supplier_order.append(sup.id)
 	s.dock_ticks = int(scen_doc.get("dock_ticks", 40))
+	s.capsule_dock_ticks = int(scen_doc.get("capsule_dock_ticks", s.dock_ticks))
+	s.earth_transit_ticks = int(scen_doc.get("earth_transit_ticks", 30))
 	var bd: Dictionary = scen_doc.get("buyer", {})
 	s.buyer.transit_ticks = int(bd.get("transit_ticks", 60))
 	s.buyer.load_ticks = int(bd.get("load_ticks", 120))

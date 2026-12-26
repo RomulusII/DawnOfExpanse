@@ -212,6 +212,10 @@ class SupplierDef extends RefCounted:
 	## Bir sevkiyatin tasiyabilecegi azami kargo hacmi. Buyuk tedarik tek
 	## seferde gelmez — parti bolmek bu yuzden bir karardir, kayip degil.
 	var max_payload: int = 0
+	## Yuk gemisi: Gemi Limani kurulunca acilir ve limana yanasir. follows:
+	## ancak bu hat (Ay) da aciksa.
+	var needs_port: bool = false
+	var follows: String = ""
 	## kaynak_id -> GOSTERIM birimi basina kredi (su icin kg, yapi tasi icin adet).
 	var prices: Dictionary = {}
 	## Haritada gosterilen yol maliyeti (m/s). Yalnizca bilgi; NPC tedarikcinin
@@ -504,7 +508,7 @@ class ScienceConfig extends RefCounted:
 const SCIENCE_PLACES: Array[String] = ["D", "Y"]
 const EFFECT_KINDS: Array[String] = ["solar", "battery", "radiator", "energy", "output",
 	"refine_water", "robot_rate", "robot_complex_rate", "build_work", "maint_interval",
-	"crew_supply", "crew_wage", "ship_crew_wage", "ship_fuel", "nea_targets", "nea_m_targets"]
+	"crew_supply", "crew_wage", "ship_crew_wage", "ship_fuel", "capsule_load", "nea_targets", "nea_m_targets"]
 ## Regolit tenorunden ayrilabilen kaynaklar (Sim.grade_*).
 const GRADE_RESOURCES: Array[String] = ["water", "carbon", "feni", "pgm", "ree"]
 
@@ -586,6 +590,8 @@ class Scenario extends RefCounted:
 	## Isgucu (docs/12): hizlar is/tick.
 	## Kargo gemisinin iskeleye yanasma suresi (tick): kargo ancak sonra aktarilir.
 	var dock_ticks: int = 40
+	var capsule_dock_ticks: int = 40   ## siparislerin (kapsul, yuk gemisi) kenetlenmesi
+	var earth_transit_ticks: int = 30  ## Dunya'dan gelen ekip ve satin alinan gemi
 	var buyer: BuyerDef = BuyerDef.new()
 	var robot_rate: int = 10          ## robot basina, basit iste
 	var robot_complex_rate: int = 2   ## robot basina, karmasik iste
@@ -1085,6 +1091,25 @@ func get_target(id: String) -> NeaTarget:
 
 func get_supplier(id: String) -> SupplierDef:
 	return suppliers.get(id, null)
+
+
+## En kisa bakim araligi: bundan az asinan hicbir modulun bakimi gelmemistir.
+var _least_maint := -1
+
+func least_maint() -> int:
+	if _least_maint < 0:
+		for mid in module_order:
+			var iv: int = modules[mid].maint_interval
+			if iv > 0 and (_least_maint < 0 or iv < _least_maint):
+				_least_maint = iv
+		_least_maint = maxi(_least_maint, 0)
+	return _least_maint
+
+
+## Bu hat limana yanasan yuk gemisi mi?
+func is_freighter(id: String) -> bool:
+	var s := get_supplier(id)
+	return s != null and s.needs_port
 
 
 ## Bir siparisin toplam bedeli: kalem bedelleri + sabit kargo ucreti.

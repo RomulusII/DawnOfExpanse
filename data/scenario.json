@@ -23,6 +23,13 @@
   "start_credits": 195000,
   "_dock_ticks": "Kargo gemisinin iskeleye yanasma suresi (tick = oyun dakikasi). Kargo kenetlenme bitince aktarilir; animasyon da bu sureye gore oynar.",
   "dock_ticks": 40,
+  "_nakliye": [
+    "Siparislerin (kapsul ve yuk gemisi) kenetlenme suresi capsule_dock_ticks'tir;",
+    "alici gemi ve oyuncunun gemileri dock_ticks ile yanasir. earth_transit_ticks:",
+    "Dunya'dan gelen murettebat ve satin alinan geminin yolu (siparislerden ayri)."
+  ],
+  "capsule_dock_ticks": 90,
+  "earth_transit_ticks": 30,
   "_buyer": [
     "Kati urun alicisi (docs/11 F3): Dunya'dan gelen yabanci gemi Safak'in Gemi Limani'na",
     "yanasir, satis esiginin ustundeki stogu alir. Satilacak malin degeri min_value'ya",
@@ -212,7 +219,7 @@
       "id": "earth",
       "display_name": "Dünya",
       "delta_v": 9400,
-      "transit_ticks": 30,
+      "transit_ticks": 120,
       "cargo_fee": 5000,
       "altitude_priced": true,
       "_fiyat_birimi": "gosterim birimi basina kredi (su: kg, yapi tasi: adet)",
@@ -235,7 +242,7 @@
         "kalan her oyun gunu icin bedel late_step_credits artar."
       ],
       "delta_v": 4000,
-      "transit_ticks": 90,
+      "transit_ticks": 240,
       "cargo_fee": 6000,
       "prices": {
         "water": 60
@@ -247,6 +254,40 @@
         "late_step_ticks": 1440,
         "late_step_credits": 5000
       }
+    },
+    {
+      "id": "earth_ship",
+      "display_name": "Dünya yük gemisi",
+      "_aciklama": [
+        "Yuk gemisi (needs_port): Gemi Limani kurulunca kendiliginden acilir, limana",
+        "yanasir, kapsulden yavas ama buyuk ve ucuzdur. follows: ancak o hat aciksa."
+      ],
+      "needs_port": true,
+      "delta_v": 9400,
+      "transit_ticks": 240,
+      "cargo_fee": 20000,
+      "altitude_priced": true,
+      "prices": {
+        "water": 120,
+        "propellant": 380,
+        "struct": 80,
+        "mech": 320,
+        "elec": 750
+      },
+      "max_payload": 6000
+    },
+    {
+      "id": "moon_ship",
+      "display_name": "Ay yük gemisi",
+      "needs_port": true,
+      "follows": "moon",
+      "delta_v": 4000,
+      "transit_ticks": 480,
+      "cargo_fee": 20000,
+      "prices": {
+        "water": 45
+      },
+      "max_payload": 6000
     }
   ]
 }

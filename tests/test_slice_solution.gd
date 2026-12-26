@@ -6,7 +6,7 @@ extends TestCase
 ## burasi kirilir — denge regresyonlarinin erken uyarisi (docs/02, §5).
 
 ## Kontrat kalkti (2026-12-10): referans us robotlarla kurulur, ~820 tick.
-const MAX_TICKS := 1200
+const MAX_TICKS := 2400
 
 
 func expected_stages() -> Array[String]:
@@ -217,7 +217,7 @@ func _test_mass_scales_altitude() -> void:
 	# zinciri tam o kutlededir (robot istasyonu ayrica eklenir). Agir us ayni
 	# alanla daha yavas, yarim kurulu (hafif) us daha hizli duser.
 	var db := ContentLoader.new().load_all()
-	var sim := Replay.execute(db, SliceSolution.build(true), 900)
+	var sim := Replay.execute(db, SliceSolution.build(true), 1800)
 	eq(sim.station_mass, db.scenario.reference_mass + db.get_module("robot_station").mass,
 		"referans usun kutlesi (robot istasyonu haric) referans kutle degil")
 	var area := db.scenario.base_drag

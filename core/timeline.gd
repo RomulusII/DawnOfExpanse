@@ -331,7 +331,9 @@ func _decide() -> void:
 		_debt = 0
 		sim._charge_interest()
 	var learned := _learn()
-	sim._note_built()
+	# Yeni kurulan modul (Post._fresh) ya da gemiyle gelen us.
+	if ships or chosen.any(func(p: Post) -> bool: return p.shifted):
+		sim._note_built()
 
 	money += (sim.credits - cash) * SCALE
 	for p in posts:

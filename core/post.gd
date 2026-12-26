@@ -122,8 +122,9 @@ func ready() -> int:
 func plan(y_open: bool, now: int) -> void:
 	plan_due = false
 	pull(now)
-	var split := sim.staff_split(false, 1 if y_open else 0)
-	_work = sim._assign_work(split)
+	var tasks := sim._first_tasks()
+	var split := sim.staff_split(false, 1 if y_open else 0, 0 if tasks.is_empty() else 1)
+	_work = sim._assign_work(split, tasks)
 	points = sim.station_points(split)
 	scan = sim.station_observe(split)
 
@@ -145,7 +146,7 @@ func agenda(now: int) -> void:
 			Sim.OrderState.TRANSIT:
 				clock = mini(clock, o.arrive_tick)
 			Sim.OrderState.DOCKING:
-				t = mini(t, o.dock_tick + sim.content.scenario.dock_ticks)
+				t = mini(t, o.dock_tick + sim.content.scenario.capsule_dock_ticks)
 	for rid in flow.cargo.keys():
 		if int(flow.rate.get(rid, 0)) < 0 or int(flow.stock.get(rid, 0)) < int(flow.cap.get(rid, 0)):
 			t = now + 1
@@ -362,7 +363,11 @@ func _look() -> Array:
 
 
 func _berths() -> int:
-	return sim.orders.size() * 100000 + sim.buyer_port
+	var held := 0
+	for sh in sim.world().ships:
+		if sh.at == sim.station_id and sh.state == Sim.ShipState.BERTHED:
+			held += 1
+	return (held * 1000 + sim.orders.size()) * 100000 + sim.buyer_port
 
 
 ## Sozlugun sira tanimayan ozeti: kayittan donen sozlugun sirasi degisir.

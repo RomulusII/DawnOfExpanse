@@ -187,7 +187,7 @@
       "maint_work": 300,
       "mass": 3000000,
       "drag_area": 2,
-      "storage": { "water": 120000 },
+      "storage": { "water": 360000 },
       "cost": { "struct": 6, "mech": 1 }
     },
     {
@@ -404,7 +404,7 @@
       "display_name": "Gemi Limanı",
       "short_name": "Liman",
       "category": "logistics",
-      "description": "Gemilerinin yanaştığı liman. Basınçsız; herhangi bir modüle bitişik kurulur. Şafak'ta aşağı, asteroitte yukarı uzanan 3 hücrelik koridorun ucuna bir gemi kenetlenme halkasından bağlanır. Koridorun ucundaki 9×9 alan gemi içindir: limanlar çakışmaz. Gemiler önce boş limana, yoksa dok ağzına yanaşır; kargo kapsülleri dokta kalır.",
+      "description": "Gemilerinin yanaştığı liman. Basınçsız; herhangi bir modüle bitişik kurulur. Şafak'ta aşağı, asteroitte yukarı uzanan 3 hücrelik koridorun ucuna bir gemi kenetlenme halkasından bağlanır. Koridorun ucundaki 9×9 alan gemi içindir: limanlar çakışmaz. Gemiler önce boş limana, yoksa dok ağzına yanaşır; kargo kapsülleri dokta kalır. Liman kurulunca Dünya'dan yük gemileri de gelir: kapsülden yavaş ama çok daha büyük ve ucuz.",
       "build_work": 3000,
       "maint_interval": 14400,
       "maint_work": 500,

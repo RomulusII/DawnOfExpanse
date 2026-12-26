@@ -476,6 +476,12 @@ var _sci_selected := ""
 var _sci_key := ""
 var _sci_live: Array[Callable] = []  ## her tick yazisi tazelenen kontroller
 var _sci_live_tick := -1
+var _sci_tree_live: Array[Callable] = []  ## agac kartlarininkiler (agac sayfadan seyrek kurulur)
+var _sci_tree_key := ""
+var _sci_built_ms := 0
+## Hizli oyunda kredi, puan hizi gibi surekli degisenler icin sayfa en sik bu
+## arayla yeniden kurulur (telefonda her kurulus pahali); emirler beklemez.
+const LIST_REBUILD_MS := 1000
 var _staff_drag := false   ## bilim/gozlem cubugu suruklenirken bilim sayfasi yeniden kurulmaz
 var _sci_notes_card: Control
 var _sci_notes: Label                  ## arastirma ve tarama eksikleri (is gucu kutusunun altinda)
@@ -1379,7 +1385,7 @@ func _build_stats() -> Control:
 	shead.text = "Sipariş"
 	_supply_box.add_child(_with_help(shead, "Sipariş", "Dünya'dan yapı taşı (▦ yapı elemanı, ❂ mekanizma, ⌁ elektronik) ve su ısmarlanır; "
 		+ "roketle gelir, iskeleye yanaşıp depoya iner.\nOtomatik sipariş — Bileşen ✓: stok %20'nin altına inince ya da inşaata eksik kalınca kendiliğinden ısmarlanır. "
-		+ "Su ✓: satın alma çizgisinin (%80) altına inince tam kapsül.\nAlttaki satır: depodaki / inşaatların istediği, (−n) eksik; ➶ yolda, ⚓ dokta / iskele."))
+		+ "Su ✓: satın alma çizgisinin (%80) altına inince tam kapsül; Gemi Limanı varsa depo yarıya inince yük gemisi.\nAlttaki satır: depodaki / inşaatların istediği, (−n) eksik; ➶ yolda, ⚓ dokta / iskele."))
 	var r1 := _grid_row(2, 2)
 	_supply_box.add_child(r1)
 	_order_row = r1
@@ -3586,7 +3592,7 @@ func _sync_view(force := false) -> void:
 	if mk != _moon_key:
 		_moon_key = mk
 		view.set_moon_elong(float(MapView.moon_phase(MapView.jd_of(_start_date()) + sim.tick / 1440.0)["elong"]))
-	view.set_ship_clock(sim.tick + _tick_fraction(), content.scenario.dock_ticks)
+	view.set_ship_clock(sim.tick + _tick_fraction(), content.scenario.capsule_dock_ticks)
 	view.set_shake(_shake_strength())
 	_sync_work()
 	_sync_ships()
@@ -3632,6 +3638,8 @@ func _sync_ships() -> void:
 	var busy := {}
 	var busy_orders := {}
 	for o in st().orders:
+		if content.is_freighter(o.supplier_id):
+			continue    # yuk gemisi limana yanasir: _freight_motion
 		var w: Dictionary = _ship_watch.get(o.id, {})
 		if w.is_empty():
 			w = { "kind": _ship_kind(o), "shown": false, "earth": o.supplier_id == "earth",
@@ -3667,6 +3675,7 @@ func _reset_ship_watch() -> void:
 	_port_watch.clear()
 	_port_leaving.clear()
 	_buyer_anim.clear()
+	_freight_anim.clear()
 	_inbound_seen.clear()
 	_port_watch_ready = false
 	if view != null:
@@ -3731,7 +3740,7 @@ func _refresh_ship_pick() -> void:
 		else:
 			var s := content.get_supplier(sid)
 			var who := sid if s == null else s.display_name
-			lines.append("%s · %s" % ["Tanker" if tanker else "Kargo gemisi", who])
+			lines.append(who if content.is_freighter(sid) else "%s · %s" % ["Tanker" if tanker else "Kargo gemisi", who])
 			help = "Sahibi: %s (tedarikçi hattı). Senin verdiğin siparişi getiriyor; bedeli sipariş verilirken ödendi." % who
 		var o: Sim.Order = null
 		if here != null:
@@ -3925,7 +3934,7 @@ func _open_inspector(module_id: int) -> void:
 		var b := _flow_button("Otomatik su: " + ("Açık ✓" if st().auto_water else "Kapalı"),
 			_on_auto_water.bind(module_id))
 		b.tooltip_text = "Su (depodaki + yoldaki) satın alma çizgisinin (varsayılan %80) altına inince en ucuz " \
-			+ "hattan tam kapsül ısmarlanır; sığmıyorsa ya da kredi yetmiyorsa beklenir. %20'nin " \
+			+ "hattan tam kapsül ısmarlanır; Gemi Limanı varsa depo yarıya inince yük gemisi gelir. Sığmıyorsa ya da kredi yetmiyorsa beklenir. %20'nin " \
 			+ "altında beklenmez: sığan kadar alınır."
 		_inspect_actions.add_child(b)
 	if m != null and m.is_built() and d.has_zone():
@@ -5185,6 +5194,8 @@ func _refresh_map() -> void:
 	_map.set_view_rect(vr)
 	nodes["station"] = { "label": content.scenario.station_name, "sub": "alçak yörünge", "state": "home" }
 	for sid in content.supplier_order:
+		if content.is_freighter(sid):
+			continue
 		# Kapali hat da gorunur (soluk); kontrati alt cubuktaki dugmeyle yapilir.
 		var s := content.get_supplier(sid)
 		var key := "earth" if sid == home else sid
@@ -5672,6 +5683,12 @@ func _check_windows() -> void:
 	_check_unlocks()
 	var pending := false
 	for sid in content.supplier_order:
+		if content.is_freighter(sid):
+			if not _announced.has(sid) and sim.is_supplier_open(sid):
+				_announced[sid] = true
+				_toast_msg("%s hattı açıldı" % content.get_supplier(sid).display_name,
+					"Gemi Limanı var: otomatik siparişler artık büyük ve ucuz yük gemileriyle gelir. Kapsül yalnız stok kritikse (%20 altı) ya da depo bir gemi yüküne yetmiyorsa çağrılır.")
+			continue
 		if _supplier_state(sid) != "window":
 			continue
 		pending = true
@@ -6532,12 +6549,13 @@ func _load_from(path: String, announce := true) -> void:
 
 
 ## Bu kaynaklarin hepsini satan ACIK tedarikcilerden en ucuzu (birim fiyat
-## toplami). Esitlikte veri sirasi: once Dunya. Yoksa "".
+## toplami). Esitlikte veri sirasi: once Dunya. Yoksa "". Elle siparis acildir:
+## yuk gemisi degil kapsul gelir.
 func _supplier_for(rids: Array) -> String:
 	var best := ""
 	var best_price := 0
 	for sid in content.supplier_order:
-		if not sim.is_supplier_open(sid):
+		if content.is_freighter(sid) or not sim.is_supplier_open(sid):
 			continue
 		var s := content.get_supplier(sid)
 		var price := 0
@@ -6612,15 +6630,16 @@ func _free_space(rid: String) -> int:
 ## Sevkiyati roketin tasima kapasitesine sigdirir: once orantili kucultur,
 ## sonra artan hacmi sirayla doldurur.
 func _fit_payload(items: Dictionary, s: ContentDb.SupplierDef) -> Dictionary:
-	if s.max_payload <= 0:
+	var most := sim.supplier_payload(s.id)
+	if most <= 0:
 		return items
 	var total := content.order_payload(items)
-	if total <= s.max_payload:
+	if total <= most:
 		return items
 
 	var scaled := {}
 	for rid in items.keys():
-		scaled[rid] = int(items[rid]) * s.max_payload / total
+		scaled[rid] = int(items[rid]) * most / total
 	# Orantili kuculttukten sonra kalan bosluk sirayla doldurulur; boylece
 	# tabana yuvarlamadan dogan kayip geri kazanilir.
 	for rid in content.block_order + ["water"]:
@@ -6629,14 +6648,14 @@ func _fit_payload(items: Dictionary, s: ContentDb.SupplierDef) -> Dictionary:
 		var r := content.get_resource(rid)
 		if r == null or r.payload <= 0:
 			continue
-		var room := s.max_payload - content.order_payload(scaled)
+		var room := most - content.order_payload(scaled)
 		var step := maxi(r.scale / maxi(r.payload, 1), 1)
 		while room > 0 and int(scaled[rid]) + step <= int(items[rid]):
 			scaled[rid] = int(scaled[rid]) + step
-			if content.order_payload(scaled) > s.max_payload:
+			if content.order_payload(scaled) > most:
 				scaled[rid] = int(scaled[rid]) - step
 				break
-			room = s.max_payload - content.order_payload(scaled)
+			room = most - content.order_payload(scaled)
 	var out := {}
 	for rid in scaled.keys():
 		if int(scaled[rid]) > 0:
@@ -6652,8 +6671,8 @@ func _order_tooltip(items: Dictionary, cost: int, supplier_id: String) -> String
 	var lines: Array[String] = ["kaynak: " + s.display_name]
 	for rid in items.keys():
 		lines.append("%s  %s" % [_res_name(String(rid)), _fmt(int(items[rid]), String(rid))])
-	lines.append("kargo hacmi %d/%d" % [content.order_payload(items), s.max_payload])
-	lines.append("transit %d tick · toplam %s ₢" % [s.transit_ticks, _thousands(cost)])
+	lines.append("kargo hacmi %d/%d" % [content.order_payload(items), sim.supplier_payload(supplier_id)])
+	lines.append("yol %s · toplam %s ₢" % [_span_text(s.transit_ticks), _thousands(cost)])
 	return "\n".join(lines)
 
 
@@ -7334,20 +7353,28 @@ func _refresh_science() -> void:
 	for sh in sim.ships:
 		if sim.is_research_ship(sh):
 			ships.append("%d:%d:%s:%d:%s" % [sh.id, sh.state, sh.target, sh.at, sh.recall])
-	var key := "%s|%s|%s|%s|%s|%s|%d|%d|%d|%s|%d|%s|%s|%s|%s|%d|%s|%s|%d" % [_sci_tab, _sci_selected,
-		str(sim.research), str(sim.research_progress), str(sim.research_stage), str(sim.research_queue),
+	# Agac yalniz bunlarla degisir; suren arastirmanin puani _sci_live ile yazilir.
+	var tree_key := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%d|%d|w%d" % [_sci_tab, _sci_selected, str(sim.research),
+		str(sim.research_progress.keys().filter(func(id: String) -> bool: return sim.research_points(id) > 0)),
+		str(sim.research_stage), str(sim.research_queue), sim.has_rd_core(), str(sim.rd_bonus_fields()),
+		str(sim.anomalies_solved), sim.institute_level > 0,
+		sim._first_researchable("D") + "/" + sim._first_researchable("Y"),
+		sim.observatory_count(), sim.known_anomalies().size(), int(_sci_avail_width() / 40.0)]
+	var key := "%s|%d|%d|%d|%s|%d|%s|%s|%d|%s" % [tree_key,
 		sim.institute_level, sim.institute_budget, sim.institute_upgrade_at, sim.institute_unpaid,
-		sim.credits / 1000, sim.has_rd_core(), str(sim.rd_bonus_fields()), str(sim.research_rate),
-		",".join(ships), sim.orbit_points(), str(sim.anomalies_solved), str(sim.anomaly_progress),
-		sim.known_anomalies().size()] + "|w%d" % int(_sci_avail_width() / 40.0) \
+		sim.credits / 1000, str(sim.research_rate),
+		",".join(ships), sim.orbit_points(), str(sim.anomaly_progress)] \
 		+ ("|" + _sci_scan_key() if _sci_tab == "K" else "")
-	if key == _sci_key:
+	var same_tree := _sci_key != "" and tree_key == _sci_tree_key
+	if key == _sci_key or (same_tree and Time.get_ticks_msec() - _sci_built_ms < LIST_REBUILD_MS):
 		if _sci_live_tick != sim.tick:
 			_sci_live_tick = sim.tick
-			for f in _sci_live:
+			for f in _sci_live + _sci_tree_live:
 				f.call()
 		return
 	_sci_key = key
+	_sci_tree_key = tree_key
+	_sci_built_ms = Time.get_ticks_msec()
 	_sci_live.clear()
 	_sci_live_tick = sim.tick
 	for p in _sci_tabs.keys():
@@ -7356,16 +7383,28 @@ func _refresh_science() -> void:
 	_sci_status.text = "%s\npuan/sa: Dünya %d · Yörünge %d · anomali %d/%d" % [_clock_text(sim.tick),
 		int(rate.get("D", 0)), int(rate.get("Y", 0)), sim.anomalies_solved.size(), content.anomaly_order.size()]
 	_hold_sci_tree()
+	var tree: Control = _sci_tree if same_tree and _sci_tab != "K" and is_instance_valid(_sci_tree) else null
+	if tree != null:
+		_sci_body.remove_child(tree)
 	_clear(_sci_body)
 	_sci_tree = null
 	if _sci_tab == "K":
+		_sci_tree_live.clear()
 		# Kesfin agaci yok: tarama, gozlemevleri, bulunan adaylar, anomaliler.
 		_sci_discovery()
 		_sci_refresh_detail()
 		return
 	var lab := _sci_lab_box()
 	_sci_queue_box()
-	var tree := _sci_tree_view()
+	if tree == null:
+		var page := _sci_live.duplicate()
+		_sci_live.clear()
+		tree = _sci_tree_view()
+		_sci_tree_live = _sci_live
+		_sci_live = page
+	else:
+		for f in _sci_tree_live:
+			f.call()
 	_sci_body.add_child(tree)
 	_sci_tree = tree
 	_sci_tree_tab = _sci_tab
@@ -8565,6 +8604,8 @@ func _effect_text(e: ContentDb.ScienceEffect) -> String:
 			text = "gemi mürettebatı maaşı %s" % pct
 		"ship_fuel":
 			text = "gemi yakıtı %s" % pct
+		"capsule_load":
+			text = "kapsül yükü ×2"
 		"nea_targets":
 			text = "haritada +%d aday" % e.per_level
 		"nea_m_targets":
@@ -9104,6 +9145,13 @@ func _sync_slip_ships() -> void:
 				e["design"] = _sd_view_parts(content.scenario.buyer.design)
 				e["far"] = true    # alici gemi bekleme yerinden degil, uzaktan gelir
 				e["info"] = { "buyer": true }
+			else:
+				motion = _freight_motion(m.id)
+				if motion.x >= 0.0:
+					e["design"] = _sd_view_parts(content.scenario.buyer.design)
+					e["far"] = true
+					e["info"] = _freight_anim[m.id]["info"]
+					tag = "f%d" % int(e["info"]["order"])
 		if motion.x >= 0.0:
 			e["motion"] = true
 			# Kenetli gorunen gemi (kayit, odak) kapaklari acik gelir.
@@ -9282,6 +9330,40 @@ func _buyer_motion(port: int) -> Vector2:
 	return Vector2(-1, 0)
 
 
+## Yuk gemisi bu limanda mi (alici gemi gibi): siparis yanasirken, bosaltirken
+## ve bitince ayrilirken. (BaseView.PortMotion, ilerleme 0..1), yoksa x = -1.
+var _freight_anim: Dictionary = {}
+
+func _freight_motion(port: int) -> Vector2:
+	var o: Sim.Order = null
+	for x in st().orders:
+		if x.berth_module == port and content.is_freighter(x.supplier_id) \
+				and (x.state == Sim.OrderState.DOCKING or x.state == Sim.OrderState.BERTHED):
+			o = x
+	var a: Dictionary = _freight_anim.get(port, {})
+	if o != null and (a.get("kind", "") != "in" or int(a["info"]["order"]) != o.id):
+		a = { "kind": "in", "flow": false, "start": float(o.dock_tick), "info":
+			{ "order": o.id, "supplier": o.supplier_id, "items": o.items.duplicate(), "station": _focus } }
+		if _flow_mode() and _port_watch_ready:
+			a.merge(_anim_start(), true)
+		_freight_anim[port] = a
+	if a.is_empty():
+		return Vector2(-1, 0)
+	if a["kind"] == "in":
+		var u := _anim_progress(a, content.scenario.capsule_dock_ticks)
+		if u < 1.0 and (o != null or bool(a["flow"])):
+			return Vector2(BaseView.PortMotion.APPROACH, clampf(u, 0.0, 1.0))
+		if o != null:
+			return Vector2(BaseView.PortMotion.DOCKED, 0.0)
+		a["kind"] = "out"
+		a.merge(_anim_start(), true)
+	var v := _anim_progress(a)
+	if v < 1.0:
+		return Vector2(BaseView.PortMotion.DEPART, maxf(v, 0.0))
+	_freight_anim.erase(port)
+	return Vector2(-1, 0)
+
+
 ## Akis rejimi (docs: oyun hizi): 16x ve ustunde gemi yanasma/kalkisi sim
 ## suresini izlemez, sabit gercek surede oynar. Akista baslayan animasyon hiz
 ## dusse de akista biter; izlemede baslayan sim suresine bagli kalir.
@@ -9299,10 +9381,10 @@ func _anim_start() -> Dictionary:
 
 
 ## Animasyonun ilerlemesi (yanasma suresi biriminde: 1 = bir yanasma).
-func _anim_progress(e: Dictionary) -> float:
+func _anim_progress(e: Dictionary, span := content.scenario.dock_ticks) -> float:
 	if bool(e.get("flow", false)):
 		return (_flow_clock - float(e.get("fstart", 0.0))) / FLOW_DOCK_SECONDS
-	var dt := float(maxi(content.scenario.dock_ticks, 1))
+	var dt := float(maxi(span, 1))
 	return (st().tick + _tick_fraction() - float(e.get("start", 0.0))) / dt
 
 
@@ -9683,7 +9765,7 @@ func _build_logistics() -> void:
 	_logi_title = title
 	box.add_child(_with_help(title, "Lojistik", "Her istasyonda her malzeme grubunun sınırları var; çizgileri sürükle.\n"
 		+ "Mavi çizgi madenden iste: altına inince otomatik taşıyıcılar madenlerden getirir. En sola çekince kapanır.\n"
-		+ "Turuncu çizgi satın al: altına inince tam kapsül ısmarlanır; sığmıyorsa ya da kredi yetmiyorsa beklenir, "
+		+ "Turuncu çizgi satın al: altına inince tam kapsül ısmarlanır; Gemi Limanı kuruluysa büyük ve ucuz yük gemisi, depo yarıya inince gelir. Sığmıyorsa ya da kredi yetmiyorsa beklenir, "
 		+ "%20'nin altında beklenmez. Maden istasyonlarında turuncunun altı Şafak'tan gelir.\n"
 		+ "Yeşil çizgi en çok: üstü alıcı gemiye satılır (maden istasyonlarında Şafak'a gönderilir).\n"
 		+ "Otomatik taşıyıcılar istekleri en acilinden başlayarak taşır; dolu gitmeye değmeyen sefere çıkmaz."))
@@ -9900,7 +9982,7 @@ func _logi_station(stn: Sim) -> void:
 		_logi_list.add_child(_logi_flow([{ "text": "Alıcı çağır", "call": _call_buyer }]))
 
 
-const LOGI_HOME_HELP := "Mavi çizgi: altına inince madenlerden getirilir. Turuncu çizgi: altına inince satın alınır (tam kapsül; %20'nin altında sığan kadar). Yeşil çizgi: üstü alıcı gemiye satılır. Satın almayı düşük tutarsan madenden gelene yer kalır."
+const LOGI_HOME_HELP := "Mavi çizgi: altına inince madenlerden getirilir. Turuncu çizgi: altına inince satın alınır (tam kapsül; liman varsa depo yarıya inince yük gemisi; %20'nin altında sığan kadar). Yeşil çizgi: üstü alıcı gemiye satılır. Satın almayı düşük tutarsan madenden gelene yer kalır."
 const LOGI_OUTPOST_HELP := "Turuncu çizgi en az: altına inince Şafak'tan istenir (yakıt ve bileşen kapsülle gelir). Yeşil çizgi en çok: üstü Şafak'a gönderilir."
 
 
@@ -11687,9 +11769,11 @@ func _refresh_builds() -> void:
 	var short := here.shortfall()
 	var rows: Array[String] = []
 	for m in q:
-		rows.append("%d:%d:%d" % [m.id, m.state, _pct(m.build_progress, content.get_module(m.def_id).build_work)])
+		rows.append("%d:%d" % [m.id, m.state])
 	var key := "b|%s|%s|%s|%s|%d|%s|%d|%d" % [",".join(rows) + "|r%d" % here.robots_queued, str(needs), str(short), _builds_show_total,
-		_builds_open_row, here.site_kind(), here.orders.size(), sim.credits / 1000]
+		_builds_open_row, here.site_kind(), here.orders.size(), sim.target_altitude] + "|%d" % here.get_instance_id()
+	for f in _builds_live.values():
+		f.call()
 	if key == _builds_key:
 		return
 	_builds_key = key
@@ -11712,6 +11796,21 @@ func _refresh_builds() -> void:
 		elif earth and not ok and plan.is_empty():
 			lines.append("Sipariş verilemiyor: depoda yer ya da kredi yok.")
 		_builds_detail_text.text = "\n".join(lines)
+	# Degismeyen satirlar oldugu gibi kalir: bir siparis butun listeyi kurmaz.
+	var old := _builds_rows
+	_builds_rows = {}
+	for m in q:
+		var rk := _build_row_key(m, q, needs)
+		if old.has(m.id) and old[m.id][0] == rk and is_instance_valid(old[m.id][1]) \
+				and (old[m.id][1] as Node).get_parent() == _builds_list:
+			_builds_rows[m.id] = old[m.id]
+			_builds_list.remove_child(old[m.id][1])
+		else:
+			_builds_rows[m.id] = [rk, null]
+			_builds_live.erase(m.id)
+	for id in _builds_live.keys():
+		if not _builds_rows.has(id):
+			_builds_live.erase(id)
 	_clear(_builds_list)
 	if here.robots_queued > 0:
 		# Robot siparisi sıranin en onunde (sim._step_builds).
@@ -11731,7 +11830,22 @@ func _refresh_builds() -> void:
 		l.text = "Sırada inşaat yok."
 		_builds_list.add_child(l)
 	for i in q.size():
+		var kept: Array = _builds_rows[q[i].id]
+		if kept[1] != null:
+			_builds_list.add_child(kept[1])
+			continue
 		_card(_builds_list).add_child(_build_row(q[i], i, q.size(), needs))
+		kept[1] = _builds_list.get_child(-1)
+
+
+var _builds_rows: Dictionary = {}     ## modul -> [satirin ozeti, listedeki kart]
+var _builds_live: Dictionary = {}     ## modul -> suren insaatin satirini tazeler
+
+
+func _build_row_key(m: Sim.StationModule, q: Array, needs: Dictionary) -> String:
+	return "%d|%d|%d|%d|%s|%s|%s|%d|%d" % [st().get_instance_id(), q.find(m), q.size(), m.state,
+		str(needs.get(m.id, {})), str(m.staged), _builds_open_row == m.id, sim.target_altitude,
+		int(get_viewport().get_visible_rect().size.x)]
 
 
 ## Insaat sirasinin ilk satiri: sira bos / eksik var (kim ismarlar) / yapi
@@ -11762,6 +11876,8 @@ func _builds_summary_text(here: Sim, q: Array, needs: Dictionary, short: Diction
 const MAINT_SOON_PERMILLE := 800   ## araligin bu kadari dolunca "yaklasan"
 
 
+var _maint_built_ms := 0
+
 func _refresh_maint(here: Sim, due: Array) -> void:
 	var now := here.work_now()
 	var soon: Array = []
@@ -11778,9 +11894,12 @@ func _refresh_maint(here: Sim, due: Array) -> void:
 	for m in soon:
 		parts.append("s%d:%d" % [m.id, (here.maint_interval_of(m.def_id) - m.wear) / 60])
 	var key := "m|" + "|".join(parts)
-	if key == _builds_key:
+	if key == _builds_key or (_builds_key.begins_with("m|") and Time.get_ticks_msec() - _maint_built_ms < LIST_REBUILD_MS):
 		return
 	_builds_key = key
+	_maint_built_ms = Time.get_ticks_msec()
+	_builds_rows = {}
+	_builds_live = {}
 	_builds_title.text = "Bakım · %s" % _station_name(_focus)
 	_clear(_builds_list)
 	var prow := _hbox(10)
@@ -11888,10 +12007,18 @@ func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> 
 		if left > 0:
 			state += " · ~%s" % _money_short(left)
 			tip += "\nAlınacak malzemenin bugünkü fiyatı ~%s ₢" % _thousands(left)
-	text.text = "%d. %s %s\n%s" % [i + 1, _module_symbol(m.def_id), d.display_name, state]
+	var head := "%d. %s %s\n" % [i + 1, _module_symbol(m.def_id), d.display_name]
+	text.text = head + state
 	text.tooltip_text = tip
-	var frac := 0.0 if d.build_work <= 0 else clampf(float(m.build_progress) / d.build_work, 0.0, 1.0)
-	_fill_label(text, func() -> float: return frac)
+	var fill := _fill_label(text, func() -> float:
+		return 0.0 if d.build_work <= 0 else clampf(float(m.build_progress) / d.build_work, 0.0, 1.0))
+	if m.state == Sim.ModuleState.BUILDING:
+		_builds_live[m.id] = func() -> void:
+			var now := head + "%s %%%d · %s" % [SYM_BUILD, _pct(m.build_progress, d.build_work),
+				_eta_text(d.build_work - m.build_progress, d.complex)]
+			if is_instance_valid(text) and text.text != now:
+				text.text = now
+				fill.queue_redraw()
 	text.mouse_filter = Control.MOUSE_FILTER_PASS
 	line.add_child(text)
 	var small := Vector2(TOUCH_HEIGHT - 8, TOUCH_HEIGHT - 8)

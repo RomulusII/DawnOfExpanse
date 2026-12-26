@@ -9,7 +9,7 @@ extends SceneTree
 
 ## Kontrat kalkti (2026-12-10): us robotlarla kurulur, referans ~820 tick
 ## (tests/test_slice_solution.gd ile ayni tavan).
-const MAX_TICKS := 1200
+const MAX_TICKS := 2400
 
 
 func _initialize() -> void:

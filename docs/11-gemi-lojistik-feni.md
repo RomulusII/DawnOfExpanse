@@ -319,6 +319,22 @@ Kural / tahsis / manifesto / danışman ekranı oyuncu için zordu; yerine:
 - M-tipinde su yoktur: dönüş yakıtı gemide götürülür ya da gemiyle oraya taşınır.
 - Denge `tools/feni_report.gd` ile ölçülür.
 
+### 4.0 Kapsül ve yük gemisi (uygulandı 2026-12-26)
+
+Amaç: az sayıda, büyük nakliye (büyük üste günde ~27 su kapsülü geliyordu).
+
+- **Kapsül** yavaşladı: Dünya 30 dk → 2 sa, Ay 1,5 → 4 sa; kenetlenme 40 → 90 dk
+  (`capsule_dock_ticks`, bütün siparişler). Alıcı ve oyuncu gemileri `dock_ticks` ile yanaşır.
+- **Ağır kapsül** araştırması (`itk_capsule`, 2 seviye): yük 300 → 600 → 1200, kargo ücreti aynı.
+- **Yük gemisi** (`earth_ship`, `moon_ship`; `needs_port`): Gemi Limanı kurulunca açılır (Ay'ınki
+  ayrıca Ay kontratı ister), limana yanaşır. 6000 yük birimi, yol 4 / 8 sa. Su kg başına
+  120 / 45 ₢ (kapsül 160 / 60).
+- **Sipariş kuralı** (`Sim.trip_load`): gemi, depo alış çizgisinin altında VE yarısı boşken gelip
+  üst sınıra kadar doldurur; depo geminin 1/6'sından (1 t su) küçükse gelmez, kapsül sürer.
+  Gemi hizmet veriyorsa kapsül yalnız stok %20'nin altına inince ve gemi kapsülden sonra
+  varacaksa çağrılır. Elle sipariş her zaman kapsüldür.
+- **Su Tankı** 120 → 360 kg.
+
 ### 4.1 Katı ürün satışı: alıcı gemi (uygulandı 2026-12-12)
 
 Oksijen ve yakıt satışı modülle, sürekli ve küçük partilerle sürer: oyunun başında

@@ -566,7 +566,7 @@ func _test_recall(db: ContentDb, sim: Sim, sh: Sim.Ship, t: ContentDb.NeaTarget)
 	var cost := sim.ship_fuel_order_cost(sh)
 	check(cost > sim.order_cost("earth", { "propellant": amount }), "uzaga yakit Safak fiyatinda")
 	var ticks := sim.ship_fuel_order_ticks(sh)
-	var tt := db.get_supplier("earth").transit_ticks
+	var tt := db.scenario.earth_transit_ticks
 	check(ticks >= tt * 5 and ticks <= tt * 10, "acil yakit suresi 5-10 kat degil: %d" % ticks)
 	sim.credits = cost + 1000000
 	var before := sim.credits

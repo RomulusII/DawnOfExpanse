@@ -20,7 +20,7 @@
     "    solar, battery, radiator, energy(target modul | *), output(target modul),",
     "    refine_water, robot_rate, robot_complex_rate (mutlak), build_work,",
     "    maint_interval(target modul | *), crew_supply, crew_wage, ship_crew_wage,",
-    "    ship_fuel, nea_targets (mutlak). class: etkinin gecerli oldugu aday sinifi.",
+    "    ship_fuel, capsule_load (mutlak: seviye basina 2 kat), nea_targets (mutlak). class: etkinin gecerli oldugu aday sinifi.",
     "Kilit acan dugumler modules.json / ships.json requires_research ile baglanir."
   ],
   "tier_cost": [200, 600, 1500, 4000],
@@ -243,6 +243,12 @@
       "stages": [{ "place": "Y" }],
       "effects": [{ "kind": "robot_rate", "target": "*", "per_level": 2 }],
       "description": "Yörüngede eğitilen robot kolları basit işlerde hızlanır."
+    },
+    {
+      "id": "itk_capsule", "name": "Ağır kapsül", "field": "itk", "kind": "A", "tier": 1, "levels": 2,
+      "stages": [{ "place": "D" }],
+      "effects": [{ "kind": "capsule_load", "target": "*", "per_level": 1 }],
+      "description": "Daha güçlü roket, daha büyük kapsül: her seviye kapsülün yükünü iki katına çıkarır (×2, sonra ×4). Kargo ücreti aynı kalır."
     },
     {
       "id": "itk_engine", "name": "Motor verimi", "field": "itk", "kind": "A", "tier": 2, "levels": 3,

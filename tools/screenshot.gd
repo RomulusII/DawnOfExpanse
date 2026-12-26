@@ -201,7 +201,7 @@ func _process(_delta: float) -> bool:
 			+ (dock * 85 / 100 if dock_shot == "yaklas" else dock + 1))
 	if frame == 5 and lock:
 		main.sim.apply_action({ "type": "order", "supplier": "earth", "items": { "water": 100000 } })
-		main.sim.run_ticks(main.content.get_supplier("earth").transit_ticks + main.content.scenario.dock_ticks + 2)
+		main.sim.run_ticks(main.content.get_supplier("earth").transit_ticks + main.content.scenario.capsule_dock_ticks + 2)
 	# "harita": Ay penceresi acik, kontrat dugmesi; "harita=ay|kusak|sistem":
 	# Ay hatti acik (ve asteroitler bulunmus), o seviyede; "harita=kontratsiz":
 	# Ay seviyesi, hat kapali.
