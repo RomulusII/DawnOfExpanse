@@ -483,7 +483,8 @@ func _test_thrust_burn(db: ContentDb) -> void:
 	sim.altitude = sim.target_altitude - 50 * unit
 	var before := sim.amount_of(fuel)
 	sim.step()
-	eq(sim.thrust_used, unit, "yukselirken itici tam guc degil")
+	eq(th.pace, 1000, "yukselirken itici tam guc degil")
+	lte(absi(sim.thrust_used - unit), 1, "yukselirken itki tam degil")
 	eq(before - sim.amount_of(fuel), prop, "yukselirken tam yakit yanmadi")
 	# Alcalis: hedef asagida, itici ters yonde tam guc.
 	sim.apply_action({ "type": "set_altitude", "altitude": db.scenario.setpoint_min })
@@ -491,13 +492,12 @@ func _test_thrust_burn(db: ContentDb) -> void:
 	var high := sim.altitude
 	before = sim.amount_of(fuel)
 	sim.step()
-	eq(sim.thrust_used, -unit, "alcalirken itici ters yonde tam guc degil")
+	lte(absi(sim.thrust_used + unit), 1, "alcalirken itici ters yonde tam guc degil")
 	eq(before - sim.amount_of(fuel), prop, "alcalirken yakit yanmadi")
-	eq(sim.altitude, high - sim.drag_per_tick - unit, "alcalis suruklemeyle itkinin toplami degil")
+	lte(absi(sim.altitude - (high - sim.drag_per_tick - unit)), 2, "alcalis suruklemeyle itkinin toplami degil")
 	# Hedefte: itki suruklemeye esit, irtifa sabit, yakit itkiyle orantili.
 	sim.apply_action({ "type": "set_altitude", "altitude": tgt })
 	sim.altitude = tgt
-	sim.thrust_fuel_milli = 0
 	before = sim.amount_of(fuel)
 	var used := 0
 	for _i in 600:
@@ -506,11 +506,12 @@ func _test_thrust_burn(db: ContentDb) -> void:
 		eq(sim.altitude, tgt, "hedefte irtifa kaydi")
 	eq(used, sim.drag_per_tick * 600, "hedefte itki suruklemeden farkli")
 	var burned := before - sim.amount_of(fuel)
-	lte(absi(burned - used * prop / unit), 1, "hedefte yakit itkiyle orantili degil")
+	lte(absi(burned - used * prop / unit), 600 * prop / unit + 1, "hedefte yakit itkiyle orantili degil")
 	check(burned < prop * 600 / 4, "hedefte iticiler tam guc yakti")
 	eq(th.state, Sim.ModuleState.RUNNING, "hedefte kisik itici calisiyor gorunmuyor")
 	# Surukleme yoksa hedefte hic yakit yanmaz.
 	db.scenario.drag_factor_milli = 0
+	sim._touched = true    # icerik kosu ortasinda degisti
 	before = sim.amount_of(fuel)
 	sim.step()
 	eq(sim.amount_of(fuel), before, "suruklemesiz hedefte yakit yandi")
@@ -527,26 +528,32 @@ func _test_gas_lock() -> void:
 	_place_built(sim, "tank_gas")
 	_place_built(sim, "tank_cryo")
 	var fu := _place_built(sim, "electrolyzer")
+	for id in ["solar", "solar", "solar", "solar", "battery", "battery", "radiator", "radiator"]:
+		sim._spawn_built(id, 1000 + sim._next_id * 20, 0)
 	sim.step()
 	var p := db.get_module("electrolyzer").process
 	check(p.fallback != null and not p.outputs.has("h2") and p.outputs.has("propellant"), "yakit unitesi tarifi")
 	sim.store["water"] = 100000
 	sim.store["o2"] = sim.capacity_of("o2")
-	eq(sim._start_blocker(p, "electrolyzer"), Sim.StallReason.NONE, "dolu O2 yakit unitesini durdurdu")
-	eq(sim._choose_cycle(fu), Sim.StallReason.NONE, "bos yakit deposunda cevrim baslamadi")
+	sim.step()
+	gte(fu.pace, 1, "dolu O2 yakit unitesini durdurdu")
 	check(not fu.alt, "yakit yerken yedek surec secildi")
 	# Yakit dolu: yedek surec (yalniz O2).
 	sim.store["o2"] = 0
 	sim.store["propellant"] = sim.capacity_of("propellant")
-	eq(sim._choose_cycle(fu), Sim.StallReason.NONE, "yakit dolu iken oksijen uretimi baslamadi")
+	sim.step()
+	gte(fu.pace, 1, "yakit dolu iken oksijen uretimi baslamadi")
 	check(fu.alt and not sim.proc_of(fu).outputs.has("propellant"), "yedek surec yakit uretiyor")
 	# Ikisi de dolu: durur, sorun yakit.
 	sim.store["o2"] = sim.capacity_of("o2")
-	eq(sim._choose_cycle(fu), Sim.StallReason.OUTPUT_FULL, "ikisi doluyken calisiyor")
-	fu.stall_reason = Sim.StallReason.OUTPUT_FULL
+	sim.step()
+	eq(fu.stall_reason, Sim.StallReason.OUTPUT_FULL, "ikisi doluyken calisiyor")
 	eq(sim.stall_items(fu), ["propellant"], "depo dolu sebebi yakit degil")
 	sim.store["water"] = 0
-	fu.stall_reason = Sim.StallReason.INPUT
+	sim.store["propellant"] = 0
+	sim.auto_water = false
+	sim.step()
+	eq(fu.stall_reason, Sim.StallReason.INPUT, "susuz calisiyor")
 	eq(sim.stall_items(fu), ["water"], "girdi yok sebebi su degil")
 	check(db.get_resource("h2") == null, "hidrojen hala kaynak")
 	# Metan Unitesi: oksijen kaynagi denetimi ve kendi oksijeni secenegi.
@@ -610,12 +617,19 @@ func _test_sale_reserve() -> void:
 	var p := db.get_module("fuel_depot").process
 	eq(p.reserve_permille, 100, "ikmal kolunda rezerv yok")
 	eq(db.get_module("tug").process.reserve_permille, 100, "romorkorde rezerv yok")
+	for id in ["solar", "solar", "solar", "battery", "battery", "radiator", "radiator", "tank_cryo", "fuel_depot"]:
+		sim._spawn_built(id, 1000 + sim._next_id * 20, 0)
+	sim._recalc_station()
+	sim.fluid_limits["propellant"] = { "buy": 0, "sell": 100, "auto_buy": false, "auto_sell": false }
 	var cap := sim.capacity_of("propellant")
-	var need := int(p.inputs["propellant"])
-	sim.store["propellant"] = need + cap / 10
-	eq(sim._start_blocker(p, "fuel_depot"), Sim.StallReason.NONE, "rezerv kalirken satis durdu")
-	sim.store["propellant"] = need + cap / 10 - 1
-	eq(sim._start_blocker(p, "fuel_depot"), Sim.StallReason.RESERVE, "rezerv bozularak satildi")
+	sim.store["propellant"] = cap / 5
+	sim.altitude = sim.target_altitude
+	var depot: Sim.StationModule = sim.modules.back()
+	sim.step()
+	gte(depot.pace, 1, "rezerv ustunde satis durdu: %d" % depot.stall_reason)
+	sim.run_ticks(3 * Fixed.TICKS_PER_DAY)
+	eq(depot.stall_reason, Sim.StallReason.RESERVE, "rezerve inince satis durmadi")
+	gte(sim.amount_of("propellant"), cap / 10 - int(p.inputs["propellant"]), "rezerv bozularak satildi")
 	stage_done("rezerv")
 
 

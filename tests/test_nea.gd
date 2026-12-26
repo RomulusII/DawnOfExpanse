@@ -572,6 +572,7 @@ func _test_ship_build(db: ContentDb) -> Sim:
 	var sh: Sim.Ship = sim.ships[0]
 	sim.step()
 	db.scenario.drag_factor_milli = 0
+	sim._touched = true    # icerik kosu ortasinda degisti
 	eq(sh.state, Sim.ShipState.BUILDING, "malzeme varken gemi insaati baslamadi")
 	eq(sim.amount_of("struct"), struct_before - int(db.get_ship("core_ship").cost["struct"]),
 		"gemi faturasi odenmedi")

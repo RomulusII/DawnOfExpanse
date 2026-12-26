@@ -948,7 +948,7 @@ func _check_science() -> void:
 	_check(sim.is_queued("mal_simulant"), "dugum kuyruga girmedi")
 	main._refresh_science()
 	_check(_button_with(main._sci_body, "1. Yapay asteroit toprağı") != null, "kuyruk listesi dugumu gostermiyor")
-	# Puan saat basinda dagitilir; ekrandaki ilerleme arada dakika dakika artar.
+	# Puan surekli birikir: ilerleme her saat degil her dakika artar.
 	var t0: int = sim.tick
 	while sim.tick - t0 < 2 or sim.tick % Fixed.TICKS_PER_HOUR != 1:
 		sim.step()
@@ -958,12 +958,11 @@ func _check_science() -> void:
 		sim.step()
 	main._refresh_science()
 	var row := _button_with(main._sci_body, "1. Yapay asteroit toprağı")
-	_check(main._sci_points_now("mal_simulant") > shown_a and sim.research_points("mal_simulant") <= shown_a,
+	_check(main._sci_points_now("mal_simulant") > shown_a,
 		"bilim ilerlemesi saat icinde artmiyor")
 	_check(row != null and row.text.contains("%s / " % main._thousands(main._sci_points_now("mal_simulant"))),
 		"sira satiri canli ilerlemeyi yazmiyor")
-	# Bitmek uzere olan arastirma saat dolmadan dolar; taşan puan siradakinde
-	# canli birikir, saat basinda sim de ayni yere koyar (gosterim sicramaz).
+	# Biten arastirmadan sonra puan hemen siradakine gider.
 	var second := ""
 	for nid in main.content.science_order:
 		if nid != "mal_simulant" and sim.queue_blocker(nid) == "" and sim.research_stage_of(nid) != null \
@@ -979,7 +978,7 @@ func _check_science() -> void:
 		sim.world().research_progress["mal_simulant"] = cost - 1
 		while sim.tick % Fixed.TICKS_PER_HOUR != Fixed.TICKS_PER_HOUR / 2:
 			sim.step()
-		_check(main._sci_points_now("mal_simulant") == cost, "bitmek uzere olan arastirma dolu gorunmuyor")
+		_check(sim.research_stage_index("mal_simulant") > 0 or sim.research_level("mal_simulant") > 0, "arastirma asamasi bitmedi")
 		var spill: int = main._sci_points_now(second)
 		_check(spill > 0, "taşan puan siradakinde gorunmuyor")
 		_check(main._sci_receiving(second), "siradaki arastirma canli guncellenmiyor")
@@ -1723,9 +1722,11 @@ func _drive() -> void:
 	for _i in main.content.get_supplier("earth").transit_ticks + main.content.scenario.dock_ticks + 2:
 		sim.step()
 	_check(sim.amount_of("struct") > arrived_struct, "siparis transit sonunda inmedi")
+	_check_alarm(sim)
 
 	# 11) Hiz: duraklat / 1x / 2x / 4x — duraklatmak tick'i (skor saatini) durdurur.
-	_check(main.TICK_RATES == [0.0, 1.0 / 6.0, 2.0, 4.0, 8.0, 32.0, 128.0], "hiz secenekleri duraklat/1x/12x/24x/48x/192x/768x degil")
+	_check(main.TICK_RATES == [0.0, 1.0 / 6.0, 2.0, 4.0, 8.0, 32.0, 128.0, 360.0, 1440.0, 10080.0], "hiz secenekleri beklenen degil")
+	_check(main.SPEED_LABELS.size() == main.TICK_RATES.size(), "her hizin adi yok")
 	_check(main._speed_items.size() == main.TICK_RATES.size() - 1, "her hiz icin menu satiri yok")
 	# Duraklat ayri dugme; hiz dugmesi menuyu acar, menuden secilen hiz kalir.
 	main._on_speed_selected(0)
@@ -2351,3 +2352,34 @@ func _place_built_main(def_id: String) -> Sim.StationModule:
 					m.state = Sim.ModuleState.IDLE
 					return m
 	return null
+
+
+## Hizli oyunda uyari cikinca hiz duser; ayni uyari hemen yeniden yavaslatmaz.
+## "Siradaki olay" biten insaatta durur.
+func _check_alarm(sim: Sim) -> void:
+	var keep: int = sim.credits
+	main._alarms = {}
+	main._watch_events()
+	for key in main._alarm_now().keys():
+		main._alarms[key] = sim.tick
+	main._on_speed_selected(main.TICK_RATES.size() - 1)
+	_check(not main._watch_events() and main._speed == main.TICK_RATES.size() - 1, "uyari yokken yavasladi")
+	sim.credits = -100
+	main._alarms.erase("borc")
+	_check(main._watch_events() and main._speed == main.CALM_SPEED, "kasa eksiye dusunce yavaslamadi")
+	_check(main._toast.text.contains("Oyun yavaşladı"), "yavaslama nedeni yazilmadi")
+	main._on_speed_selected(main.TICK_RATES.size() - 1)
+	_check(not main._watch_events(), "ayni uyari yeniden yavaslatti")
+	sim.credits = keep
+	main._skip_to_event()
+	_check(main._skip_until > sim.tick and main._speed == main.CALM_SPEED, "siradaki olay baslamadi")
+	var m: Sim.StationModule = sim.modules.back()
+	var state := m.state
+	main._news_since()
+	m.state = Sim.ModuleState.IDLE
+	main._news_mark["built"].erase(m.id)
+	_check(main._watch_events() and main._skip_until == 0, "biten insaat ileri sarmayi durdurmadi")
+	_check(main._toast.text.begins_with("Kuruldu"), "olayin adi yazilmadi")
+	m.state = state
+	main._on_speed_selected(0)
+	main._run_sim(500)

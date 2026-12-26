@@ -35,12 +35,23 @@ func on_action() -> void:
 	sustain = 0
 
 
+## Dakikada uretilen yakit: calisan sureclerin hizindan.
+func _made(sim: Sim) -> int:
+	var n := 0
+	for m in sim.modules:
+		if m.pace > 0 and not m.alt:
+			var p := sim.proc_of(m, false)
+			if p != null and p.outputs.has(RESOURCE):
+				n += int(p.outputs[RESOURCE]) * m.pace / 1000 / p.cycle_ticks
+	return n
+
+
 ## Her sim.step() sonrasinda cagrilir.
 func observe(sim: Sim) -> void:
 	if reached:
 		return
 	var slot := sim.tick % Fixed.TICKS_PER_HOUR
-	var made := int(sim.produced.get(RESOURCE, 0))
+	var made := _made(sim)
 	rate += made - _window[slot]
 	_window[slot] = made
 	if sim.tick < Fixed.TICKS_PER_HOUR:

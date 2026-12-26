@@ -18,8 +18,22 @@ extends Node
 ## 16x ve 64x uzun kampanya icin (docs/05 B1, D3): 64x'te bir oyun gunu ~11 sn.
 ## Saniyede tick (1 tick = 1 oyun dakikasi). 1x gercek zamanin 10 kati: bir
 ## yorunge turu (90 dk) 9 gercek dakika; yildizlar ve Dunya gercek hizda doner.
-const TICK_RATES := [0.0, 1.0 / 6.0, 2.0, 4.0, 8.0, 32.0, 128.0]
-const SPEED_LABELS := ["II", "1×", "12×", "24×", "48×", "192×", "768×"]
+## Son uc hiz uzun kampanya icin (docs/16): 6 saat, 1 gun, 1 hafta / saniye.
+const TICK_RATES := [0.0, 1.0 / 6.0, 2.0, 4.0, 8.0, 32.0, 128.0, 360.0, 1440.0, 10080.0]
+const SPEED_LABELS := ["II", "1×", "12×", "24×", "48×", "192×", "768×", "6sa", "1g", "7g"]
+## Menudeki uzun adlar (dugmeye sigmaz).
+const SPEED_NAMES := ["Dur", "1×", "12×", "24×", "48×", "192×", "768×", "6 saat/s", "1 gün/s", "1 hafta/s"]
+## Onemli olayda ve "siradaki olay"dan sonra en cok bu hizla surulur (48x).
+const CALM_SPEED := 4
+## Bir karede hesaba ayrilan sure (us). Cihaz yetisemezse oyun saati yavaslar,
+## sonuc degismez: hesap adim boyundan bagimsizdir.
+const SIM_BUDGET_USEC := 14000
+## Hesap bu kadar olayda bir sureye bakar.
+const SIM_BATCH := 4
+## Ayni uyari kesildikten sonra bu kadar oyun suresi gecmeden yeniden yavaslatmaz.
+const ALARM_REST := 5 * Fixed.TICKS_PER_DAY
+## "Siradaki olay" en cok bu kadar ileri gider.
+const SKIP_MAX := 60 * Fixed.TICKS_PER_DAY
 ## Otomatik kayit araligi (gercek saniye, 5 dk). Elle kayit yoktur; ayrica
 ## tasarim modundan cikarken, ana menuye donerken, uygulama arka plana gecince
 ## ya da kapatilirken kaydedilir: mobilde oyunu cogunlukla isletim sistemi kapatir.
@@ -226,6 +240,7 @@ var _date_label: Label                ## duraklat dugmesinin solunda: oyun tarih
 var _pause_button: Button               ## duraklat / surdur (ayri dugme)
 var _speed_button: Button               ## hiz menusunu acar; secili hizi yazar
 var _speed_menu: PanelContainer         ## acilir hiz menusu (1x..64x)
+var _skip_button: Button
 var _speed_items: Array[Button] = []    ## menu satirlari; TICK_RATES[i + 1]
 var _speed_resume := 1                  ## duraklatmadan donulecek hiz (son secilen)
 var _compass: Button
@@ -354,6 +369,9 @@ var _menu_counts: Dictionary = {}         ## modul id -> menu satirindaki sayi e
 var _menu_costs: Dictionary = {}   ## modul id -> menu satirinin fatura etiketi
 var _menu_names: Dictionary = {}   ## modul id -> menu satirinin ad etiketi
 var _menu_flasks: Dictionary = {}  ## modul id -> "arastirmayla acilir" simgesi
+var _skip_until := 0                 ## "siradaki olay" kosusunun son dakikasi; 0 = kapali
+var _news_mark: Dictionary = {}      ## olay izleme: son bakistaki kurulu modul, bilim, gemi
+var _alarms: Dictionary = {}         ## acik uyari -> en son goruldugu dakika
 var _speed_before_design := 0        ## tasarimdan cikinca geri gelen hiz
 
 var _main_menu: Control
@@ -659,6 +677,9 @@ func _new_run(start_id := "") -> void:
 	_autosave_left = AUTOSAVE_SECONDS
 	_speed = 0
 	_speed_resume = 1
+	_skip_until = 0
+	_news_mark = {}
+	_alarms = {}
 	_last_tick_usec = 0
 	_held_fraction = 0.0
 	_layout_key = ""
@@ -2004,19 +2025,28 @@ func _build_group_menus() -> void:
 ## menuleriyle ortak; disina dokunmak kapatir.
 func _build_speed_menu() -> void:
 	_speed_menu = _menu_panel()
-	_speed_menu.custom_minimum_size = Vector2(220, 0)
+	_speed_menu.custom_minimum_size = Vector2(400, 0)
 	_menu_shade.add_child(_speed_menu)
 	var box := _vbox(6)
 	_speed_menu.add_child(_margin(box, 12, 12))
 	var head := _label(FONT_SMALL, C_DIM)
 	head.text = "Hız"
 	box.add_child(head)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	box.add_child(grid)
 	for i in range(1, TICK_RATES.size()):
-		var b := _button(SPEED_LABELS[i], _pick_speed.bind(i))
+		var b := _button(SPEED_NAMES[i], _pick_speed.bind(i))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
 		b.tooltip_text = "Oyun saatinde 1 saat ≈ %s gerçek" % _real_span(TICK_RATES[i])
-		box.add_child(b)
+		grid.add_child(b)
 		_speed_items.append(b)
+	_skip_button = _button("Sıradaki olay ▸▸", _skip_to_event)
+	_skip_button.tooltip_text = "İnşaat, araştırma, gemi varışı ya da bir uyarıya kadar ileri sarar"
+	box.add_child(_skip_button)
 
 
 ## Bir oyun saatinin bu hizda kac gercek saniye/dakika surdugu.
@@ -3127,15 +3157,19 @@ func _process(delta: float) -> void:
 	if rate > 0:
 		_flow_clock += delta
 		var now := Time.get_ticks_usec()
-		var interval := roundi(1000000.0 / rate)
 		if _last_tick_usec == 0:
 			_last_tick_usec = now
-		var guard := 0
-		while now - _last_tick_usec >= interval and guard < 64:
-			_last_tick_usec += interval
-			guard += 1
-			sim.step()
-		steps = guard
+		var want := int((now - _last_tick_usec) * rate / 1000000.0)
+		if _skip_until > 0:
+			want = _skip_until - sim.tick
+		if want > 0:
+			steps = _run_sim(want)
+			if steps < want or _skip_until > 0:
+				_last_tick_usec = now    # kalan borc birikmez: saat yavaslar
+			else:
+				_last_tick_usec += roundi(steps * 1000000.0 / rate)
+			if _skip_until > 0 and sim.tick >= _skip_until:
+				_end_skip("%d günde önemli bir olay olmadı" % (SKIP_MAX / Fixed.TICKS_PER_DAY))
 	var t1 := Time.get_ticks_usec()
 	_sync_view()
 	var t2 := Time.get_ticks_usec()
@@ -3166,6 +3200,125 @@ func _process(delta: float) -> void:
 			_toast.visible = false
 			if _sci_msg != null:
 				_sci_msg.visible = false
+
+
+## Sim'i en cok `want` dakika ilerletir; kare butcesi dolunca ya da onemli bir
+## olayda erken durur. Ilerleyen dakikayi dondurur.
+func _run_sim(want: int) -> int:
+	var t0 := Time.get_ticks_usec()
+	var done := 0
+	while done < want and not sim.deorbited:
+		done += sim.advance(want - done, SIM_BATCH)
+		if _watch_events() or Time.get_ticks_usec() - t0 > SIM_BUDGET_USEC:
+			break
+	return done
+
+
+## Olay izleme: hizli oyunda uyari cikinca yavaslar, "siradaki olay" kosusunda
+## biten is de durdurur. Oyunu durduran bir sey olduysa true.
+func _watch_events() -> bool:
+	var hit := ""
+	var on := _alarm_now()
+	for key in on.keys():
+		if not _alarms.has(key):
+			hit = on[key]
+		_alarms[key] = sim.tick
+	for key in _alarms.keys():
+		if sim.tick - int(_alarms[key]) > ALARM_REST:
+			_alarms.erase(key)
+	var news := _news_since() if _skip_until > 0 else ""
+	if _skip_until > 0:
+		if hit == "" and news == "":
+			return false
+		_end_skip(hit if hit != "" else news)
+		return true
+	if hit == "" or _speed <= CALM_SPEED:
+		return false
+	_on_speed_selected(CALM_SPEED)
+	_toast_msg("%s\nOyun yavaşladı: %s" % [hit, SPEED_NAMES[CALM_SPEED]])
+	return true
+
+
+## Su an suren onemli sorunlar: anahtar -> yazi.
+func _alarm_now() -> Dictionary:
+	var out := {}
+	if sim.credits < 0:
+		out["borc"] = "Kasa eksiye düştü"
+	if sim.spendable() <= 0:
+		out["para"] = "Para bitti: kredi hattı doldu"
+	if sim.altitude < content.scenario.critical_altitude:
+		out["irtifa"] = "İrtifa kritik"
+	elif sim.altitude < sim.target_altitude and sim.thrust_used < sim.drag_per_tick:
+		out["dusus"] = "Yörünge düşüyor"
+	for stn in sim.all_stations():
+		var here: Sim = stn
+		if here.crew > 0 and not here.crew_supplied:
+			out["ekip%d" % here.station_id] = "%s: ekibin oksijeni ya da suyu bitti" % _station_name(here.station_id)
+		for m in here.modules:
+			if m.stall_reason == Sim.StallReason.BROKEN and m.state == Sim.ModuleState.STALLED:
+				out["ariza%d_%d" % [here.station_id, m.id]] = "Arıza: " + content.get_module(m.def_id).display_name
+	return out
+
+
+## Son bakistan beri biten is, varan gemi, biten arastirma; yoksa "".
+func _news_since() -> String:
+	var last := ""
+	var built := {}
+	for stn in sim.all_stations():
+		for m in (stn as Sim).modules:
+			if m.is_built():
+				var key: int = stn.station_id * 100000 + m.id
+				built[key] = true
+				if not _news_mark.get("built", {}).has(key):
+					last = content.get_module(m.def_id).display_name
+	var mark := { "built": built, "sci": sim.research.hash(), "stage": sim.research_stage.hash(),
+		"found": sim.nea_found.size(), "anom": sim.anomalies_solved.size(), "outposts": sim.outposts.size(), "ships": {} }
+	for sh in sim.ships:
+		mark["ships"][sh.id] = [sh.state == Sim.ShipState.TRANSIT, sh.state >= Sim.ShipState.READY, sh.at]
+	var old := _news_mark
+	_news_mark = mark
+	if old.is_empty():
+		return ""
+	if mark["outposts"] > old["outposts"]:
+		return "Asteroitte yeni istasyon kuruldu"
+	if last != "":
+		return "Kuruldu: " + last
+	if mark["sci"] != old["sci"] or mark["stage"] != old["stage"]:
+		return "Araştırma aşaması bitti"
+	if mark["found"] > old["found"]:
+		return "Yeni asteroit bulundu"
+	if mark["anom"] > old["anom"]:
+		return "Anomali çözüldü"
+	for sh in sim.ships:
+		var was: Array = old["ships"].get(sh.id, [])
+		var cur: Array = mark["ships"][sh.id]
+		if was.size() == 3 and was[0] and not cur[0]:
+			return "%s #%d vardı: %s" % [sim.ship_def(sh).short_name, sh.id,
+				_station_name(sh.at) if sh.at >= 0 else sh.target]
+		if was.size() == 3 and not was[1] and cur[1]:
+			return "%s #%d hazır" % [sim.ship_def(sh).short_name, sh.id]
+	return ""
+
+
+## Siradaki onemli olaya kadar en yuksek hizla ilerler.
+func _skip_to_event() -> void:
+	_close_speed_menu()
+	if design or sim.deorbited:
+		return
+	_news_since()
+	for key in _alarm_now().keys():
+		_alarms[key] = sim.tick
+	_skip_until = sim.tick + SKIP_MAX
+	if _speed == 0 or _speed > CALM_SPEED:
+		_on_speed_selected(CALM_SPEED)
+	_skip_until = sim.tick + SKIP_MAX
+	_toast_msg("Sıradaki olaya gidiliyor…")
+
+
+func _end_skip(text: String) -> void:
+	_skip_until = 0
+	_last_tick_usec = 0
+	_toast_msg(text)
 
 
 ## Telemetri: o anki ekranin adi (kare basina; ucuz kalmali).
@@ -3811,7 +3964,7 @@ func _refresh_inspector_body() -> void:
 		text += "\n" + _recipe_line(d, st().proc_of(m, false), in_miss)
 		if not m.is_built() and warn != "":
 			text += "\n" + _bb_col(warn, C_WARN)
-		if m.alt and m.running:
+		if m.alt and m.pace > 0:
 			text += "\nYakıt deposu dolu: yalnızca oksijen üretiyor"
 	if d.has_zone() and m.is_built():
 		text += "\n" + _bb_esc(_slipway_text(m.id))
@@ -4574,6 +4727,7 @@ func _on_speed_selected(index: int) -> void:
 	# Siradaki tick'e dogru yol alinmis kesir hiz degisiminde ve duraklamada
 	# korunur: yoksa ara degerlenen Dunya bir tick'lik geri sicrardi.
 	var frac := _tick_fraction()
+	_skip_until = 0
 	_speed = index
 	if index > 0:
 		_speed_resume = index
@@ -6551,7 +6705,7 @@ func _module_status(m: Sim.StationModule) -> String:
 		lines.append("DURDU · " + _stall_text_of(st(), m))
 	elif d.has_process():
 		if m.state == Sim.ModuleState.RUNNING:
-			lines.append("çalışıyor %d/%d" % [m.cycle_progress, st().proc_of(m).cycle_ticks])
+			lines.append("çalışıyor" if m.pace >= 1000 else "çalışıyor · hız %%%d" % maxi(m.pace / 10, 1))
 		else:
 			lines.append("boşta")
 
@@ -7961,25 +8115,9 @@ func _sci_next_researchable(place: String, first: String) -> String:
 	return ""
 
 
-## Ekrandaki ilerleme: puan saat basinda dagitilir (sim); arada son saatin
-## hizina gore dakika dakika ilerletilerek gosterilir (yalniz sunum). Ilk
-## arastirma saat dolmadan biterse dolu kalir, taşan puan siradakinde birikir:
-## saat basinda sim de tam bunu yapar (_spend_points), gosterim sicramaz.
+## Ekrandaki ilerleme: puan sim'de surekli birikir.
 func _sci_points_now(nid: String) -> int:
-	var pts := sim.research_points(nid)
-	var stg := sim.research_stage_of(nid)
-	if stg == null:
-		return pts
-	var w := sim.world()
-	var first := w._first_researchable(stg.place)
-	var gain := int(sim.research_rate.get(stg.place, 0)) * (sim.tick % Fixed.TICKS_PER_HOUR) / Fixed.TICKS_PER_HOUR
-	var cost := sim.research_cost(nid)
-	if first == nid:
-		return mini(pts + gain, cost)
-	if _sci_next_researchable(stg.place, first) == nid:
-		var spill := sim.research_points(first) + gain - sim.research_cost(first)
-		return pts + clampi(spill, 0, maxi(cost - pts, 0))
-	return pts
+	return sim.research_points(nid)
 
 
 func _sci_queue_box() -> void:

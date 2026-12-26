@@ -9,11 +9,14 @@ const NEVER := Flow.NEVER
 ## Beklemeyi hicbir formulun bitiremedigi isler (Safak'ta mal yok) bu
 ## araliklarla yeniden denenir; gunu tam boler.
 const RETRY := 6 * Fixed.TICKS_PER_HOUR
+## Bir kararda en cok bu kadar siparis turu.
+const MAX_ORDERS := 8
 
 var sim: Sim
 var flow: Flow
 var due: int = 0                   ## siradaki karar dakikasi
 var work_due: int = 0              ## bir insaat ya da bakim isinin bitecegi dakika
+var quick: bool = false            ## yalniz bir yolculuk/yanasma saati geldi: stok karari yok
 var again: bool = true             ## bir sey degisti: sonraki dakika yeniden bak
 var plan_due: bool = true
 var top_due: bool = false          ## arastirilabilen dugum degismis olabilir
@@ -33,11 +36,67 @@ var _seen: Dictionary = {}         ## karar basindaki stok
 var _own: int = 0                  ## kendi kararlarindan sonraki stogun ozeti
 
 
-func _init(station: Sim) -> void:
+func _init(station: Sim, saved: Dictionary = {}) -> void:
 	sim = station
-	_set_grade()
+	if saved.is_empty():
+		_set_grade()
 	flow = Flow.new(station)
 	_supplied = station.crew_supplied
+	if saved.is_empty():
+		return
+	for rid in saved["stock"].keys():
+		if flow.stock.has(rid):
+			flow.stock[rid] = mini(int(flow.stock[rid]) + int(saved["stock"][rid]), flow.cap[rid])
+	flow.altitude += int(saved["altitude"])
+	for rid in saved["waiting"]:
+		flow.waiting[rid] = true
+	for o in sim.orders:
+		var gaps: Dictionary = saved["hold"].get(str(o.id), {})
+		for rid in gaps.keys():
+			if not _hold.has(o.id):
+				_hold[o.id] = {}
+			_hold[o.id][rid] = int(o.items.get(rid, 0)) * SCALE - int(gaps[rid])
+	_aim_cargo()
+	_lines = (saved["lines"] as Array).duplicate(true)
+	_marks = (saved["marks"] as Array).duplicate()
+	again = saved["again"]
+
+
+## Sim'in tamsayilarinda olmayanlar (Timeline.save).
+func save() -> Dictionary:
+	var fine := {}
+	for rid in flow.stock.keys():
+		fine[rid] = int(flow.stock[rid]) % SCALE
+	var gaps := {}
+	for oid in _hold.keys():
+		gaps[str(oid)] = {}
+		for rid in _hold[oid].keys():
+			gaps[str(oid)][rid] = posmod(-int(_hold[oid][rid]), SCALE)
+	var waits: Array = flow.waiting.keys()
+	waits.sort()
+	return { "stock": fine, "altitude": flow.altitude % SCALE, "hold": gaps, "waiting": waits,
+		"lines": _lines.duplicate(true), "marks": _marks.duplicate(), "again": again }
+
+
+## Sim'in stogu, siparisleri, modulleri disaridan degisti.
+func absorb() -> void:
+	for rid in sim.store.keys():
+		flow.stock[rid] = int(flow.stock.get(rid, 0)) + (int(sim.store[rid]) - flow.amount(rid)) * SCALE
+	flow.altitude += (sim.altitude - flow.altitude / SCALE) * SCALE
+	var kept := {}
+	for o in sim.orders:
+		if not _hold.has(o.id):
+			continue
+		kept[o.id] = _hold[o.id]
+		for rid in o.items.keys():
+			var held := int(kept[o.id].get(rid, 0))
+			kept[o.id][rid] = held + (int(o.items[rid]) - Fixed.div_ceil(held, SCALE)) * SCALE
+	_hold = kept
+	_aim_cargo()
+	_set_grade()
+	flow.resync()
+	plan_due = true
+	again = true
 
 
 # ------------------------------------------------------------------ hizlar ---
@@ -66,6 +125,7 @@ func plan(y_open: bool, now: int) -> void:
 
 func agenda(now: int) -> void:
 	work_due = now + _work_end()
+	quick = false
 	if again:
 		due = now + 1
 		return
@@ -74,10 +134,11 @@ func agenda(now: int) -> void:
 		t = mini(t, (now / RETRY + 1) * RETRY)
 	for line in _lines:
 		t = mini(t, now + cross(line[0], line[1], line[2]))
+	var clock := NEVER
 	for o in sim.orders:
 		match o.state:
 			Sim.OrderState.TRANSIT:
-				t = mini(t, o.arrive_tick)
+				clock = mini(clock, o.arrive_tick)
 			Sim.OrderState.DOCKING:
 				t = mini(t, o.dock_tick + sim.content.scenario.dock_ticks)
 	for rid in flow.cargo.keys():
@@ -85,12 +146,16 @@ func agenda(now: int) -> void:
 			t = now + 1
 		elif flow.cargo_rate.has(rid):
 			t = mini(t, now + int(flow.cargo[rid]) / int(flow.cargo_rate[rid]))
-	if sim.buyer_state != Sim.BuyerState.NONE and sim.buyer_state != Sim.BuyerState.WAITING:
-		t = mini(t, sim.buyer_tick)
+	match sim.buyer_state:
+		Sim.BuyerState.TRANSIT, Sim.BuyerState.DOCKING:
+			clock = mini(clock, sim.buyer_tick)
+		Sim.BuyerState.LOADING:
+			t = mini(t, sim.buyer_tick)
 	for e in sim.crew_incoming:
 		t = mini(t, int(e["arrive"]))
 	t = mini(t, now + _parts_ready())
-	due = maxi(t, now + 1)
+	quick = clock < t
+	due = maxi(mini(t, clock), now + 1)
 
 
 ## Stokun bu cizgiyi verilen yonde gecmesine kalan dakika.
@@ -164,24 +229,33 @@ func close() -> void:
 ## O dakikanin istasyon kararlari, Sim.step() ile ayni sirada.
 func decide() -> void:
 	again = false
-	var next_order := sim._next_order_id
+	if quick:
+		# Kapsul ya da alici yol aldi: stoga dokunan bir sey olmadi.
+		sim._dock_orders()
+		if sim.site == "":
+			sim._step_buyer()
+		return
 	sim._dock_orders()
 	_unload()
 	if sim.site == "":
 		sim._step_buyer()
-	sim._auto_buys()
+	# Bir kapsul yetmediyse stok hala cizginin altindadir: ikincisi de simdi.
+	for _i in MAX_ORDERS:
+		var next_order := sim._next_order_id
+		sim._auto_buys()
+		if sim._next_order_id == next_order:
+			break
 	sim._step_builds()
 	sim._land_crew()
 	sim._run_replacements()
 	_own = sim.store.hash()
-	# Yeni siparis: stok hala cizginin altindaysa bir kapsul daha gerekebilir.
-	if sim._next_order_id != next_order:
-		again = true
 
 
 ## Otomatik alim ve satisin yeniden bakilacagi stok cizgileri. Yalniz kararda
 ## cizilir: pazar saatte bir erise de iki karar arasinda yerinden oynamaz.
 func draw_lines() -> void:
+	if quick:
+		return
 	_lines = []
 	for rid in flow.cap.keys():
 		for line in sim.buy_lines(rid):
@@ -195,14 +269,22 @@ func draw_lines() -> void:
 
 ## Yalniz degisenin gerektirdigi yeniden hesaplanir. again: biri otekini
 ## acabilir (biten modul yer, bosalan iskele sira acar), bir daha bakilir.
-func settle() -> void:
+func settle(light := false) -> void:
+	if light and not moved:
+		# Yalniz siparis ve alici yol aldi: moduller ve ekip ayni.
+		var berths := _berths()
+		if berths != _marks[2]:
+			_marks[2] = berths
+			again = again or _berth_wanted()
+		built = false
+		return
 	_set_grade()
 	var marks := _look()
 	built = marks[0] != _marks[0]
 	if built:
 		flow.resync()
 	elif moved:
-		flow.invalidate()
+		flow.stir()
 	if marks[3] != _marks[3]:
 		top_due = true
 	if built or marks[1] != _marks[1] or marks[3] != _marks[3]:
@@ -241,7 +323,7 @@ func _berth_wanted() -> bool:
 ## [hizlari kuran, isleri dagitan, yer acan, bilim] durumun ozetleri.
 func _look() -> Array:
 	var w := sim.world()
-	var a := [sim.crew, w.research, sim.modules.size(), sim.grade_water, sim.grade_carbon,
+	var a := [sim.crew, _tally(w.research), sim.modules.size(), sim.grade_water, sim.grade_carbon,
 		sim.grade_metal, sim.grade_pgm, sim.grade_ree]
 	var b := [sim.robots_built, w.nea_found.size()]
 	for i in sim.modules.size():
@@ -254,8 +336,21 @@ func _look() -> Array:
 	for sh in w.ships:
 		if sh.at == sim.station_id and sh.state != Sim.ShipState.TRANSIT:
 			a.append([sh.id, sh.slipway, mini(sh.state, Sim.ShipState.DOCKING)])
-	return [a.hash(), b.hash(), [sim.orders.size(), sim.buyer_port].hash(),
-		[a, w.research_stage, w.research_queue, w.institute_level, w.anomalies_solved].hash()]
+	return [a.hash(), b.hash(), _berths(),
+		[a, _tally(w.research_stage), w.research_queue["D"], w.research_queue["Y"], w.institute_level,
+			w.anomalies_solved.size()].hash()]
+
+
+func _berths() -> int:
+	return sim.orders.size() * 100000 + sim.buyer_port
+
+
+## Sozlugun sira tanimayan ozeti: kayittan donen sozlugun sirasi degisir.
+static func _tally(d: Dictionary) -> int:
+	var n := 0
+	for k in d.keys():
+		n += [k, d[k]].hash()
+	return n
 
 
 ## Bagli siparisler: depoda yer oldugu kadar iner, kalani iskelede bekler.

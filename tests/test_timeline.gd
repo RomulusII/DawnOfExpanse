@@ -9,7 +9,7 @@ var db: ContentDb
 
 
 func expected_stages() -> Array[String]:
-	return ["esitlik", "insaat", "kargo", "bilim", "para", "satis", "emir", "asteroit", "gemi", "kizak", "eski", "maliyet"]
+	return ["esitlik", "insaat", "kargo", "bilim", "para", "satis", "emir", "asteroit", "gemi", "kizak", "kayit", "maliyet"]
 
 
 func run() -> void:
@@ -24,7 +24,7 @@ func run() -> void:
 	_test_fleet()
 	_test_trip()
 	_test_slipway()
-	_test_against_minutes()
+	_test_saved()
 	_test_cost()
 
 
@@ -272,18 +272,12 @@ func _test_fleet() -> void:
 	stage_done("asteroit")
 
 
-## Tasiyici madenden su getirir; dakika hesabiyla ayni duzeyde.
+## Tasiyici madenden su getirir.
 func _test_trip() -> void:
 	var src := _fleet(1, 0)
 	src.outposts[0].store["water"] = src.outposts[0].capacity_of("water")
 	var t := Timeline.new(src.clone())
-	var old := src.clone()
-	t.advance(5 * Fixed.TICKS_PER_DAY)
-	old.run_ticks(5 * Fixed.TICKS_PER_DAY)
-	var where := func(sim: Sim) -> Array:
-		return sim.ships.map(func(sh): return [sh.at, sh.state, sh.stall])
-	eq(str(where.call(t.sim)), str(where.call(old)), "gemiler dakika hesabindakiyle ayni yerde degil")
-	t.advance(35 * Fixed.TICKS_PER_DAY)
+	t.advance(40 * Fixed.TICKS_PER_DAY)
 	check(not t.flow.fallen, "us dustu")
 	check(t.sim.mine_water, "tasiyici madenden su getirmedi")
 	stage_done("gemi")
@@ -332,23 +326,25 @@ func _test_act() -> void:
 	stage_done("emir")
 
 
-## Bugunku dakika hesabiyla karsilastirma: ayni moduller kurulur, ayni bilim
-## biter, ticaret ayni duzeyde kalir. Hard'da iticisiz us iki yolda da duser.
-func _test_against_minutes() -> void:
-	for start in ["easy", "normal"]:
-		var old := _busy(start, 0)
-		var t := Timeline.new(old.clone())
-		t.advance(WEEK)
-		old.run_ticks(WEEK)
-		var built := func(sim: Sim) -> int:
-			return sim.modules.filter(func(m): return m.is_built()).size()
-		eq(built.call(t.sim), built.call(old), "%s: kurulu modul sayisi" % start)
-		eq(Sim._canon(t.sim.research), Sim._canon(old.research), "%s: biten arastirma" % start)
-		var a := int(t.sim.ledger_totals().get("sale:propellant", 0))
-		var b := int(old.ledger_totals().get("sale:propellant", 0))
-		gte(a * 100, b * 75, "%s: yakit satisi cok dustu (%d / %d)" % [start, a, b])
-		lte(a * 100, b * 125, "%s: yakit satisi cok artti (%d / %d)" % [start, a, b])
-	stage_done("eski")
+## Kayit: JSON'dan donen kosu, hic durmamis kosuyla birebir ayni surer. Emir
+## verilip zaman ilerlemeden alinan kayit da.
+func _test_saved() -> void:
+	for k in 3:
+		var live := _fleet(1, k) if k == 2 else _busy(["easy", "normal"][k], k)
+		# Testin uydurma yerlesimi yuklenirken duzelir: oradan basla.
+		live = Sim.from_dict(db, live.to_dict())
+		live.advance(3001)
+		for part in 4:
+			if part == 2:
+				live.apply_action({ "type": "order", "supplier": db.supplier_order[0], "items": { "water": 5000 } })
+			var back := Sim.from_dict(db, JSON.parse_string(JSON.stringify(live.to_dict())))
+			eq(back.fingerprint(), live.fingerprint(), "%d/%d: kayit farkli" % [k, part])
+			live.advance(1777)
+			back.advance(1777)
+			var a := back.fingerprint()
+			var b := live.fingerprint()
+			check(a == b, "%d/%d: yuklenen kosu ayristi %s" % [k, part, _where(a, b)])
+	stage_done("kayit")
 
 
 ## Maliyet gecen sureyle degil olayla buyur.

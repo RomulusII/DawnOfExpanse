@@ -18,8 +18,8 @@ extends RefCounted
 ## ikisi de yeni bir sabit hizdir, sinirda titresim olmaz.
 ##
 ## KAPSAM: guc, isi, surecler, depolar, ekibin yasam destegi, asinma, irtifa.
-## Insaat, siparis, para ve arastirma Timeline'dadir. Sim'i yalniz okur; oyun
-## henuz bunu kullanmaz.
+## Insaat, siparis, para ve arastirma Timeline'dadir. Sim'i yalniz okur;
+## gosterge alanlarini show() doldurur.
 
 ## Bir ic birimin (mili-kg, adet, metre, kredi) alt bolumu. 1..16, 20, 40, 60 ve
 ## 90'a tam bolunur: cevrim, saat ve yorunge paylari kusuratsiz cikar.
@@ -90,6 +90,15 @@ var _power: int = 0                ## surecler icin guc, Wh * SCALE / dakika
 var _heat: int = 0
 var _net: Dictionary = {}
 var _final: bool = false           ## hedefe varilan son dakika
+var _full: Dictionary = {}         ## son hesapta dolu sayilan kaynaklar
+var _low: Dictionary = {}
+var _solar: int = 0                ## gunesteki uretim
+var _base_use: int = 0
+var _base_heat: int = 0
+var _mass: int = 1                 ## kizaktaki gemiler dahil
+var _night: int = 0                ## bir gecede bataryadan verilebilen enerji
+var _shown: int = -1               ## gosterime yazilan son hesap
+var _shown_sun: bool = false
 var _left: int = 0                 ## siradaki olaya kalan dakika; 0 = hesapla
 var _dirty: bool = true            ## surec listesi yeniden kurulmali
 
@@ -151,6 +160,12 @@ func run(n: int) -> void:
 func invalidate() -> void:
 	_left = 0
 	_dirty = true
+	_shown = -1
+
+
+## Yalniz stok ya da bekleyen kargo degisti: surec listesi ayni kalir.
+func stir() -> void:
+	_left = 0
 
 
 func _apply(n: int) -> void:
@@ -266,6 +281,9 @@ func _build() -> void:
 		if p.main == null:
 			demand += p.full * p.energy / SCALE
 
+	_solar = solar
+	_base_use = base_use
+	_base_heat = base_heat
 	brownout = not _power_budget(solar, base_use, demand, bat, bat_rate)
 	_heat = (reject - base_heat) * SCALE
 	overheat = _heat < 0
@@ -308,6 +326,7 @@ func _power_budget(solar: int, base_use: int, demand: int, bat: int, bat_rate: i
 	# Gunduz once taban yuku karsilar, artani sarja gider.
 	night_total = mini(night_total, maxi(solar - base_use, 0) * day)
 	var day_total := mini(demand * day, solar * day - night_total)
+	_night = night_total
 	_power = (day_total + night_total - base_use * Fixed.ORBIT_TICKS) * (SCALE / Fixed.ORBIT_TICKS)
 	return night_total >= base_use * night and day_total >= base_use * day
 
@@ -327,6 +346,7 @@ func _build_orbit(thrust: int, propellant: int) -> void:
 		if sh.at == sim.station_id and sh.slipway != 0 and sh.state != Sim.ShipState.AWAITING:
 			mass += sim.ship_def(sh).mass
 	mass = maxi(mass, 1)
+	_mass = mass
 	_thrust_unit = _mul_div(thrust * s.reference_mass, SCALE, mass)
 	_drag_base = _mul_div(s.drag_factor_milli * sim.station_drag_area() * s.reference_mass, SCALE, mass)
 	if _thrust_unit > 0:
@@ -371,6 +391,9 @@ func solve() -> void:
 				for e in p.inp:
 					if _is_low(e[0], _floor_of(e[0], p.reserve)):
 						p.group = G_RESERVE
+
+	_full = full
+	_low = low
 
 	# Itici: hedefteyken suruklemeyi karsilar, uzaktayken tam guc calisir. Hedefe
 	# bir dakikadan az kaldiysa o dakika icin gerektigi kadar kisilir.
@@ -588,6 +611,139 @@ func _drag() -> int:
 	if altitude != sim.target_altitude * SCALE:
 		alt = altitude / (BAND * SCALE) * BAND + BAND / 2
 	return _mul_div(_drag_base, sim.density_permille(alt), 1000000)
+
+
+# ------------------------------------------------------------- gosterim ---
+
+## Sim'in gosterge alanlarini son hesaptan doldurur: modul durumlari, guc, isi,
+## itki. Hicbiri kurala girmez. Gece/gunduz ve batarya, ortalama hesabin o
+## dakikadaki yorunge konumuna gore cizilir.
+func show() -> void:
+	var used := 0
+	var heat := 0
+	for p in procs:
+		used += p.level * p.energy
+		heat += p.level * p.heat
+	sim.power_generated = _solar if sim.sunlit else 0
+	sim.power_used = _base_use + Fixed.div_ceil(used, SCALE)
+	sim.battery_charge = _charge(sim.power_used)
+	sim.brownout = brownout
+	sim.overheat = overheat
+	if sim.site == "":
+		sim.air_density = sim.density_permille(sim.altitude)
+	if _shown == events and _shown_sun == sim.sunlit:
+		return
+	_shown = events
+	_shown_sun = sim.sunlit
+	sim.heat_generated = _base_heat + Fixed.div_ceil(heat, SCALE)
+	var by_module := {}
+	for p in procs:
+		if p.module >= 0:
+			if not by_module.has(p.mid):
+				by_module[p.mid] = []
+			by_module[p.mid].append(p)
+	sim.power_limited = false
+	sim.heat_limited = false
+	for i in sim.modules.size():
+		_show_module(sim.modules[i], by_module.get(sim.modules[i].id, []), [_power - used, _heat - heat])
+	if sim.site == "":
+		_show_thrust()
+
+
+func _show_module(m: Sim.StationModule, own: Array, left: Array) -> void:
+	if not m.is_built():
+		return
+	var d := sim.content.get_module(m.def_id)
+	m.state = Sim.ModuleState.IDLE
+	m.stall_reason = Sim.StallReason.NONE
+	m.pace = 0
+	if not m.enabled:
+		return
+	if sim.condition(m) == Sim.Condition.BROKEN:
+		m.state = Sim.ModuleState.STALLED
+		m.stall_reason = Sim.StallReason.BROKEN
+		return
+	if not d.has_process():
+		if sim._passive_active(d):
+			m.state = Sim.ModuleState.RUNNING
+			m.pace = 1000
+		return
+	if own.is_empty():
+		return
+	var main: Proc = own[0]
+	var total := main.level
+	if own.size() > 1:
+		total += own[1].level
+		m.alt = own[1].level > main.level
+	m.pace = total * 1000 / (SCALE / sim.proc_of(m, false).cycle_ticks)
+	var why := Sim.StallReason.NONE if total >= main.full else _why(main, left)
+	sim.power_limited = sim.power_limited or why == Sim.StallReason.POWER
+	sim.heat_limited = sim.heat_limited or why == Sim.StallReason.HEAT
+	m.state = Sim.ModuleState.RUNNING if total > 0 else Sim.ModuleState.STALLED
+	m.stall_reason = why if total == 0 else Sim.StallReason.NONE
+
+
+## Bu surec neden tam hizda degil?
+func _why(p: Proc, left: Array) -> int:
+	if brownout:
+		return Sim.StallReason.BLACKOUT
+	if overheat:
+		return Sim.StallReason.OVERHEAT
+	for e in p.inp:
+		if _low.get(e[0], false) and int(_net.get(e[0], 0)) < int(e[1]):
+			return Sim.StallReason.INPUT
+		if p.group == G_RESERVE:
+			return Sim.StallReason.RESERVE
+	var room := false
+	var blocked := false
+	for e in p.out:
+		if _room(e, _full) > 0:
+			room = true
+		elif not e[2]:
+			blocked = true
+	if blocked or (p.any_out and not room):
+		return Sim.StallReason.OUTPUT_FULL
+	if p.heat > 0 and left[1] < p.heat:
+		return Sim.StallReason.HEAT
+	return Sim.StallReason.POWER
+
+
+func _show_thrust() -> void:
+	var push := 0
+	if _thrust != null:
+		push = alt_rate + _drag()
+	sim.station_mass = _mass
+	sim.drag_per_tick = _drag() / SCALE
+	sim.thrust_per_tick = _thrust_unit / SCALE
+	sim.thrust_used = push / SCALE
+	sim.thrust_burn = 0 if _thrust == null else _thrust.level * int(_thrust.inp[0][1]) / SCALE
+	for m in sim.modules:
+		if not m.is_built() or not m.enabled or sim.content.get_module(m.def_id).thrust_altitude <= 0 \
+				or m.state == Sim.ModuleState.STALLED:
+			continue
+		var stuck: bool = _thrust != null and _thrust.level < _thrust.cap and _low.get(ContentDb.THRUST_RESOURCE, false)
+		m.pace = 0 if _thrust == null else _thrust.level * 1000 / _thrust.full
+		if stuck and m.pace == 0:
+			m.state = Sim.ModuleState.STALLED
+			m.stall_reason = Sim.StallReason.NO_FUEL
+		else:
+			m.state = Sim.ModuleState.RUNNING if push != 0 else Sim.ModuleState.IDLE
+
+
+## Yorungenin bu dakikasinda bataryadaki enerji: gece dogrusal bosalir, gunduz
+## dogrusal dolar. used: ortalama tuketim.
+func _charge(used: int) -> int:
+	if sim.site != "":
+		return 0 if brownout else sim.battery_capacity
+	var day := Fixed.ORBIT_SUNLIT_TICKS
+	var night := Fixed.ORBIT_TICKS - day
+	var drain := mini(mini(used * night, _night), sim.battery_capacity)
+	# Gunduz artan enerji varsa batarya tam dolar; yoksa yalniz geceye yetecek kadar.
+	var top := sim.battery_capacity if _solar * day - used * Fixed.ORBIT_TICKS > 0 else drain
+	var phase := sim.tick % Fixed.ORBIT_TICKS
+	if phase < day:
+		return top - drain + drain * phase / day
+	return top - drain * (phase - day) / night
 
 
 # ---------------------------------------------------------- siradaki olay ---

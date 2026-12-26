@@ -44,13 +44,13 @@ func _test_robot_speed(db: ContentDb) -> void:
 	_fill_blocks(sim)
 	var s := db.scenario
 	eq(sim.robot_count(), db.get_module("control").robots, "baslangic robotlari kontrol modulunden gelmiyor")
-	# Basit is: omurga, iki robot tam hizla.
+	# Basit is: omurga, iki robot tam hizla. Malzeme ilk dakikada ayrilir.
 	check(sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" }), "omurga konamadi")
 	sim.apply_action({ "type": "commit" })
 	var truss := sim.module_at(1, 0)
 	var want := Fixed.div_ceil(db.get_module("truss").build_work, sim.robot_count() * s.robot_rate)
 	var took := _ticks_until(sim, func() -> bool: return truss.is_built())
-	eq(took, want, "basit is robot hiziyla bitmedi")
+	eq(took, want + 1, "basit is robot hiziyla bitmedi")
 	# Ilk seviyede yalnizca kizak karmasik: gerisi insansiz da hizli kurulur
 	# (2026-12-10). Asteroit zinciri, basincli moduller ve laboratuvarlar sonra gelir.
 	for id in ["control", "docking", "solar", "battery", "radiator", "warehouse", "tank_water", "tank_gas",
@@ -70,7 +70,7 @@ func _test_robot_speed(db: ContentDb) -> void:
 	var slow := Fixed.div_ceil(db.get_module("slipway").build_work, sim.robot_count() * s.robot_complex_rate)
 	gte(slow, want * 10, "karmasik is robotla yeterince yavas degil")
 	took = _ticks_until(sim, func() -> bool: return el.is_built())
-	eq(took, slow, "karmasik is robotun karmasik hiziyla bitmedi")
+	eq(took, slow + 1, "karmasik is robotun karmasik hiziyla bitmedi")
 	stage_done("robot_hizi")
 
 
@@ -230,9 +230,7 @@ func _test_crew(db: ContentDb) -> void:
 	# Yasam destegi saat basi; yoksa ekip calismaz.
 	sim.store["o2"] = 5000
 	sim.store["water"] = 5000
-	while sim.tick % Fixed.TICKS_PER_HOUR != Fixed.TICKS_PER_HOUR - 1:
-		sim.step()
-	sim.step()
+	sim.run_ticks(Fixed.TICKS_PER_HOUR)
 	eq(sim.amount_of("o2"), 5000 - 2 * db.scenario.crew_o2_per_hour, "ekip O2 tuketmedi")
 	eq(sim.crew_working(), 2, "beslenen ekip calismiyor")
 	sim.store["o2"] = 0

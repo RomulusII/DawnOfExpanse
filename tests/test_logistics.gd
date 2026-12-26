@@ -260,7 +260,7 @@ func _test_refuel_keep(db: ContentDb) -> void:
 	sim.orders.clear()
 	check(sim.apply_action({ "type": "fluid_limit", "resource": fuel, "buy": 30, "sell": 40 }), "sinir konamadi")
 	sim.apply_action({ "type": "auto_fluid", "resource": fuel, "mode": "buy", "on": false })
-	sim._step_logistics()
+	sim.step()
 	eq(sim.incoming_of(fuel), 0, "otomatik alis kapaliyken yakit ismarlandi")
 	check(sim.apply_action({ "type": "auto_fluid", "resource": fuel, "mode": "buy", "on": true }), "oto alis acilmadi")
 	var plan := sim.fluid_order_plan(fuel)

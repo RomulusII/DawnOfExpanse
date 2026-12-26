@@ -36,15 +36,47 @@ var _ship_due: int = 0
 var _faded: int = 0                ## pazarin en son eridigi saat
 
 
-func _init(world: Sim) -> void:
+## saved: save() ciktisi; bos degilse kosu kaldigi yerden, birebir surer.
+func _init(world: Sim, saved: Dictionary = {}) -> void:
 	sim = world
+	var marks: Array = saved.get("posts", [])
+	for i in marks.size():
+		if i < world.outposts.size() + 1:
+			posts.append(Post.new(world.all_stations()[i], marks[i]))
 	_adopt()
 	flow = posts[0].flow
 	now = world.tick
 	_faded = now / Fixed.TICKS_PER_HOUR
-	money = world.credits * SCALE
-	_debt = world.debt_minutes * SCALE
-	_ship_at = now + 1
+	money = world.credits * SCALE + int(saved.get("money", 0))
+	_debt = world.debt_minutes * SCALE + int(saved.get("debt", 0))
+	_open = (saved.get("open", {}) as Dictionary).duplicate()
+	_crumb = (saved.get("crumb", {}) as Dictionary).duplicate()
+	_ship_at = int(saved.get("ship_at", now + 1))
+	for l in saved.get("ship_lines", []):
+		_ship_lines.append([posts[int(l[0])], l[1], l[2], l[3]])
+
+
+## Sim'in tamsayilarina sigmayan her sey: kesirler ve bekleyen cizgiler.
+func save() -> Dictionary:
+	return {
+		"money": posmod(money, SCALE), "debt": posmod(_debt, SCALE),
+		"open": _open.duplicate(), "crumb": _crumb.duplicate(), "ship_at": _ship_at,
+		"ship_lines": _ship_lines.map(func(l: Array) -> Array: return [posts.find(l[0]), l[1], l[2], l[3]]),
+		"posts": posts.map(func(p: Post) -> Dictionary: return p.save()),
+	}
+
+
+## Sim cizelgeyi tutar; cizelge Sim'i yalniz ilerlerken (dongusel referans olmasin).
+func bind(world: Sim) -> void:
+	sim = world
+	posts[0].sim = world
+	flow.sim = world
+
+
+func release() -> void:
+	sim = null
+	posts[0].sim = null
+	flow.sim = null
 
 
 ## Yeni kurulan istasyonlari da cizelgeye alir.
@@ -54,7 +86,9 @@ func _adopt() -> void:
 		posts.append(Post.new(all[i]))
 
 
-func advance(minutes: int) -> void:
+## Ilerleyen dakikayi dondurur; events > 0 ise en cok o kadar olay islenir.
+func advance(minutes: int, events: int = 0) -> int:
+	var start := now
 	while minutes > 0 and not flow.fallen:
 		var n := mini(minutes, _next())
 		_run(n)
@@ -74,27 +108,36 @@ func advance(minutes: int) -> void:
 				if p.built:
 					_ship_at = now + 1
 			p.flow.worn = false
+		events -= 1
+		if events == 0:
+			break
 	_pull()
+	for p in posts:
+		p.flow.show()
 	if flow.fallen:
 		sim.deorbited = true
+	return now - start
 
 
-## Oyuncunun emri: simdi uygulanir, sonuclari sonraki dakikada islenir.
-func act(action: Dictionary) -> bool:
-	_pull()
+## Sim disaridan degisti (oyuncu emri): farki alir, sonraki dakikada islenir.
+## Kesirler korunur: yalniz tamsayi degerin farki eklenir.
+func absorb() -> void:
+	_adopt()
+	now = sim.tick
+	_faded = now / Fixed.TICKS_PER_HOUR
+	money += (sim.credits - Fixed.div_floor(money, SCALE)) * SCALE
+	_debt += (sim.debt_minutes - _debt / SCALE) * SCALE
 	for p in posts:
-		p.open()
-	var cash := sim.credits
-	if not sim.apply_action(action):
-		return false
-	money += (sim.credits - cash) * SCALE
-	for p in posts:
-		p.close()
-		p.flow.resync()
-		p.plan_due = true
-		p.again = true
+		p.absorb()
 	_top = {}
 	_ship_at = now + 1
+
+
+## Emri uygular ve isler (cizelgeyi dogrudan kullanan testler icin).
+func act(action: Dictionary) -> bool:
+	if not sim.apply_action(action):
+		return false
+	absorb()
 	return true
 
 
@@ -292,7 +335,7 @@ func _decide() -> void:
 	for p in posts:
 		p.close()
 		if learned or p.moved or chosen.has(p):
-			p.settle()
+			p.settle(p.quick and not learned and not ships)
 			if p.built and not sim.ships.is_empty():
 				_ship_at = now + 1
 	for p in chosen:
@@ -429,7 +472,7 @@ func _draw_ship_lines() -> void:
 					_ship_lines.append([p, rid, (room - part) * SCALE + 1, false])
 		if waiting != p.flow.waiting:
 			p.flow.waiting = waiting
-			p.flow.invalidate()
+			p.flow.stir()
 
 
 ## Stok bir parca artinca (ya da depo dolmaya yaklasinca) yeniden bak.

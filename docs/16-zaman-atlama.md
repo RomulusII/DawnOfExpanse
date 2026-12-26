@@ -9,7 +9,8 @@
   formülle bulunur. Ekranda gece/gündüz ve batarya yine gösterilir.
 - **Önemli olayda oyun yavaşlar** (arıza, para bitti, yörünge düşüyor).
 - **En yüksek hız 1 hafta/sn:** 1 yıl 52 sn, 200 yıl ~3 saat, 500 yıl ~7 saat.
-- Dakika dakika hesap (`Sim.step()` içindeki üretim) geçiş bitince silinir.
+- Dakika dakika hesap **silindi** (4. aşama). `Sim.advance(dakika)` tek yoldur;
+  `Sim.step()` yalnız testler ve araçlar içindir (durum elle değişebilir).
 
 ## 2. Model (`core/flow.gd`)
 
@@ -63,48 +64,50 @@ saatte, takvime bağlı yakıt bekleyene saatte bir bakılır.
 `tests/test_timeline.gd` hepsi birlikteyken tek adım, dakikalık adım, düzensiz
 adım ve oyuncu emirli koşuyu birebir karşılaştırır.
 
+### Oyuna bağlantı
+
+- `Sim._line` çizelgeyi tutar; oyuncu emri (`apply_action`) onu işaretler, fark
+  sonraki dakikada alınır (`Timeline.absorb`).
+- Kayda `line` adıyla kesirler ve bekleyen çizgiler girer: yüklenen koşu hiç
+  durmamış koşuyla birebir aynı sürer (`test_timeline`, "kayit").
+- Göstergeleri `Flow.show()` doldurur: modül hızı (`pace`, binde), durma nedeni,
+  güç, ısı, itki. Gece/gündüz ve batarya yörünge konumuna göre çizilir.
+- **Kare bütçesi** (`SIM_BUDGET_USEC`): cihaz yetişemezse oyun saati yavaşlar,
+  sonuç değişmez.
+- **Yavaşlama:** arıza, kasa eksiye düştü, kredi doldu, irtifa düşüyor, ekip
+  susuz/oksijensiz → hız 48×'e iner. Aynı uyarı 5 gün sönük kalmadan yeniden
+  yavaşlatmaz.
+- **Sıradaki olay:** biten inşaat ya da araştırma, gemi varışı, yeni asteroit,
+  çözülen anomali ya da bir uyarıya kadar ileri sarar (en çok 60 gün).
+
 ## 3. Ölçüm
 
-`tools/flow_report.gd`, 30 gün, geliştirme bilgisayarı, başsız:
+`tools/time_report.gd`, geliştirme bilgisayarı, başsız, bir oyun haftası:
 
-| Üs | Formül | Dakika dakika |
-|---|---|---|
-| Normal başlangıç, 11 modül | 1 ms (15 hesap) | 9,7 sn |
-| Asteroit madeni, 41 modül | 26 ms (20 hesap) | 35 sn |
-| 61 modül, yakıtı bitip düşen | 100 ms (210 hesap) | 52 sn |
+| Üs | Süre |
+|---|---|
+| Başlangıç üsleri | 4–20 ms |
+| 27 modül, sürekli alım satım | ~200 ms |
+| Aynı üs + 2 maden + 3 gemi | ~470 ms |
 
-Bugünkü oyunla fark (geçişte bir kez görülür): çoğu depoda birkaç yüzde. Büyük
-farkın iki yeri var. Az güçte üretim artar, çünkü yarım kalan çevrim beklemez.
-Çevrimi depoya sığmayan üretim (kontrol modülünün 5.000'lik yakıt deposuna
-7.000'lik çevrim) bugün hiç başlamaz, formülde tüketildiği kadar sürer.
-
-**Olaylarla birlikte** (27 modül, sürekli su alıp yakıt satan üs): 30 gün
-0,8 sn, yani 1 hafta ~0,2 sn (günde ~30 karar, ~20 hesap). Süreyi alıcı ve su kapsülü
-seferleri belirler. Saniyede 1 hafta bilgisayarda döner, telefonda sınırda
-olabilir; 4. aşamada ölçülür.
-
-Bu üste yakıt satışı bugünkünden ~%15 düşük: bugün gecenin bir kısmı karartmada
-geçer ve o sırada ödenmeyen taban yük üretime kalır. Formülde karartma olmaz.
+Dakika dakika hesapta 11 modüllük üssün haftası ~2,3 sn idi. Telefondaki süre
+telemetriden okunur (`speed` ve kare başına `sim` süresi).
 
 ## 4. Aşamalar
 
 1. **Tek istasyon** (güç, ısı, üretim, depo, ekip yaşam desteği, aşınma,
-   irtifa) ve eşitlik testi. **Bitti; oyun henüz kullanmıyor.**
+   irtifa) ve eşitlik testi. **Bitti.**
 2. **Olaylar.** İnşaat, bakım işi, araştırma, tarama, sipariş, alıcı, maaş, faiz.
-   **Bitti; oyun henüz kullanmıyor.** Kesirler kayda girmiyor,
-   4. aşamada eklenecek.
+   **Bitti.**
 3. **Asteroit istasyonları ve gemiler.** Regolit tenörü yalnız gemi gelince
-   değişir. **Bitti; oyun henüz kullanmıyor.** Şafak + 2 maden + 3 gemi: 1 hafta
-   ~0,8 sn (günde ~70 karar). 4. aşamada hızlandırılmalı.
-4. **Oyuna bağlama.** Formül `Sim`'in yerine geçer, dakika hesabı silinir; yeni
-   hızlar, yavaşlama, "sıradaki olaya atla" düğmesi. Telefonda hız ölçülür.
+   değişir. **Bitti.**
+4. **Oyuna bağlama.** Formül `Sim`'in yerine geçti, dakika hesabı silindi; yeni
+   hızlar (6 saat, 1 gün, 1 hafta / sn), yavaşlama, "sıradaki olay". **Bitti;**
+   telefonda hız henüz ölçülmedi.
 5. **Süreleri uzatma.** Araştırma, inşaat ve yolculuk 200–500 yıla göre.
 
-4'e kadar oyuncu bir fark görmez.
 
 ## 5. Riskler
 
 - **Olay sayısı.** Filo ve sipariş büyüyünce haftada binlerce olay olabilir;
   o zaman hat başına ortalama akışa geçilir (yine her hızda aynı).
-- **Geçiş sırasında kural iki yerde.** 4. aşama bitene kadar üretim kuralı
-  değişirse ikisi de değişmeli.

@@ -66,7 +66,7 @@ static func load_from(path: String) -> Replay:
 
 
 ## Kaydi bastan kosturur. Skor dogrulamasinin ve determinizm testlerinin cekirdegi.
-## Eylemler, kaydedildikleri tick'te ve o tick'in step()'inden ONCE uygulanir.
+## Eylemler, kaydedildikleri tick'te ve o tick'in ilerlemesinden ONCE uygulanir.
 static func execute(content: ContentDb, rep: Replay, max_ticks: int) -> Sim:
 	var sim := Sim.new(content, "", null, rep.start_id)
 	var idx := 0
@@ -74,5 +74,9 @@ static func execute(content: ContentDb, rep: Replay, max_ticks: int) -> Sim:
 		while idx < rep.actions.size() and int(rep.actions[idx]["tick"]) <= sim.tick:
 			sim.apply_action(rep.actions[idx]["action"])
 			idx += 1
-		sim.step()
+		var until := max_ticks
+		if idx < rep.actions.size():
+			until = mini(until, int(rep.actions[idx]["tick"]))
+		if sim.advance(until - sim.tick) == 0:
+			break    # yorungeden dustu
 	return sim

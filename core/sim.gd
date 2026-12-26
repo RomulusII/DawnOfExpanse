@@ -58,16 +58,13 @@ class StationModule extends RefCounted:
 	var wear: int = 0
 	## Suren bakim ya da onarimda yapilan is.
 	var maint_progress: int = 0
-	var cycle_progress: int = 0
-	var running: bool = false
+	## Calisma hizi, binde (tam hiz = 1000).
+	var pace: int = 0
 	var enabled: bool = true
 	## Secenek surec acik mi (Metan Unitesi: oksijenini kendisi uretir).
 	var opt: bool = false
-	## Suren cevrim yedek surecle mi (Yakit Unitesi: yakit dolu, yalniz O2).
+	## Yedek surecle mi calisiyor (Yakit Unitesi: yakit dolu, yalniz O2)?
 	var alt: bool = false
-	## Cevrim boyunca tutulan iskelenin modul id'si (0 = tutmuyor). Cevrim
-	## bitene kadar birakilmaz: yanasmis tanker kargonun yerini kapar.
-	var berth_id: int = 0
 	## Kizaksa insaat bolgesinin baktigi yon (konduğu anda tek komsunun tersi).
 	var zone_dir: String = ""
 	## Buyuk modulse (footprint) alaninin baktigi yon: tek komsunun tersi.
@@ -139,6 +136,9 @@ enum ShipPhase { UNLOAD, LOAD, READY }
 enum BuyerState { NONE, TRANSIT, WAITING, DOCKING, LOADING }
 
 class Ship extends RefCounted:
+	## Tasarimindan turetilen tanim (onbellek, ship_def): kayda girmez.
+	var def: ContentDb.ShipDef = null
+	var def_design: Array = []
 	var id: int
 	var def_id: String
 	var state: int = ShipState.AWAITING
@@ -256,18 +256,11 @@ var thrust_per_tick: int = 0
 ## yakit (ic birim). Hedefte itki tam suruklemeyi karsilar (docs/03 §4).
 var thrust_used: int = 0
 var thrust_burn: int = 0
-## Kismi itkinin yakit kesri (binde ic birim): kisilmis atesleme deterministik.
-var thrust_fuel_milli: int = 0
 ## Istasyon deorbit_altitude'a indi: yorungeden dustu, kosu bitti.
 var deorbited: bool = false
 ## Kurulu modullerin toplam kuru kutlesi (mili-kg).
 var station_mass: int = 0
 var sunlit: bool = true
-
-## Son tick'te sureclerin urettigi miktar, kaynak_id -> miktar. Yalnizca bir
-## istatistiktir; oyun kurali degildir. (Eski yakit hedefi/zafer sayaci burada
-## yasiyordu; docs/05 A1 ile oyundan cikti, olcumu tests/fuel_goal.gd yapar.)
-var produced: Dictionary = {}
 
 ## Lojistik kurallari (docs/11 L1): kaynak -> [en az, en cok]. En az 0 = alt
 ## sinir yok; en cok -1 = ust sinir yok. Tasiyicilar yuku bunlara gore secer.
@@ -315,7 +308,7 @@ var research_rate: Dictionary = {}
 ## Etki onbellegi: turetilmis veridir, kayda girmez; arastirma degisince bosalir.
 var _effects: Dictionary = {}
 var _effects_valid: bool = false
-var _effects_iv: Dictionary = {}       ## "modul@yer" -> bakim araligi (onbellek)
+var _effects_iv: Dictionary = {}       ## yer -> { modul: bakim araligi } (onbellek)
 
 ## --- Cok istasyon (docs/10 §2.1) ---
 ## Sim dunyanin kendisidir ve Safak'i (istasyon 0) dogrudan tasir. Asteroit
@@ -413,7 +406,13 @@ var work_crew: int = 0
 ## Bilim ve gozlem arasinda bilimin payi, binde (oyuncunun tek is gucu ayari).
 var science_share: int = 500
 ## Bu saatte biriken yorunge puani (tick basina saatlik hiz toplanir).
-var orbit_acc: int = 0
+
+## Zaman cizelgesi (dunya kokunde): ince olcekli miktarlar ve siradaki olaylar.
+## advance() disinda Sim'e bagli degildir (dongusel referans olmasin).
+var _line: Timeline = null
+var _line_saved: Dictionary = {}     ## kayittan gelen, henuz kurulmamis cizelge
+var _touched: bool = false           ## oyuncu emri verildi: cizelge yeniden bakmali
+var _left_hash: int = 0
 
 
 func _init(content_db: ContentDb, outpost_site: String = "", world: Sim = null,
@@ -653,6 +652,7 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_dismiss_ship(int(action.get("ship", 0)))
 	if ok:
 		_recalc_station()
+		world()._touched = true
 	return ok
 
 
@@ -1807,19 +1807,6 @@ func proc_of(m: StationModule, with_alt: bool = true) -> ContentDb.ProcessDef:
 	return p
 
 
-## Yeni cevrimin sureci secilir: ana surecin ciktisina yer yoksa yedek surec
-## (m.alt). Engel yoksa StallReason.NONE, varsa ana surecin engeli.
-func _choose_cycle(m: StationModule) -> int:
-	m.alt = false
-	var base := proc_of(m)
-	var blocker := _start_blocker(base, m.def_id, true)
-	if blocker == StallReason.OUTPUT_FULL and base.fallback != null \
-			and _start_blocker(base.fallback, m.def_id, true) == StallReason.NONE:
-		m.alt = true
-		return StallReason.NONE
-	return blocker
-
-
 ## Disaridan oksijen isteyen modulun (Metan Unitesi) kaynak durumu:
 ## 0 yeterli (ya da oksijen istemiyor), 1 yetersiz, 2 hic kaynak yok.
 ## Uretim ve tuketim nominaldir (gunluk): acik ve kurulu surecler + ekip.
@@ -1903,8 +1890,7 @@ func _do_toggle(module_id: int, enabled: bool) -> bool:
 	# Kapatmak iskeleyi ANINDA birakir: lojistik surec adimindan once islediginden
 	# aksi halde kapali modul limani bir tick daha kilitli tutardi.
 	if not enabled:
-		m.running = false
-		_release_berth(m)
+		m.pace = 0
 		_free_ships_at(module_id)
 	return true
 
@@ -2332,44 +2318,6 @@ func is_queued(node_id: String) -> bool:
 	return false
 
 
-## Saatlik bilim adimi (yalnizca dunyada).
-func _step_research() -> void:
-	# Is gucu saat icinde insaata gidip donebilir: puan her tick birikir.
-	orbit_acc += orbit_points()
-	if tick % Fixed.TICKS_PER_HOUR != 0:
-		return
-	var sc := content.science
-	if institute_upgrade_at > 0 and tick >= institute_upgrade_at:
-		institute_upgrade_at = 0
-		institute_level += 1
-	research_rate = { "D": 0, "Y": 0 }
-	# Dunya: butce odenir, puana doner. Arastirilacak bir sey yoksa harcanmaz.
-	institute_unpaid = false
-	if institute_level > 0 and institute_budget > 0 and _first_researchable("D") != "":
-		var budget := mini(institute_budget, institute_max_budget())
-		if spendable() >= budget:
-			credits -= budget
-			_book("institute", -budget)
-			research_rate["D"] = _spend_points("D", budget / sc.credits_per_point)
-		else:
-			institute_unpaid = true
-	# Yorunge: cekirdekler; bitisik eklentinin alanina bonus.
-	var orbit := orbit_acc / Fixed.TICKS_PER_HOUR
-	orbit_acc = 0
-	if orbit > 0:
-		research_rate["Y"] = _spend_points("Y", orbit)
-	# Anomali: dogru aletli her gemi saatte bir saat ilerletir; sure dolunca
-	# cozulur ve bagli dugumlerin kilidi acilir.
-	for sh in research_ships():
-		var a := ship_anomaly(sh)
-		if a == null:
-			continue
-		anomaly_progress[a.id] = anomaly_hours(a.id) + 1
-		if anomaly_hours(a.id) >= a.hours:
-			anomaly_progress.erase(a.id)
-			anomalies_solved[a.id] = true
-
-
 ## Kuyruktaki ilk arastirilabilir dugum ("" = yok).
 func _first_researchable(place: String) -> String:
 	for nid in research_queue.get(place, []):
@@ -2380,30 +2328,6 @@ func _first_researchable(place: String) -> String:
 			continue
 		return id
 	return ""
-
-
-## Puanlari kuyruga dagitir; artan puan siradaki dugume gecer. Dagitilan
-## (bonus dahil) puani dondurur.
-func _spend_points(place: String, points: int) -> int:
-	var given := 0
-	var bonus := rd_bonus_fields() if place == "Y" else {}
-	var guard := 0
-	while points > 0 and guard < 32:
-		guard += 1
-		var id := _first_researchable(place)
-		if id == "":
-			break
-		var n := content.get_science(id)
-		var mult := 1000 + (content.science.addon_bonus if bonus.has(n.field) else 0)
-		var eff := points * mult / 1000
-		var need := research_cost(id) - research_points(id)
-		var use := mini(eff, need)
-		research_progress[id] = research_points(id) + use
-		given += use
-		points -= mini(Fixed.div_ceil(use * 1000, mult), points)
-		if research_points(id) >= research_cost(id):
-			_advance_research(id)
-	return given
 
 
 ## Suren asama bitti: sonraki asamaya (gerekirse baska yerin kuyruguna) ya da
@@ -2710,15 +2634,6 @@ func android_eff() -> int:
 	return 0 if lv <= 0 else mini(250 + 250 * lv, 1000)
 
 
-func _step_nea_search() -> void:
-	if asteroid_search_blocker() != "":
-		return
-	nea_search_pts += observe_rate()
-	if nea_search_pts >= nea_search_need():
-		nea_search_pts = 0
-		nea_found.append(next_nea_target())
-
-
 func visible_target_count() -> int:
 	return mini(content.nea.count + effect("nea_targets", "*"),
 		mini(content.c_target_total(), content.nea_targets().size()))
@@ -2984,7 +2899,7 @@ func research_unlock(def_id: String) -> String:
 func _note_built() -> void:
 	for st in all_stations():
 		for m in st.modules:
-			if m.is_built() and not ever_built.has(m.def_id):
+			if m.state >= ModuleState.IDLE and not ever_built.has(m.def_id):
 				ever_built[m.def_id] = true
 
 
@@ -4433,7 +4348,7 @@ func _ship_build(sh: Ship) -> void:
 				st.store[rid] = st.amount_of(rid) + extra
 		sh.staged = {}
 		sh.state = ShipState.BUILDING
-	# Insaatin kendisi kizagin istasyonunun is havuzundan ilerler (_step_work).
+	# Insaatin kendisi kizagin istasyonunun is havuzundan ilerler (Post.run).
 	if sh.state == ShipState.BUILDING and sh.progress >= ship_work(sh):
 		_ship_built(sh)
 
@@ -4829,38 +4744,38 @@ func _ship_settle(sh: Ship, st: Sim) -> void:
 
 # ------------------------------------------------------------------- tick ---
 
-## Simulasyonu bir tick ilerletir. delta ALMAZ: gercek zaman yalnizca sunum
-## katmaninda, tick arasi gorsel interpolasyon icin kullanilir.
-func step() -> void:
-	# Yorungeden dusen istasyonda zaman durur: kosu bitti.
-	if world().deorbited:
-		return
-	tick += 1
-	# Asteroit istasyonunda yorunge golgesi yok: Gunes surekli gorunur.
-	sunlit = true if site != "" else Fixed.is_sunlit(tick)
-	_recalc_station()
-	_step_logistics()
-	_step_builds()
-	_step_crew()
-	_step_work()
-	_step_systems()
-	if site == "":
-		_step_altitude()
-	if _world == null:
-		_ledger_roll()
-		for o in outposts:
-			o.step()
-		_step_ships()
-		_step_payroll()
-		_step_interest()
-		_step_research()
-		_step_nea_search()
-		_note_built()
+## Dunyayi `minutes` kadar ilerletir (docs/16). Adim boyu yalniz hizdir:
+## advance(10080) ile 10080 kez advance(1) birebir ayni sonucu verir. Gercek
+## zaman burada yoktur. Yorungeden dusen istasyonda zaman durur: kosu bitti.
+## turns > 0: o kadar olaydan sonra erken durur (kare butcesi). Ilerleyen
+## dakikayi dondurur.
+func advance(minutes: int, turns: int = 0) -> int:
+	if _world != null or deorbited or minutes <= 0:
+		return 0
+	if _line == null:
+		_line = Timeline.new(self, _line_saved)
+		_line_saved = {}
+	else:
+		_line.bind(self)
+	if _touched:
+		_line.absorb()
+		_touched = false
+	var done := _line.advance(minutes, turns)
+	_line.release()
+	return done
 
 
+## Testler ve araclar: durum elle degistirilmis olabilir (sim.store[..] = ..).
+## Oyun advance() kullanir; elle degisiklik yoksa sonuc aynidir.
 func run_ticks(count: int) -> void:
-	for _i in count:
-		step()
+	if _line != null and to_dict().hash() != _left_hash:
+		_touched = true
+	advance(count)
+	_left_hash = to_dict().hash()
+
+
+func step() -> void:
+	run_ticks(1)
 
 
 ## Kurulu modullerden turetilen toplamlar. Her tick yeniden hesaplanir ki
@@ -4945,15 +4860,18 @@ func _step_builds() -> void:
 		if ok:
 			m.staged.clear()
 			m.state = ModuleState.BUILDING if d.build_work > 0 else ModuleState.IDLE
-	# 2) Insaatin kendisi is havuzundan ilerler (_step_work, docs/12).
+	# 2) Insaatin kendisi is havuzundan ilerler (Post.run, docs/12).
 
 
 # ---------------------------------------------------------------- isgucu ---
 
 ## Modulun bakim durumu (docs/12 W5).
 func condition(m: StationModule) -> int:
+	# Arastirma araligi yalniz uzatir: tabanin altindaki asinma her zaman OK.
+	if m.state < ModuleState.IDLE or m.wear < (content.modules[m.def_id] as ContentDb.ModuleDef).maint_interval:
+		return Condition.OK
 	var iv := maint_interval_of(m.def_id)
-	if iv <= 0 or not m.is_built():
+	if iv <= 0:
 		return Condition.OK
 	if m.wear >= iv * 3:
 		return Condition.BROKEN
@@ -4969,11 +4887,13 @@ func maint_interval_of(def_id: String) -> int:
 	var base := content.get_module(def_id).maint_interval
 	if base <= 0 or not has_effect("maint_interval"):
 		return base
-	var known: Dictionary = world()._effects_iv
-	var key := def_id + "@" + site
-	if not known.has(key):
-		known[key] = _maint_iv_of(def_id, base)
-	return known[key]
+	var w: Sim = self if _world == null else _world.get_ref()
+	if not w._effects_iv.has(site):
+		w._effects_iv[site] = {}
+	var known: Dictionary = w._effects_iv[site]
+	if not known.has(def_id):
+		known[def_id] = _maint_iv_of(def_id, base)
+	return known[def_id]
 
 
 func _maint_iv_of(def_id: String, base: int) -> int:
@@ -4994,8 +4914,9 @@ func maint_need(m: StationModule) -> int:
 func robot_count() -> int:
 	var n := 0
 	for m in modules:
-		if m.is_built() and m.enabled and condition(m) != Condition.BROKEN:
-			n += content.get_module(m.def_id).robots
+		var d: ContentDb.ModuleDef = content.modules[m.def_id]
+		if d.robots > 0 and m.is_built() and m.enabled and condition(m) != Condition.BROKEN:
+			n += d.robots
 	n += mini(robots_built, robot_slots())
 	for sh in world().ships:
 		if arm_works_at(sh, station_id):
@@ -5012,8 +4933,8 @@ func arm_works_at(sh: Ship, sid: int) -> bool:
 func robot_slots() -> int:
 	var n := 0
 	for m in modules:
-		if m.is_built() and m.enabled:
-			n += content.get_module(m.def_id).robot_slots
+		if m.state >= ModuleState.IDLE and m.enabled:
+			n += (content.modules[m.def_id] as ContentDb.ModuleDef).robot_slots
 	return n
 
 
@@ -5021,8 +4942,9 @@ func robot_slots() -> int:
 func crew_capacity() -> int:
 	var n := 0
 	for m in modules:
-		if m.is_built() and m.enabled and condition(m) != Condition.BROKEN:
-			n += content.get_module(m.def_id).crew_capacity
+		var d: ContentDb.ModuleDef = content.modules[m.def_id]
+		if d.crew_capacity > 0 and m.is_built() and m.enabled and condition(m) != Condition.BROKEN:
+			n += d.crew_capacity
 	return n
 
 
@@ -5050,25 +4972,6 @@ func ship_works_at(sh: Ship, sid: int) -> bool:
 	return sh.state != ShipState.TRANSIT and sh.state >= ShipState.READY
 
 
-## Kalici ekip: gelenler iner, yer kalmadiysa fazlasi tahliye edilir, saat
-## basinda yasam destegi (O2, su) dusulur; karsilanmazsa ekip calismaz.
-func _step_crew() -> void:
-	_land_crew()
-	if crew <= 0:
-		crew_supplied = true
-		return
-	if tick % Fixed.TICKS_PER_HOUR != 0:
-		return
-	var s := content.scenario
-	var supply := effect_pm("crew_supply", "*")
-	var o2 := crew * s.crew_o2_per_hour * supply / 1000
-	var water := crew * s.crew_water_per_hour * supply / 1000
-	crew_supplied = amount_of("o2") >= o2 and amount_of("water") >= water
-	if crew_supplied:
-		store["o2"] = amount_of("o2") - o2
-		store["water"] = amount_of("water") - water
-
-
 func _land_crew() -> void:
 	var still: Array = []
 	for e in crew_incoming:
@@ -5077,7 +4980,8 @@ func _land_crew() -> void:
 		else:
 			still.append(e)
 	crew_incoming = still
-	crew = mini(crew, crew_capacity())
+	if crew > 0:
+		crew = mini(crew, crew_capacity())
 
 
 ## Harcanabilir para: bakiye + kullanilmayan kredi hatti. Bakiye eksiye
@@ -5093,15 +4997,6 @@ func credit_limit() -> int:
 	if sd != null and sd.credit_limit > 0:
 		return sd.credit_limit
 	return content.scenario.credit_limit
-
-
-## Kredi hatti faizi: her dakikanin borcu birikir, gun sonunda yillik orandan
-## gunluge cevrilip tahsil edilir (borc buyur). Ortalama gunluk borc uzerinden.
-func _step_interest() -> void:
-	if credits < 0:
-		debt_minutes += -credits
-	if tick % Fixed.TICKS_PER_DAY == 0:
-		_charge_interest()
 
 
 func _charge_interest() -> void:
@@ -5187,8 +5082,6 @@ func ledger_totals(days: int = LEDGER_DAYS) -> Dictionary:
 
 ## Her oyun gununde maas: kalici ekip + murettebatli gemiler (dunya kasasindan).
 func _step_payroll() -> void:
-	if tick % Fixed.TICKS_PER_DAY != 0:
-		return
 	var wages := wages_per_day()
 	credits -= wages
 	_book("wages", -wages)
@@ -5209,21 +5102,6 @@ func wages_per_day() -> int:
 	var wages := station_people * wage * effect_pm("crew_wage", "*") / 1000
 	wages += ship_people * wage * maxi(1000 + effect("crew_wage", "*") + effect("ship_crew_wage", "*"), 100) / 1000
 	return wages
-
-
-## Is havuzu (docs/12 §2.1). Modullerin asinmasi ilerler; sonra robotlar ve
-## insanlar islere dagilir: once bakim (en cok gecikmis once), sonra kurulum
-## (modul id sirasi, sonra kizaktaki gemiler) — build_first ise tersi.
-## Robotlar ilk BASIT ise, insanlar ilk KARMASIK ise yonelir; kendi turlerinde
-## is yoksa digerine. Robot karmasik iste cok yavastir.
-func _step_work() -> void:
-	_run_replacements()
-	for m in modules:
-		var iv := maint_interval_of(m.def_id)
-		if m.is_built() and m.enabled and iv > 0:
-			m.wear = mini(m.wear + 1, iv * 3)
-	for a in _assign_work():
-		_add_work(a[0], a[1])
 
 
 ## Kim hangi iste, dakikada kac is: [[is, miktar], ...]; once robotlar.
@@ -5439,22 +5317,6 @@ func _can_afford_build(d: ContentDb.ModuleDef) -> bool:
 	return true
 
 
-## Siparislerin yolculugu: transit -> dok bekleme -> bosaltma.
-##
-## Depo doluysa kargo dokta bekler ve o dok KILITLI kalir; arkadaki siparisler
-## de inemez. Depo kapasitesi boylece bir sayidan zamanlama problemine doner.
-func _step_logistics() -> void:
-	_dock_orders()
-	_unload_orders()
-	if _world == null:
-		if tick % Fixed.TICKS_PER_HOUR == 0:
-			_fade_market()
-		_step_buyer()
-	if _world == null and tick % Fixed.TICKS_PER_HOUR == 0 and not auto_log.is_empty():
-		_prune_auto_log()
-	_auto_buys()
-
-
 ## Yolculuk -> iskele bekleme -> yanasma -> bagli.
 func _dock_orders() -> void:
 	var occupied := _occupied_berths()
@@ -5483,39 +5345,6 @@ func _dock_orders() -> void:
 			if tick < o.dock_tick + content.scenario.dock_ticks:
 				continue
 			o.state = OrderState.BERTHED
-
-
-## Bosaltma: sigan kadari aktarilir, gerisi dokta bekler.
-func _unload_orders() -> void:
-	port_locked = false
-	var done: Array[int] = []
-	for o in orders:
-		if o.state != OrderState.BERTHED:
-			continue
-		var keys: Array = o.items.keys()
-		keys.sort()
-		var moved := false
-		for rid in keys:
-			var remaining := int(o.items[rid])
-			if remaining <= 0:
-				continue
-			var space := capacity_of(rid) - int(store.get(rid, 0))
-			var amount := mini(remaining, maxi(space, 0))
-			if amount <= 0:
-				continue
-			store[rid] = int(store.get(rid, 0)) + amount
-			o.items[rid] = remaining - amount
-			moved = true
-		if o.remaining() <= 0:
-			done.append(o.id)
-		elif not moved:
-			port_locked = true
-
-	for oid in done:
-		for i in orders.size():
-			if orders[i].id == oid:
-				orders.remove_at(i)
-				break
 
 
 ## Otomatik alim kararlari (su, bilesen, yakit ve gaz).
@@ -5586,18 +5415,24 @@ func sell_keep(rid: String) -> int:
 ## Alicinin gelmesine tek basina degecek stok; -1 = satilmiyor ya da hic degmez.
 func sell_line(rid: String) -> int:
 	var keep := sell_keep(rid)
-	var want := content.scenario.buyer.min_value
-	var lo := 0
-	var hi := capacity_of(rid) - keep
-	if keep < 0 or hi <= 0 or sale_value(rid, hi) < want:
+	var b := content.scenario.buyer
+	var most := capacity_of(rid) - keep
+	if keep < 0 or most <= 0 or sale_value(rid, most) < b.min_value:
 		return -1
-	while hi - lo > 1:
-		var mid := (lo + hi) / 2
-		if sale_value(rid, mid) >= want:
-			hi = mid
-		else:
-			lo = mid
-	return keep + hi
+	# sale_value'nun tersi; bolmelerin yuvarlamasi asagida duzeltilir.
+	var r := content.get_resource(rid)
+	var want := b.min_value * (1 if r == null else maxi(r.scale, 1))
+	var price := int(b.prices[rid])
+	var depth := _market_depth(rid)
+	var n := Fixed.div_ceil(want, price)
+	if depth > 0:
+		n = Fixed.div_ceil(want * (depth + int(market.get(rid, 0))), maxi(price * depth - want / 2, 1))
+	n = clampi(n, 1, most)
+	while n < most and sale_value(rid, n) < b.min_value:
+		n += 1
+	while n > 1 and sale_value(rid, n - 1) >= b.min_value:
+		n -= 1
+	return keep + n
 
 
 ## Gemi yakitlari: satis esigi ne olursa olsun kapasitenin binde bu kadari kalir.
@@ -5819,11 +5654,15 @@ func buy_lines(rid: String) -> Array:
 	var demand := outpost_demand(rid) if has_lim(rid) else 0
 	var near := incoming_of(rid)
 	var far := incoming(0, rid)
-	var out := [cap * lo / 100 + demand - near - far, cap * mini(lo, CRITICAL_PCT) / 100 + demand - near]
+	var top := cap * lo / 100 + demand - near - far
+	var out := [cap * mini(lo, CRITICAL_PCT) / 100 + demand - near]
 	for sid in content.supplier_order:
 		var full := full_load(sid, rid)
 		if full > 0 and is_supplier_open(sid) and content.get_supplier(sid).sells(rid):
-			out.append(mini(cap, cap * hi / 100 + demand) - near - far - full + 1)
+			# Alis cizgisinin altinda VE tam kapsule yer varken alinir.
+			var line := mini(top, mini(cap, cap * hi / 100 + demand) - near - far - full + 1)
+			if not out.has(line):
+				out.append(line)
 	return out
 
 
@@ -6295,24 +6134,6 @@ func buy_plan(rid: String, want: int, full_only := false) -> Dictionary:
 	return best
 
 
-## Cevrim baslarken iskele tutar. Basarisizsa modul hic baslamaz — yarim
-## kalmis bir transfer iskeleyi bosuna kilitlemesin.
-func _claim_berth(m: StationModule) -> bool:
-	if m.berth_id != 0:
-		return true
-	var berth := _find_free_berth(_occupied_berths())
-	if berth == 0:
-		return false
-	m.berth_id = berth
-	return true
-
-
-## Iskeleyi birakir. Cevrim bitince, modul kapatilinca ya da sokulunce cagrilir;
-## aksi halde kapali bir modul limani sonsuza dek kilitli tutardi.
-func _release_berth(m: StationModule) -> void:
-	m.berth_id = 0
-
-
 ## O an dolu iskeleler (modul id -> dolu agiz sayisi): yanasmis kargo,
 ## cevrimi suren satis modulu ve yanasmis gemiler. Bir dokun birden cok agzi
 ## olabilir (ust ve alt).
@@ -6322,9 +6143,6 @@ func _occupied_berths() -> Dictionary:
 	for o in orders:
 		if o.state == OrderState.BERTHED or o.state == OrderState.DOCKING:
 			occupied[o.berth_module] = int(occupied.get(o.berth_module, 0)) + 1
-	for m in modules:
-		if m.berth_id != 0:
-			occupied[m.berth_id] = int(occupied.get(m.berth_id, 0)) + 1
 	for sh in world().ships:
 		if sh.at == station_id and sh.state == ShipState.BERTHED and sh.berth != 0:
 			occupied[sh.berth] = int(occupied.get(sh.berth, 0)) + 1
@@ -6390,149 +6208,12 @@ func _find_free_port(occupied: Dictionary) -> int:
 	return 0
 
 
-## Guc, isi ve uretim tek fazda cozulur cunku birbirlerine bagimlidirlar.
-## Bu tick uretilenler produced sozlugune yazilir.
-func _step_systems() -> void:
-	# 1) Taban yukler ve kapasiteler
-	power_generated = 0
-	heat_generated = 0
-	var base_use := 0
-	var battery_rate := 0
-	for m in modules:
-		if not m.is_built() or not m.enabled:
-			continue
-		var d := content.get_module(m.def_id)
-		if sunlit:
-			power_generated += _effective(m, d.power_solar * effect_pm("solar", "*") / 1000)
-		base_use += d.power_use * effect_pm("energy", "*") / 1000
-		heat_generated += d.heat_out
-		battery_rate += d.battery_rate
-
-	# 2) Guc butcesi: uretim + bataryadan bu tick cekilebilecek
-	var budget := power_generated + mini(battery_charge, battery_rate)
-	power_used = 0
-	brownout = false
-	if budget >= base_use:
-		budget -= base_use
-		power_used += base_use
-	else:
-		# Taban yuk bile karsilanamiyorsa istasyon karartmaya duser.
-		power_used += budget
-		budget = 0
-		brownout = true
-
-	# 3) Isi butcesi: taban isi once atilir
-	var heat_budget := heat_capacity - heat_generated
-	overheat = heat_budget < 0
-	if overheat:
-		heat_budget = 0
-
-	# 4) Surecler, modul id sirasinda -> deterministik tahsis
-	produced = {}
-	power_limited = false
-	heat_limited = false
-	for m in modules:
-		if not m.is_built():
-			continue
-		var d := content.get_module(m.def_id)
-		if not d.has_process():
-			if m.enabled and condition(m) == Condition.BROKEN:
-				_stall(m, StallReason.BROKEN)
-				continue
-			m.state = ModuleState.RUNNING if (m.enabled and _passive_active(d)) else ModuleState.IDLE
-			m.stall_reason = StallReason.NONE
-			continue
-		if not m.enabled:
-			m.state = ModuleState.IDLE
-			m.running = false
-			_release_berth(m)
-			continue
-		var cond := condition(m)
-		if cond == Condition.BROKEN:
-			_stall(m, StallReason.BROKEN)
-			_release_berth(m)
-			continue
-		if brownout or overheat:
-			_stall(m, StallReason.BLACKOUT if brownout else StallReason.OVERHEAT)
-			continue
-
-		if not m.running:
-			var blocker := _choose_cycle(m)
-			if blocker == StallReason.NONE:
-				_consume_inputs(proc_of(m))
-				m.running = true
-				m.cycle_progress = 0
-			else:
-				_stall(m, blocker)
-				continue
-		var p := proc_of(m)
-		# Verim dusuk: cevrim tek tick'lerde ilerlemez (yari hiz).
-		if cond == Condition.DEGRADED and tick % 2 == 1:
-			m.state = ModuleState.RUNNING
-			m.stall_reason = StallReason.NONE
-			continue
-
-		var need := p.energy_per_tick() * energy_pm(m.def_id) / 1000
-		if need > budget:
-			power_limited = true
-			_stall(m, StallReason.POWER)
-			continue
-		if p.heat_per_tick > heat_budget:
-			heat_limited = true
-			_stall(m, StallReason.HEAT)
-			continue
-		# Tanker yalnizca BITIS tick'inde yanasir. Cevrim boyunca tutsaydi liman
-		# surekli dolu kalir, kargo hic inemezdi. Yer yoksa yuk bekler, kaybolmaz.
-		if d.needs_berth and m.cycle_progress + 1 >= p.cycle_ticks and not _claim_berth(m):
-			_stall(m, StallReason.NO_BERTH)
-			continue
-
-		m.stall_reason = StallReason.NONE
-		budget -= need
-		power_used += need
-		heat_budget -= p.heat_per_tick
-		heat_generated += p.heat_per_tick
-		m.cycle_progress += 1
-		m.state = ModuleState.RUNNING
-		if m.cycle_progress >= p.cycle_ticks:
-			var outs := _outputs_of(p, m.def_id)
-			for rid in outs.keys():
-				var amount := int(outs[rid])
-				if rid == "regolith":
-					# Kazilan regolit bulundugu adayin tenorunu tasir.
-					var t := content.get_target(site)
-					if t != null:
-						_mix_grade(amount, t.water_permille, t.carbon_permille, t.metal_permille,
-							t.pgm_permille, t.ree_permille)
-				if p.refines != "" or p.vent_outputs.has(rid):
-					amount = mini(amount, maxi(capacity_of(rid) - int(store.get(rid, 0)), 0))
-				store[rid] = int(store.get(rid, 0)) + amount
-				produced[rid] = int(produced.get(rid, 0)) + amount
-			world().credits += p.credits_per_cycle
-			_book("sale:" + m.def_id, p.credits_per_cycle)
-			m.running = false
-			m.cycle_progress = 0
-			_release_berth(m)
-
-	# 5) Batarya dengelemesi
-	var net := power_generated - power_used
-	if net >= 0:
-		battery_charge = mini(battery_capacity, battery_charge + mini(net, battery_rate))
-	else:
-		battery_charge = maxi(0, battery_charge + net)
-
-
 ## Sureci olmayan modullerden hangileri "calisiyor" sayilir (gosterim icin).
 func _passive_active(d: ContentDb.ModuleDef) -> bool:
 	if d.is_generator():
 		return sunlit
 	return d.heat_reject > 0 or d.battery_capacity > 0 or d.robots > 0 or d.robot_slots > 0 \
 		or d.crew_capacity > 0
-
-
-func _stall(m: StationModule, reason: int) -> void:
-	m.state = ModuleState.STALLED
-	m.stall_reason = reason
 
 
 ## Duran modulde sorunlu kaynaklar (gosterim icin, durumu degistirmez):
@@ -6560,34 +6241,6 @@ func stall_items(m: StationModule) -> Array[String]:
 				if int(outs[rid]) > 0 and int(store.get(rid, 0)) + int(outs[rid]) > capacity_of(rid):
 					out.append(String(rid))
 	return out
-
-
-## Cevrimin baslamasini ENGELLEYEN sebep; engel yoksa StallReason.NONE.
-func _start_blocker(p: ContentDb.ProcessDef, def_id: String = "", vent: bool = true) -> int:
-	for rid in p.inputs.keys():
-		if int(store.get(rid, 0)) < int(p.inputs[rid]):
-			return StallReason.INPUT
-	if p.reserve_permille > 0:
-		for rid in p.inputs.keys():
-			var left := int(store.get(rid, 0)) - int(p.inputs[rid])
-			if left * 1000 < capacity_of(rid) * p.reserve_permille:
-				return StallReason.RESERVE
-	# Ortak stokta yer yoksa cevrim baslamaz -> geri basinc (backpressure).
-	# Oksijen fazlasi gerilimi buradan dogar.
-	var outs := _outputs_of(p, def_id)
-	if p.refines != "":
-		# Rafineri: deposu dolan cikti curufla atilir; ancak HICBIR ciktiya
-		# yer kalmayinca durur. Yoksa dolu karbon silosu suyu da keserdi.
-		for rid in outs.keys():
-			if int(outs[rid]) > 0 and int(store.get(rid, 0)) + int(outs[rid]) <= capacity_of(rid):
-				return StallReason.NONE
-		return StallReason.OUTPUT_FULL
-	for rid in outs.keys():
-		if vent and p.vent_outputs.has(rid):
-			continue    # oyuncu actiysa deposu dolan ciktinin fazlasi atilir
-		if int(store.get(rid, 0)) + int(outs[rid]) > capacity_of(rid):
-			return StallReason.OUTPUT_FULL
-	return StallReason.NONE
 
 
 ## Surecin cevrim ciktisi. Rafineri (docs/10 §2.3) girdisini depodaki regolitin
@@ -6636,80 +6289,12 @@ func _mix_grade(amount: int, water: int, carbon: int, metal: int = 0, pgm: int =
 	grade_ree = (have * grade_ree + amount * ree) / (have + amount)
 
 
-func _consume_inputs(p: ContentDb.ProcessDef) -> void:
-	for rid in p.inputs.keys():
-		store[rid] = int(store.get(rid, 0)) - int(p.inputs[rid])
-
-
 ## Referans kutle icin yazilmis bir irtifa degisimini gercek kutleye olcekler
 ## (yuvarlayarak). Kutle iki yonde de ayni oranda etki ettigi icin irtifayi
 ## korumanin yakit bedeli kutleden bagimsiz kalir; fizikte de boyledir.
 func _mass_scaled(meters_at_reference: int) -> int:
 	var ref := content.scenario.reference_mass
 	return Fixed.div_floor(meters_at_reference * ref + station_mass / 2, station_mass)
-
-
-## Atmosferik surukleme LEO'ya ozgudur: istasyon irtifa kaybeder ve buyudukce
-## (panel/radyator alani arttikca) daha hizli kaybeder. Iticiler bunu yakit
-## yakarak telafi eder — urettigin sey ayni zamanda tukettigin sey olur.
-func _step_altitude() -> void:
-	var s := content.scenario
-	var area := station_drag_area()
-	var mass := 0
-	for m in modules:
-		if m.is_built():
-			mass += content.get_module(m.def_id).mass
-	# Kizaktaki gemi usse bagli insa edilir: kutlesi ve surukleme alani usse
-	# eklenir, istasyon daha cok yakit yakar (docs/07 §5.4).
-	for sh in world().ships:
-		if sh.at == station_id and sh.slipway != 0 and sh.state != ShipState.AWAITING:
-			mass += ship_def(sh).mass
-	station_mass = maxi(mass, 1)
-	# Surukleme kuvveti alana, ondan dogan yavaslama kutleye baglidir.
-	air_density = density_permille(altitude)
-	drag_per_tick = _mass_scaled(s.drag_factor_milli * area) * air_density / 1000000
-	altitude = maxi(0, altitude - drag_per_tick)
-	thrust_per_tick = 0
-	thrust_used = 0
-	thrust_burn = 0
-
-	# Iticiler hedefe dogru ateslenir: altindaysa yukari, ustundeyse asagi
-	# (retro). Her itici gerekenden fazlasini vermez; hedefteyken tek is
-	# suruklemeyi karsilamaktir, iticiler o kadar kisik calisir ve yakit
-	# kullanilan itkiyle orantili yanar. Surukleme yoksa yakit da yanmaz.
-	var fuel := ContentDb.THRUST_RESOURCE
-	for m in modules:
-		if not m.is_built() or not m.enabled:
-			continue
-		var d := content.get_module(m.def_id)
-		if d.thrust_altitude <= 0:
-			continue
-		if condition(m) == Condition.BROKEN:
-			_stall(m, StallReason.BROKEN)
-			continue
-		var unit := _mass_scaled(d.thrust_altitude)
-		thrust_per_tick += unit
-		var gap := target_altitude - altitude
-		var push := clampi(gap, -unit, unit)
-		if push == 0 or unit <= 0:
-			m.state = ModuleState.IDLE
-			m.stall_reason = StallReason.NONE
-			continue
-		var milli := thrust_fuel_milli + absi(push) * d.thrust_propellant * 1000 / unit
-		var burn := milli / 1000
-		if int(store.get(fuel, 0)) < burn:
-			_stall(m, StallReason.NO_FUEL)
-			continue
-		thrust_fuel_milli = milli - burn * 1000
-		store[fuel] = int(store.get(fuel, 0)) - burn
-		thrust_burn += burn
-		thrust_used += push
-		# Ayni itki agir istasyonu daha az yukseltir (unit kutleyle olceklidir).
-		altitude += push
-		m.state = ModuleState.RUNNING
-		m.stall_reason = StallReason.NONE
-	if altitude <= s.deorbit_altitude:
-		deorbited = true
 
 
 ## Surukleme alani: taban + kurulu moduller + kizakta insa edilen gemiler.
@@ -6868,7 +6453,10 @@ func has_built_anywhere(def_id: String) -> bool:
 func ship_def(sh: Ship) -> ContentDb.ShipDef:
 	if sh.design.is_empty():
 		return content.get_ship(sh.def_id)
-	return content.design_def(sh.design)
+	if sh.def == null or not is_same(sh.def_design, sh.design):
+		sh.def = content.design_def(sh.design)
+		sh.def_design = sh.design
+	return sh.def
 
 
 func get_ship(ship_id: int) -> Ship:
@@ -7082,6 +6670,14 @@ func _key(x: int, y: int) -> String:
 	return "%d:%d" % [x, y]
 
 
+## Cizelgenin kayda giren hali. Emir verilip zaman ilerlemediyse isaret kalir.
+func _line_dict() -> Dictionary:
+	var out := _line_saved.duplicate(true) if _line == null else _line.save()
+	if _touched and not out.is_empty():
+		out["touched"] = true
+	return out
+
+
 ## Durumun bagimsiz bir kopyasi. Sunum katmani tasarim modunda taslaklari
 ## bunun uzerinde dener: gercek kosuya dokunmadan "bu modul buraya takilir mi?"
 ## sorusu, kurallarin TEK sahibi olan bu siniftan cevaplanir. Kopya ayni
@@ -7117,12 +6713,10 @@ func to_dict() -> Dictionary:
 			"build_progress": m.build_progress,
 			"wear": m.wear,
 			"maint_progress": m.maint_progress,
-			"cycle_progress": m.cycle_progress,
-			"running": m.running,
+			"pace": m.pace,
 			"enabled": m.enabled,
 			"opt": m.opt,
 			"alt": m.alt,
-			"berth_id": m.berth_id,
 			"zone_dir": m.zone_dir,
 			"foot_dir": m.foot_dir,
 			"replaces": m.replaces,
@@ -7222,12 +6816,10 @@ func to_dict() -> Dictionary:
 		"thrust_per_tick": thrust_per_tick,
 		"thrust_used": thrust_used,
 		"thrust_burn": thrust_burn,
-		"thrust_fuel_milli": thrust_fuel_milli,
 		"deorbited": deorbited,
 		"drag_per_tick": drag_per_tick,
 		"station_mass": station_mass,
 		"sunlit": sunlit,
-		"produced": produced.duplicate(),
 		"rules": rules.duplicate(true),
 		"sell_rules": sell_rules.duplicate(),
 		"market": market.duplicate(),
@@ -7269,7 +6861,7 @@ func to_dict() -> Dictionary:
 		"crew_supplied": crew_supplied,
 		"build_first": build_first,
 		"science_share": science_share,
-		"orbit_acc": orbit_acc,
+		"line": _line_dict(),
 		"build_order": build_order.duplicate(),
 		"auto_water": auto_water,
 		"comp_buy_pct": comp_buy_pct,
@@ -7326,12 +6918,10 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			m.build_progress = int(e.get("build_progress", 0))
 			m.wear = int(e.get("wear", 0))
 			m.maint_progress = int(e.get("maint_progress", 0))
-			m.cycle_progress = int(e.get("cycle_progress", 0))
-			m.running = bool(e.get("running", false))
+			m.pace = int(e.get("pace", 0))
 			m.enabled = bool(e.get("enabled", true))
 			m.opt = bool(e.get("opt", false))
 			m.alt = bool(e.get("alt", false))
-			m.berth_id = int(e.get("berth_id", 0))
 			m.zone_dir = String(e.get("zone_dir", ""))
 			m.foot_dir = String(e.get("foot_dir", ""))
 			m.replaces = bool(e.get("replaces", false))
@@ -7393,12 +6983,10 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.thrust_per_tick = int(d.get("thrust_per_tick", s.thrust_per_tick))
 	s.thrust_used = int(d.get("thrust_used", 0))
 	s.thrust_burn = int(d.get("thrust_burn", 0))
-	s.thrust_fuel_milli = int(d.get("thrust_fuel_milli", 0))
 	s.deorbited = bool(d.get("deorbited", false))
 	s.drag_per_tick = int(d.get("drag_per_tick", s.drag_per_tick))
 	s.station_mass = int(d.get("station_mass", s.station_mass))
 	s.sunlit = bool(d.get("sunlit", s.sunlit))
-	s.produced = _int_map(d.get("produced", {}))
 	var raw_rules: Dictionary = d.get("rules", {})
 	for rid in raw_rules.keys():
 		var r: Array = raw_rules[rid]
@@ -7435,6 +7023,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		for nid in src.keys():
 			if content_db.get_science(String(nid)) != null:
 				dst[String(nid)] = int(src[nid])
+	s._effects_valid = false    # kurulurken arastirmasiz hesaplanmisti
 	var rq: Dictionary = d.get("research_queue", {})
 	for p in s.research_queue.keys():
 		for nid in rq.get(p, []):
@@ -7471,7 +7060,9 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.crew_supplied = bool(d.get("crew_supplied", true))
 	s.build_first = bool(d.get("build_first", false))
 	s.science_share = clampi(int(d.get("science_share", 500)), 0, 1000)
-	s.orbit_acc = int(d.get("orbit_acc", 0))
+	s._line_saved = _whole(d.get("line", {}))
+	s._touched = bool(s._line_saved.get("touched", false))
+	s._line_saved.erase("touched")
 	for mid in d.get("build_order", []):
 		s.build_order.append(int(mid))
 	s.auto_water = bool(d.get("auto_water", false))
@@ -7634,6 +7225,21 @@ static func _sorted_keys(src: Dictionary) -> Array:
 		keys.append(String(k))
 	keys.sort()
 	return keys
+
+
+## JSON'dan ondalikli donen sayilari tamsayiya cevirir (ic ice).
+static func _whole(v: Variant) -> Variant:
+	match typeof(v):
+		TYPE_FLOAT:
+			return int(v)
+		TYPE_ARRAY:
+			return (v as Array).map(func(e: Variant) -> Variant: return _whole(e))
+		TYPE_DICTIONARY:
+			var out := {}
+			for k in v.keys():
+				out[k] = _whole(v[k])
+			return out
+	return v
 
 
 static func _int_map(src: Dictionary) -> Dictionary:

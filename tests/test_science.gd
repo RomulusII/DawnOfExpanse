@@ -274,7 +274,7 @@ func _test_orbit(db: ContentDb) -> void:
 	core.wear = sim.maint_interval_of(core.def_id)
 	eq(sim.staff_split()["build"], [1800, bots * 1000], "is varken insaat payi")
 	eq(sim.orbit_points(), auto + 1200 * per / 1000, "is varken ekip puani")
-	sim._step_work()
+	sim._assign_work()
 	eq(sim.work_crew, 2, "insaattaki kisi sayisi")
 	core.wear = 0
 	core.maint_progress = 0
@@ -297,10 +297,12 @@ func _test_orbit(db: ContentDb) -> void:
 	eq(sim.orbit_points(), auto + seated * per, "3. seviye android insan kadar degil")
 	sim.research.erase("rob_android")
 	eq(sim.orbit_points(), auto, "androidsiz robot arastirdi")
-	# Puan saat icinde her dakika birikir, saat basinda dagitilir.
+	# Puan surekli birikir: iki saat, bir saatin iki kati.
 	_to_hour(sim)
-	sim.run_ticks(30)
-	eq(sim.orbit_acc, 30 * auto, "puan her dakika birikmedi")
+	var node := sim._first_researchable("Y")
+	var had := sim.research_points(node)
+	sim.run_ticks(2 * Fixed.TICKS_PER_HOUR)
+	eq(sim.research_points(node) - had, 2 * int(sim.research_rate["Y"]), "puan surekli birikmedi")
 	sim.crew = 0
 	sim.apply_action({ "type": "set_science_share", "value": 500 })
 	# Eklenti: cekirdege bitisikse alanina bonus; uzaksa yok.
