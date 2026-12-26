@@ -1838,6 +1838,43 @@ func _check_refit(main: Node, sim: Sim, slip: Sim.StationModule) -> void:
 	main._close_inspector()
 
 
+## Madende Yorunge yerine Asteroit sekmesi; Maden ve Depo sayfalarinda bu
+## asteroitten cikmayan maddelerin modulleri gizli.
+func _check_rock_pages(main: Node, o: Sim) -> void:
+	var t = main.content.get_target(o.site)
+	var metal: int = t.metal_permille
+	var pgm: int = t.pgm_permille
+	var ree: int = t.ree_permille
+	t.metal_permille = 0
+	t.pgm_permille = 0
+	t.ree_permille = 0
+	main._open_info("yorunge")
+	_check(main._info_tab_buttons["yorunge"].text == "Asteroit", "madende sekme adi Asteroit degil")
+	_check(main._rock_card.visible and not main._orbit_summary.is_visible_in_tree(), "asteroit karti yok ya da yorunge karti acik")
+	_check(_grid_has(main._rock_grid, "Karbon") and not _grid_has(main._rock_grid, "Fe-Ni"), "asteroit bilesimi yanlis")
+	_check(main._rock_none.visible and main._rock_none.text.contains(main._res_name("pgm")), "cikmayanlar yazilmadi")
+	for base in ["mag_separator", "carbonyl_refinery", "pgm_refinery", "ree_refinery", "metal_silo"]:
+		_check(main._rock_hides(base, o), "ise yaramayan modul gizlenmedi: " + base)
+	for base in ["refinery", "general_store", "carbon_silo"]:
+		_check(not main._rock_hides(base, o), "gereken modul gizlendi: " + base)
+	var shown := func() -> Array:
+		var out: Array = []
+		for g in main._store_groups(o):
+			out.append_array(g["rids"])
+		return out
+	_check(not (shown.call() as Array).has("pgm") and (shown.call() as Array).has("carbon"), "depo cubuklari suzulmedi")
+	o.store["pgm"] = 10
+	_check((shown.call() as Array).has("pgm") and not main._rock_hides("pgm_refinery", o), "stoktaki madde gizlendi")
+	o.store["pgm"] = 0
+	_check(not main._rock_hides("metal_silo", main.sim), "Safak'ta modul gizlendi")
+	t.metal_permille = 300
+	_check(not main._rock_hides("mag_separator", o) and not main._rock_hides("metal_silo", o), "metalli asteroitte modul gizlendi")
+	t.metal_permille = metal
+	t.pgm_permille = pgm
+	t.ree_permille = ree
+	main._close_info()
+
+
 func _check_logistics(main: Node, sim: Sim) -> void:
 	_check(main._logi_button.visible, "asteroit varken Lojistik dugmesi yok")
 	var tk := sim.spawn_ship_from_earth("tanker")
@@ -1846,7 +1883,14 @@ func _check_logistics(main: Node, sim: Sim) -> void:
 	_check(main._logi.visible, "Lojistik acilmadi")
 	main._refresh_logistics()
 	var all := "\n".join(_all_texts(main._logi_list))
-	_check(all.contains(main._station_name(1)) and all.contains("Taşıyıcılar"), "istasyon ya da tasiyici bolumu yok")
+	var tabs := "\n".join(_all_texts(main._logi_tabs))
+	_check(tabs.contains(main._station_name(1)) and tabs.contains("Tüm madenler") and tabs.contains("Gemiler"), "Lojistik sekmeleri eksik: " + tabs)
+	_check(main._logi_tab == "s0" and main._logi_title.text.contains(main._station_name(0)), "Lojistik bakilan istasyonda acilmadi")
+	_check(not all.contains(main._station_name(1)), "Safak sekmesinde maden de gorunuyor")
+	main._show_logi_tab("s1")
+	_check(main._logi_title.text.contains(main._station_name(1)) and _button_with(main._logi_list, "Ortak sınırları ayarla") != null,
+		"maden sekmesi ortak sinira yonlendirmiyor")
+	main._show_logi_tab("all")
 	# Yeni asteroitte yalniz Capa'nin deposu: yakit grubu var, su yok.
 	var o: Sim = sim.outposts[0]
 	var fuel_row: Array = []
@@ -1897,7 +1941,7 @@ func _check_logistics(main: Node, sim: Sim) -> void:
 	# Istasyona ayri ayar: ortak sinirlar kopyalanir, istasyonun kendi cubuklari cikar.
 	sim.apply_action({ "type": "own_limits", "station": 1, "on": true })
 	_check(o.limits_own and o.limits.has("fuel"), "ayri ayar ortak sinirlari kopyalamadi")
-	main._refresh_logistics()
+	main._show_logi_tab("s1")
 	var own_row := false
 	for r in main._logi_rows:
 		if int(r[0]) == 1 and String(r[1]) == "fuel":
@@ -1906,8 +1950,7 @@ func _check_logistics(main: Node, sim: Sim) -> void:
 	sim.apply_action({ "type": "own_limits", "station": 1, "on": false })
 	_check(not o.limits_own and o.limits.is_empty(), "ortak ayara donulmedi")
 	# Otomatik tasiyici kutusu.
-	main._logi_key = ""
-	main._refresh_logistics()
+	main._show_logi_tab("ships")
 	var cb: CheckBox = null
 	for c in main._logi_list.find_children("*", "CheckBox", true, false):
 		if c is CheckBox and (c as CheckBox).text.begins_with("İstasyon emirlerini"):
@@ -1922,7 +1965,7 @@ func _check_logistics(main: Node, sim: Sim) -> void:
 	sim._spawn_built("carbon_silo", 12, 12)
 	sim._recalc_station()
 	sim.store["carbon"] = 100000
-	main._refresh_logistics()
+	main._show_logi_tab("s0")
 	var made := false
 	for r in main._logi_rows:
 		if int(r[0]) == 0 and String(r[1]) == "made":
@@ -1945,6 +1988,7 @@ func _check_logistics(main: Node, sim: Sim) -> void:
 		if (a["pos"] as Vector3).distance_to(a["home"]) > 0.01 and a["job"] == "":
 			homed = false
 	_check(homed, "asteroite gecince robotlar besiklerinden baslamadi")
+	_check_rock_pages(main, o)
 	_check(wk._robots.size() <= maxi(o.robot_count(), 0), "asteroitte Safak'in robotlari var: %d > %d" % [wk._robots.size(), o.robot_count()])
 	main._set_focus(0)
 	_check(not main._logi.visible, "Lojistik kapanmadi")

@@ -496,6 +496,12 @@ var _build_box: Button
 var _logi: Control
 var _logi_key := ""
 var _logi_list: VBoxContainer
+var _logi_tab := "s0"                    ## "s<istasyon>", "all" (ortak maden siniri) ya da "ships"
+var _logi_tabs: HFlowContainer
+var _logi_tab_buttons: Dictionary = {}   ## sekme -> Button
+var _logi_title: Label
+var _logi_panel: PanelContainer
+var _logi_scroll: ScrollContainer
 var _logi_button: Button
 var _logi_rows: Array = []               ## [istasyon, anahtar, kaynaklar, adlar, LimitBar, sinir yazisi]
 var _logi_notes: Dictionary = {}         ## istasyon -> alt satir (uyari)
@@ -551,6 +557,7 @@ var _strip: Control                  ## secili adayin takvim seridi
 var _strip_target := ""
 var _order_row: Control
 var _auto_row: Control                  ## Depo sayfasinda otomatik siparis anahtarlari
+var _auto_head: Label
 var _auto_comp_button: Button
 var _auto_water_button: Button
 var _hud_order_row: Control              ## bilgi kutusunda: otomatik kapaliysa siparis dugmeleri
@@ -1384,6 +1391,7 @@ func _build_stats() -> Control:
 	var auto_head := _label(FONT_SMALL, C_DIM)
 	auto_head.text = "Otomatik sipariş ver:"
 	_supply_box.add_child(auto_head)
+	_auto_head = auto_head
 	_auto_row = _grid_row(2, 2)
 	_supply_box.add_child(_auto_row)
 	_auto_comp_button = _button("", _toggle_auto_comp)
@@ -3768,7 +3776,7 @@ func _ship_pick_go(ship_id: int) -> void:
 
 func _ship_pick_sales() -> void:
 	_close_ship_pick()
-	_open_logistics()
+	_open_logistics("s0")
 
 
 func _items_tanker(items: Dictionary) -> bool:
@@ -4671,6 +4679,7 @@ func _refresh_supply() -> void:
 	var outpost := _focus != 0
 	_order_row.visible = not outpost
 	_auto_row.visible = not outpost
+	_auto_head.visible = not outpost
 	_auto_comp_button.text = "Bileşen " + ("✓" if st().auto_comp_buy else "✗")
 	_auto_water_button.text = "Su " + ("✓" if st().auto_water else "✗")
 	# Kendiliginden ismarlananin dugmesi gorunmez.
@@ -5397,7 +5406,7 @@ func _check_unlocks() -> void:
 		_announced["mine_water"] = true
 		if _unlocks_seeded and int(sim.limit_shown("water")[0]) > 50:
 			_ask("Su üretimi başladı", "Kendi suyunu kullanmak için satın alma limitini düşür.",
-				"Lojistik'i aç", _open_logistics)
+				"Lojistik'i aç", _open_logistics.bind("s0"))
 	var first_nea := sim.asteroids_known() and not _announced.has("asteroids")
 	for id in sim.nea_found:
 		if not _announced.has("nea:" + String(id)):
@@ -5526,20 +5535,23 @@ func _rock_size_text(t: ContentDb.NeaTarget) -> String:
 
 ## Tayf seridi: su (mavi), karbon (koyu), Fe-Ni (gri), geri kalan cüruf.
 func _draw_spec() -> void:
-	var t := content.get_target(_spec_target)
+	_paint_spec(_spec, content.get_target(_spec_target))
+
+
+func _paint_spec(on: Control, t: ContentDb.NeaTarget) -> void:
 	if t == null:
 		return
-	var w := _spec.size.x
-	var h := _spec.size.y
+	var w := on.size.x
+	var h := on.size.y
 	var parts := [[t.water_permille, C_SPEC_WATER], [t.carbon_permille, C_SPEC_CARBON]]
 	if t.kind == "M":
 		parts.append([t.metal_permille, C_SPEC_METAL])
 	var x := 0.0
 	for p in parts:
 		var pw := w * int(p[0]) / 1000.0
-		_spec.draw_rect(Rect2(x, 0.0, pw, h), p[1])
+		on.draw_rect(Rect2(x, 0.0, pw, h), p[1])
 		x += pw
-	_spec.draw_rect(Rect2(x, 0.0, w - x, h), C_SPEC_SLAG)
+	on.draw_rect(Rect2(x, 0.0, w - x, h), C_SPEC_SLAG)
 
 
 ## Secili gemi: durum, yakit, kargo; tankerde rota ve yuk secimi.
@@ -6317,10 +6329,12 @@ func _outpost_line() -> String:
 ## Takvim seridi: onumuzdeki iki periyot. Yesil = ucuz pencere; kirmizi
 ## koyulastikca Δv artar. Sol uc "simdi".
 ## Ucuz (yesil) pencerenin durumu: ne zaman acilir ya da kapanir.
-func _window_text(t: ContentDb.NeaTarget) -> String:
-	if t.is_green(sim.tick):
-		return "Yeşil (ucuz) pencere açık · %s kaldı" % _span_text(t.green_left(sim.tick))
-	return "Yeşil (ucuz) pencere %s %s sonra" % [SYM_WAIT, _span_text(t.ticks_to_green(sim.tick))]
+func _window_text(t: ContentDb.NeaTarget, at := -1) -> String:
+	if at < 0:
+		at = sim.tick
+	if t.is_green(at):
+		return "Yeşil (ucuz) pencere açık · %s kaldı" % _span_text(t.green_left(at))
+	return "Yeşil (ucuz) pencere %s %s sonra" % [SYM_WAIT, _span_text(t.ticks_to_green(at))]
 
 
 ## "4 gün 7 saat", "5 saat 20 dakika", "12 dakika".
@@ -9659,14 +9673,14 @@ func _build_logistics() -> void:
 	shade.add_child(center)
 	var panel := _panel()
 	panel.custom_minimum_size = Vector2(1000, 0)
-	# Uzun, yazili liste: arkadaki harita yazilari okunmayi bozmasin.
-	panel.add_theme_stylebox_override("panel", _box(Color(C_PANEL, 1.0), Color(1, 1, 1, 0.1), 24))
+	_logi_panel = panel
 	_fit_panels.append([panel, 1000, 32])
 	center.add_child(panel)
 	var box := _vbox(14)
 	panel.add_child(_margin(box, 16, 20))
 	var title := _label(FONT_TITLE)
 	title.text = "Lojistik"
+	_logi_title = title
 	box.add_child(_with_help(title, "Lojistik", "Her istasyonda her malzeme grubunun sınırları var; çizgileri sürükle.\n"
 		+ "Mavi çizgi madenden iste: altına inince otomatik taşıyıcılar madenlerden getirir. En sola çekince kapanır.\n"
 		+ "Turuncu çizgi satın al: altına inince tam kapsül ısmarlanır; sığmıyorsa ya da kredi yetmiyorsa beklenir, "
@@ -9676,7 +9690,14 @@ func _build_logistics() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 760)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_fit_scrolls.append([scroll, 760, 560])
+	_fit_scrolls.append([scroll, 760, 660])
+	_logi_scroll = scroll
+	# Sekmeler listenin ustunde sabit durur: hangi istasyonun ayarlandigi hep
+	# gorunur. Ayni anda tek istasyon.
+	_logi_tabs = HFlowContainer.new()
+	_logi_tabs.add_theme_constant_override("h_separation", 8)
+	_logi_tabs.add_theme_constant_override("v_separation", 8)
+	box.add_child(_logi_tabs)
 	box.add_child(scroll)
 	_logi_list = _vbox(CARD_GAP)
 	_logi_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -9684,19 +9705,71 @@ func _build_logistics() -> void:
 	box.add_child(_button("Kapat ×", _close_logistics))
 
 
-func _open_logistics() -> void:
+## tab: acilacak sekme; bos ise bakilan istasyon.
+func _open_logistics(tab := "") -> void:
 	if design:
 		return
 	_close_map()
 	_close_ship()
 	_close_inspector()
-	_logi_key = ""
 	_logi.visible = true
-	_refresh_logistics()
+	_show_logi_tab(tab if tab != "" else "s%d" % _focus)
 
 
 func _open_logistics_from_map() -> void:
-	_open_logistics()
+	_open_logistics("ships")
+
+
+func _show_logi_tab(tab: String) -> void:
+	_logi_tab = tab
+	_logi_key = ""
+	_logi_scroll.scroll_vertical = 0
+	_refresh_logistics()
+
+
+## Sekmeler: [[anahtar, ad], ...].
+func _logi_tab_list() -> Array:
+	var out: Array = [["s0", "☀ " + _station_name(0)]]
+	if not sim.outposts.is_empty():
+		out.append(["all", "◆ Tüm madenler"])
+	for o in sim.outposts:
+		out.append(["s%d" % o.station_id, "◆ " + _station_name(o.station_id)])
+	out.append(["ships", SYM_SHIP + " Gemiler"])
+	return out
+
+
+## Safak mavi, madenler toprak sarisi, gemiler gri.
+func _logi_color() -> Color:
+	if _logi_tab == "ships":
+		return C_DIM
+	return C_SCI if _logi_tab == "s0" else C_CAUTION
+
+
+func _build_logi_tabs() -> void:
+	_clear(_logi_tabs)
+	_logi_tab_buttons = {}
+	var list := _logi_tab_list()
+	if not list.any(func(e: Array) -> bool: return e[0] == _logi_tab):
+		_logi_tab = "s0"
+	var col := _logi_color()
+	for e in list:
+		var b := _button(String(e[1]), _show_logi_tab.bind(String(e[0])))
+		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.clip_text = false
+		b.toggle_mode = true
+		b.set_pressed_no_signal(e[0] == _logi_tab)
+		if e[0] == _logi_tab:
+			_logi_title.text = "Lojistik · " + String(e[1]).substr(2)
+			b.add_theme_stylebox_override("pressed", _box(Color(col.darkened(0.72), 1.0), col, 16))
+		b.set_meta("ad", e[1])
+		_logi_tabs.add_child(b)
+		_logi_tab_buttons[e[0]] = b
+	_logi_title.add_theme_color_override("font_color", col)
+	# Uzun, yazili liste: zemin opak, arkadaki harita yazilari okunmayi bozmasin.
+	var frame := _box(Color(C_PANEL, 1.0), col, 24)
+	frame.set_border_width_all(4)
+	_logi_panel.add_theme_stylebox_override("panel", frame)
 
 
 func _close_logistics() -> void:
@@ -9722,7 +9795,7 @@ func _logistics_warn() -> bool:
 
 ## Yeni Lojistik ekrani (istasyon sinirlari): bkz. _refresh_logistics.
 func _refresh_logistics() -> void:
-	var parts: Array[String] = []
+	var parts: Array[String] = [_logi_tab]
 	for stn in [sim] + sim.outposts:
 		var o := stn as Sim
 		parts.append("%d:%s:%s" % [o.station_id, str(o.limits.keys()), o.limits_own])
@@ -9761,14 +9834,16 @@ func _build_logi_list() -> void:
 	_logi_rows = []
 	_logi_notes = {}
 	_logi_ships = []
-	_logi_station(sim)
-	if not sim.outposts.is_empty():
+	_build_logi_tabs()
+	if _logi_tab == "all":
 		_logi_shared()
-	for o in sim.outposts:
-		_logi_station(o)
-	var head := _label(FONT_BASE)
-	head.text = "Taşıyıcılar"
-	_logi_list.add_child(head)
+	elif _logi_tab == "ships":
+		_logi_carriers()
+	else:
+		_logi_station(sim.get_station(int(_logi_tab.substr(1))))
+
+
+func _logi_carriers() -> void:
 	var any := false
 	for sh in sim.ships:
 		if not sim.is_hauler(sh) or sh.state < Sim.ShipState.READY:
@@ -9814,6 +9889,9 @@ func _logi_station(stn: Sim) -> void:
 		_logi_list.add_child(own)
 	if home or stn.limits_own:
 		_logi_groups(stn, sid)
+	else:
+		_logi_list.add_child(_wrap_label("Bu maden tüm madenlerin ortak sınırlarını kullanıyor.", FONT_SMALL, C_DIM))
+		_logi_list.add_child(_logi_flow([{ "text": "Ortak sınırları ayarla ›", "call": _show_logi_tab.bind("all") }]))
 	var note := _label(FONT_SMALL)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_logi_list.add_child(note)
@@ -10013,6 +10091,12 @@ func _update_logi_list() -> void:
 		if home and hi < 100 and rids.has(ContentDb.THRUST_RESOURCE) and not sim.has_fuel_depot():
 			says.append("yakıt tankı yok: yakıt satılmaz")
 		(r[5] as Label).text = "  ·  ".join(says)
+	# Uyarisi olan istasyonun sekmesinde ●.
+	for stn in [sim] + sim.outposts:
+		var b: Button = _logi_tab_buttons.get("s%d" % (stn as Sim).station_id)
+		if b != null:
+			var bad := _logi_note_lines(stn).any(func(l: String) -> bool: return l.begins_with("●"))
+			b.text = String(b.get_meta("ad")) + (" ●" if bad else "")
 	for sid in _logi_notes.keys():
 		var note: Label = _logi_notes[sid]
 		var stn := sim.get_station(int(sid))
@@ -10267,6 +10351,7 @@ func _show_info_tab(tab: String) -> void:
 	for t in INFO_TABS:
 		(_info_pages[t] as Control).visible = t == tab
 		(_info_tab_buttons[t] as Button).set_pressed_no_signal(t == tab)
+	(_info_tab_buttons["yorunge"] as Button).text = "Asteroit" if _focus != 0 else String(INFO_TAB_NAMES["yorunge"])
 	_info_scroll.scroll_vertical = 0
 	_cash_key = ""
 	for v in _store_views:
@@ -10539,12 +10624,12 @@ func _refresh_quick() -> void:
 		var page := _quick_page(b)
 		if page != "" and (page != _info_tab or not _info.visible):
 			continue
-		var vis := _family_shown(String(e[1]))
+		var vis := _page_shown(String(e[1]), page)
 		if b.visible != vis:
 			b.visible = vis
 	for h in _prod_heads:
 		if _on_info_page(h[2]):
-			(h[2] as Control).visible = (h[1] as Array).any(func(mid: Variant) -> bool: return _family_shown(String(mid)))
+			(h[2] as Control).visible = (h[1] as Array).any(func(mid: Variant) -> bool: return _page_shown(String(mid), _info_tab))
 
 
 func _quick_why(mid: String, why: int) -> String:
@@ -10611,7 +10696,7 @@ func _refresh_production_page() -> void:
 			continue
 		var mid: String = e[1]
 		var d := content.get_module(mid)
-		var vis := _family_shown(mid)
+		var vis := _page_shown(mid, _info_tab)
 		if (e[2] as Control).visible != vis:
 			(e[2] as Control).visible = vis
 		# Cizgi yalniz gorunen iki satirin arasinda.
@@ -10871,7 +10956,9 @@ func _num(t: String) -> int:
 # --- Yorunge sekmesi
 
 func _build_orbit_page(page: VBoxContainer) -> void:
+	_build_rock_card(page)
 	var box := _card(page)
+	_orbit_cards = [_card_of(box)]
 	_orbit_summary = _label(FONT_BASE)
 	_orbit_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_with_help(_orbit_summary, "Yörünge", func() -> String: return _orbit_help))
@@ -10881,7 +10968,9 @@ func _build_orbit_page(page: VBoxContainer) -> void:
 	row.add_child(_orbit_down)
 	_orbit_up = _button("▲", _on_info_altitude.bind(1))
 	row.add_child(_orbit_up)
-	box = _fold(_card(page), "yorunge", "Sürüklenme, itki ve yakıt")
+	var more := _card(page)
+	_orbit_cards.append(_card_of(more))
+	box = _fold(more, "yorunge", "Sürüklenme, itki ve yakıt")
 	_orbit_grid = _info_grid(2)
 	box.add_child(_orbit_grid)
 	var note := _label(FONT_SMALL - 3, C_DIM)
@@ -10889,6 +10978,129 @@ func _build_orbit_page(page: VBoxContainer) -> void:
 	note.text = "Yukarısı sürüklenmeyi azaltır (her %d km'de yarıya), Dünya siparişini her 100 km'de %%%d pahalandırır. İticiler hedefe kadar yakar; hedef kontrol modülünden de ayarlanır." % [
 		content.scenario.scale_height / 1000, content.scenario.price_permille_per_100km / 10]
 	box.add_child(note)
+
+
+var _orbit_cards: Array = []          ## yalniz Safak'ta gorunen yorunge kartlari
+var _rock_card: Control               ## maden istasyonunda asteroidin karti
+var _rock_title: Label
+var _rock_size: Label
+var _rock_spec: Control
+var _rock_grid: GridContainer
+var _rock_none: Label
+var _rock_window: Label
+
+const ROCK_HELP := "Asteroidin bileşimi: kazılan regolitin yüzde kaçı hangi maddedir. Rafineri ve ayırıcılar regolitten bu oranda ürün çıkarır; kalanı cüruftur, atılır.\nC tipi asteroit su ve karbon, M tipi metal zenginidir.\nPencere: gemi Şafak'a yeşil pencerede en az yakıtla döner."
+
+
+## Maden istasyonunda Yorunge yerine: asteroidin tipi, bilesimi, urunleri.
+func _build_rock_card(page: VBoxContainer) -> void:
+	var box := _card(page)
+	_rock_card = _card_of(box)
+	_rock_title = _label(FONT_BASE)
+	_rock_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_with_help(_rock_title, "Asteroit", ROCK_HELP))
+	_rock_size = _wrap_label("", FONT_SMALL, C_DIM)
+	box.add_child(_rock_size)
+	_rock_spec = Control.new()
+	_rock_spec.custom_minimum_size = Vector2(0, 26)
+	_rock_spec.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rock_spec.draw.connect(func() -> void: _paint_spec(_rock_spec, content.get_target(st().site)))
+	box.add_child(_rock_spec)
+	_rock_grid = _info_grid(3)
+	box.add_child(_rock_grid)
+	_rock_none = _wrap_label("", FONT_SMALL, C_DIM)
+	box.add_child(_rock_none)
+	_rock_window = _wrap_label("", FONT_SMALL, C_TEXT)
+	box.add_child(_rock_window)
+
+
+func _refresh_rock_card(here: Sim) -> void:
+	var t := content.get_target(here.site)
+	if t == null:
+		return
+	_rock_title.text = "%s · %s-tipi asteroit" % [t.name, t.kind]
+	_rock_size.text = _rock_size_text(t)
+	_rock_spec.queue_redraw()
+	var rows: Array = [[["İçinde", "oran", "ondan çıkan"], C_ACCENT]]
+	var slag := 100    # yuvarlanmis oranlarla toplam 100 kalsin
+	for e in [["Su", t.water_permille, "su, yakıt, oksijen", C_SPEC_WATER], ["Karbon", t.carbon_permille, "karbon", C_TEXT],
+			["Fe-Ni", t.metal_permille, "metal", C_SPEC_METAL], ["PGM", t.pgm_permille, "platin grubu", C_TEXT],
+			["NTE", t.ree_permille, "nadir toprak", C_TEXT]]:
+		var pm := int(e[1])
+		slag -= roundi(pm / 10.0)
+		if pm > 0:
+			rows.append([[e[0], _pct_permille(pm) if pm >= 10 else ("%%%.1f" % (pm / 10.0)).replace(".", ","), e[2]], e[3]])
+	rows.append([["Cüruf", "%%%d" % slag, "atılır"], C_DIM])
+	_set_table(_rock_grid, rows, 2)
+	var none: Array[String] = []
+	for rid in ROCK_ORES:
+		if _rock_lacks(rid, here):
+			none.append(_res_name(rid))
+	_rock_none.text = "Burada çıkmaz: " + ", ".join(none)
+	_rock_none.visible = not none.is_empty()
+	# Donus bacaginin takvimi yarim periyot kayiktir (ship_leg_tick).
+	_rock_window.text = "Şafak'a dönüş (%s): %s" % [_span_text(t.transit_eco), _window_text(t, sim.tick + t.period / 2)]
+
+
+## Yalniz bazi asteroitlerde bulunan maddeler. Su ve karbon hepsinde vardir ya
+## da gemiyle gelir; onlarin modulleri gizlenmez.
+const ROCK_ORES: Array[String] = ["feni", "metal", "pgm", "ree"]
+
+
+## Istasyonun asteroidinden bu kaynak cikmaz (Safak'ta hep false).
+func _rock_lacks(rid: String, here: Sim) -> bool:
+	var t := content.get_target(here.site) if here.site != "" else null
+	if t == null:
+		return false
+	match rid:
+		"feni", "metal": return t.metal_permille <= 0
+		"pgm": return t.pgm_permille <= 0
+		"ree": return t.ree_permille <= 0
+	return false
+
+
+## Bu asteroitte ise yaramayan modul: cikmayan maddeyi isler, uretir ya da
+## yalniz cikmayanlari depolar.
+func _rock_useless(base: String, here: Sim) -> bool:
+	if here.site == "":
+		return false
+	var d := content.get_module(base)
+	var lacks := func(rid: Variant) -> bool: return _rock_lacks(String(rid), here)
+	if d.process != null:
+		return d.process.inputs.keys().any(lacks) or (d.process.refines != "" and d.process.refined().all(lacks))
+	return d.category == "storage" and not d.storage.is_empty() and d.storage.keys().all(lacks)
+
+
+## Maden ve Depo sayfalarinda gizlenen modul: ise yaramaz, kurulmamis ve
+## stokta onunla ilgili madde de yok.
+func _rock_hides(base: String, here: Sim) -> bool:
+	if not _rock_useless(base, here):
+		return false
+	var n := _family_count(base, here)
+	if int(n["built"]) > 0 or int(n["pending"]) > 0:
+		return false
+	var d := content.get_module(base)
+	var rids: Array = d.storage.keys()
+	if d.process != null:
+		rids = rids + d.process.inputs.keys()
+	return not rids.any(func(rid: Variant) -> bool:
+		return _rock_lacks(String(rid), here) and here.amount_of(String(rid)) > 0)
+
+
+## Depo cubugu gizlenen kaynak: cikmaz, stokta yok, onu tutan ozel modul yok.
+func _rock_hides_rid(rid: String, here: Sim) -> bool:
+	if not _rock_lacks(rid, here) or here.amount_of(rid) > 0:
+		return false
+	for m in here.modules:
+		if m.state != Sim.ModuleState.PLANNED and content.get_module(m.def_id).storage.has(rid) \
+				and _rock_useless(content.base_of(m.def_id), here):
+			return false
+	return true
+
+
+## Bilgi sayfasindaki modul satiri gorunur mu.
+func _page_shown(base: String, page: String) -> bool:
+	return _family_shown(base) and not ((page == "maden" or page == "depo") and _rock_hides(base, st()))
 
 
 func _on_info_altitude(step: int) -> void:
@@ -10902,12 +11114,11 @@ func _refresh_orbit_page() -> void:
 	var here := st()
 	var s := content.scenario
 	var leo := here.site_kind() == "leo"
-	_orbit_down.visible = leo
-	_orbit_up.visible = leo
+	for c in _orbit_cards:
+		(c as Control).visible = leo
+	_rock_card.visible = not leo
 	if not leo:
-		_orbit_summary.text = "Asteroit: sürüklenme yok %s" % SYM_OK
-		_orbit_help = "Asteroit istasyonunda yörünge kontrolü ve hava sürüklenmesi yok."
-		_set_table(_orbit_grid, [])
+		_refresh_rock_card(here)
 		return
 	var tgt := here.target_altitude
 	_orbit_summary.text = "İrtifa %d → %d km" % [here.altitude / 1000, tgt / 1000]
@@ -11165,7 +11376,7 @@ func _store_groups(here: Sim) -> Array:
 	var stores: Array = []
 	for mid in content.module_order:
 		var d := content.get_module(mid)
-		if d.category == "storage" and d.tier == 1 and d.allowed_at(kind):
+		if d.category == "storage" and d.tier == 1 and d.allowed_at(kind) and not _rock_hides(mid, here):
 			stores.append(mid)
 	var groups: Array = []
 	var of_mod := {}
@@ -11176,6 +11387,8 @@ func _store_groups(here: Sim) -> Array:
 			order.append(rid)
 	var of_rid := {}
 	for rid in order:
+		if _rock_hides_rid(rid, here):
+			continue
 		var best := ""
 		for mid in stores:
 			var d := content.get_module(mid)
