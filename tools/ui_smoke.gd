@@ -813,8 +813,8 @@ func _check_nea() -> void:
 	_check(main._news.visible and main._news_label.text.contains("Spektroskopi II")
 		and "\n".join(main._news_details).contains("asteroidin analizi yapıldı"),
 		"spektroskopi duyurusu ustte yok: " + main._news_label.text)
-	_check(main._news.mouse_filter == Control.MOUSE_FILTER_IGNORE and main._news.position.y < 40.0 and main._news_help.visible,
-		"duyuru ustte degil, dokunusu engelliyor ya da ayrinti dugmesi yok")
+	_check(main._news.mouse_filter == Control.MOUSE_FILTER_IGNORE and (main._sci_open or not main._news.get_global_rect().intersects(main._speed_button.get_global_rect())) and main._news_help.visible,
+		"duyuru hiz dugmesini kapatiyor, dokunusu engelliyor ya da ayrinti dugmesi yok")
 	# Ayrintili duyurunun "?" dugmesi uzun metni yardim kutusunda acar.
 	(main._news_help as Button).pressed.emit()
 	_check(main._help.visible and main._help_text.text.contains("asteroidin analizi") and not main._news.visible,

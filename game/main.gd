@@ -4053,6 +4053,14 @@ func _build_news() -> void:
 	_ui.add_child(_news)
 
 
+## Duyurunun ust kenari: duraklat ve hiz dugmelerinin altinda baslar. Bilim
+## ekrani o dugmeleri zaten orter; orada sekmeleri kapatmasin diye en ustte.
+func _news_top() -> float:
+	if _sci_open or _speed_button == null or not _speed_button.is_visible_in_tree():
+		return 18.0
+	return _speed_button.get_global_rect().end.y + 12.0
+
+
 ## Duyuru: tek satirlik kisa baslik; gosterilirken yenisi gelirse alta
 ## eklenir (en cok NEWS_MAX_LINES). detail verilirse duyuruya dokununca acilir.
 func _news_msg(text: String, detail := "") -> void:
@@ -4074,7 +4082,7 @@ func _news_msg(text: String, detail := "") -> void:
 	_news_label.add_theme_font_size_override("font_size", FONT_TITLE - 6 if vw >= 700.0 else FONT_BASE)
 	_news_label.custom_minimum_size.x = w - 52.0 - (0.0 if _news_details.is_empty() else TOUCH_HEIGHT - 18.0)
 	_news.size = Vector2(w, 0.0)
-	_news.position = Vector2((vw - w) * 0.5, 18.0)
+	_news.position = Vector2((vw - w) * 0.5, _news_top())
 	_news.modulate.a = 1.0
 	_news.visible = true
 	_news_left = 4.5 + 1.5 * (lines.size() - 1)
@@ -7249,7 +7257,9 @@ func _refresh_science() -> void:
 	var rate := sim.research_rate
 	_sci_status.text = "%s\npuan/sa: Dünya %d · Yörünge %d · anomali %d/%d" % [_clock_text(sim.tick),
 		int(rate.get("D", 0)), int(rate.get("Y", 0)), sim.anomalies_solved.size(), content.anomaly_order.size()]
+	_hold_sci_tree()
 	_clear(_sci_body)
+	_sci_tree = null
 	if _sci_tab == "K":
 		# Kesfin agaci yok: tarama, gozlemevleri, bulunan adaylar, anomaliler.
 		_sci_discovery()
@@ -7259,10 +7269,50 @@ func _refresh_science() -> void:
 	_sci_queue_box()
 	var tree := _sci_tree_view()
 	_sci_body.add_child(tree)
+	_sci_tree = tree
+	_sci_tree_tab = _sci_tab
 	if not lab:
 		# Laboratuvar yok: agac gri, yine de dokunulup okunabilir.
 		tree.modulate = Color(1, 1, 1, 0.42)
 	_sci_refresh_detail()
+
+
+var _sci_tree: Control                ## acik sekmenin agaci
+var _sci_tree_tab := ""
+var _sci_hold_y := 0.0                ## agacin ekranda kalacagi yer
+var _sci_hold := 0                    ## bu kadar kare daha yerinde tutulur
+
+
+## Sira uzayip kisalinca agac ekranda yerinden oynamasin: yeniden kurulmadan
+## once yeri alinir. Agac ekranda degilse (sayfanin basina bakiliyorsa) tutulmaz.
+func _hold_sci_tree() -> void:
+	if _sci_hold > 0:
+		return
+	if _sci_tree == null or not is_instance_valid(_sci_tree) or not _sci_tree.is_visible_in_tree() \
+			or _sci_tree_tab != _sci_tab:
+		return
+	if not _sci_tree.get_global_rect().intersects(_sci_scroll.get_global_rect()):
+		return
+	_sci_hold_y = _sci_tree.global_position.y
+	_sci_hold = 3
+	if not RenderingServer.frame_pre_draw.is_connected(_keep_sci_tree):
+		RenderingServer.frame_pre_draw.connect(_keep_sci_tree)
+
+
+## Dizim bittikten sonra, cizimden hemen once: fark kadar kaydirir. Sayfa ayni
+## karede elle de oynatilir, yoksa agac bir kare sicrardi.
+func _keep_sci_tree() -> void:
+	_sci_hold -= 1
+	if _sci_hold <= 0:
+		RenderingServer.frame_pre_draw.disconnect(_keep_sci_tree)
+	if _sci_tree == null or not is_instance_valid(_sci_tree) or not _sci_tree.is_visible_in_tree():
+		return
+	var off := roundi(_sci_tree.global_position.y - _sci_hold_y)
+	if off == 0:
+		return
+	var before := _sci_scroll.scroll_vertical
+	_sci_scroll.scroll_vertical = before + off
+	(_sci_scroll.get_child(0) as Control).position.y -= _sci_scroll.scroll_vertical - before
 
 
 const SCI_CARD := Vector2(380, 128)
