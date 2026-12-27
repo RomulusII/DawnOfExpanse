@@ -3318,6 +3318,8 @@ func _process(delta: float) -> void:
 			if _skip_until > 0 and sim.tick >= _skip_until:
 				_end_skip("%d günde önemli bir olay olmadı" % (SKIP_MAX / Fixed.TICKS_PER_DAY))
 	var t1 := Time.get_ticks_usec()
+	if telemetry.enabled and steps > 0:
+		_note_sim(steps, delta)
 	_sync_view()
 	var t2 := Time.get_ticks_usec()
 	_refresh_left -= delta
@@ -3496,12 +3498,40 @@ func _telemetry_screen() -> String:
 
 
 ## Telemetri: olcumun hangi yukte alindigi (pencere basina bir kez).
+## Hizli oyunda bir sure oynaninca (ve sonra seyrek) kaydin kopyasi gider:
+## yavaslik telefondaki us'le bilgisayarda birebir aranabilsin.
+const SNAP_FIRST := 20.0
+const SNAP_EVERY := 600.0
+var _snap_left := SNAP_FIRST
+
+
+func _note_sim(steps: int, delta: float) -> void:
+	var why := sim.take_tally()
+	for k: String in why:
+		telemetry.count("k:" + k, int(why[k]))
+	if TICK_RATES[_speed] < SIM_FAST_RATE:
+		return
+	_snap_left -= delta
+	if _snap_left <= 0.0:
+		_snap_left = SNAP_EVERY
+		telemetry.snapshot(SaveGame.capture(sim, replay))
+
+
 func _telemetry_context() -> Dictionary:
+	var wait := { "ship": 0, "pod": 0, "way": 0 }
+	for o in sim.orders:
+		if o.state != Sim.OrderState.WAITING_BERTH:
+			wait["way"] += 1
+		elif content.is_freighter(o.supplier_id):
+			wait["ship"] += 1
+		else:
+			wait["pod"] += 1
 	var mods := 0
 	for stn in [sim] + sim.outposts:
 		mods += (stn as Sim).modules.size()
 	return { "speed": TICK_RATES[_speed], "tick": sim.tick, "modules": mods, "here": st().modules.size(),
-		"ships": sim.ships.size(), "outposts": sim.outposts.size(), "dist": snappedf(view.dist, 0.1),
+		"ships": sim.ships.size(), "queue": wait, "berths": sim._mods_of("berth").size(), "locked": sim.port_locked,
+		"outposts": sim.outposts.size(), "dist": snappedf(view.dist, 0.1),
 		"low_gfx": low_gfx, "mobile": _mobile_web }
 
 

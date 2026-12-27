@@ -1250,6 +1250,10 @@ func _draw_ship(font: Font, id: String) -> void:
 		var a: Array = node_rect(String(n["at"]))
 		var b: Array = node_rect(String(n["to"]))
 		dir = ((b[0] as Vector2) - (a[0] as Vector2)).normalized()
+		if dir == Vector2.ZERO:
+			dir = Vector2.UP    # iki uc ayni yerde: ucgen cokerdi
+	if not Rect2(Vector2.ZERO, size).grow(60.0).has_point(c):
+		return
 	var side := Vector2(-dir.y, dir.x)
 	var pts := PackedVector2Array([c + dir * rad * 1.4, c - dir * rad + side * rad, c - dir * rad - side * rad])
 	draw_colored_polygon(pts, C_TEXT if id != selected else C_ACCENT)

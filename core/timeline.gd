@@ -20,6 +20,9 @@ var flow: Flow                     ## Safak'in akislari
 var now: int = 0
 var money: int = 0                 ## kasa * SCALE
 var steps: int = 0                 ## islenen olay sayisi (kare butcesi)
+## Olcum (telemetri): karar nedeni -> adet. Kayda girmez, sonucu etkilemez;
+## okuyan bosaltir (Sim.take_tally).
+var tally: Dictionary = {}
 var turns: int = 0                 ## karar dakikasi sayisi (olcum)
 
 var _debt: int = 0                 ## bugun biriken borc * dakika * SCALE
@@ -105,6 +108,7 @@ func advance(minutes: int, events: int = 0) -> int:
 			if now >= p.work_due:
 				p.plan_due = true
 				p.moved = false
+				_note("is_bitti")
 				p.settle()
 				if p.built:
 					_ship_at = now + 1
@@ -132,6 +136,10 @@ func absorb() -> void:
 		p.absorb()
 	_top = {}
 	_ship_at = now + 1
+
+
+func _note(what: String) -> void:
+	tally[what] = int(tally.get(what, 0)) + 1
 
 
 ## Emri uygular ve isler (cizelgeyi dogrudan kullanan testler icin).
@@ -314,10 +322,12 @@ func _decide() -> void:
 	for p in posts:
 		if now >= p.due:
 			chosen.append(p)
+			_note(p.why if p.sim.site == "" else "maden_" + p.why)
 			p.decide()
 			if p.moved or p.sim.store.hash() != p._seen.hash():
 				ships = ships or _ships_wait(p.sim)
 	if ships and not sim.ships.is_empty():
+		_note("gemi")
 		_step_ships()
 	elif ships:
 		_ship_at = NEVER

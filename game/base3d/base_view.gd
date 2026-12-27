@@ -903,7 +903,14 @@ static func _merge_into(tools: Dictionary, order: Array, p: Array) -> void:
 			st.begin(Mesh.PRIMITIVE_TRIANGLES)
 			tools[m] = st
 			order.append(m)
-		st.append_from(mesh, i, xf)
+		if mesh.surface_get_array_index_len(i) > 0:
+			st.append_from(mesh, i, xf)
+			continue
+		# Dizinsiz yuzey dizinlilerin arasina eklenince sessizce kaybolurdu.
+		var fix := SurfaceTool.new()
+		fix.create_from(mesh, i)
+		fix.index()
+		st.append_from(fix.commit(), 0, xf)
 
 
 static func _merge(parts: Array) -> ArrayMesh:
@@ -1520,14 +1527,17 @@ func _ring_center(design: Array) -> Vector3:
 
 ## Gemiyi cizer: parcalar, govde kaplamasi, omurga, baglantilar ve kapaklar.
 ## Doner: kapak kanatlarinin menteseleri [{ node, dir }] (set_hatches icin).
+## Bitmis gemi tek agdir (~50 ayri parca yerine): kapaklar kapaliyken onlar da
+## agin icindedir, acilirken ayri dugumler devralir (set_hatches).
 func _fill_ship(root: Node3D, o: Vector3, design: Array, look: int, hatch := 0.0) -> Array:
 	var hull := ModuleArt.ship_hull(design, ship_accent(design))
+	if look == Look.OK:
+		return _fill_whole_ship(root, o, design, hull, hatch)
 	var shell := MeshInstance3D.new()
 	shell.mesh = hull["mesh"]
 	shell.position = o
-	if look != Look.OK:
-		shell.material_override = _ghost_mats[look]
-		shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shell.material_override = _ghost_mats[look]
+	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(shell)
 	var hinges: Array = []
 	for h in hull["hatches"]:
@@ -1541,9 +1551,8 @@ func _fill_ship(root: Node3D, o: Vector3, design: Array, look: int, hatch := 0.0
 			var leaf := MeshInstance3D.new()
 			leaf.mesh = leaf_mesh
 			leaf.scale = Vector3(dir, 1, 1)
-			if look != Look.OK:
-				leaf.material_override = _ghost_mats[look]
-				leaf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			leaf.material_override = _ghost_mats[look]
+			leaf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			pivot.add_child(leaf)
 			root.add_child(pivot)
 			hinges.append({ "node": pivot, "dir": dir })
@@ -1555,13 +1564,70 @@ func _fill_ship(root: Node3D, o: Vector3, design: Array, look: int, hatch := 0.0
 		mi.mesh = ModuleArt.ship_part_mesh(String(part["p"]), w, h)
 		mi.position = o + Vector3((int(part["x"]) + w * 0.5) * ModuleArt.SHIP_CELL, 0,
 			(int(part["y"]) + h * 0.5) * ModuleArt.SHIP_CELL)
-		if look != Look.OK:
-			mi.material_override = _ghost_mats[look]
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.material_override = _ghost_mats[look]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mi)
 		_add_part_moving(root, String(part["p"]), mi.position, w, h, look)
 	_add_ship_links(root, o, design, look)
 	return hinges
+
+
+## Tasarim -> [kapaksiz ag, kapaklari kapali ag]. Ayni tasarimli gemiler paylasir.
+var _whole_ships: Dictionary = {}
+
+
+func _fill_whole_ship(root: Node3D, o: Vector3, design: Array, hull: Dictionary, hatch: float) -> Array:
+	var id := str(design)
+	if not _whole_ships.has(id):
+		_whole_ships[id] = _merge_ship(design, hull)
+	var body := MeshInstance3D.new()
+	body.position = o
+	root.add_child(body)
+	var hinges: Array = []
+	for h in hull["hatches"]:
+		var leaf_mesh := ModuleArt.ship_shell_leaf_mesh(h["r"], float(h["z1"]) - float(h["z0"]))
+		for dir: float in [1.0, -1.0]:
+			var pivot := Node3D.new()
+			pivot.position = o + _hinge_at(h, dir)
+			var leaf := MeshInstance3D.new()
+			leaf.mesh = leaf_mesh
+			leaf.scale = Vector3(dir, 1, 1)
+			pivot.add_child(leaf)
+			root.add_child(pivot)
+			hinges.append({ "node": pivot, "dir": dir, "body": body, "whole": _whole_ships[id] })
+	body.mesh = _whole_ships[id][1]
+	set_hatches(hinges, hatch)
+	for part in design:
+		_add_part_moving(root, String(part["p"]), o + _part_at(part), int(part["w"]), int(part["h"]), Look.OK)
+	return hinges
+
+
+static func _hinge_at(h: Dictionary, dir: float) -> Vector3:
+	return Vector3(float(h["cx"]) - dir * float(h["r"]), ModuleArt.AXIS, (float(h["z0"]) + float(h["z1"])) * 0.5)
+
+
+static func _part_at(part: Dictionary) -> Vector3:
+	return Vector3((int(part["x"]) + int(part["w"]) * 0.5) * ModuleArt.SHIP_CELL, 0,
+		(int(part["y"]) + int(part["h"]) * 0.5) * ModuleArt.SHIP_CELL)
+
+
+func _merge_ship(design: Array, hull: Dictionary) -> Array:
+	var parts: Array = [[hull["mesh"], Transform3D.IDENTITY]]
+	for part in design:
+		parts.append([ModuleArt.ship_part_mesh(String(part["p"]), int(part["w"]), int(part["h"])),
+			Transform3D(Basis.IDENTITY, _part_at(part))])
+	var links := Node3D.new()
+	_add_ship_links(links, Vector3.ZERO, design, Look.OK)
+	for c in links.get_children():
+		parts.append([(c as MeshInstance3D).mesh, (c as MeshInstance3D).transform])
+	links.free()
+	var open := _merge(parts)
+	for h in hull["hatches"]:
+		var leaf := ModuleArt.ship_shell_leaf_mesh(h["r"], float(h["z1"]) - float(h["z0"]))
+		# Karsi kanat aynali degil 180 derece donmus: aynalama yuzleri ters cevirirdi.
+		parts.append([leaf, Transform3D(Basis.IDENTITY, _hinge_at(h, 1.0))])
+		parts.append([leaf, Transform3D(Basis(Vector3.UP, PI), _hinge_at(h, -1.0))])
+	return [open, open if (hull["hatches"] as Array).is_empty() else _merge(parts)]
 
 
 ## Hareketli parca dugumleri (radar canagi, isiklar, inis araci): kokun "anim"
@@ -1616,6 +1682,9 @@ static func set_hatches(hinges: Array, t: float) -> void:
 		var n: Node3D = h["node"]
 		if is_instance_valid(n):
 			n.rotation = Vector3(0, 0, a * float(h["dir"]))
+			if h.has("body"):
+				n.visible = t > 0.0
+				(h["body"] as MeshInstance3D).mesh = h["whole"][0 if t > 0.0 else 1]
 
 
 ## Gemi sinifinin serit rengi (ModuleArt.SHIP_ACCENTS): kabin turuncu, kol

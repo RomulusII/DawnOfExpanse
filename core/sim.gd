@@ -4845,6 +4845,15 @@ func advance(minutes: int, turns: int = 0) -> int:
 
 
 ## Bugune dek islenen olay sayisi: arayuz bir olayin suresini bununla olcer.
+## Son okumadan beri verilen kararlarin nedenleri (yalniz telemetri).
+func take_tally() -> Dictionary:
+	if _line == null or _line.tally.is_empty():
+		return {}
+	var out: Dictionary = _line.tally
+	_line.tally = {}
+	return out
+
+
 func events_done() -> int:
 	return 0 if _line == null else _line.steps
 

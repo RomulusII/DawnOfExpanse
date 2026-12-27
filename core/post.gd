@@ -21,6 +21,7 @@ var again: bool = true             ## bir sey degisti: sonraki dakika yeniden ba
 var plan_due: bool = true
 var top_due: bool = false          ## arastirilabilen dugum degismis olabilir
 var built: bool = false            ## son settle'da modul/ekip/gemi degisti
+var why: String = ""             ## siradaki kararin nedeni (olcum)
 var shifted: bool = false          ## son kararda moduller ya da ekip degismis olabilir
 var moved: bool = false            ## son kararda stok degisti
 var points: int = 0                ## saatlik yorunge puani
@@ -129,17 +130,27 @@ func plan(y_open: bool, now: int) -> void:
 	scan = sim.station_observe(split)
 
 
+## why: karari hangi olay cagirdi (yalniz olcum, sonucu etkilemez).
 func agenda(now: int) -> void:
 	work_due = now + _work_end()
 	quick = false
 	if again:
 		due = now + 1
+		why = "yeniden"
 		return
 	var t := (now / Fixed.TICKS_PER_DAY + 1) * Fixed.TICKS_PER_DAY
+	why = "gun"
 	if not sim.fluid_wait.is_empty() or not sim.comp_wait.is_empty():
-		t = mini(t, (now / RETRY + 1) * RETRY)
+		var r := (now / RETRY + 1) * RETRY
+		if r < t:
+			t = r
+			why = "alim_bekliyor"
 	for line in _lines:
-		t = mini(t, now + cross(line[0], line[1], line[2]))
+		var c := now + cross(line[0], line[1], line[2])
+		if c < t:
+			t = c
+			why = "stok_" + String(line[0])
+	var was := t
 	var clock := NEVER
 	for o in sim.orders:
 		match o.state:
@@ -152,6 +163,9 @@ func agenda(now: int) -> void:
 			t = now + 1
 		elif flow.cargo_rate.has(rid):
 			t = mini(t, now + int(flow.cargo[rid]) / int(flow.cargo_rate[rid]))
+	if t < was:
+		why = "kargo"
+		was = t
 	match sim.buyer_state:
 		Sim.BuyerState.TRANSIT, Sim.BuyerState.DOCKING:
 			clock = mini(clock, sim.buyer_tick)
@@ -160,7 +174,11 @@ func agenda(now: int) -> void:
 	for e in sim.crew_incoming:
 		t = mini(t, int(e["arrive"]))
 	t = mini(t, now + _parts_ready())
+	if t < was:
+		why = "alici_ekip_tas"
 	quick = clock < t
+	if quick:
+		why = "varis"
 	due = maxi(mini(t, clock), now + 1)
 
 

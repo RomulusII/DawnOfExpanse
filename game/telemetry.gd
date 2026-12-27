@@ -268,6 +268,21 @@ func count(name: String, n := 1) -> void:
 		_counts[name] = int(_counts.get(name, 0)) + n
 
 
+## Oyun kaydinin kopyasi: yavas ani bilgisayarda birebir kosmak icin
+## (tools/telemetry/save_from_log.js cikarir). Sikistirilir; cok buyukse atlanir.
+const SAVE_MAX := 700000
+
+func snapshot(data: Dictionary) -> void:
+	if not enabled:
+		return
+	var raw := JSON.stringify(data).to_utf8_buffer()
+	var z := Marshalls.raw_to_base64(raw.compress(FileAccess.COMPRESSION_GZIP))
+	if z.length() > SAVE_MAX:
+		_write({ "ev": "save", "skipped": z.length() })
+		return
+	_write({ "ev": "save", "bytes": raw.size(), "gz": z }, true)
+
+
 func _add(k: String, v: float) -> void:
 	_sec_sum[k] = float(_sec_sum[k]) + v
 	_sec_max[k] = maxf(float(_sec_max[k]), v)
