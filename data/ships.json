@@ -37,7 +37,7 @@
       "requires_research": "kes_spec_water",
       "display_name": "Madencilik Çekirdeği Gemisi",
       "short_name": "Çekirdek Gemisi",
-      "description": "Robotik kol taşır: bir adaya uçar, kol orada Çapa'yı çakar ve ilk modülleri ambarındaki yapı taşlarıyla kurar. Gemi sonra yeni limanda kalır, kolu orada çalışır; geri çağrılıp başka bir adaya gönderilebilir.",
+      "description": "Robotik kol taşır: bir adaya uçar, kol orada Çapa'yı çakar ve ilk modülleri ambarındaki yapı taşlarıyla kurar. Kurulum bitince Şafak'a döner, yakıt alır ve park eder; başka bir adaya yeniden gönderilebilir.",
       "variants": [
         {
           "id": "mk1", "name": "Mk1",
@@ -109,7 +109,7 @@
       "requires_anywhere": "slipway",
       "display_name": "Araştırma Gemisi",
       "short_name": "Araştırma Gemisi",
-      "description": "Küçük bilim gemisi. Bir adaya gider, geri çağrılana kadar orada kalır ve aletleriyle yerinde araştırma yapar.",
+      "description": "Küçük bilim gemisi. Bir adaya gider, aletleriyle yerinde araştırma yapar; işi bitince Şafak'a döner, yakıt alır ve park eder.",
       "variants": [
         {
           "id": "mk1", "name": "Mk1",

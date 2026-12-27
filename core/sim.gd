@@ -4355,8 +4355,10 @@ func _step_ships() -> void:
 						sh.fast = false
 			_:
 				if sh.at < 0:
-					# Hedefteki arastirma gemisi: geri cagrildiysa donus
-					# penceresini bekler.
+					# Hedefteki arastirma gemisi: isi bitince (anomali cozuldu)
+					# kendiliginden, yoksa cagrilinca donus penceresini bekler.
+					if _survey_done(sh):
+						sh.recall = true
 					if sh.recall:
 						_ship_try_depart(sh, 0)
 					else:
@@ -4479,6 +4481,30 @@ func def_fuel_for(sd: ContentDb.ShipDef, dv: int) -> int:
 	return Fixed.div_ceil(sd.fuel_for(dv) * effect_pm("ship_fuel", "*"), 1000)
 
 
+## Arastirma gemisinin hedefteki isi bitti mi: oradaki anomali cozuldu.
+## Anomalisi olmayan adaya yollanan gemi geri cagrilana kadar kalir.
+func _survey_done(sh: Ship) -> bool:
+	var a := content.anomaly_at(sh.target)
+	return a != null and anomaly_solved(a.id)
+
+
+## Cekirdek gemisinin asteroitteki isi bitti mi: ambari bosaldi, istasyonda
+## kurulmamis modul kalmadi ve donus yakiti var (gemide + istasyonda). Yakit
+## yoksa limanda kalir; geri cagrilirsa eskisi gibi yakit bekler.
+func _founding_done(sh: Ship, st: Sim) -> bool:
+	if sh.at <= 0 or sh.recall or ship_def(sh).crew > 0 or not sh.cargo.is_empty():
+		return false
+	for m in st.modules:
+		if not m.is_built():
+			return false
+	var t := content.get_target(st.site)
+	if t == null:
+		return false
+	var fuel := ship_def(sh).fuel
+	return sh.fuel + st.amount_of(fuel) * (1000 - REFUEL_KEEP_PERMILLE) / 1000 \
+		>= ship_fuel_for(sh, t.dv_min + t.dv_span * t.green_half() * 2 / t.period)
+
+
 func _ship_at_station(sh: Ship) -> void:
 	var st := get_station(sh.at)
 	if st == null:
@@ -4489,6 +4515,8 @@ func _ship_at_station(sh: Ship) -> void:
 	var worker := sd.crew > 0
 	var founder := sd.founds != ""
 	var hauler := is_hauler(sh)
+	# Safak'ta gorevsiz cekirdek gemisi: yakitini alir, limani bosaltir, park eder.
+	var parks := founder and home and not worker
 	if hauler and home and sh.leg == 0 and sh.phase != ShipPhase.UNLOAD:
 		sh.leg = _pick_leg(sh)
 		dest = ship_dest(sh)
@@ -4498,6 +4526,12 @@ func _ship_at_station(sh: Ship) -> void:
 		sh.stall = ShipStall.NONE if (worker or founder) else ShipStall.NO_ROUTE
 		if hauler and (sh.auto or not sh.routes.is_empty()):
 			sh.stall = ShipStall.NO_WORK
+		if parks:
+			if sh.state == ShipState.BERTHED:
+				_ship_refuel(sh, st)
+			sh.phase = ShipPhase.READY
+			_ship_undock(sh)
+			return
 		if founder:
 			_ship_settle(sh, st)
 		_ship_release(sh, st)
@@ -4527,12 +4561,15 @@ func _ship_at_station(sh: Ship) -> void:
 				return
 			sh.phase = ShipPhase.LOAD
 			if dest == -2:
-				if worker:
+				if worker or parks:
 					# Varan is gemisi yakit alir, iskeleyi birakir, isine baslar.
 					_ship_refuel(sh, st)
 				if worker or founder:
 					sh.phase = ShipPhase.READY
 					sh.stall = ShipStall.NONE
+					if parks:
+						_ship_undock(sh)
+						return
 					if founder:
 						_ship_settle(sh, st)
 					_ship_release(sh, st)
@@ -4780,6 +4817,8 @@ func _ship_settle(sh: Ship, st: Sim) -> void:
 			sh.state = ShipState.BERTHED
 	if sh.at != 0 and not sh.cargo.is_empty():
 		_ship_unload(sh, st)
+	if _founding_done(sh, st):
+		_recall_founder(sh)
 
 
 # ------------------------------------------------------------------- tick ---

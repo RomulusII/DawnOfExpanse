@@ -3703,6 +3703,7 @@ func _reset_ship_watch() -> void:
 	_ship_watch_ready = false
 	_port_watch.clear()
 	_port_leaving.clear()
+	_park.clear()
 	_buyer_anim.clear()
 	_freight_anim.clear()
 	_inbound_seen.clear()
@@ -6165,7 +6166,7 @@ func _founder_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> void:
 		return
 	if sh.at > 0 and sh.state != Sim.ShipState.TRANSIT:
 		if sh.recall:
-			lines.append("Şafak'a geri çağrıldı.")
+			lines.append("Şafak'a dönüyor.")
 		else:
 			lines.append("Robotik kol %s'da %d robot gibi çalışıyor." % [_station_name(sh.at), sd.robots])
 			if sd.crew == 0:
@@ -6244,13 +6245,14 @@ func _ship_status(sh: Sim.Ship) -> String:
 			return "yolda · hedef: %s · varış %s" % [_dest_name(sh), _eta_short(sh.arrive_tick - sim.tick)]
 	if sh.at < 0:
 		var here := "%s yörüngesinde %s" % [_dest_name(sh),
-			"araştırıyor" if sim.ship_anomaly(sh) != null else "bekliyor · görevi bitti"]
+			"araştırıyor" if sim.ship_anomaly(sh) != null else ("görevi bitti" if sim._survey_done(sh) else "bekliyor")]
 		if not sh.recall:
 			return here
 		var why_back := _ship_stall_text(sh)
-		return here + " · geri çağrıldı" + ("" if why_back == "" else ", " + why_back)
-	if not sd.instruments.is_empty() and sh.target == "" and sh.at == 0:
-		return "%s yörüngesinde bekliyor · görev yok" % _station_name(0)
+		return here + (" · dönüyor" if sim._survey_done(sh) else " · geri çağrıldı") + ("" if why_back == "" else ", " + why_back)
+	if (not sd.instruments.is_empty() or sd.founds != "") and sd.crew == 0 and sh.target == "" and sh.at == 0 \
+			and sh.state == Sim.ShipState.WAITING:
+		return "%s: park yerinde · görev yok" % _station_name(0)
 	var where := _station_name(sh.at)
 	var line := "%s yörüngesinde bekliyor" % where
 	if sh.state == Sim.ShipState.DOCKING:
@@ -7921,7 +7923,7 @@ func _ship_anomaly_text(sh: Sim.Ship) -> String:
 	if a == null:
 		return "burada anomali yok"
 	if sim.anomaly_solved(a.id):
-		return "%s çözüldü — gemi geri çağrılabilir" % a.name
+		return "%s çözüldü — gemi Şafak'a dönüyor" % a.name
 	if not sim.ship_def(sh).instruments.has(a.instrument):
 		return "%s için %s gerekli, gemide yok" % [a.name, content.get_ship_part(a.instrument).name]
 	return "%s çözülüyor: %d / %d saat" % [a.name, sim.anomaly_hours(a.id), a.hours]
@@ -9128,6 +9130,7 @@ func _sync_slip_ships() -> void:
 			var w: Dictionary = _port_watch.get(m.id, _port_leaving.get(m.id, {}))
 			e["design"] = w["design"]
 			e["info"] = { "ship": int(w["ship"]) }
+			e["glide"] = int(w.get("glide", 0))
 			tag = "s%d" % int(w["ship"])
 		else:
 			motion = _buyer_motion(m.id)
@@ -9163,11 +9166,12 @@ func _sync_slip_ships() -> void:
 	var inbound := float(content.scenario.dock_ticks * INBOUND_DOCKS)
 	_hold_slot_of.clear()
 	var hold_ids := {}
+	key += _sync_parking(list)
 	for sh in sim.ships:
-		if sh.at != _focus or sh.slipway != 0:
+		if sh.at != _focus or sh.slipway != 0 or _park.has(sh.id):
 			continue
 		var u := -1.0
-		if sh.state == Sim.ShipState.DOCKING or sh.state == Sim.ShipState.WAITING:
+		if sh.state == Sim.ShipState.DOCKING:
 			u = 1.0
 			_inbound_seen[sh.id] = { "done": true }
 		elif sh.state == Sim.ShipState.TRANSIT and float(sh.arrive_tick) - now_t < inbound:
@@ -9209,6 +9213,67 @@ func _sync_slip_ships() -> void:
 		view.set_port_ship_motion(mv[0], mv[1], mv[2])
 	for h in holds:
 		view.set_hold_ship_motion(h[0], h[1])
+	for id in _park:
+		var p: Dictionary = _park[id]
+		if bool(p["leave"]):
+			view.set_park_ship_motion(id, true, _anim_progress(p))
+		else:
+			view.set_park_ship_motion(id, false, _anim_progress(p) / PARK_SPAN if int(p["glide"]) > 0 else 1.0)
+
+
+## Park yeri (yalniz goruntu): istasyonda bekleyen gemiler. Gemi id ->
+## { slot, glide: suzulme no (0 = dogrudan yerinde), leave, start, flow, fstart }.
+var _park: Dictionary = {}
+var _park_serial := 0
+const PARK_SPAN := 2.0                ## limandan park yerine suzulme (yanasma suresi biriminde)
+
+
+## Bekleyen gemileri park yerine yazar; doner: sahne anahtarina eklenecek ozet.
+## Limanin bosalmasini bekleyen gemi park etmisse yerinde bekler.
+func _sync_parking(list: Array) -> String:
+	var here := {}
+	for sh in sim.ships:
+		here[sh.id] = true
+		var p: Dictionary = _park.get(sh.id, {})
+		var known := not p.is_empty() and not bool(p["leave"])
+		if sh.at == _focus and sh.slipway == 0 and (sh.state == Sim.ShipState.WAITING \
+				or (known and sh.state == Sim.ShipState.DOCKING)):
+			if not known:
+				p = { "slot": _free_park_slot(), "glide": 0, "leave": false }
+				p.merge(_anim_start())
+				if _port_watch_ready:
+					_park_serial += 1
+					p["glide"] = _park_serial
+				_park[sh.id] = p
+		elif p.is_empty():
+			continue
+		elif sh.state == Sim.ShipState.TRANSIT and sh.at != _focus:
+			if known:
+				p["leave"] = true
+				p["glide"] = 0
+				p.merge(_anim_start(), true)
+			if _anim_progress(p) >= BaseView.DEPART_SPAN:
+				_park.erase(sh.id)
+		else:
+			_park.erase(sh.id)
+	for id in _park.keys():
+		if not here.has(id):
+			_park.erase(id)
+	var key := ""
+	for id in _park:
+		var p: Dictionary = _park[id]
+		list.append({ "park": int(p["slot"]), "up": st().site != "", "look": BaseView.Look.OK, "glide": int(p["glide"]),
+			"design": _sd_view_parts(sim.ship_def(sim.get_ship(id)).design), "info": { "ship": id } })
+		key += "k%d:%d:%d;" % [id, int(p["slot"]), int(p["glide"])]
+	return key if key == "" else key + str(view.layout_bounds())
+
+
+func _free_park_slot() -> int:
+	var used := _park.values().map(func(p: Dictionary) -> int: return int(p["slot"]))
+	var n := 0
+	while used.has(n):
+		n += 1
+	return n
 
 
 ## Uzaktan gelen gemi varistan bu kadar yanasma suresi once gorunur.
@@ -9248,6 +9313,9 @@ func _player_port_motion(port: int) -> Vector2:
 		if w.is_empty() or int(w["ship"]) != docked.id:
 			w = { "ship": docked.id, "design": _sd_view_parts(sim.ship_def(docked).design) }
 			w.merge(_anim_start() if _port_watch_ready else { "start": -1.0e9, "flow": false })
+			if _port_watch_ready and _park.has(docked.id):
+				_park_serial += 1
+				w["glide"] = _park_serial    # park yerinden suzulerek yanasir
 			# Akista yolda gorulen gemi gelisini bitirmeden yanasmaz: yanasma,
 			# gelisin kalan kismindan sonra baslar (u < 0 = hala geliyor).
 			var ib: Dictionary = _inbound_seen.get(docked.id, {})
@@ -9264,8 +9332,11 @@ func _player_port_motion(port: int) -> Vector2:
 		return Vector2(BaseView.PortMotion.DOCKED, 0.0)
 	if not w.is_empty():
 		_port_watch.erase(port)
-		_port_leaving[port] = { "ship": w["ship"], "design": w["design"] }
-		_port_leaving[port].merge(_anim_start())
+		var gone := sim.get_ship(int(w["ship"]))
+		if gone == null or gone.at != _focus or gone.state != Sim.ShipState.WAITING:
+			_port_leaving[port] = { "ship": w["ship"], "design": w["design"] }
+			_port_leaving[port].merge(_anim_start())
+		# Yoksa kalkmiyor, park ediyor: _sync_parking.
 	var lv: Dictionary = _port_leaving.get(port, {})
 	if not lv.is_empty():
 		var v := _anim_progress(lv)
@@ -12327,7 +12398,7 @@ func _ship_sync() -> void:
 				_port_watch[sh.berth].merge(_anim_start(), true)
 				_sync_slip_ships()
 			port = _ship_port_here(sh.id)
-		if port == 0 and not _hold_slot_of.has(sh.id) and sh.at >= 0 and sh.at != _focus \
+		if port == 0 and not _hold_slot_of.has(sh.id) and not _park.has(sh.id) and sh.at >= 0 and sh.at != _focus \
 				and sim.get_station(sh.at) != null and sh.state != Sim.ShipState.TRANSIT:
 			# Baska istasyonun yakininda bekleyen gemi: o istasyona gecilir,
 			# bekleyen gemiler onun icin hesaplanir.
@@ -12338,6 +12409,8 @@ func _ship_sync() -> void:
 			var m := st().get_module(port)
 			if m != null:
 				spec = { "kind": "port", "cell": Vector2i(m.x, m.y) }
+		elif _park.has(sh.id):
+			spec = { "kind": "park", "ship": sh.id }
 		elif _hold_slot_of.has(sh.id):
 			# Limani bekleyen ya da yaklasan gemi: istasyonun yakininda.
 			if sh.at != _focus:

@@ -513,13 +513,21 @@ func _test_anomaly(db: ContentDb, sim: Sim, sh: Sim.Ship, t: ContentDb.NeaTarget
 
 ## Geri cagirma, yolda donus, acil yakit, "hemen kalk" (hedefte bekleyen gemiyle).
 func _test_recall(db: ContentDb, sim: Sim, sh: Sim.Ship, t: ContentDb.NeaTarget) -> void:
-	# Geri cagirma: donus penceresinde kalkar, Safak'a varinca bos kalir.
-	check(sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "geri cagrilamadi")
+	# Anomali cozuldu: gemi cagrilmadan donuse gecer, donus penceresinde kalkar,
+	# Safak'a varinca bos kalir.
+	var an := db.anomaly_at(t.id)
+	sim.anomalies_solved[an.id] = true
+	_run_until(sim, func() -> bool: return sh.recall)
+	check(sh.recall, "isi biten gemi kendiliginden donuse gecmedi")
 	check(not sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "ikinci geri cagirma")
 	_run_until(sim, func() -> bool: return sh.at == 0 and sh.state != Sim.ShipState.TRANSIT)
 	eq(sh.at, 0, "gemi donmedi")
 	eq(sh.target, "", "donen geminin hedefi kalkmadi")
 	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.WAITING)
+	check(sh.fuel > 0, "donen gemi yakit almadi")
+	# Asagidaki sinamalar gemiyi hedefte tutar: anomali cozulmemis, aleti gemide yok.
+	sim.anomalies_solved.erase(an.id)
+	an.instrument = "robotic_arm"
 	check(sim.apply_action({ "type": "launch", "ship": sh.id, "target": t.id }), "donen gemi yeniden yollanamadi")
 	# Yolda geri cagirma (hizlanmanin ilk yarisinda): gemi durur, geri gelir.
 	# Donus gecen surenin 3 kati; kullanilmayan sefer yakiti depoya doner.
@@ -613,6 +621,8 @@ func _test_recall(db: ContentDb, sim: Sim, sh: Sim.Ship, t: ContentDb.NeaTarget)
 	eq(sh.state, Sim.ShipState.TRANSIT, "biraz eksik yakitli gemi kalkmadi")
 	eq(sh.fuel, 0, "eksik yakitli gemi tum yakitini kullanmadi")
 	check(sh.arrive_tick - sh.depart_tick > trip_full, "eksik yakitla yolculuk uzamadi")
+	an.instrument = "science_deck"
+	sim.anomalies_solved[an.id] = true
 	stage_done("donus")
 
 

@@ -311,6 +311,8 @@ Plandan ayrılan ya da plana eklenen noktalar:
     alet başına artar (`ship_cost_with`, `ship_mass_with`).
   - Gemi geri çağrıldıktan sonra dönüş penceresini beklerken de anomaliyi çözer.
     Kalkmadan geri çağrılan gemi görevini bırakır.
+  - Anomali çözülünce gemi kendiliğinden dönüşe geçer, Şafak'ta yakıt alıp park
+    eder (2026-12-27). Anomalisi olmayan adadaki gemi geri çağrılana kadar kalır.
   - Araştırma gemisi adayda istasyon kurulmasını engellemez.
 - **Haritadaki adaylar:** seed'den `count + extra` (3 + 4) aday türetilir; ilk
   `count` tanesi görünür, kes_survey ve kes_range her seviyede bir tane daha açar.

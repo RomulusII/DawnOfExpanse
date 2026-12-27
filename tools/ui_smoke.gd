@@ -2089,7 +2089,8 @@ func _check_player_port_ship(main: Node, sim: Sim, port_id: int, cell: Vector2i)
 	main._sync_slip_ships()
 	ps = main.view._port_ships[cell]
 	_check((ps["root"] as Node3D).position.is_equal_approx(ps["base"]), "oyuncu gemisi yanasma suresi sonunda kenetli degil")
-	sh.state = Sim.ShipState.WAITING
+	sh.state = Sim.ShipState.TRANSIT
+	sh.at = -1
 	sh.berth = 0
 	main._sync_slip_ships()
 	_check(main.view._port_ships.has(cell), "kalkan oyuncu gemisi hemen kayboldu")
@@ -2110,6 +2111,8 @@ func _check_player_port_ship(main: Node, sim: Sim, port_id: int, cell: Vector2i)
 	main._sync_slip_ships()
 	_check(not main.view._port_ships.has(cell), "ayrilan oyuncu gemisi limanda kaldi")
 	sim.tick -= dt * 2 + dt * 8 / 10
+	sh.at = 0
+	_check_parking(main, sim, sh, port_id, cell)
 	# Akis rejimi (16x ve ustu): yanasma sim suresini izlemez, gercek surede
 	# oynar. Sim cok ilerlese de gemi hala yaklasir; akis saati ilerleyince kenetlenir.
 	var speed: int = main._speed
@@ -2158,6 +2161,61 @@ func _check_player_port_ship(main: Node, sim: Sim, port_id: int, cell: Vector2i)
 	_check(not main.view.timelapse(), "izlemede time-lapse kaldi")
 	sim.tick -= dt * 5
 	sim.ships.erase(sh)
+	main._sync_slip_ships()
+
+
+## Isi biten gemi limandan park yerine suzulur; park edenler limandan uzakta,
+## yan yana durur; yeniden yanasan gemi park yerinden gelir. Yalniz goruntu.
+func _check_parking(main: Node, sim: Sim, sh: Sim.Ship, port_id: int, cell: Vector2i) -> void:
+	var dt: int = sim.content.scenario.dock_ticks
+	var t0 := sim.tick
+	sh.state = Sim.ShipState.BERTHED
+	sh.berth = port_id
+	main._reset_ship_watch()
+	main._sync_slip_ships()
+	main._sync_slip_ships()
+	var from: Vector3 = main.view._port_ships[cell]["base"]
+	sh.state = Sim.ShipState.WAITING
+	sh.berth = 0
+	main._sync_slip_ships()
+	var pk: Dictionary = main.view._park_ships.get(sh.id, {})
+	_check(not pk.is_empty() and not main._hold_slot_of.has(sh.id),
+		"isi biten gemi park yerine gecmedi: %s" % str([main._park, main._hold_slot_of, sim.ships.map(func(x: Sim.Ship) -> Array: return [x.id, x.state, x.at])]))
+	if pk.is_empty():
+		return
+	var root := pk["root"] as Node3D
+	_check(root.position.distance_to(from) < 30.0, "park eden gemi limandan baslamadi: %.0f m" % root.position.distance_to(from))
+	sim.tick += dt
+	main._sync_slip_ships()
+	var half := root.position
+	_check(half.distance_to(pk["spot"]) > 5.0 and half.distance_to(from) > 5.0, "gemi park yerine suzulmuyor")
+	sim.tick += dt + 1
+	main._sync_slip_ships()
+	_check(root.position.is_equal_approx(pk["spot"]), "gemi park yerine varmadi")
+	_check(Vector2(root.position.x - from.x, root.position.z - from.z).length() > BaseView.PARK_GAP, "park yeri limana yakin")
+	var other := sim.spawn_ship_from_earth("tanker")
+	other.at = 0
+	other.state = Sim.ShipState.WAITING
+	main._reset_ship_watch()
+	main._sync_slip_ships()
+	var a: Dictionary = main.view._park_ships.get(sh.id, {})
+	var b: Dictionary = main.view._park_ships.get(other.id, {})
+	_check(not a.is_empty() and not b.is_empty() and (a["spot"] as Vector3).distance_to(b["spot"]) >= BaseView.PARK_SPACING - 0.1,
+		"park eden gemiler yan yana degil: %s / %s" % [a.get("spot"), b.get("spot")])
+	sim.ships.erase(other)
+	main._sync_slip_ships()
+	# Yeniden yanasma park yerinden baslar.
+	var spot: Vector3 = main.view._park_ships[sh.id]["spot"]
+	sh.state = Sim.ShipState.BERTHED
+	sh.berth = port_id
+	main._sync_slip_ships()
+	var ps: Dictionary = main.view._port_ships[cell]
+	var c: Vector3 = (ps["root"] as Node3D).transform * (ps["center"] as Vector3)
+	_check(c.distance_to(spot) < 1.0, "yanasan gemi park yerinden gelmedi: %.0f m" % c.distance_to(spot))
+	sim.tick = t0
+	sh.state = Sim.ShipState.TRANSIT
+	sh.berth = 0
+	main._reset_ship_watch()
 	main._sync_slip_ships()
 
 

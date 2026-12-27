@@ -92,7 +92,8 @@ func _test_recall(db: ContentDb, sim: Sim, sh: Sim.Ship, o: Sim) -> void:
 	check(not sim.apply_action({ "type": "set_route", "ship": sh.id, "route": 0 }), "kollu gemiye rota verildi")
 	# Donus yakiti istasyonda yok; tanker getirmis say.
 	sh.fuel = sim.ship_def(sh).fuel_capacity
-	check(sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "gemi istasyondan geri cagrilamadi")
+	_run_until(sim, func() -> bool: return sh.recall)
+	check(sh.recall, "kurulumu bitiren gemi kendiliginden donuse gecmedi")
 	check(not sim.apply_action({ "type": "recall_ship", "ship": sh.id }), "geri cagrilan gemi yine cagrildi")
 	eq(sim.ship_dest(sh), 0, "geri cagrilan gemi Safak'a yonelmedi")
 	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.TRANSIT)
@@ -104,6 +105,17 @@ func _test_recall(db: ContentDb, sim: Sim, sh: Sim.Ship, o: Sim) -> void:
 	check(not sh.recall and sh.target == "", "donen geminin gorevi temizlenmedi")
 	sim.step()
 	eq(sim.ship_dest(sh), -2, "donen gemi bosta degil")
+	# Yakitini alir, limani bosaltir ve park eder.
+	sh.fuel = 0
+	sh.phase = Sim.ShipPhase.UNLOAD
+	sh.state = Sim.ShipState.DOCKING
+	sim.store["propellant"] = sim.capacity_of("propellant")
+	var tank := sim.amount_of("propellant")
+	sim.step()
+	sim.step()
+	eq(sh.state, Sim.ShipState.WAITING, "donen gemi park etmedi")
+	eq(sh.berth, 0, "park eden gemi limani tutuyor")
+	check(sh.fuel > 0 and sim.amount_of("propellant") < tank, "donen gemi yakit almadi")
 	stage_done("geri_cagirma")
 	# Ayni gemi baska bir adaya gider ve ikinci istasyonu kurar (tek yonlu degil).
 	check(not sim.apply_action({ "type": "launch", "ship": sh.id, "target": o.site }),

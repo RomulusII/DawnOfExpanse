@@ -377,6 +377,7 @@ func _learn() -> bool:
 			sim.anomaly_progress.erase(aid)
 			sim.anomalies_solved[aid] = true
 			_top = {}
+			_ship_at = now + 1    # isi biten gemi donuse gecer
 	return learned
 
 

@@ -712,6 +712,11 @@ func reset_workers() -> void:
 	_robot_total = 0
 
 
+## Istasyonun kapladigi hucreler (park yeri bunun disinda).
+func layout_bounds() -> Rect2i:
+	return _bounds
+
+
 func clear_ships() -> void:
 	_traffic.clear()
 
@@ -1105,8 +1110,11 @@ static func ship_cell_at(zone: Dictionary, p: Vector3, size: int) -> Vector2i:
 ## Gemi koridorun ucunda, istasyon duzlemine paralel durur; halkasinin hucresi
 ## limanin tam altinda (asteroitte ustunde, gemi ters cevrilmis).
 func show_ships(list: Array) -> void:
+	_note_ship_poses()
 	for c in _ships_root.get_children():
 		c.queue_free()
+	_park_ships.clear()
+	_place_parking(list)
 	_port_ships.clear()
 	_slip_ships.clear()
 	_hold_ships.clear()
@@ -1116,6 +1124,9 @@ func show_ships(list: Array) -> void:
 		_ships_root.add_child(root)
 		if e.has("info"):
 			root.set_meta("info", e["info"])
+		if e.has("park"):
+			_add_park_ship(root, e)
+			continue
 		if e.has("hold"):
 			_add_hold_ship(root, e)
 			continue
@@ -1144,6 +1155,7 @@ func show_ships(list: Array) -> void:
 			if e.get("motion", false):
 				_add_thrusters(root, -ring, e["design"], ps)
 				ps["center"] = _design_center(e["design"]) - ring
+			ps["from"] = _glide_start(e)
 			_port_ships[e["port"]] = ps
 		else:
 			# Silindir zemine degmesin: gemi besigin ustunde, lift kadar yukarida.
@@ -1182,6 +1194,130 @@ func _add_hold_ship(root: Node3D, e: Dictionary) -> void:
 		+ side * (HOLD_SPACING * slot) + out * (12.0 * slot)
 	root.position = hold
 	_hold_ships[slot] = { "root": root, "hold": hold, "nose": nose, "o": -ring, "design": e["design"] }
+
+
+# ----------------------------------------------------------------- park yeri ---
+# Safak'ta (ve asteroitte) isi olmayan ya da pencere bekleyen gemiler, limanlara
+# en uzak kenarin disinda yan yana durur. Yalniz goruntu: sim gemiyi "istasyonun
+# yakininda bekliyor" bilir, yerini ve suzulmesini bilmez.
+
+const PARK_GAP := 50.0                ## istasyonun kenarindan ilk siraya (m)
+const PARK_SPACING := 45.0            ## yan yana iki gemi arasi (m)
+const PARK_ROW := 60.0                ## arka siraya (m)
+const PARK_PER_ROW := 5
+const PARK_DIP := 40.0                ## suzulurken istasyon duzleminden uzaklasma (m)
+
+var _park_ships: Dictionary = {}      ## gemi id -> { root, spot, basis, o, design, flames, puffs, hatches, from, out }
+var _park_at := Vector3.ZERO          ## ilk siranin ortasi
+var _park_dir := Vector3.RIGHT        ## istasyondan disari
+var _ship_last: Dictionary = {}       ## gemi id -> { pos, quat, hatch }: son cizilen yeri
+var _glides: Dictionary = {}          ## gemi id -> [sira no, suzulmenin baslangici]
+
+
+## Sahne yeniden kurulmadan once gemilerin yeri alinir: suzulme oradan baslar.
+func _note_ship_poses() -> void:
+	_ship_last = {}
+	for d: Dictionary in _port_ships.values() + _hold_ships.values() + _park_ships.values():
+		if not d.has("design") or not is_instance_valid(d["root"]):
+			continue
+		var root := d["root"] as Node3D
+		var info: Dictionary = root.get_meta("info", {})
+		if info.has("ship"):
+			_ship_last[int(info["ship"])] = { "pos": root.transform * (_design_center(d["design"]) + (d["o"] as Vector3)),
+				"quat": root.basis.get_rotation_quaternion(), "hatch": float(d.get("hatch", 0.0)) }
+
+
+## Park yeri: istasyonun dort kenarindan, limanlara ve doklara en uzak olani.
+func _place_parking(list: Array) -> void:
+	var half := Vector3(CELL * 0.5, 0, CELL * 0.5)
+	var lo := cell_to_world(_bounds.position) - half
+	var hi := cell_to_world(_bounds.end - Vector2i.ONE) + half
+	var mid := (lo + hi) * 0.5
+	var busy: Array[Vector3] = []
+	for e in list:
+		if e.has("port"):
+			busy.append(cell_to_world(e["port"]))
+	var best := -1.0
+	for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]:
+		var at := mid + d * (absf(d.dot(hi - lo)) * 0.5 + PARK_GAP)
+		var near := 1.0e9
+		for b in busy:
+			near = minf(near, at.distance_to(Vector3(b.x, at.y, b.z)))
+		if near > best + 0.5:
+			best = near
+			_park_at = at
+			_park_dir = d
+	for id in _glides.keys():
+		if not list.any(func(e: Dictionary) -> bool: return int(e.get("info", {}).get("ship", -1)) == id):
+			_glides.erase(id)
+
+
+## Suzulmenin baslangici; e.glide ayni kaldikca sahne yeniden kurulsa da degismez.
+func _glide_start(e: Dictionary) -> Dictionary:
+	var no := int(e.get("glide", 0))
+	if no == 0:
+		return {}
+	var id := int(e["info"]["ship"])
+	if int((_glides.get(id, [0]) as Array)[0]) != no:
+		_glides[id] = [no, _ship_last.get(id, {})]
+	return _glides[id][1]
+
+
+## Suzulen geminin ortasi ve durusu: istasyon duzleminden uzaklasip (out)
+## altindan (asteroitte ustunden) dolasir, hedefe ayni yonden girer.
+static func _glide_pose(from: Dictionary, to: Vector3, quat: Quaternion, out: Vector3, u: float) -> Array:
+	var a: Vector3 = from["pos"]
+	var dip := out * (PARK_DIP + a.distance_to(to) * 0.1)
+	var e := smoothstep(0.0, 1.0, u)
+	return [a.bezier_interpolate(a + dip, to + dip, to, e),
+		Basis((from["quat"] as Quaternion).slerp(quat, smoothstep(0.2, 0.8, u)))]
+
+
+## Park etmis gemi. e = { park: sira no, up, design, look, info, glide? }.
+## Siralar ortadan iki yana dolar; burun istasyondan disari bakar.
+func _add_park_ship(root: Node3D, e: Dictionary) -> void:
+	var slot := int(e["park"])
+	var col := slot % PARK_PER_ROW
+	var step := float((col + 1) / 2) * (1.0 if col % 2 == 1 else -1.0)
+	var up: bool = e["up"]
+	var spot := _park_at + _park_dir * (PARK_ROW * (slot / PARK_PER_ROW)) \
+		+ _park_dir.cross(Vector3.UP) * (PARK_SPACING * step)
+	spot.y = (PORT_DEPTH * CELL if up else 0.0) + ModuleArt.AXIS
+	var o := -_design_center(e["design"])
+	root.basis = Basis.looking_at(_park_dir, Vector3.UP)
+	root.position = spot
+	var hinges := _fill_ship(root, o, e["design"], int(e["look"]), 0.0)
+	var ps := { "root": root, "spot": spot, "basis": root.basis, "o": o, "design": e["design"], "hatches": hinges,
+		"flames": [], "puffs": [], "from": _glide_start(e), "out": Vector3(0, 1 if up else -1, 0) }
+	_add_thrusters(root, o, e["design"], ps)
+	_park_ships[int(e["info"]["ship"])] = ps
+
+
+## Park eden gemi: GLIDE u 0..1 son gorulen yerinden park yerine suzulur;
+## DEPART u 0..DEPART_SPAN burun yonunde ana motorla uzaklasir.
+func set_park_ship_motion(id: int, leaving: bool, u: float) -> void:
+	var ps: Dictionary = _park_ships.get(id, {})
+	if ps.is_empty() or not is_instance_valid(ps["root"]) or (not leaving and bool(ps.get("still", false))):
+		return
+	var root: Node3D = ps["root"]
+	if leaving:
+		root.position = (ps["spot"] as Vector3) + _park_dir * (PORT_DEPART_RUN * 2.0 * pow(maxf(u, 0.0), 2.2))
+		_run_thrusters(ps, clampf(u / 0.15, 0.0, 1.0), false)
+		return
+	u = clampf(u, 0.0, 1.0)
+	var from: Dictionary = ps["from"]
+	if from.is_empty() or u >= 1.0:
+		root.position = ps["spot"]
+		root.basis = ps["basis"]
+		set_hatches(ps["hatches"], 0.0)
+		_run_thrusters(ps, 0.0, false)
+		ps["still"] = true
+		return
+	var pose := _glide_pose(from, ps["spot"], (ps["basis"] as Basis).get_rotation_quaternion(), ps["out"], u)
+	root.position = pose[0]
+	root.basis = pose[1]
+	set_hatches(ps["hatches"], float(from["hatch"]) * (1.0 - clampf(u / 0.1, 0.0, 1.0)))
+	_run_thrusters(ps, 0.0, u < 0.3 or u > 0.7)
 
 
 const BUYER_RUN := 700.0              ## alici gemi yanasmaya bu kadar geriden baslar (m)
@@ -1319,6 +1455,13 @@ func set_port_ship_motion(cell: Vector2i, motion: int, u: float) -> void:
 				# Alici gemi: uzaktan gelir, bekleme yerine yavaslayarak varir.
 				pos -= nose * (BUYER_RUN * pow(e, 6.0))
 			rcs = u > 0.55 or (u > 0.2 and u < 0.27)
+			var from: Dictionary = ps.get("from", {})
+			if not from.is_empty():
+				# Park yerinden gelen gemi: oradan suzulerek yanasir.
+				var mid0: Vector3 = ps.get("center", Vector3.ZERO)
+				var pose := _glide_pose(from, base + basis0 * mid0, basis0.get_rotation_quaternion(), out, maxf(u, 0.0))
+				pos = (pose[0] as Vector3) - basis0 * mid0
+				basis = pose[1]
 		PortMotion.DEPART:
 			if u < 0.25:
 				var k := u / 0.25
@@ -1338,6 +1481,11 @@ func set_port_ship_motion(cell: Vector2i, motion: int, u: float) -> void:
 	var center: Vector3 = ps.get("center", Vector3.ZERO)
 	root.basis = basis
 	root.position = pos + basis0 * center - basis * center
+	_run_thrusters(ps, thrust, rcs)
+
+
+## Motor alevleri (thrust 0..1) ve RCS puskurmeleri.
+func _run_thrusters(ps: Dictionary, thrust: float, rcs: bool) -> void:
 	var clock := anim_clock
 	var i := 0
 	for f in ps["flames"]:
@@ -2180,6 +2328,12 @@ func ship_focus(spec: Dictionary) -> bool:
 				return false
 			_set_space(false)
 			_follow = { "root": hs["root"], "o": hs["o"], "design": hs["design"] }
+		"park":
+			var pk: Dictionary = _park_ships.get(int(spec["ship"]), {})
+			if pk.is_empty() or not is_instance_valid(pk["root"]):
+				return false
+			_set_space(false)
+			_follow = { "root": pk["root"], "o": pk["o"], "design": pk["design"] }
 		"slip":
 			var ss: Dictionary = _slip_ships.get(int(spec["module"]), {})
 			if ss.is_empty() or not is_instance_valid(ss["root"]):
