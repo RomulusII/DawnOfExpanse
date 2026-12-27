@@ -228,7 +228,7 @@ func _process(_delta: float) -> bool:
 	for a in OS.get_cmdline_user_args():
 		if frame >= 12 and String(a).begins_with("gok="):
 			var g := String(a).substr(4).split(",")
-			main.view.set_moon_elong(float(g[2]))
+			main.view.set_sky(Vector3.RIGHT, Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(float(g[2]))))
 			main.view.yaw = float(g[0])
 			main.view.pitch = float(g[1])
 			main.view._update_camera()

@@ -38,9 +38,9 @@ uniform float altitude = 400.0;        // km
 uniform float spin = 0.0;              // yer izinin kaymasi (radyan)
 uniform float cloud_drift = 0.0;
 uniform float daylight : hint_range(0.0, 1.0) = 1.0;   // 0 = Dunya'nin golgesinde
-// Gok yorungeyle doner: yildizlar yorunge normali (z) etrafinda sky_turn kadar
-// (gunesle birlikte; gunes yonu disaridan gelir). Ay: yonu ve aci yaricapi.
-uniform float sky_turn = 0.0;
+// Sahne yonu -> yildiz haritasi (Ephem: yorunge donusu + yil icindeki kayma).
+// Gunes ve Ay yonu de ayni hesaptan gelir. moon_r: Ay'in aci yaricapi.
+uniform mat3 star_turn = mat3(1.0);
 uniform bool moon_on = false;
 uniform vec3 moon_dir = vec3(0.0, 1.0, 0.0);
 uniform float moon_r = 0.03;
@@ -144,9 +144,7 @@ void fragment() {
 		col = mix(col, air * (lit * 0.9 + 0.02 * day), clamp(hz * 0.75 + 0.07, 0.0, 1.0));
 	} else {
 		// --- Uzay: yildiz haritasi + ufukta atmosfer halkasi.
-		// Gok sky_turn kadar donmus: haritadaki yon R(-sky_turn) d.
-		float ct = cos(sky_turn), stn = sin(sky_turn);
-		vec3 ds = vec3(ct * d.x - stn * d.y, stn * d.x + ct * d.y, d.z);
+		vec3 ds = star_turn * d;
 		vec3 st = star_sky(star_tex, ds, star_low);
 		// Yildizlar her yerde (yorunge, asteroit, yoldaki gemi; gunes ya da
 		// golge) ayni parlaklikta; yalniz gunesin cevresi parlamada kaybolur.

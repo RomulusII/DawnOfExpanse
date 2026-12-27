@@ -106,7 +106,8 @@ var _sunlit_now := true
 var _track := -1.0                    ## yer izi konumu (tick)
 var _sky_tick := -1.0                 ## gok icin ham tick (kesirli)
 var _sky_ang := SKY_A0                ## gunesin yorunge duzlemindeki acisi (0 = tepe)
-var _moon_elong := -1.0               ## Ay'in gunesten acisi (derece); <0 bilinmiyor
+var _sun_eph := Vector3.RIGHT          ## Gunes'in ve Ay'in yonu, harita sahnesinde (Ephem)
+var _moon_eph := Vector3.ZERO         ## ZERO: bilinmiyor
 ## Gunesi izleyen panel kanatlari: [MeshInstance3D, mafsalin dunya donusumu].
 var _solar_wings: Array = []
 var _wing_sun := Vector3.ZERO         ## kanatlarin en son dondugu gunes yonu
@@ -1959,26 +1960,13 @@ func _update_camera() -> void:
 
 
 ## Gok: yorungede gunes, yildizlar ve Ay yorunge normali (z) etrafinda doner.
+## Yerler ve yonler ortak hesaptan (Ephem) gelir, burada yalniz us'un
+## sahnesine cevrilir: us merkezde ve hareketsizdir, gok doner (titreme olmaz).
 ## Us doguya (+x, pusulada sag) ucar: gunes onde, doguda (+x) dogar, batida
-## (-x) batar. Gunes gercek yorunge evresinde: 90 tick'in gunesli 55'inde
-## ufkun ustunde, golgeye girerken Dunya'nin kenarina batar. Egim (beta) eski sabit gunes
-## yonunden: aci SKY_A0'dayken gunes eskisiyle ayni yerde. Akis rejiminde,
-## asteroitte ve bos uzayda gok durur (SKY_A0).
-const SKY_BETA := 0.594                ## asin(SUN_DIR.z), yorunge duzlemine egim
+## (-x) batar. Akis rejiminde, asteroitte ve bos uzayda yorunge donusu durur
+## (SKY_A0); yildizlar yine yil boyunca Gunes'in arkasindan kayar.
 const SKY_A0 := 0.7257                 ## atan2(-SUN_DIR.x, SUN_DIR.y)
 const MOON_R := 0.03                   ## Ay'in gorunen yaricapi (radyan; gercegin ~3 kati)
-
-
-static func sky_sun(a: float) -> Vector3:
-	return Vector3(-sin(a) * cos(SKY_BETA), cos(a) * cos(SKY_BETA), sin(SKY_BETA))
-
-
-## Ay'in gokteki yonu: gunesten elong derece, yorunge yonunde geride (buyuyen
-## hilal gunesten sonra batar).
-static func sky_moon(sun: Vector3, elong_deg: float) -> Vector3:
-	var k := (Vector3(0, 0, -1) + sun * sun.z).normalized()
-	var e := deg_to_rad(elong_deg)
-	return (sun * cos(e) + k.cross(sun) * sin(e)).normalized()
 
 
 ## Panel kanatlari gunese bakar (gunes ~0,3 derece kaymadikca dokunulmaz).
@@ -1992,29 +1980,30 @@ func _turn_wings(sun: Vector3) -> void:
 		(w[0] as MeshInstance3D).transform = pxf * Transform3D(ModuleArt.solar_wing_basis(local), Vector3.ZERO)
 
 
-func set_moon_elong(deg: float) -> void:
-	_moon_elong = deg
+## Ortak hesaptan (Ephem, harita sahnesi): Gunes'in ve Ay'in Dunya'dan yonu.
+func set_sky(sun: Vector3, moon: Vector3) -> void:
+	_sun_eph = sun
+	_moon_eph = moon.normalized()
 
 
 func _sky_goal() -> float:
 	if _timelapse or _site == "nea" or in_space() or _sky_tick < 0.0:
 		return SKY_A0
-	var half := PI * float(Fixed.ORBIT_SUNLIT_TICKS) / float(Fixed.ORBIT_TICKS)
-	return -half + fposmod(_sky_tick, float(Fixed.ORBIT_TICKS)) / float(Fixed.ORBIT_TICKS) * TAU
+	return Ephem.orbit_angle(_sky_tick)
 
 
 func _turn_sky(delta: float) -> void:
 	_sky_ang = lerp_angle(_sky_ang, _sky_goal(), clampf(delta * 8.0, 0.0, 1.0))
-	var sun := sky_sun(_sky_ang)
+	var frame := Ephem.station_basis(_sky_ang, _sun_eph)
+	var sun := (_sun_eph * frame).normalized()    # frame'in tersiyle: us'un sahnesinde
 	_sun.basis = Basis.looking_at(-sun, Vector3.UP)
 	_turn_wings(sun)
 	_earth_mat.set_shader_parameter("sun_dir", sun)
-	# Gok +z etrafinda doner; yildiz haritasindaki yon R(-donus) d.
-	_earth_mat.set_shader_parameter("sky_turn", SKY_A0 - _sky_ang)
-	var moon := _moon_elong >= 0.0 and _site != "nea" and not in_space()
+	_earth_mat.set_shader_parameter("star_turn", Ephem.star_basis() * frame)
+	var moon := _moon_eph != Vector3.ZERO and _site != "nea" and not in_space()
 	_earth_mat.set_shader_parameter("moon_on", moon)
 	if moon:
-		_earth_mat.set_shader_parameter("moon_dir", sky_moon(sun, _moon_elong))
+		_earth_mat.set_shader_parameter("moon_dir", _moon_eph * frame)
 
 
 ## Dunya levhasi uzak duzleme yakin durur ve gorus alanini tam kaplar.

@@ -1195,10 +1195,6 @@ func _pace_frames(delta: float) -> void:
 	_idle_t += delta
 	var covered := (_info != null and _info.visible) or (_stalled_popup != null and _stalled_popup.visible) \
 		or (_sci != null and _sci.visible) or (_logi != null and _logi.visible) or (_builds != null and _builds.visible)
-	# Opak tam ekran (harita, bilim) 3B sahneyi tamamen ortuyor: cizilmez.
-	var hide_3d := map_open or (_sci != null and _sci.visible)
-	if get_viewport().disable_3d != hide_3d:
-		get_viewport().disable_3d = hide_3d
 	var cap := MOBILE_FPS if _mobile_web else 0
 	if _idle_t > IDLE_AFTER and (_speed == 0 or covered):
 		cap = IDLE_FPS
@@ -3283,7 +3279,8 @@ func _button(text: String, cb: Callable, min_size := Vector2(0, TOUCH_HEIGHT)) -
 func _process(delta: float) -> void:
 	_pace_frames(delta)
 	# Ana menude yer istasyonu ekrani kaplar: 3B sahne cizilmez.
-	var no3d := _main_menu != null and _main_menu.visible
+	# Bilim ekrani da tam ekran opaktir.
+	var no3d := (_main_menu != null and _main_menu.visible) or (_sci != null and _sci.visible)
 	if get_viewport().disable_3d != no3d:
 		get_viewport().disable_3d = no3d
 	_watch_frame_rate(delta)
@@ -3628,7 +3625,8 @@ func _sync_view(force := false) -> void:
 	var mk := "%d|%s" % [sim.tick, _start_date()]
 	if mk != _moon_key:
 		_moon_key = mk
-		view.set_moon_elong(float(MapView.moon_phase(MapView.jd_of(_start_date()) + sim.tick / 1440.0)["elong"]))
+		var jd := Ephem.jd_of(_start_date()) + sim.tick / 1440.0
+		view.set_sky(Ephem.sun_dir(jd), Ephem.moon_km(jd))
 	view.set_ship_clock(sim.tick + _tick_fraction(), content.scenario.capsule_dock_ticks)
 	view.set_shake(_shake_strength())
 	# Iscilik yalniz gorsel: saniyede birkac kez bakmak yeter.
