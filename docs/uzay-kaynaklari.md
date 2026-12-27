@@ -11,6 +11,7 @@ gösterilir; NASA bu oyunu onaylamış ya da desteklemiş gibi gösterilmez.
 | Oyundaki doku | Kaynak | Lisans |
 |---|---|---|
 | `earth_day.png` (gündüz) | NASA Earth Observatory, *Blue Marble: Next Generation* (topoğrafya + batimetri), Temmuz 2004, `world.topo.bathy.200407.3x5400x2700.jpg`. Reto Stöckli, NASA Earth Observatory. | Kamu malı |
+| `earth_globe.png` (haritadaki Dünya küresi) | `earth_day.png` ve `earth_clouds.png` kaynaklarının birleşimi (bütün enlemler, 2048×1024) | Yukarıdaki iki satır: Kamu malı + CC BY 4.0 (Solar System Scope) |
 | `earth_night.png` (gece ışıkları) | NASA Earth Observatory, *Earth at Night: Black Marble 2016* (gri tonlu), `BlackMarble_2016_3km_gray.jpg`. NASA Earth Observatory / Joshua Stevens, Suomi NPP VIIRS verisi (Miguel Román, NASA GSFC). | Kamu malı |
 | `earth_clouds.png` (bulut) | Solar System Scope, *Earth Clouds 8K*, `8k_earth_clouds.jpg` (NASA verisine dayanır), https://www.solarsystemscope.com/textures/ | CC BY 4.0: "Solar System Scope" adı kaynak olarak gösterilmelidir |
 | `moon_color.png` (Ay rengi, haritada büyük Ay) | NASA Scientific Visualization Studio, *CGI Moon Kit*, `lroc_color_poles_2k.tif` (LRO LROC WAC mozaiği), https://svs.gsfc.nasa.gov/4720. Ernie Wright, NASA/GSFC SVS. | Kamu malı |

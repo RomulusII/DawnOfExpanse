@@ -43,24 +43,29 @@ Sayılar `tools/moon_report.gd` ile ayarlandı (§5).
 
 ## 4. Harita ekranı (B6, `game/map_view.gd`)
 
-- **Güneş sistemi modeli (2026-12-11).** Harita dört yakınlık seviyesiyle çizilir;
-  alttaki **− / +** düğmeleri yalnızca açık seviyeler arasında gezer:
-  1. **Dünya** — hep açık. Dünya büyük; Güneş sağda, gece yarısı karanlık.
-     İstasyon alçak yörüngede gerçekten döner (90 dk: 55 dk güneş, 35 dk
-     Dünya'nın gölgesi), adı sol üstte durur.
-  2. **Dünya ve Ay** — Ay kontratı yapılınca. Boyutlar ve 384.400 km uzaklık
-     gerçek oranda: ikisi de küçük, halkalarla dokunulabilir. Ay'ın yönü tarihten.
-  3. **Asteroit kuşağı** — asteroitler bulununca. İç Güneş sistemi (ekranın dar
-     kenarında 2,4 AU); Dünya'nın yerinde istasyon, Dünya ve Ay için ayrı
-     dokunulabilir simgeler; aday asteroitler Dünya yörüngesinin dışında, yeşil
-     pencerenin ortasında Dünya'nın hizasında.
-  4. **Güneş sistemi** — kuşakla birlikte açılır. Bütün gezegenler; uzaklık
-     karekökle sıkıştırılır (Neptün sığsın).
-- Gezegen yerleri oyun tarihinden hesaplanır: `scenario.start_date` (2030-01-01)
-  + geçen günler, JPL'in yaklaşık Kepler öğeleri (1800–2050). Güneş gerçekten
-  küçük, gezegenler büyük çizilir; renkler benzer (Satürn halkalı, Jüpiter
-  kuşaklı, Mars kutup başlıklı). Ekrana düşmeyen gezegen çizilmez; üst üste
-  binen küçük etiket atlanır. Harita salt sunumdur, simülasyona dokunmaz.
+- **Tek 3D model, tek gök hesabı (2026-12-27).** Harita tek 3D sahnedir; Şafak
+  ekranı ve harita bütün yer ve yönleri `game/ephem.gd`'den alır (oyun tarihi,
+  JPL Kepler ögeleri). Güneş iki ekranda da aynı yıldızların önündedir.
+  - **Yıldızlar ve Güneş sabittir**, gezegenler döner. Yıldızlar yalnız oyuncu
+    kamerayı çevirince kayar. Şafak ekranında tersi: üs merkezde ve hareketsiz,
+    gök döner (yörünge + yıl içindeki kayma).
+  - **Titreme olmaz:** her ekran baktığı cismi merkeze alır; haritada sahnenin
+    birimi kameraya göre ölçeklenir. Dünya'nın çevresindekiler Dünya'ya göre
+    hesaplanır, 150 milyon km'lik sayılar ekrana çıkmadan çıkarılır.
+  - **Yakınlık:** kameranın merkeze uzaklığıdır; dört durak (Dünya, Dünya ve Ay,
+    asteroit kuşağı, Güneş sistemi) arasında süreklidir. Ay ile kuşak arasında
+    merkez Dünya'dan Güneş'e kayar. Uzaklıklar gerçektir (eski karekök
+    sıkıştırması kalktı), gezegen boyları abartılıdır. Ay seçilince kamera ufkuna
+    kadar iner.
+  - **Hareket:** tek parmak / sol tuş çevirir, iki parmak yakınlaştırır ve
+    kaydırır (sağ tuş kaydırır), K başlangıç bakışına döner.
+  - Hızlı oyunda (≥ 32 dk/sn) Şafak halkada sabit durur, Dünya yavaşça döner.
+  - Yazılar, simgeler ve hatlar üstte 2D çizilir; üst üste binen küçük etiket
+    atlanır. Kuşak tek çizim çağrısıdır (`game/map3d/belt.gdshader`).
+  - Bilerek gerçekten ayrılan: Güneş'in Şafak'ın yörünge düzlemine eğimi sabittir
+    (güç ve ısı hesabı bunu varsayar); asteroit adaylarının yeri oyunun
+    takvimindendir (gerçek yörünge değil, zaman kararıyla birlikte ele alınacak).
+  - Harita salt sunumdur, simülasyona dokunmaz.
 - **Ay kontratı** Dünya seviyesinde Ay görünmediği için ayrı bir düğmedir
   ("Ay kontratı — 50.000 ₢", pencere açıkken). Onaylanınca hat açılır ve harita
   Ay'ı gösterecek kadar uzaklaşır. Kapalı hat haritada çizilmez.

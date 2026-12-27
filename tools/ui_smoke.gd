@@ -266,6 +266,35 @@ func _map_mouse(p: Vector2, down: bool) -> void:
 	main._map._gui_input(mb)
 
 
+func _map_drag(from: Vector2, by: Vector2) -> void:
+	_map_mouse(from, true)
+	var mv := InputEventMouseMotion.new()
+	mv.position = from + by
+	mv.relative = by
+	main._map._gui_input(mv)
+	_map_mouse(from + by, false)
+
+
+## Safak ekrani ile harita ayni gogu gosterir: Gunes iki ekranda da ayni
+## yildizlarin onunde; yildizlar yil boyunca kayar. Hesap bilinen tarihlerle.
+func _check_one_sky() -> void:
+	for d: Array in [["2026-03-20", 0.0], ["2026-06-21", 23.4], ["2026-12-21", -23.4]]:
+		var s := Ephem.star_basis() * Ephem.sun_dir(Ephem.jd_of(d[0]) + 0.5)
+		_check(absf(rad_to_deg(asin(s.y)) - float(d[1])) < 0.6, "%s: Gunes'in deklinasyonu yanlis: %.1f" % [d[0], rad_to_deg(asin(s.y))])
+	var mp: MapView = main._map
+	mp._solve()
+	main.view.set_sky(Ephem.sun_dir(mp.shown_jd()), Ephem.moon_km(mp.shown_jd()))
+	main.view._turn_sky(10.0)
+	var turn: Basis = main.view._earth_mat.get_shader_parameter("star_turn")
+	var here: Vector3 = turn * (main.view._earth_mat.get_shader_parameter("sun_dir") as Vector3)
+	_check(here.distance_to(Ephem.star_basis() * mp._sun_v) < 0.001, "Gunes iki ekranda farkli yildizlarin onunde")
+	# Titreme: Dunya merkezdeyken yeri tam sifirdir; Gunes'in uzakligi karismaz.
+	mp.set_level(MapView.Level.EARTH)
+	mp._solve()
+	_check(mp._near(Vector3.ZERO) == Vector3.ZERO, "Dunya merkezde degil")
+	mp.set_level(MapView.Level.MOON)
+
+
 func _check_map() -> void:
 	main._open_map()
 	main._refresh()
@@ -292,10 +321,10 @@ func _check_map() -> void:
 	_check(main._map.node_at(main._map.node_rect("moon")[0]) == "moon", "Ay'a dokunus Ay'i bulmadi")
 	# Ay'a dokununca buyuk Ay acilir (oyun tarihindeki evre); ona dokunmak kapatir.
 	main._on_map_node("moon")
-	_check(main._map._u_goal < main._map._moon_idx() and main._map._moon_disc != null, "Ay'a dokununca Ay'a yakinlasma baslamadi")
+	_check(main._map._u_goal < main._map._moon_idx() and main._map._root != null, "Ay'a dokununca Ay'a yakinlasma baslamadi")
 	for k in 120:
 		main._map._process(0.05)
-	_check(absf(main._map._mz - 1.0) < 0.01 and main._map._moon_disc.visible, "Ay odagi tamamlanmadi: %.2f" % main._map._mz)
+	_check(absf(main._map._mz - 1.0) < 0.01 and main._map.moon_big(), "Ay odagi tamamlanmadi: %.2f" % main._map._mz)
 	_check(main._map._moon_cap.visible and main._map._moon_cap.text.contains("aydınlık"), "Ay evresi yazisi yok")
 	var rad0 := float(main._map.node_rect("moon")[1])
 	# Teker: daha yakina (Ay buyur), sonra geri.
@@ -307,25 +336,23 @@ func _check_map() -> void:
 		main._map._process(0.05)
 	_check(float(main._map.node_rect("moon")[1]) > rad0 * 1.1, "Ay odaginda daha yakina gidilmedi")
 	_check(main._map.level == MapView.Level.MOON, "Ay odaginda seviye kaydi")
-	_check(main._map._moon_off == Quaternion.IDENTITY, "Ay kendiliginden donuyor")
-	_check(main._map.moon_orbit_ok(), "buyuk Ay'da kamera cevrilemiyor")
-	var rm := InputEventMouseMotion.new()
-	rm.button_mask = MOUSE_BUTTON_MASK_RIGHT
-	rm.relative = Vector2(-80, 30)
-	main._map._gui_input(rm)
-	_check(main._map._moon_off.get_angle() > 0.3, "sag tusla Ay'in etrafinda donulmedi")
-	_check(not main._map._moon_cap.visible, "Ay'in etrafinda donerken Dunya'dan gorunen evre yazisi kaldi")
+	# Surukleme kamerayi Ay'in cevresinde dondurur; Ay ekranda yerinde kalir.
+	var at0: Vector2 = main._map.node_rect("moon")[0]
+	var yaw0: float = main._map.yaw
+	_map_drag(Vector2(400, 400), Vector2(-80, 30))
+	_check(absf(main._map.yaw - yaw0) > 0.3, "surukleme Ay'in cevresinde dondurmedi")
+	_check((main._map.node_rect("moon")[0] as Vector2).distance_to(at0) < 1.0, "bakis donunce Ay yerinden kaydi")
 	# Gercek tarih dugmesi: tarih ve bakis 2 sn'de gecer, kullanici donusu sifirlanir.
 	_check(main._map._btn_date.visible and main._map._btn_view.visible, "buyuk Ay'da gorunum/tarih dugmeleri yok")
 	main._map._btn_date.pressed.emit()
 	for i in 50:
 		main._map._process(0.05)
 	_check(main._map._date_k == 1.0 and main._map._view_k == 0.0, "gercek tarihe gecilmedi ya da bakis da degisti")
-	_check(absf(main._map.shown_jd() - MapView.real_jd()) < 0.01, "gosterilen tarih bugun degil")
+	_check(absf(main._map.shown_jd() - Ephem.real_jd()) < 0.01, "gosterilen tarih bugun degil")
 	main._map._btn_view.pressed.emit()
 	for i in 50:
 		main._map._process(0.05)
-	_check(main._map._view_k == 1.0 and main._map._moon_off == Quaternion.IDENTITY and main._map._date_k == 1.0,
+	_check(main._map._view_k == 1.0 and main._map._date_k == 1.0 and main._map._bas.z.dot(-(main._map._moon as Vector3).normalized()) > 0.999,
 		"Dunya'dan bakisa gecilmedi")
 	_check(main._map._moon_cap.text.begins_with("Bugün"), "gercek tarihte evre yazisi bugunu gostermiyor")
 	_check(main._map._btn_date.text == "Gerçek tarih" and main._map._btn_date.button_pressed
@@ -336,27 +363,18 @@ func _check_map() -> void:
 	for i in 50:
 		main._map._process(0.05)
 	_check(main._map._date_k == 0.0 and main._map._view_k == 0.0, "oyun tarihine/ustten bakisa donulmedi")
-	main._map.orbit_moon(Vector2(-80, 30))
-	# En yakin: kamera ufukta, surukleme bakisi cevirir; geri cekilince tap kapatir.
+	# En yakin: kamera ufukta; surukleme yuzeyin ustunde gezdirir.
 	main._map.set_u(main._map._moon_idx() - MapView.MZ_MAX / MapView.MZ_K)
-	_check(main._map._moon_q() > 0.99 and main._map._moon_disc.visible, "Ay'in ufkuna yakinlasilmadi")
-	var dp := InputEventMouseButton.new()
-	dp.button_index = MOUSE_BUTTON_LEFT
-	dp.pressed = true
-	dp.position = Vector2(400, 400)
-	main._map._gui_input(dp)
-	var mv := InputEventMouseMotion.new()
-	mv.position = Vector2(520, 380)
-	mv.relative = Vector2(120, -20)
-	main._map._gui_input(mv)
-	_check(main._map._look.x != 0.0, "yakin Ay gorunumunde surukleme bakisi cevirmedi")
-	dp = dp.duplicate()
-	dp.pressed = false
-	main._map._gui_input(dp)
+	_check(main._map._moon_q() > 0.99 and main._map.moon_big(), "Ay'in ufkuna yakinlasilmadi")
+	main._map._solve()
+	_check(main._map._d > Ephem.MOON_KM / Ephem.AU_KM * 1.02, "kamera Ay'in icine girdi")
+	var yaw1: float = main._map.yaw
+	_map_drag(Vector2(400, 400), Vector2(120, -20))
+	_check(main._map.yaw != yaw1, "yakin Ay gorunumunde surukleme gezdirmedi")
 	main._map.set_u(main._map._moon_idx() - 1.15 / MapView.MZ_K)
 	var ev := InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_LEFT
-	ev.position = main._map._moon_disc.get_rect().get_center()
+	ev.position = main._map.node_rect("moon")[0]
 	ev.pressed = true
 	main._map._gui_input(ev)
 	ev = ev.duplicate()
@@ -364,8 +382,7 @@ func _check_map() -> void:
 	main._map._gui_input(ev)
 	for k in 120:
 		main._map._process(0.05)
-	_check(main._map._mz == 0.0 and not main._map._moon_disc.visible and main._map._moon_shut, "buyuk Ay'a dokununca haritaya donulmedi")
-	_check(main._map._moon_off == Quaternion.IDENTITY, "Ay simge olunca donus acisi sifirlanmadi")
+	_check(main._map._mz == 0.0 and not main._map.moon_big() and main._map._moon_shut, "buyuk Ay'a dokununca haritaya donulmedi")
 	_check(main._map._btn_date.visible and not main._map._btn_view.visible, "Ay disinda tarih dugmesi yok ya da Dunya'dan gorunum kaldi")
 	# Gercek tarih yalnizca goruntu: oyun saati ve sim degismez; istasyon secilince doner.
 	main._map_selected = ""
@@ -385,8 +402,8 @@ func _check_map() -> void:
 	main._map_selected = ""
 	main._refresh_map()
 	# Bilinen evreler: 2030-01-04 yeni ay, 2030-01-19 dolunay (+-1 gun).
-	var pn: Dictionary = MapView.moon_phase(MapView.jd_of("2030-01-04"))
-	var pf: Dictionary = MapView.moon_phase(MapView.jd_of("2030-01-19"))
+	var pn: Dictionary = Ephem.moon_phase(Ephem.jd_of("2030-01-04"))
+	var pf: Dictionary = Ephem.moon_phase(Ephem.jd_of("2030-01-19"))
 	_check(float(pn["illum"]) < 0.05, "yeni ayda aydinlik: %.2f" % float(pn["illum"]))
 	_check(float(pf["illum"]) > 0.95, "dolunayda aydinlik: %.2f" % float(pf["illum"]))
 	_check(is_equal_approx(main._map_slider.max_value, 3.0) and is_equal_approx(main._map_slider.value, 2.0),
@@ -404,7 +421,7 @@ func _check_map() -> void:
 	_check(is_equal_approx(mp.zoom, 0.0), "teker hedefe adim adim gitmedi (aninda atladi)")
 	for k in 12:
 		mp._process(0.02)
-	_check(mp.level == MapView.Level.EARTH and mp.mag < 1.0 and is_equal_approx(mp.zoom, 0.25), "teker ara kademede durmadi")
+	_check(mp.level == MapView.Level.EARTH and is_equal_approx(mp.zoom, 0.25), "teker ara kademede durmadi")
 	for k in 3:
 		mp._gui_input(wheel)
 	for k in 30:
@@ -413,10 +430,12 @@ func _check_map() -> void:
 	_check(mp.node_rect("earth")[0].distance_to(st0) < 2.0, "seviye degisince Dunya yerinden kaydi")
 	# K: seviyenin merkezine doner.
 	mp.pan = Vector2(120, -40)
+	mp.yaw = 1.0
 	main._on_compass()
 	for k in 60:
 		mp._process(0.05)
-	_check(mp.pan == Vector2.ZERO, "K haritayi merkezlemedi")
+	_check(mp.pan == Vector2.ZERO and mp.yaw == 0.0 and mp.pitch == MapView.PITCH_HOME, "K haritayi merkezlemedi")
+	_check_one_sky()
 	main._map_zoom(1)
 	_check(main._supplier_for(["water"]) == "moon", "su en ucuz acik hattan (Ay) alinmiyor")
 	_check(main._block_supplier() == "earth", "yapi taslari Dunya'dan alinmiyor")
@@ -467,7 +486,7 @@ func _check_map() -> void:
 		worst = maxf(worst, pe.distance_to(prev_e))
 		prev_e = pe
 		if zz >= 2.0:    # kusak -> Gunes sistemi: kusaktaki nokta da sicramaz
-			var pb: Vector2 = main._map._au_to_screen(Vector2(2.7, 0.0))
+			var pb: Vector2 = main._map.helio_to_screen(Vector3(2.7, 0.0, 0.0))
 			if zz >= 2.01:
 				worst_b = maxf(worst_b, pb.distance_to(prev_b))
 			prev_b = pb
@@ -476,14 +495,15 @@ func _check_map() -> void:
 	_check(worst_b < 12.0, "kusak -> Gunes sistemi gecisinde kusak sicradi: %.0f px" % worst_b)
 	main._map.set_level(MapView.Level.BELT)
 	var tp: Vector2 = main._map.node_rect(t0.id)[0]
-	var pan0: Vector2 = main._map.pan
-	_map_mouse(tp, true)
-	var mm := InputEventMouseMotion.new()
-	mm.position = tp + Vector2(60, 0)
-	mm.relative = Vector2(60, 0)
-	main._map._gui_input(mm)
-	_map_mouse(tp + Vector2(60, 0), false)
-	_check(main._map.pan == pan0 + Vector2(60, 0) and main._map_selected != t0.id, "surukleme haritayi kaydirmadi ya da secti")
+	var yaw2: float = main._map.yaw
+	_map_drag(tp, Vector2(60, 0))
+	_check(main._map.yaw != yaw2 and main._map.pan == Vector2.ZERO and main._map_selected != t0.id, "surukleme bakisi cevirmedi ya da secti")
+	# Iki parmak / sag tus kaydirir.
+	var rm := InputEventMouseMotion.new()
+	rm.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	rm.relative = Vector2(60, 0)
+	main._map._gui_input(rm)
+	_check(main._map.pan == Vector2(60, 0), "sag tus haritayi kaydirmadi")
 	tp = main._map.node_rect(t0.id)[0]
 	_map_mouse(tp, true)
 	_map_mouse(tp, false)

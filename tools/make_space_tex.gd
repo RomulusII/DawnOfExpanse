@@ -18,11 +18,16 @@ const STAR_LOW_DEG := -22.5         ## yildiz haritasinin alt siniri (enlem)
 
 
 func _initialize() -> void:
+	if OS.get_cmdline_user_args().has("kure"):
+		_globe("earth_globe.png", 2048, 1024)
+		quit()
+		return
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
 	_band("world.topo.bathy.200407.3x5400x2700.jpg", "earth_day.png", 4096, 768, false)
 	_band("8k_earth_clouds.jpg", "earth_clouds.png", 4096, 768, true)
 	_band("BlackMarble_2016_3km_gray.jpg", "earth_night.png", 2048, 384, true)
 	_stars("starmap_2020_4k.exr", "stars.png", 4096, 1280)
+	_globe("earth_globe.png", 2048, 1024)
 	quit()
 
 
@@ -49,6 +54,22 @@ func _band(src: String, out: String, w: int, h: int, gray: bool) -> void:
 		cut.convert(Image.FORMAT_L8)
 	cut.save_png(ProjectSettings.globalize_path(OUT + out))
 	print("%s -> %s %dx%d" % [src, out, w, h])
+
+
+## Haritadaki Dunya kuresi: butun enlemler, bulutlar ustune islenmis (tek doku).
+func _globe(out: String, w: int, h: int) -> void:
+	var day := _load("world.topo.bathy.200407.3x5400x2700.jpg")
+	var cloud := _load("8k_earth_clouds.jpg")
+	for img: Image in [day, cloud]:
+		img.convert(Image.FORMAT_RGB8)
+		img.resize(w, h, Image.INTERPOLATE_LANCZOS)
+	for y in h:
+		for x in w:
+			var c := day.get_pixel(x, y)
+			var k := smoothstep(0.12, 0.8, cloud.get_pixel(x, y).r) * 0.85
+			day.set_pixel(x, y, c.lightened(0.06).lerp(Color(0.95, 0.96, 0.98), k))
+	day.save_png(ProjectSettings.globalize_path(OUT + out))
+	print("%s %dx%d" % [out, w, h])
 
 
 ## HDR yildiz haritasi: +90..STAR_LOW_DEG enlemini keser, ton eslemeyle

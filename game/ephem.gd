@@ -163,14 +163,18 @@ static func moon_km_at(lon: float, jd: float) -> Vector3:
 
 ## Dunya'nin donusu: +y kuzey kutbu, +z baslangic boylami (Greenwich).
 static func earth_basis(jd: float) -> Basis:
-	var gmst := deg_to_rad(fposmod(280.46062 + 360.98564737 * (jd - J2000), 360.0))
-	return earth_basis_at(gmst)
+	return earth_basis_at(gmst(jd))
 
 
-static func earth_basis_at(gmst: float) -> Basis:
+## Greenwich yildiz zamani (radyan).
+static func gmst(jd: float) -> float:
+	return deg_to_rad(fposmod(280.46062 + 360.98564737 * (jd - J2000), 360.0))
+
+
+static func earth_basis_at(turn: float) -> Basis:
 	var pole := to_scene(0.0, -sin(OBLIQUITY), cos(OBLIQUITY))
 	var vernal := Vector3.RIGHT
-	var g := vernal.rotated(pole, gmst)
+	var g := vernal.rotated(pole, turn)
 	return Basis(pole.cross(g), pole, g)
 
 

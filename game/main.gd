@@ -4982,7 +4982,7 @@ func _open_map() -> void:
 	_close_inspector()
 	map_open = true
 	_map_key = ""
-	_map.epoch_jd = MapView.jd_of(_start_date())
+	_map.epoch_jd = Ephem.jd_of(_start_date())
 	_map.visible = true
 	_map_zoom_bar.visible = true
 	_map_bar_top = -1.0
@@ -5175,6 +5175,7 @@ func _on_compass() -> void:
 func _map_keep_visible() -> void:
 	if not map_open:
 		return
+	_map.set_clock(sim.tick + _tick_fraction(), _flow_mode())
 	if _strip.visible and sim.tick != _strip_tick:
 		var st := content.get_target(_strip_target)
 		if st != null:
@@ -5222,7 +5223,7 @@ func _refresh_map() -> void:
 	_map_level = _map_fit_level()
 	if _map_level != _map.level:
 		_map.set_level(_map_level)
-	_map.set_clock(float(sim.tick))
+	_map.set_clock(sim.tick + _tick_fraction(), _flow_mode())
 	# Harita alani panelin ILK yuksekligiyle sabitlenir: panel buyuyup kuculunce
 	# harita kaymaz (gerekirse yalniz secili dugum icin kayar).
 	var vr := Rect2(Vector2(0, 16), _map.size - Vector2(0, 16))
@@ -5271,7 +5272,7 @@ func _refresh_map() -> void:
 		else:
 			sub = "pencereye %s" % _span_text(target.ticks_to_green(sim.tick))
 		nodes[target.id] = { "label": target.name, "sub": sub, "kind": "nea", "slot": slot,
-			"phase": float((sim.tick + target.phase) % target.period) / target.period,
+			"period": target.period, "offset": target.phase,
 			"state": "home" if o != null else ("open" if green else "locked") }
 		slot += 1
 		edges.append({ "a": "station", "b": target.id, "label": "",
@@ -5353,7 +5354,7 @@ func _map_level_text() -> String:
 			return "Dünya ve Ay gerçek boyut ve uzaklıkta: Ay 384.400 km ötede. Hat ve gemi bilgisi için simgelere dokun. %s" % credits
 		MapView.Level.BELT:
 			return "İç Güneş sistemi ve asteroit kuşağı. Dünya'nın yerinde %s, Dünya ve Ay simgeleri; asteroit adaylarına dokun. %s" % [name, credits]
-	return "Güneş sistemi bugünkü haliyle; gezegenler gerçek konumlarında, boyları abartılı. %s" % credits
+	return "Güneş sistemi: gezegenler gerçek konumlarında ve uzaklıklarında, boyları abartılı. Sürükle: çevir. İki parmak: yakınlaş ve kaydır. %s" % credits
 
 
 ## Secili tedarikcinin bilgisi ve yatirim dugmesi.
