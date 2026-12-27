@@ -217,7 +217,10 @@ düğümü var:
   çizilir (bitmiş ön koşuldan yeşil, seçili kartın bağları turuncu). Başka
   sekmede araştırılan ön koşullar soluk kart olarak görünür; dokununca o
   sekmeye geçer. Hiç bağı olmayan düğümler altta "İyileştirmeler"
-  ızgarasındadır. Geniş ağaç yatay kaydırılır (`game/sci_tree.gd`).
+  ızgarasındadır. Ağaç ekrana sığmazsa (telefon, 2026-12-27)
+  **girintili liste** olur: kart en derin ön koşulunun altında bir girinti içeridedir,
+  diğer ön koşullar altında "+ ad ›" satırıdır (dokununca o karta gider). Yatay
+  kaydırma yoktur (`game/sci_tree.gd`).
 - **Kart:** ad ve tek satır durum, oyuncunun dilinde: *Seviye 1/3 · %40 ·
   sırada 2. · Gözlemevi gerekli · (anomali çözülmeli) · önce Dünya'da*. Ön
   koşulu bitmemiş kart yalnızca gridir; bitmiş kartın adının başında ✓ vardır

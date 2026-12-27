@@ -1006,6 +1006,23 @@ func _check_science() -> void:
 		if cb.get_parent() != null and cb.get_parent().get_script() == main.SciTreeView:
 			widest = maxf(widest, cb.position.x + cb.size.x)
 	_check(widest > 0.0 and widest <= avail + 1.0, "bilim agaci yatay tasiyor: %.0f > %.0f" % [widest, avail])
+	# Genislik ekrandan olculur: bir an genisleyen sayfa genis kalmamali.
+	main._sci_body.custom_minimum_size.x = 3000
+	main._sci_body.size.x = 3000
+	_check(main._sci_avail_width() == avail, "agac genisligi sayfadan olculuyor")
+	main._sci_body.custom_minimum_size.x = 0
+	# Liman sirasi: Lojistik nedenini soyler.
+	var keep: Array = sim.orders.duplicate()
+	for i in 3:
+		var wo := Sim.Order.new()
+		wo.id = 90000 + i
+		wo.supplier_id = "earth_ship"
+		wo.state = Sim.OrderState.WAITING_BERTH
+		wo.items = { "water": 6000000 }
+		sim.orders.append(wo)
+	_check(main._dock_wait_text(sim, ["water"] as Array[String]).contains("Gemi Limanı ekle")
+		and main._dock_wait_text(sim, ["struct"] as Array[String]) == "", "liman sirasi uyarisi: " + main._dock_wait_text(sim))
+	sim.orders = keep
 	var core := _button_with(main._sci_body, "ARGE çekirdeği kur")
 	_check(core != null, "cekirdek kur dugmesi yok")
 	if core != null:

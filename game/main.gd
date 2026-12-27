@@ -7442,6 +7442,7 @@ func _refresh_science() -> void:
 
 var _sci_tree: Control                ## acik sekmenin agaci
 var _sci_tree_tab := ""
+var _sci_cards: Dictionary = {}       ## agactaki kartlar: arastirma id -> dugme
 var _sci_hold_y := 0.0                ## agacin ekranda kalacagi yer
 var _sci_hold := 0                    ## bu kadar kare daha yerinde tutulur
 
@@ -7551,10 +7552,8 @@ func _sci_tree_view() -> Control:
 	var avail := _sci_avail_width()
 	var vertical := cols.size() * (SCI_CARD.x + SCI_GAP.x) - SCI_GAP.x > avail
 	if vertical:
-		# Yatay sigmiyor: derinlik yukaridan asagi satirlar, satira sigmayan
-		# kartlar alt satira iner. Yatay kaydirma olmaz.
-		tree.vertical = true
-		height = _sci_layout_rows(tree, cols, ghosts, cards, avail)
+		# Yatay sigmiyor (telefon): girintili liste. Yatay kaydirma olmaz.
+		height = _sci_layout_list(tree, cols, depth, ghosts, cards, avail)
 	for c in (0 if vertical else cols.size()):
 		var want := {}
 		for nid in cols[c]:
@@ -7584,7 +7583,7 @@ func _sci_tree_view() -> Control:
 	for nid in cards.keys():
 		for r in content.get_science(nid).requires:
 			var rid := String(r["node"])
-			if not cards.has(rid):
+			if not cards.has(rid) or (vertical and tree.list_parent.get(nid, "") != rid):
 				continue
 			var col := Color(C_DIM, 0.45)
 			var w := 2.0
@@ -7594,14 +7593,15 @@ func _sci_tree_view() -> Control:
 				col = C_ACCENT
 				w = 4.0
 			tree.edges.append({ "from": cards[rid], "to": cards[nid], "color": col, "width": w })
-	tree.custom_minimum_size = Vector2(minf(avail, cols.size() * (SCI_CARD.x + SCI_GAP.x) - SCI_GAP.x), height)
+	_sci_cards = cards
+	tree.custom_minimum_size = Vector2(avail if vertical else cols.size() * (SCI_CARD.x + SCI_GAP.x) - SCI_GAP.x, height)
 	var box := _vbox(10)
 	if not cards.is_empty():
 		var h := _label(FONT_SMALL, C_DIM)
 		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		h.text = "Araştırma ağacı"
 		box.add_child(h)
-		# Agac ekrana sigar (sigmazsa yukaridan asagi dizilir); dikey kaydirma
+		# Agac ekrana sigar (sigmazsa girintili liste olur); dikey kaydirma
 		# disaridaki listenindir.
 		tree.custom_minimum_size.y = height + 12
 		box.add_child(tree)
@@ -7613,7 +7613,9 @@ func _sci_tree_view() -> Control:
 		box.add_child(flow)
 		for nid in alone:
 			var card := _sci_card(nid)
-			card.custom_minimum_size = SCI_CARD
+			card.custom_minimum_size = Vector2(avail, 72) if vertical else SCI_CARD
+			if vertical:
+				card.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			flow.add_child(card)
 	return box
 
@@ -7733,54 +7735,87 @@ func _sci_fill_frac(nid: String) -> float:
 
 
 ## Agacin sigacagi genislik (mantiksal piksel).
+## Ekrandan olculur, sayfadan degil: sayfa agac kadar genisler, ekran bir an
+## yan donunce genis kalan agac sayfayi, sayfa da agaci genis tutardi.
 func _sci_avail_width() -> float:
-	var w := _sci_body.size.x if _sci_body != null else 0.0
-	if w < 200.0:
-		w = _ui.get_rect().size.x - 80.0
-	return maxf(w - 8.0, 240.0)
+	return maxf(_ui.get_rect().size.x - 100.0, 240.0)
 
 
-## Yukaridan asagi yerlesim: her derinlik bir satir grubu; kartlar
-## ebeveynlerinin ortalama x'ine gore siralanir, sigmayan alt satira iner.
-## Toplam yukseklik doner.
-func _sci_layout_rows(tree: Control, cols: Array, ghosts: Dictionary, cards: Dictionary, avail: float) -> float:
-	var order: Array = content.science_order
-	var gap_y := SCI_GAP.y + 46.0       # satirlar arasi: baglar icin yer
-	var card_w := minf(SCI_CARD.x, avail)
-	var per_line := maxi(int((avail + SCI_GAP.y) / (card_w + SCI_GAP.y)), 1)
-	var xpos := {}
-	var y := 0.0
-	for c in cols.size():
-		var want := {}
-		for nid in cols[c]:
-			var sum := 0.0
-			var cnt := 0
+const SCI_INDENT := 26.0              ## girintili listede bir derinlik (px)
+const SCI_ROW_GAP := 12.0
+
+
+## Dar ekran: girintili liste. Her kart en derin on kosulunun altinda bir girinti
+## iceridedir, dirsek cizgi ikisini baglar. Diger on kosullar kartin altinda
+## "+ ad" satiridir; dokununca o karta gider. Doner: toplam yukseklik.
+func _sci_layout_list(tree: Control, cols: Array, depth: Dictionary, ghosts: Dictionary, cards: Dictionary, avail: float) -> float:
+	var parent := {}
+	var kids := {}
+	for col in cols:
+		for nid in col:
+			var best := ""
 			for r in content.get_science(nid).requires:
 				var rid := String(r["node"])
-				if xpos.has(rid):
-					sum += float(xpos[rid])
-					cnt += 1
-			want[nid] = sum / cnt if cnt > 0 else 0.0
-		var row: Array = (cols[c] as Array).duplicate()
-		if c > 0:
-			row.sort_custom(func(x: String, z: String) -> bool:
-				return float(want[x]) < float(want[z]) or (float(want[x]) == float(want[z]) and order.find(x) < order.find(z)))
-		var i := 0
-		while i < row.size():
-			var n := mini(per_line, row.size() - i)
-			var line_w := n * card_w + (n - 1) * SCI_GAP.y
-			var x0 := maxf((avail - line_w) * 0.5, 0.0)
-			for k in n:
-				var nid: String = row[i + k]
-				var card := _sci_card(nid, ghosts.has(nid))
-				card.position = Vector2(x0 + k * (card_w + SCI_GAP.y), y)
-				card.size = Vector2(card_w, SCI_CARD.y)
-				tree.add_child(card)
-				cards[nid] = card
-				xpos[nid] = card.position.x + card_w * 0.5
-			i += n
-			y += SCI_CARD.y + (SCI_GAP.y if i < row.size() else gap_y)
-	return maxf(y - gap_y, 0.0)
+				if depth.has(rid) and (best == "" or int(depth[rid]) > int(depth[best])):
+					best = rid
+			if best != "":
+				parent[nid] = best
+				if not kids.has(best):
+					kids[best] = []
+				(kids[best] as Array).append(nid)
+	var font := _ui.get_theme_font("font", "Button")
+	var stack: Array = (cols[0] as Array).duplicate()
+	stack.reverse()
+	var y := 0.0
+	while not stack.is_empty():
+		var nid: String = stack.pop_back()
+		var below: Array = (kids.get(nid, []) as Array).duplicate()
+		below.reverse()
+		stack.append_array(below)
+		var x := int(depth[nid]) * SCI_INDENT if parent.has(nid) else 0.0
+		var card := _sci_card(nid, ghosts.has(nid))
+		var w := avail - x
+		var h := maxf(font.get_multiline_string_size(card.text, HORIZONTAL_ALIGNMENT_LEFT, w - 44.0, FONT_SMALL).y + 26.0, 66.0)
+		card.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		card.custom_minimum_size = Vector2(0, h)
+		card.position = Vector2(x, y)
+		card.size = Vector2(w, h)
+		tree.add_child(card)
+		cards[nid] = card
+		y += h
+		for r in content.get_science(nid).requires:
+			var rid := String(r["node"])
+			if rid == parent.get(nid, "") or not depth.has(rid):
+				continue
+			var link := Button.new()
+			link.theme_type_variation = "FoldButton"
+			link.focus_mode = Control.FOCUS_NONE
+			link.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			link.clip_text = true
+			link.text = "+ %s ›" % _sci_card_name(rid)
+			link.add_theme_font_size_override("font_size", FONT_SMALL)
+			link.add_theme_color_override("font_color", C_OK if sim.research_level(rid) >= int(r["level"]) else C_DIM)
+			link.pressed.connect(_sci_jump.bind(rid))
+			link.position = Vector2(x + 16.0, y)
+			link.size = Vector2(w - 16.0, 44.0)
+			tree.add_child(link)
+			y += 44.0
+		y += SCI_ROW_GAP
+	tree.set("list_parent", parent)
+	return maxf(y - SCI_ROW_GAP, 0.0)
+
+
+## Listedeki diger on kosul: onu secer ve ekrana getirir.
+func _sci_jump(nid: String) -> void:
+	_sci_selected = nid
+	_sci_key = ""
+	_refresh_science()
+	# Agac yeniden kurulurken birkac kare yerinde tutulur (_hold_sci_tree).
+	await get_tree().process_frame
+	while _sci_hold > 0:
+		await get_tree().process_frame
+	if _sci_open and _sci_cards.has(nid) and is_instance_valid(_sci_cards[nid]):
+		_sci_scroll.ensure_control_visible(_sci_cards[nid])
 
 
 ## Kartin adi: bitmis dugumde basta onay isareti (renk de yesil).
@@ -10266,12 +10301,15 @@ func _update_logi_list() -> void:
 		says.append("%s: %s" % ["sat" if home else "Şafak'a gönder", "kapalı" if hi >= 100 else "> %%%d" % hi])
 		if home and hi < 100 and rids.has(ContentDb.THRUST_RESOURCE) and not sim.has_fuel_depot():
 			says.append("yakıt tankı yok: yakıt satılmaz")
-		(r[5] as Label).text = "  ·  ".join(says)
+		var wait := "" if list.size() != 1 else _dock_wait_text(list[0], rids)
+		(r[5] as Label).text = "  ·  ".join(says) + ("" if wait == "" else "\n● " + wait)
+		(r[5] as Label).add_theme_color_override("font_color", C_DIM if wait == "" else C_CAUTION)
 	# Uyarisi olan istasyonun sekmesinde ●.
 	for stn in [sim] + sim.outposts:
 		var b: Button = _logi_tab_buttons.get("s%d" % (stn as Sim).station_id)
 		if b != null:
-			var bad := _logi_note_lines(stn).any(func(l: String) -> bool: return l.begins_with("●"))
+			var bad := _dock_wait_text(stn) != "" \
+				or _logi_note_lines(stn).any(func(l: String) -> bool: return l.begins_with("●"))
 			b.text = String(b.get_meta("ad")) + (" ●" if bad else "")
 	for sid in _logi_notes.keys():
 		var note: Label = _logi_notes[sid]
@@ -10296,6 +10334,28 @@ func _update_logi_list() -> void:
 			continue
 		(e[1] as Label).text = "%s #%d — %s\n%s" % [sim.ship_def(sh).display_name, sh.id, _ship_status(sh),
 			"otomatik: en acil istasyona gider" if sh.auto else _route_text(sh)]
+
+
+## Kenetlenme sirasi: siparis yolda degil, yanasacak yer bekliyor (yeni siparis
+## de verilmez, cunku siradaki yuk stok sayilir). Tek bekleyen olagandir. rids
+## bossa butun kaynaklar. Sira yoksa "".
+func _dock_wait_text(stn: Sim, rids: Array[String] = []) -> String:
+	var ships := 0
+	var pods := 0
+	for o in stn.orders:
+		if o.state != Sim.OrderState.WAITING_BERTH \
+				or not (rids.is_empty() or rids.any(func(rid: String) -> bool: return int(o.items.get(rid, 0)) > 0)):
+			continue
+		if content.is_freighter(o.supplier_id):
+			ships += 1
+		else:
+			pods += 1
+	if maxi(ships, pods) < 2:
+		return ""
+	var what := "%d gemi liman" % ships if ships >= 2 else "%d kapsül dok" % pods
+	if stn.port_locked:
+		return what + " sırası bekliyor: yanaşan yükünü indiremiyor, depo dolu"
+	return what + " sırası bekliyor: %s ekle" % content.get_module("ship_port" if ships >= 2 else "docking").display_name
 
 
 ## Istasyonun alt satirlari: tasiyici eksigi, bekleyen kapsuller; Safak'ta
