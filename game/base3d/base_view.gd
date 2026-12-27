@@ -359,8 +359,11 @@ func _flat_mat(c: Color) -> StandardMaterial3D:
 ## Istege bagli: "yaw" (modulun dikey eksende donusu, radyan) ve "port": true +
 ## "id" (gemi yanasabilen dok) + "slots" ([0 ust, 1 alt] agizlari) + "port_face"
 ## (agzin modul eksenine dikey uzakligi).
+## station: birlesik ag istasyon basina saklanir (gemi izlerken odak surekli degisir).
 ## Agler onbellekte oldugu icin bu ucuzdur: yalnizca MeshInstance3D yaratir.
-func show_layout(entries: Array) -> void:
+func show_layout(entries: Array, station := 0, key := "") -> void:
+	_use_station(station)
+	_stash_key = key
 	for c in _modules_root.get_children():
 		c.queue_free()
 	_solar_wings.clear()
@@ -462,6 +465,7 @@ func show_layout(entries: Array) -> void:
 			robot_homes.append(f + Vector3(1.4, 0, 0))
 	if crew_homes.is_empty():
 		crew_homes = fallback
+	_homes = [robot_homes, crew_homes]
 	_workers.set_homes(robot_homes, crew_homes, _robot_total)
 
 	# Baglantilar: her komsu cift icin bir kez (dogu ve guney komsusu). Cok
@@ -538,6 +542,7 @@ func show_layout(entries: Array) -> void:
 		if _merge_job.get("key", "") != mkey:
 			_merge_job = { "key": mkey, "parts": solid, "set": now, "i": 0, "tools": {}, "order": [] }
 	_rebuild_grid()
+	_layout_ports = ports
 	_traffic.set_ports(ports)
 
 
@@ -740,6 +745,92 @@ var _merged_node: MeshInstance3D
 var _loose_nodes: Array = []           ## birlestirme bitene kadar ayri cizilen parcalar
 var _merge_job: Dictionary = {}
 const MERGE_BUDGET_MS := 4
+
+
+var _merged_station := -1
+var _rock_mats: Dictionary = {}
+var _merged_by: Dictionary = {}        ## istasyon -> [anahtar, ag, parcalar, suren is]
+
+
+## Istasyon degisince birlesik ag (varsa yarim kalan birlestirme) saklanir,
+## yenisininki geri gelir: donuste us bastan birlestirilmez.
+func _use_station(id: int) -> void:
+	if id == _merged_station:
+		return
+	if _merged_station >= 0:
+		_stash_layout()
+		_merged_by[_merged_station] = [_merged_key, _merged_mesh, _merged_parts, _merge_job]
+		var had: Array = _merged_by.get(id, ["", ArrayMesh.new(), {}, {}])
+		_merged_key = had[0]
+		_merged_mesh = had[1]
+		_merged_parts = had[2]
+		_merge_job = had[3]
+	_merged_station = id
+	var old: Dictionary = _stash.get(id, {})
+	if not old.is_empty():
+		for n in old["roots"]:
+			(n as Node3D).queue_free()
+		_stash.erase(id)
+
+
+var _stash: Dictionary = {}            ## istasyon -> gizlenmis yerlesim (dugumler ve listeler)
+var _stash_key := ""                   ## ekrandaki yerlesimin anahtari
+var _homes: Array = [[], []]
+var _layout_ports: Dictionary = {}
+
+
+## Ekrandaki istasyonun dugumlerini gizler; geri donuste yeniden kurulmazlar.
+## Birlestirmesi surerken saklanmaz (parcalari ayri cizili).
+func _stash_layout() -> void:
+	if _stash_key == "" or not _merge_job.is_empty():
+		return
+	_stash[_merged_station] = { "key": _stash_key, "roots": [_modules_root, _links_root, _marks_root],
+		"wings": _solar_wings, "dig": _dig_fx, "mats": _build_mats, "bounds": _bounds, "homes": _homes,
+		"ports": _layout_ports, "node": _merged_node }
+	for n in _stash[_merged_station]["roots"]:
+		(n as Node3D).visible = false
+	_solar_wings = []
+	_dig_fx = []
+	_build_mats = {}
+	_modules_root = Node3D.new()
+	_links_root = Node3D.new()
+	_marks_root = Node3D.new()
+	for n in [_modules_root, _links_root, _marks_root]:
+		n.visible = not _space_root.visible
+		add_child(n)
+
+
+## Baska istasyondan donuldu ve yerlesim ayni: saklanan sahne geri gelir.
+## false: show_layout gerekir.
+func restore_layout(station: int, key: String) -> bool:
+	if station == _merged_station or String(_stash.get(station, {}).get("key", "")) != key:
+		return false
+	var s: Dictionary = _stash[station]
+	_stash.erase(station)
+	_use_station(station)
+	for n in [_modules_root, _links_root, _marks_root]:
+		n.queue_free()
+	_modules_root = s["roots"][0]
+	_links_root = s["roots"][1]
+	_marks_root = s["roots"][2]
+	for n in s["roots"]:
+		n.visible = not _space_root.visible
+		n.position = Vector3.ZERO
+		n.rotation = Vector3.ZERO
+	_solar_wings = s["wings"]
+	_wing_sun = Vector3.ZERO
+	_dig_fx = s["dig"]
+	_build_mats = s["mats"]
+	_bounds = s["bounds"]
+	_homes = s["homes"]
+	_merged_node = s["node"]
+	_loose_nodes = []
+	_stash_key = key
+	_workers.set_homes(_homes[0], _homes[1], _robot_total)
+	_layout_ports = s["ports"]
+	_traffic.set_ports(_layout_ports)
+	_rebuild_grid()
+	return true
 
 
 static func _part_set(keys: Array[String]) -> Dictionary:
@@ -2309,7 +2400,9 @@ func _show_space_rock(rock: Dictionary) -> void:
 		if not _rock_meshes.has(id):
 			_rock_meshes[id] = _make_rock_mesh(hash(id))
 		_space_rock.mesh = _rock_meshes[id]
-		_space_rock.material_override = _rock_material(String(rock.get("kind", "C")), hash(id))
+		if not _rock_mats.has(id):
+			_rock_mats[id] = _rock_material(String(rock.get("kind", "C")), hash(id))
+		_space_rock.material_override = _rock_mats[id]
 		var r := clampf(float(rock.get("diameter", 300)) * 0.5, 70.0, 420.0)
 		_space_rock.scale = Vector3.ONE * r
 		# Kameranin baktigi yonde, geminin arkasinda ve biraz altinda.

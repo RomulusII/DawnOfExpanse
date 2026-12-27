@@ -28,6 +28,9 @@ const CALM_SPEED := 4
 ## Bir karede hesaba ayrilan sure (us). Cihaz yetisemezse oyun saati yavaslar,
 ## sonuc degismez: hesap adim boyundan bagimsizdir.
 const SIM_BUDGET_USEC := 14000
+## Hizli ilerlerken (1 gun/s ve ustu, "siradaki olay") akicilik yerine hiz.
+const SIM_BUDGET_FAST_USEC := 30000
+const SIM_FAST_RATE := 1440.0
 ## Bir cagrida en cok bu kadar olay.
 const SIM_BATCH_MAX := 200
 ## Ayni uyari kesildikten sonra bu kadar oyun suresi gecmeden yeniden yavaslatmaz.
@@ -3318,18 +3321,19 @@ func _process(delta: float) -> void:
 ## olayda erken durur. Ilerleyen dakikayi dondurur.
 func _run_sim(want: int) -> int:
 	var t0 := Time.get_ticks_usec()
+	var budget := SIM_BUDGET_FAST_USEC if _skip_until > 0 or TICK_RATES[_speed] >= SIM_FAST_RATE else SIM_BUDGET_USEC
 	var done := 0
 	while done < want and not sim.deorbited:
 		var t1 := Time.get_ticks_usec()
 		# Son olcumlere gore kalan sureye sigacak kadar olay; "siradaki olay"
 		# tam yerinde dursun diye tek tek.
 		var turns := 1 if _skip_until > 0 else \
-			clampi(int((SIM_BUDGET_USEC - (t1 - t0)) / _event_usec), 1, SIM_BATCH_MAX)
+			clampi(int((budget - (t1 - t0)) / _event_usec), 1, SIM_BATCH_MAX)
 		var n0 := sim.events_done()
 		done += sim.advance(want - done, turns)
 		var now := Time.get_ticks_usec()
 		_event_usec = lerpf(_event_usec, maxf(float(now - t1) / maxi(sim.events_done() - n0, 1), 20.0), 0.3)
-		if _watch_events() or now - t0 + _event_usec > SIM_BUDGET_USEC:
+		if _watch_events() or now - t0 + _event_usec > budget:
 			break
 	return done
 
@@ -3566,14 +3570,9 @@ func _do(action: Dictionary) -> bool:
 ## 3D yerlesimi yalnizca bir sey degistiyse yeniden kurar (modul eklendi,
 ## sokuldu, insaat bitti...). Her kare kurmak gereksiz is olurdu.
 func _sync_view(force := false) -> void:
-	var entries := _layout_entries()
-	var parts: Array[String] = []
-	for e in entries:
-		parts.append("%s@%d,%d:%d:%.2f" % [e["def"], e["x"], e["y"], e["look"], float(e.get("yaw", 0.0))])
-	var key := str(_focus) + "/" + "|".join(parts) + ("#d" if design else "")
-	if design:
-		key += "#" + _tool + "#" + str(_ops.size()) + "#" + str(_undo.size())
-	if key != _layout_key or force:
+	var key := _view_key()
+	var fresh := key != _layout_key or force
+	if fresh:
 		_layout_key = key
 		var zs: Array = (_dst() if design else st()).build_zones()
 		if design:
@@ -3583,7 +3582,8 @@ func _sync_view(force := false) -> void:
 			if not hr.is_empty():
 				zs.append(hr)
 		view.set_zones(zs)
-		view.show_layout(entries)
+		if design or not view.restore_layout(_focus, key):
+			view.show_layout(_layout_entries(), _focus, "" if design else key)
 		view.set_valid_cells(_valid_cells() if design else [])
 	# Akista (16x+) time-lapse: isik yorunge ortalamasinda (asteroitte golge yok).
 	view.set_timelapse(_flow_mode() and not view.in_space(), 1.0 if st().site_kind() == "nea"
@@ -3596,10 +3596,34 @@ func _sync_view(force := false) -> void:
 		view.set_moon_elong(float(MapView.moon_phase(MapView.jd_of(_start_date()) + sim.tick / 1440.0)["elong"]))
 	view.set_ship_clock(sim.tick + _tick_fraction(), content.scenario.capsule_dock_ticks)
 	view.set_shake(_shake_strength())
-	_sync_work()
+	# Iscilik yalniz gorsel: saniyede birkac kez bakmak yeter.
+	var ms := Time.get_ticks_msec()
+	if fresh or ms - _work_sync_ms >= WORK_SYNC_MS:
+		_work_sync_ms = ms
+		_sync_work()
 	_sync_ships()
 	_sync_slip_ships()
 	_ship_sync()
+
+
+const WORK_SYNC_MS := 250
+var _work_sync_ms := 0
+
+
+## Yerlesimin ozeti. Izlemede moduller yerinden oynamaz: liste ve kurulu
+## sayisi yeter, her karede butun modullerin yazisi kurulmaz.
+func _view_key() -> String:
+	if not design:
+		var built := 0
+		var mods := st().modules
+		for m in mods:
+			if m.state >= Sim.ModuleState.IDLE:
+				built += 1
+		return "%d/%d/%d/%d/%d" % [_focus, sim.get_instance_id(), mods.hash(), mods.size(), built]
+	var parts: Array[String] = []
+	for e in _layout_entries():
+		parts.append("%s@%d,%d:%d:%.2f" % [e["def"], e["x"], e["y"], e["look"], float(e.get("yaw", 0.0))])
+	return "%d/%s#d#%s#%d#%d" % [_focus, "|".join(parts), _tool, _ops.size(), _undo.size()]
 
 
 ## Insaat saydamligi ve iscilerin animasyonu (yalniz gorsel).
@@ -4550,7 +4574,8 @@ func _refresh() -> void:
 		_deorbit_shown = true
 		_autosave(true)
 		_open_main_menu()
-	_refresh_build_box()
+	if _ship_open == 0:
+		_refresh_build_box()
 	if map_open:
 		_refresh_map()
 	if _sci_open:
@@ -4566,6 +4591,10 @@ func _refresh() -> void:
 		_credits.text = "%s ₢ ›" % _thousands(sim.credits)
 		_credits.remove_theme_color_override("font_color")
 	_refresh_info()
+	if _ship_open != 0:
+		# Istasyon kutusu gizli; gemi ekrani kapaninca yenilenir (_close_ship).
+		_refresh_ship_pick()
+		return
 
 	# Tasarim modunda taslagin, izleme modunda kurulu usun tam kapasite dengesi.
 	# Izlemede yalniz kurulu ve acik moduller; atim bilim etkisi dahil.
@@ -9089,9 +9118,8 @@ func _sync_slip_ships() -> void:
 	# ayrilirken limanda; yanasma ve ayrilma iticilerle oynar.
 	var moving: Array = []                # [hucre, PortMotion, ilerleme]
 	var seen := {}
-	for m in st().modules:
-		if not st().is_ship_berth(m.def_id) or not m.is_built():
-			continue
+	var berths: Array = st()._mods_of("berth").filter(func(m: Sim.StationModule) -> bool: return m.is_built())
+	for m in berths:
 		seen[m.id] = true
 		var e := { "port": Vector2i(m.x, m.y), "up": st().site != "", "look": BaseView.Look.OK }
 		var tag := "b"
@@ -9126,11 +9154,9 @@ func _sync_slip_ships() -> void:
 	var holds: Array = []                 # [sira, ilerleme]
 	var hold_cell := Vector2i(0, 0)
 	var have_cell := false
-	for m in st().modules:
-		if st().is_ship_berth(m.def_id) and m.is_built():
-			hold_cell = Vector2i(m.x, m.y)
-			have_cell = true
-			break
+	if not berths.is_empty():
+		hold_cell = Vector2i(berths[0].x, berths[0].y)
+		have_cell = true
 	if not have_cell and not st().modules.is_empty():
 		hold_cell = Vector2i(st().modules[0].x, st().modules[0].y)
 	var now_t := st().tick + _tick_fraction()
@@ -12237,6 +12263,7 @@ func _close_ship() -> void:
 	view.exit_ship_mode()
 	_refresh_title()
 	_ship_back.text = "◂ İstasyon"
+	_refresh()
 
 
 func _ship_to_map() -> void:

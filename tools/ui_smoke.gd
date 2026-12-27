@@ -1969,6 +1969,20 @@ func _check_logistics(main: Node, sim: Sim) -> void:
 	# baslar (onceki ussun iscileri buraya ucmaz).
 	var wk = main.view._workers
 	main._set_focus(1)
+	# Istasyondan ayrilip donunce sahne yeniden kurulmaz; modul degisince kurulur.
+	var there: int = main._focus
+	main.view._merge_job = {}
+	var kept: Node3D = main.view._modules_root
+	main._set_focus(0)
+	_check(main.view._modules_root != kept and not kept.visible, "ayrilan istasyon ekranda kaldi")
+	main._set_focus(there)
+	_check(main.view._modules_root == kept and kept.visible, "donulen istasyonun sahnesi geri gelmedi")
+	main._set_focus(0)
+	main.sim.get_station(there)._spawn_built("truss", 40, 40)
+	main._set_focus(there)
+	_check(main.view._modules_root != kept, "modul degisti ama eski sahne geldi")
+	main.sim.get_station(there).modules.pop_back()
+	main._set_focus(there)
 	var homed := true
 	for a in wk._robots:
 		if (a["pos"] as Vector3).distance_to(a["home"]) > 0.01 and a["job"] == "":

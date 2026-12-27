@@ -4910,19 +4910,22 @@ func _step_builds() -> void:
 # ---------------------------------------------------------------- isgucu ---
 
 ## Turune gore moduller (kurulu olsun olmasin, listedeki sirayla): "staff"
-## calisan, laboratuvar ya da robot yeri olanlar, "port" gemi limanlari. Yalniz
+## calisan, laboratuvar ya da robot yeri olanlar, "port" gemi limanlari, "berth"
+## gemilerin yanastigi her yer (liman, maden koku). Yalniz
 ## modul listesi degisince yeniden ayrilir; kisa listeyi dolasmak yeter.
 func _mods_of(kind: String) -> Array:
 	var key := [modules.hash(), _next_id]
 	if key != _kinds_key:
 		_kinds_key = key
-		_kinds = { "staff": [], "port": [] }
+		_kinds = { "staff": [], "port": [], "berth": [] }
 		for m in modules:
 			var d: ContentDb.ModuleDef = content.modules[m.def_id]
 			if d.researchers + d.observers + d.robots + d.robot_slots + d.crew_capacity > 0 or d.rd_core:
 				_kinds["staff"].append(m)
 			if d.port_area > 0:
 				_kinds["port"].append(m)
+			if d.port_area > 0 or d.outpost_root:
+				_kinds["berth"].append(m)
 	return _kinds[kind]
 
 
