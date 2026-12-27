@@ -265,6 +265,84 @@ static func _window_row(k: Kit, c: Vector3, n_axis: String, count: int, step: fl
 			k.add(_box(Vector3(0.08, size.y, size.x)), "win", c + Vector3(0, 0, off))
 
 
+# ------------------------------------------------------ bellekteki kopya ---
+
+## Bir agin kose dizilerini bellekte tutan, cizilmeyen ag. SurfaceTool'a
+## (append_from, create_from) gercek agin yerine bu verilir: diziler ekran
+## kartindan geri okunmaz. Web'de (WebGL) her geri okuma tarayiciyi ekran
+## kartini beklemeye zorlar; telefonda yeni bir gemi modeli kurulurken
+## yuzlercesi ust uste binip oyunu ~1 sn donduruyordu.
+class CpuMesh extends Mesh:
+	var surfaces: Array = []       ## yuzey basina Mesh.ARRAY_MAX'lik dizi
+
+	func _get_surface_count() -> int:
+		return surfaces.size()
+
+	func _surface_get_arrays(index: int) -> Array:
+		return surfaces[index]
+
+	func _surface_get_primitive_type(_index: int) -> int:
+		return Mesh.PRIMITIVE_TRIANGLES
+
+	func _surface_get_array_len(index: int) -> int:
+		return (surfaces[index][Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+
+	func _surface_get_array_index_len(index: int) -> int:
+		var ix: Variant = surfaces[index][Mesh.ARRAY_INDEX]
+		return 0 if ix == null else (ix as PackedInt32Array).size()
+
+	func _surface_get_format(_index: int) -> int:
+		return 0
+
+	func _surface_get_blend_shape_arrays(_index: int) -> Array[Array]:
+		return []
+
+	func _surface_get_lods(_index: int) -> Dictionary:
+		return {}
+
+	func _surface_get_material(_index: int) -> Material:
+		return null
+
+	func _get_blend_shape_count() -> int:
+		return 0
+
+	func _get_aabb() -> AABB:
+		return AABB()
+
+
+const CPU_META := &"cpu"
+## Ekran kartindan geri okunan ag sayisi (test): ilkel govdeler ve — hic
+## olmamasi gereken — kopyasiz kurulmus aglar.
+static var readbacks_prim := 0
+static var readbacks_built := 0
+
+
+## Agin bellekteki kopyasi. Kit'in kurdugu aglar kopyalariyla dogar (commit);
+## motorun ilkel govdeleri (kutu, silindir...) ilk istendiginde BIR KEZ ekran
+## kartindan okunur, kopya agin ustunde saklanir.
+static func cpu_of(mesh: Mesh) -> Mesh:
+	if mesh is CpuMesh:
+		return mesh
+	if mesh.has_meta(CPU_META):
+		return mesh.get_meta(CPU_META)
+	if mesh is PrimitiveMesh:
+		readbacks_prim += 1
+	else:
+		readbacks_built += 1
+	var c := CpuMesh.new()
+	for i in mesh.get_surface_count():
+		c.surfaces.append(mesh.surface_get_arrays(i))
+	mesh.set_meta(CPU_META, c)
+	return c
+
+
+## Yalniz baska aglara katilacak ara parca (cizilmez): ekran kartina hic gitmez.
+static func _piece(st: SurfaceTool) -> Mesh:
+	var c := CpuMesh.new()
+	c.surfaces = [st.commit_to_arrays()]
+	return c
+
+
 # ------------------------------------------------------------- birlestirici ---
 
 ## Parcalari malzeme basina toplayan kucuk yardimci.
@@ -282,7 +360,7 @@ class Kit extends RefCounted:
 			st = SurfaceTool.new()
 			st.begin(Mesh.PRIMITIVE_TRIANGLES)
 			tools[mat_name] = st
-		st.append_from(mesh, 0, xf)
+		st.append_from(ModuleArt.cpu_of(mesh), 0, xf)
 
 	## a'dan b'ye t kalinliginda kare kesitli kiris.
 	func beam(a: Vector3, b: Vector3, t: float, mat_name := "truss") -> void:
@@ -317,14 +395,22 @@ class Kit extends RefCounted:
 				else:
 					beam(p0 + c0, p1 + c1, t * 0.6, mat_name)
 
+	## Ag, bellekteki kopyasiyla birlikte (cpu_of): sonradan baska bir aga
+	## katilirken (istasyon, gemi) ekran kartindan geri okunmaz.
 	func commit() -> ArrayMesh:
 		var out := ArrayMesh.new()
+		var cpu := CpuMesh.new()
 		var names: Array = tools.keys()
 		names.sort()
 		for n in names:
-			var st: SurfaceTool = tools[n]
-			st.commit(out)
+			var arr: Array = (tools[n] as SurfaceTool).commit_to_arrays()
+			var verts: Variant = arr[Mesh.ARRAY_VERTEX]
+			if verts == null or (verts as PackedVector3Array).is_empty():
+				continue
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 			out.surface_set_material(out.get_surface_count() - 1, ModuleArt.mat(n))
+			cpu.surfaces.append(arr)
+		out.set_meta(ModuleArt.CPU_META, cpu)
 		return out
 
 
@@ -659,7 +745,7 @@ const HULL_HUB := 0.45
 
 
 ## Halka dilimi (z=0 duzleminde): r0..r1 arasi, a0..a1; normal Z yonunde nz.
-static func _ring_sector(r0: float, r1: float, a0: float, a1: float, seg: int, nz: float) -> ArrayMesh:
+static func _ring_sector(r0: float, r1: float, a0: float, a1: float, seg: int, nz: float) -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var n := Vector3(0, 0, nz)
@@ -670,7 +756,7 @@ static func _ring_sector(r0: float, r1: float, a0: float, a1: float, seg: int, n
 		var c1 := Vector3(cos(b1), sin(b1), 0)
 		_quad(st, [c0 * r0, c1 * r0, c1 * r1, c0 * r1], [n, n, n, n], n)
 	st.generate_tangents()
-	return st.commit()
+	return _piece(st)
 
 
 static func _hull_segments(r: float) -> int:
@@ -679,7 +765,7 @@ static func _hull_segments(r: float) -> int:
 
 ## Silindir kesiti (Z boyunca length, merkez orijin): r yaricapli, a0..a1
 ## acilik yuzey (aci +X'ten yukari dogru); outward: normal disa mi.
-static func _shell(r: float, a0: float, a1: float, length: float, seg: int, outward: bool) -> ArrayMesh:
+static func _shell(r: float, a0: float, a1: float, length: float, seg: int, outward: bool) -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var h := length * 0.5
@@ -695,12 +781,12 @@ static func _shell(r: float, a0: float, a1: float, length: float, seg: int, outw
 		var n1 := Vector3(cos(b1), sin(b1), 0) * s
 		_quad(st, [p00, p10, p11, p01], [n0, n1, n1, n0], (n0 + n1).normalized())
 	st.generate_tangents()
-	return st.commit()
+	return _piece(st)
 
 
 ## Duz daire dilimi (z=0 duzleminde): merkez orijin, r yaricap, a0..a1; normal
 ## Z yonunde nz (+1/-1).
-static func _sector(r: float, a0: float, a1: float, seg: int, nz: float) -> ArrayMesh:
+static func _sector(r: float, a0: float, a1: float, seg: int, nz: float) -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var n := Vector3(0, 0, nz)
@@ -709,7 +795,7 @@ static func _sector(r: float, a0: float, a1: float, seg: int, nz: float) -> Arra
 		var b1 := a0 + (a1 - a0) * (i + 1) / seg
 		_tri(st, Vector3.ZERO, Vector3(cos(b0) * r, sin(b0) * r, 0), Vector3(cos(b1) * r, sin(b1) * r, 0), [n, n, n], n)
 	st.generate_tangents()
-	return st.commit()
+	return _piece(st)
 
 
 ## Ucgen: on yuzu (Godot: saat yonu) face yonune bakacak sirayla eklenir.

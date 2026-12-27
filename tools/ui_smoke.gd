@@ -29,8 +29,18 @@ func _process(_delta: float) -> bool:
 		_drag_check()
 	if frame < 6:
 		return false
+	_check_no_readback()
 	_report()
 	return true
+
+
+## Aglar bellekteki kopyalarindan birlestirilir (ModuleArt.CpuMesh): ekran
+## kartindan geri okumak web'de oyunu dondurur. Yalniz motorun ilkel govdeleri
+## okunur, onlar da birer kez.
+func _check_no_readback() -> void:
+	_check(ModuleArt.readbacks_built == 0, "kurulmus ag ekran kartindan geri okundu: %d kez" % ModuleArt.readbacks_built)
+	_check(ModuleArt.readbacks_prim > 0 and ModuleArt.readbacks_prim <= ModuleArt._prims.size(),
+		"ilkel govde birden cok okundu: %d okuma, %d govde" % [ModuleArt.readbacks_prim, ModuleArt._prims.size()])
 
 
 ## Web'de sistem fontu yoktur: arayuz metnindeki her karakter UI fontunda

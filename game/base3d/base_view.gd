@@ -895,6 +895,9 @@ func _step_merge() -> void:
 static func _merge_into(tools: Dictionary, order: Array, p: Array) -> void:
 	var mesh: ArrayMesh = p[0]
 	var xf: Transform3D = p[1]
+	# Diziler agin bellekteki kopyasindan gelir: ekran kartindan geri okumak
+	# web'de cok yavas (ModuleArt.CpuMesh).
+	var src := ModuleArt.cpu_of(mesh)
 	for i in mesh.get_surface_count():
 		var m := mesh.surface_get_material(i)
 		var st: SurfaceTool = tools.get(m)
@@ -904,13 +907,15 @@ static func _merge_into(tools: Dictionary, order: Array, p: Array) -> void:
 			tools[m] = st
 			order.append(m)
 		if mesh.surface_get_array_index_len(i) > 0:
-			st.append_from(mesh, i, xf)
+			st.append_from(src, i, xf)
 			continue
 		# Dizinsiz yuzey dizinlilerin arasina eklenince sessizce kaybolurdu.
 		var fix := SurfaceTool.new()
-		fix.create_from(mesh, i)
+		fix.create_from(src, i)
 		fix.index()
-		st.append_from(fix.commit(), 0, xf)
+		var fixed := ModuleArt.CpuMesh.new()
+		fixed.surfaces = [fix.commit_to_arrays()]
+		st.append_from(fixed, 0, xf)
 
 
 static func _merge(parts: Array) -> ArrayMesh:

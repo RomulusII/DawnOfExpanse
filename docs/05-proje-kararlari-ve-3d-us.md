@@ -118,6 +118,15 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   60 ms (`SIM_BUDGET_*`). Pay yalnız cihaz oyun saatine yetişemediğinde dolar:
   o zaman kare hızı düşer, oyun saati hızlanır, sonuç değişmez. Kareyi hesap
   uzatıyorsa düşük grafik kendiliğinden açılmaz.
+- **Ağlar ekran kartından geri okunmaz (2026-12-27):** birleştirme (modül,
+  istasyon, gemi) dizileri ağın bellekteki kopyasından alır
+  (`ModuleArt.CpuMesh`, `cpu_of`). Eskiden her parça ekleme ve her birleştirme
+  yüzeyi `surface_get_arrays` ile ekran kartından okunuyordu; web'de bu her
+  seferinde tarayıcıyı bekletir. Oyuncunun 199 modüllü kaydında açılışta ~7350
+  okuma, yeni bir gemi modelinde ~150 okuma vardı; şimdi yalnız motorun ilkel
+  gövdeleri (kutu, silindir…) birer kez okunur (~350). Kopyalar ~10 MB bellek
+  tutar. Geometri üçgen üçgen aynıdır. `tools/ui_smoke.gd` kopyasız ağ
+  okunmadığını doğrular.
 - **Ölçülmedi:** gerçek telefonda fps. Sunucuda yazılımsal OpenGL (llvmpipe) ile
   çalıştı; telefonda ölçüm sıradaki iş.
 
