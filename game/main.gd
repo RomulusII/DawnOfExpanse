@@ -31,6 +31,10 @@ const SIM_BUDGET_USEC := 14000
 ## Hizli ilerlerken (1 gun/s ve ustu, "siradaki olay") akicilik yerine hiz.
 const SIM_BUDGET_FAST_USEC := 30000
 const SIM_FAST_RATE := 1440.0
+## En yuksek hizda (1 hafta/s) cihaz yetisemiyorsa kare hesaba daha da cok sure
+## verir: kare hizi duser, oyun saati hizlanir. Yetisen cihazda etkisi yoktur.
+const SIM_BUDGET_TOP_USEC := 60000
+const SIM_TOP_RATE := 10080.0
 ## Bir cagrida en cok bu kadar olay.
 const SIM_BATCH_MAX := 200
 ## Ayni uyari kesildikten sonra bu kadar oyun suresi gecmeden yeniden yavaslatmaz.
@@ -1233,8 +1237,9 @@ func _watch_frame_rate(delta: float) -> void:
 			or Time.get_ticks_msec() < 8000 or not _on_base_screen():
 		_aa_slow = 0.0
 		return
-	# Tavanli karede (telefon 30, bostayken 10) yavaslik sayilmaz.
-	if Engine.max_fps > 0 and Engine.max_fps < AA_MIN_FPS:
+	# Tavanli karede (telefon 30, bostayken 10) yavaslik sayilmaz. Kareyi hesap
+	# uzatiyorsa (oyun saatine yetisemiyor) da sayilmaz: grafik dusurmek care degil.
+	if (Engine.max_fps > 0 and Engine.max_fps < AA_MIN_FPS) or (_sim_behind and TICK_RATES[_speed] > 0):
 		_aa_slow = 0.0
 		return
 	var min_fps := AA_MIN_FPS if Engine.max_fps == 0 else mini(AA_MIN_FPS, Engine.max_fps * 4 / 5)
@@ -3332,8 +3337,10 @@ func _process(delta: float) -> void:
 		var want := int((now - _last_tick_usec) * rate / 1000000.0)
 		if _skip_until > 0:
 			want = _skip_until - sim.tick
+		_sim_behind = false
 		if want > 0:
 			steps = _run_sim(want)
+			_sim_behind = steps < want
 			if steps < want or _skip_until > 0:
 				_last_tick_usec = now    # kalan borc birikmez: saat yavaslar
 			else:
@@ -3343,7 +3350,16 @@ func _process(delta: float) -> void:
 	var t1 := Time.get_ticks_usec()
 	if telemetry.enabled and steps > 0:
 		_note_sim(steps, delta)
-	_sync_view()
+	# Us sahnesi ekranda degilken (harita, ekrani kaplayan pencere, Bilim, ana
+	# menu) esitlenmez: yalniz goruntudur, gorunecegi karede yetisir.
+	if not view.visible or get_viewport().disable_3d:
+		if not _view_asleep:
+			_view_asleep = true
+			_view_sleep_tick = sim.tick
+	elif _view_asleep:
+		_wake_view()
+	else:
+		_sync_view()
 	var t2 := Time.get_ticks_usec()
 	_refresh_left -= delta
 	if _refresh_left <= 0.0:
@@ -3378,7 +3394,12 @@ func _process(delta: float) -> void:
 ## olayda erken durur. Ilerleyen dakikayi dondurur.
 func _run_sim(want: int) -> int:
 	var t0 := Time.get_ticks_usec()
-	var budget := SIM_BUDGET_FAST_USEC if _skip_until > 0 or TICK_RATES[_speed] >= SIM_FAST_RATE else SIM_BUDGET_USEC
+	var rate: float = TICK_RATES[_speed]
+	var budget := SIM_BUDGET_USEC
+	if rate >= SIM_TOP_RATE:
+		budget = SIM_BUDGET_TOP_USEC
+	elif _skip_until > 0 or rate >= SIM_FAST_RATE:
+		budget = SIM_BUDGET_FAST_USEC
 	var done := 0
 	while done < want and not sim.deorbited:
 		var t1 := Time.get_ticks_usec()
@@ -3694,6 +3715,24 @@ func _sync_view(force := false) -> void:
 
 const WORK_SYNC_MS := 250
 var _work_sync_ms := 0
+
+## Sahne ekranda degilken esitlenmiyor (_process). Uyurken bu kadar oyun
+## dakikasindan cok gectiyse gemi animasyonlari bastan alinir: eski yanasma ve
+## ayrilmalar oynamaz, sahne bugunku haliyle gorunur (kayit yuklemedeki gibi).
+var _view_asleep := false
+var _view_sleep_tick := 0
+var _sim_behind := false              ## son karede hesap kare butcesine takildi
+const VIEW_WAKE_RESET_TICKS := 120
+
+
+## Sahne yeniden gorunuyor (ya da ona bakacak bir ekran aciliyor): yetistir.
+func _wake_view() -> void:
+	if not _view_asleep:
+		return
+	_view_asleep = false
+	if absi(sim.tick - _view_sleep_tick) > VIEW_WAKE_RESET_TICKS:
+		_reset_ship_watch()
+	_sync_view()
 
 
 ## Yerlesimin ozeti. Izlemede moduller yerinden oynamaz: liste ve kurulu
@@ -12466,6 +12505,7 @@ func _open_ship(ship_id: int) -> void:
 	_ship_info_sig = ""
 	view.enter_ship_mode()
 	_refresh_title()
+	_wake_view()    # harita ya da pencereden gelindiyse sahne once yetissin
 	_ship_sync()
 	_refresh_ship_panel()
 

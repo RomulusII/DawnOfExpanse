@@ -109,6 +109,15 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   ekranda sahne pencerenin yanlarından göründüğü için çizilmeye devam eder.
   1 gün/s ve üstünde pencere açıkken boşta kare tavanı (10 fps) uygulanmaz:
   her kare hesaba süre verir.
+- **Görünmeyen sahne eşitlenmez (2026-12-27):** harita, Bilim, ana menü ya da
+  ekranı kaplayan pencere açıkken `_sync_view` çalışmaz (telefonda karede 8–9 ms
+  idi). Sahne yeniden görüneceği karede yetişir (`_wake_view`); arada 2 oyun
+  saatinden çok geçtiyse gemi animasyonları baştan alınır, sahne kayıt
+  yüklemedeki gibi bugünkü haliyle görünür.
+- **Hesabın kare payı:** kare başına 14 ms; 1 gün/s ve üstünde 30 ms; 1 hafta/s'de
+  60 ms (`SIM_BUDGET_*`). Pay yalnız cihaz oyun saatine yetişemediğinde dolar:
+  o zaman kare hızı düşer, oyun saati hızlanır, sonuç değişmez. Kareyi hesap
+  uzatıyorsa düşük grafik kendiliğinden açılmaz.
 - **Ölçülmedi:** gerçek telefonda fps. Sunucuda yazılımsal OpenGL (llvmpipe) ile
   çalıştı; telefonda ölçüm sıradaki iş.
 
