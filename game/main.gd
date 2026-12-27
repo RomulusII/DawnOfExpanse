@@ -3663,10 +3663,13 @@ func _set_focus(id: int) -> void:
 
 ## Tek giris noktasi: her oyuncu eylemi hem simulasyona hem replay'e gider.
 ## Kayit ile oynanan kosunun ayrisamamasi bu tekillige bagli.
+var _cmd_count := 0                   ## uygulanan komut sayisi (saklanan sorgulari eskitir)
+
 func _do(action: Dictionary) -> bool:
 	var at_tick := sim.tick
 	if not sim.apply_action(action):
 		return false
+	_cmd_count += 1
 	replay.record(at_tick, action)
 	return true
 
@@ -4716,7 +4719,7 @@ func _refresh() -> void:
 	else:
 		_credits.text = "%s ₢ ›" % _thousands(sim.credits)
 		_credits.remove_theme_color_override("font_color")
-	_refresh_info()
+	_refresh_info(true)
 	if _ship_open != 0:
 		# Istasyon kutusu gizli; gemi ekrani kapaninca yenilenir (_close_ship).
 		_refresh_ship_pick()
@@ -5863,6 +5866,20 @@ func _check_windows() -> void:
 
 # ----------------------------------------------------------------- gemiler ---
 
+## Modul bu istasyonun tasarim menusunde var mi (soluk ya da bilim isaretli
+## olabilir): burada kurulabilen, kilidi acik ya da acilmasina tek adim kalan.
+## Buyuk boylar (docs/15) acilmadan gorunmez: soluk on izleme yalniz kucuk
+## boyda; tek arastirmayla acilan her boy gorunur. Bilgi sayfalarindaki "+"lar
+## da buna bakar: menude olmayan modulun "+"si olmaz.
+func _menu_ok(mid: String, here: Sim) -> bool:
+	var d := content.get_module(mid)
+	if not d.allowed_at(here.site_kind()):
+		return false
+	if here.module_unlocked(mid) or here.research_unlock(mid) != "":
+		return true
+	return d.tier == 1 and here.unlock_near(mid)
+
+
 ## Tasarim paleti yalnizca bu istasyonda kurulabilen modulleri gosterir
 ## (sites: leo / nea). Grubu bosalan dugme gizlenir.
 func _filter_palette() -> void:
@@ -5873,16 +5890,10 @@ func _filter_palette() -> void:
 		var shown := ""     ## gruptaki ilk gorunen (soluk olabilir)
 		for mid in _group_members[gid]:
 			var open := st().module_unlocked(mid)
-			var ok := content.get_module(mid).allowed_at(kind) and (open or st().unlock_near(mid))
-			# Buyuk boylar (docs/15) acilmadan gorunmez: soluk on izleme yalniz
-			# kucuk boyda.
 			# Tek arastirmayla acilan modul (buyuk boy dahil) bilim renginde ve
 			# isaretiyle gorunur; dokununca arastirmayi siraya almayi sorar.
 			var sci := "" if open else st().research_unlock(mid)
-			if content.get_module(mid).allowed_at(kind) and sci != "":
-				ok = true
-			elif content.get_module(mid).tier > 1 and not open:
-				ok = false
+			var ok := _menu_ok(mid, st())
 			_palette_ok[mid] = ok
 			var b := _palette_buttons[mid] as Button
 			b.visible = ok
@@ -10694,9 +10705,13 @@ func _close_info() -> void:
 		_info.visible = false
 
 
-func _refresh_info() -> void:
+## lazy: her karedeki yenileme (saklanan menu sorgulari kullanilir); digerleri
+## (pencere, sekme acildi) sorgulari bastan yapar.
+func _refresh_info(lazy := false) -> void:
 	if _info == null or not _info.visible:
 		return
+	if not lazy:
+		_in_menu_key = ""
 	var t0 := Time.get_ticks_usec()
 	_refresh_info_body()
 	telemetry.part("info:" + _info_tab, (Time.get_ticks_usec() - t0) / 1000.0)
@@ -10903,23 +10918,28 @@ func _place_mark() -> void:
 			return
 
 
-## Sayfadaki dugme ya da satir bu boyda gosterilebilir mi: istasyonda
-## kurulabilir olmali; buyuk boy acilmadiysa (ve ussde yoksa) gizli.
-func _tier_shown(mid: String) -> bool:
+## Ailenin en az bir boyu bu istasyonun tasarim menusunde mi ("+" buna bakar)?
+## Kilit sorgulari pahali (butun istasyonlarin modulleri taranir), sayfa ise
+## her yenilemede sorar: sonuc ayni istasyon icin en cok IN_MENU_MSEC saklanir;
+## komut uygulaninca, pencere ya da sekme acilinca hemen silinir.
+const IN_MENU_MSEC := 1000
+var _in_menu := {}                    ## taban modul id -> bool
+var _in_menu_key := ""
+var _in_menu_at := 0                  ## saklananlarin hesaplandigi an (msec)
+var _fam_shown := {}                  ## taban modul id -> bool (satir gorunur mu; ayni omur)
+
+func _family_in_menu(base: String) -> bool:
 	var here := st()
-	var d := content.get_module(mid)
-	if not d.allowed_at(here.site_kind()):
-		return false
-	if here.module_hidden(mid):
-		return false
-	if d.tier > 1 and not here.module_unlocked(mid):
-		if here.research_unlock(mid) != "":
-			return true
-		for m in here.modules:
-			if m.def_id == mid:
-				return true
-		return false
-	return true
+	var key := "%d:%d:%d" % [sim.get_instance_id(), _focus, _cmd_count]
+	var now := Time.get_ticks_msec()
+	if key != _in_menu_key or now - _in_menu_at > IN_MENU_MSEC:
+		_in_menu_key = key
+		_in_menu_at = now
+		_in_menu.clear()
+		_fam_shown.clear()
+	if not _in_menu.has(base):
+		_in_menu[base] = _family(base).any(func(mid: Variant) -> bool: return _menu_ok(String(mid), here))
+	return _in_menu[base]
 
 
 ## Bilgi penceresinin acik sayfasindaki dugmenin sayfasi mi?
@@ -10928,9 +10948,24 @@ func _on_info_page(c: Control) -> bool:
 	return page != null and page.is_ancestor_of(c)
 
 
-## Ailenin en az bir boyu bu istasyonda gosterilebilir mi?
+## Sayfadaki satir gorunur mu: modul tasarim menusunde var ya da (menude
+## olmasa da) bu istasyonda duruyor; duran modulun adedi ve tarifi gorunsun.
 func _family_shown(base: String) -> bool:
-	return _family(base).any(func(mid: Variant) -> bool: return _tier_shown(String(mid)))
+	if _family_in_menu(base):
+		return true
+	if not _fam_shown.has(base):
+		var here_has := false
+		for m in st().modules:
+			if m.state != Sim.ModuleState.PLANNED and content.base_of(m.def_id) == base:
+				here_has = true
+				break
+		_fam_shown[base] = here_has
+	return _fam_shown[base]
+
+
+## Sayfadaki "+" gorunur mu: yalniz tasarim menusunde olan modul icin.
+func _plus_shown(base: String, page: String) -> bool:
+	return _family_in_menu(base) and _page_shown(base, page)
 
 
 ## Dugmenin bulundugu bilgi sayfasi ("" = sayfa disinda); bir kez bulunur.
@@ -10945,8 +10980,9 @@ func _quick_page(b: Button) -> String:
 	return page
 
 
-## Bu istasyonda kurulamayan modulun satiri ve "+"si gizlenir; adetler yazilir.
-## Telefonda pahali oldugu icin yalniz acik sayfaninkiler.
+## Tasarim menusunde olmayan modulun "+"si, bu istasyonda ne kurulabilen ne
+## de duran modulun satiri gizlenir; adetler yazilir. Telefonda pahali oldugu
+## icin yalniz acik sayfaninkiler.
 func _refresh_quick() -> void:
 	_refresh_counts(_quick_counts, st())
 	for e in _quick_buttons:
@@ -10954,7 +10990,7 @@ func _refresh_quick() -> void:
 		var page := _quick_page(b)
 		if page != "" and (page != _info_tab or not _info.visible):
 			continue
-		var vis := _page_shown(String(e[1]), page)
+		var vis := _plus_shown(String(e[1]), page)
 		if b.visible != vis:
 			b.visible = vis
 	for h in _prod_heads:
@@ -11599,7 +11635,9 @@ func _refresh_store_views() -> void:
 
 
 ## Doluluk cubuklari: ana ekrandaki gibi; yapi degisince kurulur. Ayni
-## depoda duran kaynaklar bir grupta, grubun depo kurma dugmeleri sagda.
+## depoda duran kaynaklar bir grupta; grubun depo kurma dugmesi sagda dar bir
+## sutunda (yalniz dugme genisliginde: cubuklara yer kalsin), depolarin adedi
+## grubun en altinda tam genislikte bir satir.
 ## Suzulmus gorunumde yalniz istenen kaynaklar (depo dugmeleri ayni kurallarla).
 func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 	var only: Array = v["only"]
@@ -11623,6 +11661,7 @@ func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 			c.queue_free()
 		rows.clear()
 		counts.clear()
+		v["caps"] = []
 		var top := _hbox(12)
 		bars.add_child(top)
 		var head := _label(FONT_SMALL, C_ACCENT)
@@ -11648,16 +11687,29 @@ func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 				col.add_child(pb)
 				rows[rid] = [val, pb]
 			var btns := _vbox(6)
-			btns.custom_minimum_size.x = STORE_BUTTON_W
 			btns.alignment = BoxContainer.ALIGNMENT_CENTER
 			row.add_child(btns)
-			for base in g["mods"]:
+			var mods: Array = g["mods"]
+			for base in mods:
 				var b := _plus_button(String(base))
 				b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 				btns.add_child(b)
-				var cnt := _count_line(String(base), counts, content.get_module(String(base)).short_name + "  ")
-				cnt.alignment = FlowContainer.ALIGNMENT_CENTER
-				btns.add_child(cnt)
+				if mods.size() > 1:
+					# Iki depo tipi (Ambar, Genel Ambar): hangi "+" hangisi belli
+					# olsun; ad dugme genisliginde satira sarilir.
+					var cap := _wrap_label(content.get_module(String(base)).short_name, FONT_SMALL - 4, C_DIM)
+					cap.custom_minimum_size.x = b.custom_minimum_size.x
+					cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+					cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+					btns.add_child(cap)
+					(v["caps"] as Array).append([cap, String(base)])
+			for base in mods:
+				bars.add_child(_count_line(String(base), counts, content.get_module(String(base)).short_name + "  "))
+	# Menude olmayan ve burada da durmayan deponun adet satiri (ve "+"si) yok.
+	for base in counts.keys():
+		(((counts[base] as Array)[0] as Control).get_parent() as Control).visible = _family_shown(String(base))
+	for c in v.get("caps", []):
+		(c[0] as Control).visible = _family_in_menu(String(c[1]))
 	_refresh_counts(counts, here)
 	for rid in rows.keys():
 		var r: Array = rows[rid]
@@ -11668,9 +11720,6 @@ func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 		var pb: ProgressBar = r[1]
 		pb.max_value = maxi(capv, 1)
 		pb.value = amount
-
-
-const STORE_BUTTON_W := 190
 
 
 ## Adet satiri: "×3 · Büyük ×1", yanda yesil "+1 inşaatta".

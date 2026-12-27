@@ -1234,6 +1234,17 @@ func _check_auto_water() -> void:
 	var wc: Array = main._store_counts["warehouse"]
 	_check((wc[0] as Label).text.ends_with("×%d" % have_wh) and (wc[1] as Label).visible and (wc[1] as Label).text == "+1 inşaatta",
 		"depo dugmesinin altinda adet yok: %s %s" % [(wc[0] as Label).text, (wc[1] as Label).text])
+	# Adet satiri grubun en altinda, tam genislikte: "+" sutununda degil
+	# (sutun yalniz dugme genisliginde kalir, cubuklara yer acilir).
+	var wline: Control = (wc[0] as Control).get_parent()
+	var wplus: Control = tq["warehouse"]
+	var wrow: Control = wplus.get_parent().get_parent()
+	_check(wline.get_parent() == wrow.get_parent() and wline.get_index() == wrow.get_index() + 1,
+		"depo adet satiri grubun altinda degil")
+	_check(not wplus.get_parent().is_ancestor_of(wline) and wplus.get_parent().get_child_count() == 1,
+		"depo + sutununda dugmeden baska sey var")
+	_check(wplus.get_parent().get_combined_minimum_size().x <= main.TOUCH_HEIGHT,
+		"depo + sutunu dugmeden genis: %s" % str(wplus.get_parent().get_combined_minimum_size().x))
 	_check_plus()
 	# Kasayi asan insaat once sorulur; vazgecilirse kuyruga girmez.
 	var asked := [false]
@@ -1278,6 +1289,7 @@ func _check_auto_water() -> void:
 		_check(not main.design and main._info.visible and main._info_tab == "enerji", "iptal Guc sekmesine donmedi")
 	main._show_info_tab("uretim")
 	_check(not main._prod_rows.is_empty(), "uretim sekmesi bos")
+	_check_plus_in_menu()
 	# Yakit ve O2 sekmesi: ayristirma/yakit modulleri burada, Uretim'de degil;
 	# altinda yalniz su/gaz/yakit depolari, depo kurma dugmeleriyle.
 	var in_prod := false
@@ -2542,6 +2554,62 @@ func _check_alarm(sim: Sim) -> void:
 
 ## Depo sayfasindaki "+": son kurulan boy acilir, satir isaretlenir, onaydan
 ## sonra ayni sayfaya donulur. Cagiran buyuk ambarin arastirmasini acti.
+## Bilgi sayfalarindaki "+" yalniz tasarim menusunde olan modulde gorunur.
+## Dokumhane: on kosulu (Karbonil) hic kurulmadi ve Karbonil de kilitli ->
+## menude yok, Imalat'ta ne satiri ne "+"si var. Tek adim kalinca (Karbonil
+## acik, kendi arastirmasi tamam) menude soluk gorunur; satir ve "+" gelir.
+func _check_plus_in_menu() -> void:
+	var sim: Sim = main.sim
+	var w: Sim = sim.world()
+	var row: Array = []
+	for e in main._prod_rows:
+		if String(e[1]) == "foundry":
+			row = e
+	var plus: Button = null
+	for e in main._quick_buttons:
+		if String(e[1]) == "foundry" and main._on_info_page(e[0]):
+			plus = e[0]
+	_check(not row.is_empty() and plus != null, "Imalat sayfasinda dokumhane satiri kurulmamis")
+	if row.is_empty() or plus == null:
+		return
+	main._filter_palette()
+	_check(not bool(main._palette_ok.get("foundry", false)) and not sim.unlock_near("foundry"),
+		"test kosulu: dokumhane menude (kilidi uzak olmali)")
+	_check(not (row[2] as Control).visible and not plus.visible,
+		"menude olmayan dokumhane Imalat'ta gorunuyor: satir %s, + %s" % [(row[2] as Control).visible, plus.visible])
+	var keep := { "mal_casting": w.research.get("mal_casting", 0), "kim_mond": w.research.get("kim_mond", 0) }
+	var had_sep: bool = w.ever_built.has("mag_separator")
+	w.research["mal_casting"] = 1
+	w.research["kim_mond"] = 1
+	w.ever_built["mag_separator"] = true
+	main._refresh_info()
+	main._filter_palette()
+	_check(not sim.module_unlocked("foundry") and bool(main._palette_ok.get("foundry", false)),
+		"tek adim uzaktaki dokumhane menude degil")
+	_check((row[2] as Control).visible and plus.visible, "menude (soluk) olan dokumhanenin satiri ya da +'si yok")
+	# Butun sayfalar: gorunen her "+"nin ailesi menude; menu ile ayni kural.
+	for tab in main.INFO_TABS:
+		main._show_info_tab(tab)
+		for e in main._quick_buttons:
+			if not is_instance_valid(e[0]) or not main._on_info_page(e[0]) or not (e[0] as Button).is_visible_in_tree():
+				continue
+			var fam: Array = main._family(String(e[1]))
+			_check(fam.any(func(mid: Variant) -> bool: return bool(main._palette_ok.get(String(mid), false))),
+				"%s sayfasinda menude olmayan modulun +'si var: %s" % [tab, String(e[1])])
+	for mid in main._palette_ok.keys():
+		_check(bool(main._palette_ok[mid]) == main._menu_ok(String(mid), main.st()), "menu kurali ayrisiyor: " + String(mid))
+	for k in keep.keys():
+		if int(keep[k]) == 0:
+			w.research.erase(k)
+		else:
+			w.research[k] = keep[k]
+	if not had_sep:
+		w.ever_built.erase("mag_separator")
+	main._show_info_tab("uretim")
+	main._filter_palette()
+	_check(not plus.visible, "kilit geri gelince dokumhane +'si gizlenmedi")
+
+
 func _check_plus() -> void:
 	var sim: Sim = main.sim
 	main._build_open("warehouse")

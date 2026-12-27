@@ -180,4 +180,20 @@ kalır. Hangi sekmenin açılacağı dokunulan yere bağlı:
   itici sayısı, itki yakıtı stoğu ve günlük tüketimi, Dünya fiyat farkı, gölge,
   kütle ve sürüklenme alanı, eşikler.
 - **Depo** — depo çubukları. Depo modülü tipine göre adet ve kapasite, kaynak
-  başına doluluk çubukları.
+  başına doluluk çubukları. Aynı depoda duran kaynaklar bir gruptur: çubuklar
+  solda, depo kurma "+"sı sağda yalnız düğme genişliğinde bir sütunda; deponun
+  adedi ("Ambar ×3 · Büyük ×4") grubun en altında tam genişlikte ayrı bir
+  satırdır (2026-12-28: adet "+"nın altındayken sütunu genişletip çubukları
+  sıkıştırıyordu). Grupta iki depo tipi varsa (asteroitte Ambar ve Genel Ambar)
+  her "+"nın altında kısa adı yazar.
+
+**"+" düğmeleri tasarım menüsüyle aynı kurala bakar (2026-12-28).** Sayfalardaki
+"+" yalnız o istasyonun tasarım menüsünde bulunan modülde görünür: kilidi açık,
+tek araştırmayla açılan ya da açılmasına tek adım kalan (menüde soluk). Menüde
+olmayan modülün (ön koşul modülü hiç kurulmamış ve o da kilitli: Karbonil'den
+önce Dökümhane, Makine Atölyesi, PGM Ayrıştırıcı; PGM'den önce Elektronik
+Fabrikası) ne satırı ne "+"sı vardır; istasyonda duran modülün satırı (adet,
+tarif) her durumda kalır. Kural tek yerdedir (`_menu_ok`); menü ve sayfalar onu
+kullanır. Kilit sorguları pahalı olduğundan (bütün istasyonların modülleri
+taranır) sayfanın sonucu en çok 1 saniye saklanır; komut uygulanınca ya da
+pencere/sekme açılınca hemen yenilenir.
