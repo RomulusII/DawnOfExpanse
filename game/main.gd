@@ -814,8 +814,8 @@ func _build_ui() -> void:
 	_toast.add_theme_constant_override("outline_size", 10)
 	_toast.visible = false
 	# Ayrintisi olan bildirim dokununca uzun metni acar.
-	_toast.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and _toast_detail != "":
+	_on_tap(_toast, func() -> void:
+		if _toast_detail != "":
 			_show_help("", _toast_detail))
 	bottom.add_child(_toast)
 	_build_news()
@@ -1143,6 +1143,25 @@ func _input(event: InputEvent) -> void:
 		_idle_t = 0.0
 	if _help != null:
 		_long_press_input(event)
+	_guard_touch(event)
+
+
+## Telefonda bir dokunus iki olaydir: once fare, sonra dokunus. Fare olayi bir
+## pencereyi acar ya da kapatirsa dokunus olayi artik oraya gelen ogeye giderdi
+## (yeni pencerenin dugmesi basilmis sayilirdi). Parmagin altindaki oge arada
+## degistiyse dokunus olayi yutulur: o dokunus bitmistir.
+var _touch_ctl: Control = null
+
+
+func _guard_touch(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION:
+		if event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			_touch_ctl = _control_at(_ui, event.position)
+	elif event is InputEventScreenTouch and event.pressed and event.index == 0:
+		var was: Variant = _touch_ctl
+		_touch_ctl = null
+		if not is_instance_valid(was) and typeof(was) == TYPE_OBJECT or was != _control_at(_ui, event.position):
+			get_viewport().set_input_as_handled()
 
 
 ## Ekran noktasinda fareyi/dokunusu tutan gorunur bir arayuz ogesi var mi.
@@ -1311,9 +1330,7 @@ func _build_stats() -> Control:
 		l.mouse_filter = Control.MOUSE_FILTER_STOP
 		l.tooltip_text = "Kasa: kredi hattı, giderler, son 7 günün geliri"
 		l.set_meta("uzun_bas", true)
-		l.gui_input.connect(func(e: InputEvent) -> void:
-			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-				_open_info("kasa"))
+		_on_tap(l, _open_info.bind("kasa"))
 	_power = _stat_row(grid, SYM_POWER + " Güç")
 	_power.set_meta("uzun_bas", true)
 	_tap_info(grid.get_child(grid.get_child_count() - 2), "enerji")
@@ -1348,9 +1365,7 @@ func _build_stats() -> Control:
 	_work.set_meta("uzun_bas", true)
 	for c: Control in [grid.get_child(grid.get_child_count() - 2), _work]:
 		c.mouse_filter = Control.MOUSE_FILTER_STOP
-		c.gui_input.connect(func(e: InputEvent) -> void:
-			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-				_open_maint())
+		_on_tap(c, _open_maint)
 	_build_box = _button("", _open_builds, Vector2(0, TOUCH_HEIGHT - 16))
 	_build_box.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_build_box.add_theme_font_size_override("font_size", FONT_SMALL)
@@ -1456,9 +1471,8 @@ func _build_stats() -> Control:
 	_stalled_line.text = " "
 	_stalled_line.clip_text = true
 	_stalled_line.mouse_filter = Control.MOUSE_FILTER_STOP
-	_stalled_line.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT \
-				and _stalled_line.text.strip_edges() != "":
+	_on_tap(_stalled_line, func() -> void:
+		if _stalled_line.text.strip_edges() != "":
 			_open_stalled())
 	_station_body.add_child(_stalled_line)
 	return panel
@@ -1548,9 +1562,32 @@ func _sync_warn(delta: float) -> void:
 ## Dokununca bilgi penceresini o sekmede acar.
 func _tap_info(c: Control, tab: String) -> void:
 	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	_on_tap(c, _open_info.bind(tab))
+
+
+## Tam dokunus (dugme olmayan ogeler): bas, kaydirmadan ayni ogede birak.
+## Basar basmaz calissaydi acilan pencerede parmagin altina gelen dugme de
+## ayni dokunusla calisirdi.
+const TAP_SLOP := 24.0
+
+
+func _on_tap(c: Control, cb: Callable) -> void:
+	var down := [false, Vector2.ZERO]
 	c.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			_open_info(tab))
+		var mb := e as InputEventMouseButton
+		if mb == null or mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			down[0] = true
+			down[1] = mb.position
+			return
+		var ok: bool = down[0] and mb.position.distance_to(down[1]) < TAP_SLOP
+		down[0] = false
+		# Uzun basmanin actigi ipucu: ayni dokunus ogenin kendisini acmaz.
+		if _help != null and _help.visible and c != _help and not _help.is_ancestor_of(c):
+			return
+		if ok:
+			cb.call())
 
 
 ## Iki sutunlu satir: solda soluk ad, sagda deger. Degerin etiketini dondurur.
@@ -2758,9 +2795,7 @@ func _build_help() -> void:
 	_help.mouse_filter = Control.MOUSE_FILTER_STOP
 	_help.visible = false
 	_help.z_index = 60
-	_help.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			_close_help())
+	_on_tap(_help, _close_help)
 	_ui.add_child(_help)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

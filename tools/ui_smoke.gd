@@ -1101,7 +1101,7 @@ func _check_auto_water() -> void:
 	var ttap := InputEventMouseButton.new()
 	ttap.button_index = MOUSE_BUTTON_LEFT
 	ttap.pressed = true
-	main._toast.gui_input.emit(ttap)
+	_tap(main._toast)
 	_check(main._help.visible and main._help_text.text == "uzun aciklama", "bildirime dokununca ayrinti acilmadi")
 	main._close_help()
 	main._toast_msg("yalin")
@@ -1120,13 +1120,13 @@ func _check_auto_water() -> void:
 	var tap := InputEventMouseButton.new()
 	tap.button_index = MOUSE_BUTTON_LEFT
 	tap.pressed = true
-	main._credits.gui_input.emit(tap)
+	_tap(main._credits)
 	_check(main._info.visible and main._info_tab == "kasa", "kredi satirina dokununca kasa acilmadi")
 	_check(main._cash_line.text.begins_with("Kredi hattı"), "kasada kredi hatti yok")
 	_check(main._cash_fixed.text.begins_with("Günlük sabit giderler"), "kasada sabit giderler yok")
 	_check(main._cash_grid.get_child_count() >= 3 * 5, "kasa dokumu bos")
 	# Diger sekmeler: guc/isi, yorunge, depo.
-	main._power.gui_input.emit(tap)
+	_tap(main._power)
 	# Katlanir ayrinti: tablo kapali baslar, dokununca acilir ve hatirlanir.
 	var fold: Button = null
 	for c in (main._info_pages["enerji"] as Node).find_children("*", "Button", true, false):
@@ -1148,7 +1148,7 @@ func _check_auto_water() -> void:
 		_check(main._quick_buttons.any(func(e: Array) -> bool: return e[1] == q[1] and card.is_ancestor_of(e[0])), "%s dugmesi kendi kutusunda degil" % q[1])
 	_check(_grid_has(main._energy_grid, main.content.get_module("control").short_name), "guc tablosunda kontrol modulu yok")
 	_check(_grid_has(main._energy_grid, "Batarya"), "guc tablosunda batarya bolumu yok")
-	main._clock.gui_input.emit(tap)
+	_tap(main._clock)
 	_check(main._info_tab == "yorunge", "saat satirina dokununca yorunge sekmesi acilmadi")
 	_check(main._orbit_summary.text.begins_with("İrtifa"), "yorunge ozeti yok")
 	_check(_grid_has(main._orbit_grid, "Sürüklenme"), "yorunge tablosunda surukleme yok")
@@ -1304,7 +1304,7 @@ func _check_auto_water() -> void:
 	stop_m.stall_reason = Sim.StallReason.POWER
 	main._refresh()
 	_check(main._stalled_line.text.begins_with("1 modül durdu"), "durdu satiri yok: %s" % main._stalled_line.text)
-	main._stalled_line.gui_input.emit(tap)
+	_tap(main._stalled_line)
 	_check(main._stalled_popup.visible, "durdu satirina dokununca pencere acilmadi")
 	var row := _button_with(main._stalled_list, main.content.get_module(stop_m.def_id).display_name)
 	_check(row != null and row.text.contains("enerji yetmiyor"), "duran modul satiri yok")
@@ -1759,6 +1759,16 @@ func _station_surfaces() -> int:
 		if c.name == "Istasyon" and c is MeshInstance3D and c.mesh != null:
 			return c.mesh.get_surface_count()
 	return 0
+
+
+## Tam dokunus: bas ve birak. Basmak tek basina bir sey acmamali.
+func _tap(c: Control) -> void:
+	var before := [main._info.visible, main._help.visible, main._stalled_popup.visible]
+	c.gui_input.emit(_tap_event())
+	_check(before == [main._info.visible, main._help.visible, main._stalled_popup.visible], "basar basmaz pencere acildi")
+	var up := _tap_event()
+	up.pressed = false
+	c.gui_input.emit(up)
 
 
 func _tap_event() -> InputEventMouseButton:
