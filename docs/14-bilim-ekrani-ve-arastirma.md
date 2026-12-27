@@ -145,7 +145,7 @@ Eski plan (yerine yukarıdaki geçti):
 - **Etkiler:** tamsayı binde oranlarla (‰) hesaplanır, çekirdekte kayan nokta
   kullanılmaz. Etki türleri:
   - modül çıktısı, enerjisi, kapasitesi;
-  - robot hızı, bakım aralığı, kurulum işi;
+  - robot hızı, bakım yükü, kurulum işi;
   - ekip tüketimi ve maaşı, gemi yakıtı;
   - haritadaki aday sayısı;
   - kilit açma (`requires_research`).
@@ -172,7 +172,7 @@ Yer sütunu: D = Dünya, Y = Yörünge. Ok, aşama sırasını gösterir. Son be
 | kim_bubble | Mikroyerçekiminde gaz ayrıştırma | Y | K | II | kim_electro; Proses ünitesi | Elektroliz enerjisi −%15 (§10) |
 | isi_twophase | İki fazlı akış ve kaynama | Y | K | II | Akışkan rafı | Radyatör kapasitesi +%15 |
 | enj_bus | Güç dağıtımı | Y | A ×2 | II | Güç test platformu | Tüm modüllerin güç tüketimi −%5/sv |
-| mal_exposure | Uzay ortamı maruziyeti | Y | A ×3 | II | Dış deney platformu | Bakım aralığı +%10/sv |
+| mal_exposure | Uzay ortamı maruziyeti | Y | A ×3 | II | Dış deney platformu | Bakım yükü −%10/sv |
 | enj_pv_rad | Hücre radyasyon dayanımı | Y | A ×2 | II | Dış deney platformu | Panel çıktısı +%3/sv |
 | mal_vacweld | Vakumda kaynak | Y | K | II | — | Kurulum işi −%10 |
 | rob_dexterity | İnce manipülasyon | Y | A ×2 | II | — | Robotun basit iş hızı +2/sv |
@@ -182,7 +182,7 @@ Yer sütunu: D = Dünya, Y = Yörünge. Ok, aşama sırasını gösterir. Son be
 | mad_dig | Mikroyerçekiminde kazı | Y | K | II | mal_simulant; anomali: Akışkan yüzey | Kazıcı enerjisi −%25 |
 | mad_surface | Yüzey mekaniği (C-tipi) | D | K | II | anomali: Akışkan yüzey | Kazıcı çıktısı +%20 |
 | kes_volatiles | Uçucu madde ölçümü (C-tipi) | D | K | II | anomali: Beklenmedik su izi | Rafinerinin su verimi +%10 |
-| kes_radar | İç yapı radarı (C-tipi) | Y | K | II | Gözlemevi; anomali: Düşük yoğunluk | Kazıcının bakım aralığı +%25 |
+| kes_radar | İç yapı radarı (C-tipi) | Y | K | II | Gözlemevi; anomali: Düşük yoğunluk | Kazıcının bakım yükü −%25 |
 | yas_deep_rad | Derin uzay radyasyonu | Y | K | II | Biyoloji lab.; anomali: Radyasyon zirvesi | İş gemisi mürettebat maaşı −%20 |
 
 Her eklentinin en az bir düğümü var. Her yerin en az bir kilit açan ya da güçlü

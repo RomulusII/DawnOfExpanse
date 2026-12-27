@@ -711,6 +711,24 @@ func _test_home_limits(db: ContentDb) -> void:
 	for rid in Sim.COMPONENTS:
 		sim5.store[rid] = 1000
 	check(o5._auto_comp_order() and o5.orders.size() == 1, "madene bilesen kapsulu cikmadi")
+	# Madenin Dunya'dan gelen bileseni Safak'a cekilmez, depo uyarisi da vermez;
+	# yalniz bilesen ureten maden verir.
+	var sim6 := _world(db)
+	var o6: Sim = sim6.outposts[0]
+	var tk6 := _tanker(sim6)
+	tk6.auto = true
+	sim6.apply_action({ "type": "set_limit", "key": "comp", "min": 50, "max": 100, "req": 90 })
+	for rid in Sim.COMPONENTS:
+		sim6.store[rid] = 0
+		o6.store[rid] = o6.capacity_of(rid)
+	check(not o6.gives("elec") and o6.gives("water"), "uretmeyen maden bilesen veriyor")
+	check(not sim6.transfer_plan(o6, sim6).has("elec"), "madenin kendi elektronigi Safak'a cekildi")
+	sim6.store["elec"] = sim6.capacity_of("elec")
+	check(not sim6.mine_store_short().has("elec"), "uretilmeyen elektronik icin depo uyarisi")
+	sim6.store["elec"] = 0
+	o6._spawn_built("electronics_fab", 7, 7)
+	check(o6.gives("elec") and not o6.gives("mech"), "elektronik fabrikasi bileseni vermiyor")
+	check(sim6.transfer_plan(o6, sim6).has("elec"), "uretilen elektronik cekilmedi")
 	# Eski kayit: istek konmamissa %90 gelir, konmussa korunur.
 	var old := sim5.to_dict()
 	old.erase("mine_comp")

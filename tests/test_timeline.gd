@@ -88,8 +88,6 @@ func _busy(start: String, k: int) -> Sim:
 	var sim := Sim.new(db, "", null, start)
 	_put(sim, ["solar", "solar", "radiator", "battery", "electrolyzer", "tank_water", "tank_gas",
 		"tank_cryo", "ship_port", "habitat", "rd_core", "observatory", "warehouse"])
-	for i in sim.modules.size():
-		sim.modules[i].wear = (i * 7919 + k * 3571) % 60000
 	sim.crew = 3
 	sim.crew_incoming = [{ "n": 1, "arrive": 700 + k }]
 	sim.credits = [200000, -5000, 3000][k % 3]

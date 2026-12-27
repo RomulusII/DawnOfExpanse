@@ -38,13 +38,8 @@ enum StallReason {
 	OVERHEAT,       ## taban isi bile atilamiyor
 	NO_FUEL,        ## itici yakacak yakit bulamadi
 	NO_BERTH,       ## bos iskele yok (tanker yanasamiyor)
-	BROKEN,         ## bakimsizliktan arizali (docs/12 W5)
 	RESERVE,        ## satis stoku rezerve indirirdi (ornek: yakitin %10'u kalir)
 }
-
-## Bakim durumu (docs/12 W5): araligi dolan modul bakim ister; bir aralik daha
-## gecerse verim yariya iner; bir aralik daha gecerse arizalanir.
-enum Condition { OK, DUE, DEGRADED, BROKEN }
 
 class StationModule extends RefCounted:
 	var id: int
@@ -54,10 +49,6 @@ class StationModule extends RefCounted:
 	var state: int = ModuleState.PLANNED
 	var stall_reason: int = StallReason.NONE
 	var build_progress: int = 0     ## yapilan kurulum isi
-	## Son bakimdan beri gecen tick (yalnizca kurulu ve acikken ilerler).
-	var wear: int = 0
-	## Suren bakim ya da onarimda yapilan is.
-	var maint_progress: int = 0
 	## Calisma hizi, binde (tam hiz = 1000).
 	var pace: int = 0
 	var enabled: bool = true
@@ -310,7 +301,6 @@ var _effects: Dictionary = {}
 var _effects_valid: bool = false
 var _kinds: Dictionary = {}            ## _mods_of onbellegi
 var _kinds_key: Array = []
-var _effects_iv: Dictionary = {}       ## yer -> { modul: bakim araligi } (onbellek)
 
 ## --- Cok istasyon (docs/10 §2.1) ---
 ## Sim dunyanin kendisidir ve Safak'i (istasyon 0) dogrudan tasir. Asteroit
@@ -352,8 +342,9 @@ var crew: int = 0
 var crew_incoming: Array = []
 ## Ekibin yasam destegi bu saat karsilandi mi? Karsilanmazsa calismaz.
 var crew_supplied: bool = true
-## Is havuzu once bakima gider; true ise once kuruluma.
-var build_first: bool = false
+## Istasyonun bakim yuku, binde is/dakika (docs/12 §5): kurulu modullerin
+## toplami. Turetilir, kaydedilmez; moduller ya da bilim degisince yenilenir.
+var maint_load: int = 0
 ## Oyuncunun insaat sirasi (modul id'leri). Listede olmayan bekleyen moduller
 ## id sirasiyla sona eklenir. Sira hem malzemenin hem isgucunun once kime
 ## gidecegini belirler.
@@ -625,9 +616,6 @@ func apply_action(action: Dictionary) -> bool:
 			ok = _do_hire_crew(int(action.get("count", 1)))
 		"dismiss_crew":
 			ok = _do_dismiss_crew(int(action.get("count", 1)))
-		"work_priority":
-			build_first = bool(action.get("build_first", false))
-			ok = true
 		"auto_water":
 			ok = _world == null
 			if ok:
@@ -2135,7 +2123,7 @@ func has_rd_core() -> bool:
 
 
 func _rd_working(m: StationModule) -> bool:
-	return m.is_built() and m.enabled and condition(m) != Condition.BROKEN
+	return m.is_built() and m.enabled
 
 
 ## Bu eklenti calisan bir ARGE cekirdegine bagli olarak kurulu mu?
@@ -2212,7 +2200,7 @@ func station_points(split := {}) -> int:
 			continue
 		if split.is_empty():
 			split = staff_split()
-		total += _effective(m, sc.autonomy_per_hour)
+		total += sc.autonomy_per_hour
 		var a: Array = split["alloc"].get(m.id, [0, 0])
 		var power := int(a[0]) + int(a[1]) * android_eff() / 1000
 		total += power * sc.crew_per_hour / 1000 * d.staff_eff() / 1000
@@ -2414,7 +2402,6 @@ func site_class() -> String:
 
 func _rebuild_effects() -> void:
 	_effects = {}
-	_effects_iv = {}
 	for nid in research.keys():
 		var n := content.get_science(String(nid))
 		if n == null:
@@ -2530,15 +2517,36 @@ func station_observe(split := {}) -> int:
 	return n
 
 
-## Is varken insaat ve bakimin payi, binde.
+## Is varken insaatin payi, binde (bakimdan kalan is gucunun).
 const WORK_SHARE := 600
+## Bakim is gucunun en cok bu kadarini kilitler (binde): kalani her zaman
+## kurar, yoksa yetismeyen us robot istasyonu bile kuramazdi.
+const MAINT_SHARE_MAX := 900
 
 
-## Yapilacak insaat ya da bakim var mi (_work_tasks bos degil mi).
+## Kurulu tek modulun bakim yuku, binde is/dakika (bilim azaltir: mal_exposure,
+## kes_radar).
+func maint_of(def_id: String) -> int:
+	var d := content.get_module(def_id)
+	if d.maint_interval <= 0:
+		return 0
+	var pm := 1000 + effect("maint_load", "*") + effect("maint_load", def_id, site_class())
+	return d.maint_work * maxi(pm, 0) / d.maint_interval
+
+
+## Bakimin istedigi is gucu payi, binde (1000'i asabilir: yetismiyor).
+func maint_need_pm() -> int:
+	if maint_load <= 0:
+		return 0
+	var s := content.scenario
+	var power := crew_working() * s.crew_rate + robot_count() * (s.robot_rate + effect("robot_rate", "*"))
+	return Fixed.div_ceil(maint_load, power) if power > 0 else 1000
+
+
+## Yapilacak insaat var mi (_work_tasks bos degil mi).
 func has_work() -> bool:
-	var low := content.least_maint()
 	for m in modules:
-		if m.state == ModuleState.BUILDING or (m.wear >= low and condition(m) != Condition.OK):
+		if m.state == ModuleState.BUILDING:
 			return true
 	for sh in world().ships:
 		if sh.at == station_id and sh.slipway != 0 and sh.state == ShipState.BUILDING:
@@ -2546,13 +2554,14 @@ func has_work() -> bool:
 	return false
 
 
-## Is gucunun dagilimi. Birim binde kisi/robot: 1200 = 1,2 kisi. Is varken
+## Is gucunun dagilimi. Birim binde kisi/robot: 1200 = 1,2 kisi. Once bakim
+## payini kilitler (insandan ve robottan ayni oranda). Insaat varken kalanin
 ## WORK_SHARE insaata gider; kalani (is yokken hepsi) science_share ile bilim ve
 ## gozleme bolunur. Yer ya da yapilacak is bulamayan once oteki ise, orada da
 ## yer yoksa insaata gecer. Robot bilimde ancak Android arastirmasiyla calisir.
 ## Yalniz olaylarda degisir (is basladi/bitti, modul, ekip): hiz carpani degil.
 ## { busy, labs, obs, sci_on, obs_on, sci: [insan, robot], look: [insan, robot],
-##   build: [insan, robot], sci_short, obs_short, alloc: { modul: [insan, robot] } }
+##   build: [insan, robot], maint: [insan, robot], sci_short, obs_short, alloc: { modul: [insan, robot] } }
 ## y_open: yorungede arastirilacak dugum var mi; -1 = kuyruga bakilir.
 ## busy: has_work() biliniyorsa 0/1.
 func staff_split(force_busy := false, y_open := -1, busy := -1) -> Dictionary:
@@ -2574,8 +2583,10 @@ func staff_split(force_busy := false, y_open := -1, busy := -1) -> Dictionary:
 		"sci_on": not labs.is_empty() and (y_open > 0 if y_open >= 0 else research_active("Y")),
 		"obs_on": not obs.is_empty() and asteroid_search_blocker() == "",
 		"sci": [0, 0], "look": [0, 0], "sci_short": 0, "obs_short": 0, "alloc": {} }
-	var crew_m := crew_working() * 1000
-	var rob_m := robot_count() * 1000
+	var held := mini(maint_need_pm(), MAINT_SHARE_MAX)
+	var crew_m := crew_working() * (1000 - held)
+	var rob_m := robot_count() * (1000 - held)
+	out["maint"] = [crew_working() * held, robot_count() * held]
 	if out["sci_on"] or out["obs_on"]:
 		var keep := 1000 - WORK_SHARE if out["busy"] else 1000
 		var free_c := crew_m * keep / 1000
@@ -3503,6 +3514,18 @@ func haul_keep(rid: String) -> int:
 	return rule_min(rid)
 
 
+## Safak bu kaynagi bu istasyondan cekebilir mi? Bileseni yalniz onu ureten
+## maden verir: uretmeyenin stogu kendi insaati icin Dunya'dan gelmistir.
+func gives(rid: String) -> bool:
+	if _world == null or not COMPONENTS.has(rid):
+		return true
+	for m in modules:
+		var d: ContentDb.ModuleDef = content.modules[m.def_id]
+		if m.is_built() and d.has_process() and int(proc_of(m, false).outputs.get(rid, 0)) > 0:
+			return true
+	return false
+
+
 ## Safak'in "madenden iste" cizgisi (yuzde; 0 = kapali): altina inince
 ## tasiyicilar madenlerden ust sinira kadar getirir. Satin alma cizgisinden
 ## yukaridadir ki once kendi usleri denensin.
@@ -3745,7 +3768,7 @@ func mine_store_short() -> Array[String]:
 		if not stuck and coming <= cap and req_pct(rid) > 0 and _can_haul(content.get_resource(rid).cargo):
 			for o in outposts:
 				var oc: int = o.capacity_of(rid)
-				if oc > 0 and o.amount_of(rid) * 10 >= oc * 9 and room < oc / 2:
+				if oc > 0 and o.amount_of(rid) * 10 >= oc * 9 and room < oc / 2 and (o.gives(rid) or o.rule_max(rid) >= 0):
 					stuck = true
 		if stuck or coming > cap:
 			out.append(rid)
@@ -3939,7 +3962,7 @@ func transfer_plan(from: Sim, to: Sim, except: Ship = null) -> Dictionary:
 			need = to._mine_request(rid, have)
 		elif to_home:
 			need = 0    # "madenden iste" kapali
-		var pull := mini(maxi(0, need), maxi(0, amount - from.haul_keep(rid)))
+		var pull := mini(maxi(0, need), maxi(0, amount - from.haul_keep(rid))) if from.gives(rid) else 0
 		# Asteroitte yakit, gaz ve bilesen eksigini kapsul getirir.
 		if to._world != null and to.has_lim(rid) and (FLUIDS.has(rid) or COMPONENTS.has(rid)):
 			pull = 0
@@ -4807,9 +4830,15 @@ func _recalc_station() -> void:
 	battery_capacity = 0
 	heat_capacity = 0
 	var mass := 0
+	var loads := {}
+	maint_load = 0
 	for m in modules:
 		if m.is_built():
-			mass += content.get_module(m.def_id).mass
+			var def := content.get_module(m.def_id)
+			mass += def.mass
+			if not loads.has(m.def_id):
+				loads[m.def_id] = maint_of(m.def_id)
+			maint_load += loads[m.def_id]
 	station_mass = maxi(mass, 1)
 	var pm_bat := effect_pm("battery", "*")
 	var pm_rad := effect_pm("radiator", "*")
@@ -4821,7 +4850,7 @@ func _recalc_station() -> void:
 			store_capacity[rid] = int(store_capacity.get(rid, 0)) + int(d.storage[rid])
 		battery_capacity += d.battery_capacity * pm_bat / 1000
 		if d.heat_reject > 0:
-			heat_capacity += _effective(m, d.heat_reject * pm_rad / 1000)
+			heat_capacity += d.heat_reject * pm_rad / 1000
 	battery_charge = mini(battery_charge, battery_capacity)
 	# Kapasite dusunce tasan stok kaybolur (tank sokuldu, icindeki gitti).
 	for rid in store.keys():
@@ -4830,17 +4859,6 @@ func _recalc_station() -> void:
 
 func capacity_of(resource_id: String) -> int:
 	return int(store_capacity.get(resource_id, 0))
-
-
-## Bakim durumuna gore pasif katki (panel, radyator): verim dusukse yarisi,
-## arizaliysa hic.
-func _effective(m: StationModule, value: int) -> int:
-	match condition(m):
-		Condition.DEGRADED:
-			return value / 2
-		Condition.BROKEN:
-			return 0
-	return value
 
 
 func _step_builds() -> void:
@@ -4891,7 +4909,6 @@ func _step_builds() -> void:
 
 # ---------------------------------------------------------------- isgucu ---
 
-## Modulun bakim durumu (docs/12 W5).
 ## Turune gore moduller (kurulu olsun olmasin, listedeki sirayla): "staff"
 ## calisan, laboratuvar ya da robot yeri olanlar, "port" gemi limanlari. Yalniz
 ## modul listesi degisince yeniden ayrilir; kisa listeyi dolasmak yeter.
@@ -4909,56 +4926,14 @@ func _mods_of(kind: String) -> Array:
 	return _kinds[kind]
 
 
-func condition(m: StationModule) -> int:
-	# Arastirma araligi yalniz uzatir: tabanin altindaki asinma her zaman OK.
-	if m.state < ModuleState.IDLE or m.wear < (content.modules[m.def_id] as ContentDb.ModuleDef).maint_interval:
-		return Condition.OK
-	var iv := maint_interval_of(m.def_id)
-	if iv <= 0:
-		return Condition.OK
-	if m.wear >= iv * 3:
-		return Condition.BROKEN
-	if m.wear >= iv * 2:
-		return Condition.DEGRADED
-	if m.wear >= iv:
-		return Condition.DUE
-	return Condition.OK
-
-
-## Bilimle uzayan bakim araligi (docs/14: mal_exposure, kes_radar).
-func maint_interval_of(def_id: String) -> int:
-	var base := content.get_module(def_id).maint_interval
-	if base <= 0 or not has_effect("maint_interval"):
-		return base
-	var w: Sim = self if _world == null else _world.get_ref()
-	if not w._effects_iv.has(site):
-		w._effects_iv[site] = {}
-	var known: Dictionary = w._effects_iv[site]
-	if not known.has(def_id):
-		known[def_id] = _maint_iv_of(def_id, base)
-	return known[def_id]
-
-
-func _maint_iv_of(def_id: String, base: int) -> int:
-	return base * (1000 + effect("maint_interval", "*") + effect("maint_interval", def_id, site_class())) / 1000
-
-
-## Suren bakimin (ya da arizadaysa onarimin) toplam isi.
-func maint_need(m: StationModule) -> int:
-	var d := content.get_module(m.def_id)
-	if condition(m) == Condition.BROKEN:
-		return d.maint_work * content.scenario.repair_factor
-	return d.maint_work
-
-
 ## Calisan robot sayisi: modullerin yerlesik robotlari + yuvasina sigan
-## uretilmis robotlar. Arizali modulun robotu calismaz. Robotlarin kendi
+## uretilmis robotlar. Robotlarin kendi
 ## bataryasi vardir: ilk paneller guc yokken de kurulabilmeli.
 func robot_count() -> int:
 	var n := 0
 	for m in _mods_of("staff"):
 		var d: ContentDb.ModuleDef = content.modules[m.def_id]
-		if d.robots > 0 and m.is_built() and m.enabled and condition(m) != Condition.BROKEN:
+		if d.robots > 0 and m.is_built() and m.enabled:
 			n += d.robots
 	n += mini(robots_built, robot_slots())
 	for sh in world().ships:
@@ -4981,12 +4956,12 @@ func robot_slots() -> int:
 	return n
 
 
-## Kalici ekip yeri: kurulu, acik ve arizasiz yasam birimleri.
+## Kalici ekip yeri: kurulu ve acik yasam birimleri.
 func crew_capacity() -> int:
 	var n := 0
 	for m in _mods_of("staff"):
 		var d: ContentDb.ModuleDef = content.modules[m.def_id]
-		if d.crew_capacity > 0 and m.is_built() and m.enabled and condition(m) != Condition.BROKEN:
+		if d.crew_capacity > 0 and m.is_built() and m.enabled:
 			n += d.crew_capacity
 	return n
 
@@ -5170,16 +5145,31 @@ func _assign_work(split := {}, tasks := _work_tasks()) -> Array:
 	return out
 
 
+const MAINT_LOOK := 4 * Fixed.TICKS_PER_HOUR
+
+
 ## Su an robotlarin ve insanlarin calistigi is (yalniz gorsel; durumu
 ## degistirmez): { "robot": [kind, modul id], "crew": [kind, modul id] }.
-## kind "build" ya da "maint"; kizaktaki gemi "build" sayilir, modul kizaktir.
+## kind "build", insaat yokken "maint"; kizaktaki gemi "build" sayilir, modul kizaktir.
 ## Calisan yoksa o anahtar bulunmaz.
 func work_now() -> Dictionary:
 	var out := {}
 	var tasks := _work_tasks()
+	var split := staff_split()
 	if tasks.is_empty():
+		# Insaat yokken bakimdakiler gorunur: her birkac saatte baska modulde.
+		var ids: Array = []
+		for m in modules:
+			if m.is_built() and content.get_module(m.def_id).maint_interval > 0:
+				ids.append(m.id)
+		if ids.is_empty():
+			return out
+		var turn := tick / MAINT_LOOK
+		for k in 2:
+			if int(split["maint"][k]) > 0:
+				out[["crew", "robot"][k]] = ["maint", ids[(turn * 7 + k * 3) % ids.size()]]
 		return out
-	var build: Array = staff_split()["build"]
+	var build: Array = split["build"]
 	if int(build[1]) > 0:
 		out["robot"] = _task_ref(tasks[_pick_task(tasks, false)])
 	if int(build[0]) > 0:
@@ -5189,30 +5179,13 @@ func work_now() -> Dictionary:
 
 func _task_ref(t: Dictionary) -> Array:
 	match String(t["kind"]):
-		"maint":
-			return ["maint", (t["ref"] as StationModule).id]
 		"build":
 			return ["build", (t["ref"] as StationModule).id]
 	return ["build", (t["ref"] as Ship).slipway]
 
 
-## Bakim sirasi: zamani gelmis moduller, en cok gecikmis once; esitlikte id
-## sirasi (deterministik).
-func maint_queue() -> Array:
-	var due: Array = []
-	var low := content.least_maint()
-	for m in modules:
-		if m.wear >= low and condition(m) != Condition.OK:
-			due.append(m)
-	due.sort_custom(func(a, b): return a.wear > b.wear or (a.wear == b.wear and a.id < b.id))
-	return due
-
-
-## Siradaki isler: { kind: "maint"|"build"|"ship", ref, complex }.
+## Siradaki isler: { kind: "build"|"ship", ref, complex }.
 func _work_tasks() -> Array:
-	var maint: Array = []
-	for m in maint_queue():
-		maint.append({ "kind": "maint", "ref": m, "complex": content.get_module(m.def_id).complex })
 	var build: Array = []
 	for m in build_queue():
 		if m.state == ModuleState.BUILDING:
@@ -5220,41 +5193,7 @@ func _work_tasks() -> Array:
 	for sh in world().ships:
 		if sh.at == station_id and sh.slipway != 0 and sh.state == ShipState.BUILDING:
 			build.append({ "kind": "ship", "ref": sh, "complex": true })
-	if build_first:
-		build.append_array(maint)
-		return build
-	maint.append_array(build)
-	return maint
-
-
-## _pick_task'in secebilecegi isler: _work_tasks()'in turune gore ilkleri, ayni
-## sirada. Butun bakim sirasi kurulmaz (cok modullu uste pahali).
-func _first_tasks() -> Array:
-	var low := content.least_maint()
-	var best: Array = [null, null]          # [basit, karmasik]
-	for m in modules:
-		if m.wear < low:
-			continue
-		var k := 1 if (content.modules[m.def_id] as ContentDb.ModuleDef).complex else 0
-		var b: StationModule = best[k]
-		if b != null and (b.wear > m.wear or (b.wear == m.wear and b.id < m.id)):
-			continue
-		if condition(m) != Condition.OK:
-			best[k] = m
-	var maint: Array = []
-	for k in 2:
-		if best[k] != null:
-			maint.append({ "kind": "maint", "ref": best[k], "complex": k == 1 })
-	if maint.size() == 2 and (best[1].wear > best[0].wear or (best[1].wear == best[0].wear and best[1].id < best[0].id)):
-		maint.reverse()
-	var build: Array = []
-	for m in build_queue():
-		if m.state == ModuleState.BUILDING:
-			build.append({ "kind": "build", "ref": m, "complex": content.get_module(m.def_id).complex })
-	for sh in world().ships:
-		if sh.at == station_id and sh.slipway != 0 and sh.state == ShipState.BUILDING:
-			build.append({ "kind": "ship", "ref": sh, "complex": true })
-	return build + maint if build_first else maint + build
+	return build
 
 
 ## Ilk uygun isin sirasi: want_complex turunden ilki, yoksa ilk is.
@@ -5267,14 +5206,12 @@ func _pick_task(tasks: Array, want_complex: bool) -> int:
 
 ## Vakumda kaynak (docs/14): kurulum daha az is ister = is daha cok sayar.
 func _work_amount(t: Dictionary, amount: int) -> int:
-	return amount if String(t["kind"]) == "maint" else amount * 1000 / effect_pm("build_work", "*")
+	return amount * 1000 / effect_pm("build_work", "*")
 
 
 ## Bu isin bitmesine kalan is.
 func _work_left(t: Dictionary) -> int:
 	match String(t["kind"]):
-		"maint":
-			return maint_need(t["ref"]) - (t["ref"] as StationModule).maint_progress
 		"build":
 			var m: StationModule = t["ref"]
 			return content.get_module(m.def_id).build_work - m.build_progress
@@ -5283,14 +5220,6 @@ func _work_left(t: Dictionary) -> int:
 
 func _add_work(t: Dictionary, amount: int) -> void:
 	match String(t["kind"]):
-		"maint":
-			var m: StationModule = t["ref"]
-			if condition(m) == Condition.OK:
-				return
-			m.maint_progress += amount
-			if m.maint_progress >= maint_need(m):
-				m.wear = 0
-				m.maint_progress = 0
 		"build":
 			var m: StationModule = t["ref"]
 			if m.state != ModuleState.BUILDING:
@@ -6857,8 +6786,6 @@ func to_dict() -> Dictionary:
 			"state": m.state,
 			"stall_reason": m.stall_reason,
 			"build_progress": m.build_progress,
-			"wear": m.wear,
-			"maint_progress": m.maint_progress,
 			"pace": m.pace,
 			"enabled": m.enabled,
 			"opt": m.opt,
@@ -7005,7 +6932,6 @@ func to_dict() -> Dictionary:
 		"crew": crew,
 		"crew_incoming": crew_incoming.duplicate(true),
 		"crew_supplied": crew_supplied,
-		"build_first": build_first,
 		"science_share": science_share,
 		"line": _line_dict(),
 		"build_order": build_order.duplicate(),
@@ -7063,8 +6989,6 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			m.state = int(e.get("state", ModuleState.PLANNED))
 			m.stall_reason = int(e.get("stall_reason", StallReason.NONE))
 			m.build_progress = int(e.get("build_progress", 0))
-			m.wear = int(e.get("wear", 0))
-			m.maint_progress = int(e.get("maint_progress", 0))
 			m.pace = int(e.get("pace", 0))
 			m.enabled = bool(e.get("enabled", true))
 			m.opt = bool(e.get("opt", false))
@@ -7205,7 +7129,6 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	for e in d.get("crew_incoming", []):
 		s.crew_incoming.append({ "n": int(e.get("n", 0)), "arrive": int(e.get("arrive", 0)) })
 	s.crew_supplied = bool(d.get("crew_supplied", true))
-	s.build_first = bool(d.get("build_first", false))
 	s.science_share = clampi(int(d.get("science_share", 500)), 0, 1000)
 	s._line_saved = _whole(d.get("line", {}))
 	s._touched = bool(s._line_saved.get("touched", false))

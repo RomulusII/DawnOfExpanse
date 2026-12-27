@@ -9,7 +9,7 @@ extends RefCounted
 ##
 ## Esitlik uc seye dayanir:
 ##  1) Miktarlar ve hizlar tamsayidir, ince olcektedir (SCALE); yuvarlama yok.
-##  2) Hizlar yalniz ESIKLERE bakar (depo dolu/bos, bakim durumu, irtifa
+##  2) Hizlar yalniz ESIKLERE bakar (depo dolu/bos, irtifa
 ##     kusagi), miktarin kendisine degil.
 ##  3) next_event() bu esiklerden herhangi birinin degisecegi ILK dakikadir;
 ##     advance() onu hicbir zaman atlamaz.
@@ -59,11 +59,9 @@ var stock: Dictionary = {}         ## kaynak -> miktar * SCALE
 var cap: Dictionary = {}           ## kaynak -> kapasite * SCALE
 var vented: Dictionary = {}        ## kaynak -> uzaya atilan miktar * SCALE
 var credits: int = 0               ## * SCALE
-var wear: Array = []               ## sync_wear()'dan sonra gunceldir
 var altitude: int = 0              ## * SCALE
 var fallen: bool = false
 var events: int = 0                ## yapilan hesap sayisi (olcum)
-var worn: bool = false             ## bir modulun bakim durumu degisti
 ## Iskelede bosaltilmayi bekleyen kargo: kaynak -> miktar * SCALE. Beklerken
 ## depoda acilan yer uretime degil kargoya gider.
 var cargo: Dictionary = {}
@@ -81,11 +79,6 @@ var brownout: bool = false
 var overheat: bool = false
 var crew_supplied: bool = true
 
-var mods: Array = []               ## wear'in sirasindaki moduller (son resync)
-var _cond: Array = []              ## modul -> bakim durumu
-var _wear_run: int = 0             ## wear'e henuz yazilmamis dakika
-var _wear_left: int = NEVER        ## bir modulun bakim durumunun degisecegi dakika
-var _iv: Array = []                ## modul -> bakim araligi
 var _in_max: Dictionary = {}
 var _out_max: Dictionary = {}
 var _crew: Proc = null
@@ -127,17 +120,6 @@ func resync() -> void:
 		cap[rid] = sim.capacity_of(rid) * SCALE
 		kept[rid] = mini(int(stock.get(rid, 0)), cap[rid])
 	stock = kept
-	wear = []
-	mods = sim.modules.duplicate()
-	_iv = []
-	for m in sim.modules:
-		wear.append(m.wear)
-		_iv.append(sim.maint_interval_of(m.def_id) if m.is_built() and m.enabled else 0)
-	_wear_run = 0
-	_cond = []
-	for i in wear.size():
-		_cond.append(_condition(i))
-	_wear_left = _wear_event()
 	invalidate()
 
 
@@ -152,7 +134,6 @@ func advance(minutes: int) -> void:
 		var n := mini(minutes, ready())
 		run(n)
 		minutes -= n
-	sync_wear()
 
 
 ## Siradaki olaya kalan dakika; gerekiyorsa hizlari hesaplar.
@@ -160,7 +141,7 @@ func ready() -> int:
 	if _left <= 0:
 		solve()
 		_left = next_event()
-	return mini(_left, _wear_left)
+	return _left
 
 
 ## En cok ready() kadar ilerler.
@@ -193,60 +174,11 @@ func _apply(n: int) -> void:
 	altitude += alt_rate * n
 	for p in procs:
 		p.total += p.level * n
-	_wear_run += n
-	_wear_left -= n
-	if _wear_left <= 0:
-		_wear_step()
 	if sim.site == "" and altitude <= sim.content.scenario.deorbit_altitude * SCALE:
 		fallen = true
 
 
-## Butun calisan moduller ayni hizla asinir: gecen dakika toplu yazilir.
-func sync_wear() -> void:
-	if _wear_run == 0:
-		return
-	for i in wear.size():
-		if _iv[i] > 0:
-			wear[i] = mini(wear[i] + _wear_run, _iv[i] * 3)
-	_wear_run = 0
-
-
-func _wear_step() -> void:
-	sync_wear()
-	for i in wear.size():
-		var c := _condition(i)
-		if c != _cond[i]:
-			_cond[i] = c
-			worn = true
-			# Zamani gelen bakim verimi degistirmez; dusuk verim ve ariza degistirir.
-			if c != Sim.Condition.DUE:
-				invalidate()
-	_wear_left = _wear_event()
-
-
-## Bakim bitti: modulun asinmasi bastan baslar.
-func set_wear(i: int, value: int) -> void:
-	sync_wear()
-	wear[i] = value
-	_cond[i] = _condition(i)
-	_wear_left = _wear_event()
-
-
 # --------------------------------------------------------------- kurulum ---
-
-func _condition(i: int) -> int:
-	return mini(wear[i] / _iv[i], 3) if _iv[i] > 0 else Sim.Condition.OK
-
-
-## Bakim durumuna gore verim, yarimda bir: 2 tam, 1 yarim, 0 hic.
-func _halves(i: int) -> int:
-	match _cond[i]:
-		Sim.Condition.DEGRADED:
-			return 1
-		Sim.Condition.BROKEN:
-			return 0
-	return 2
-
 
 ## Surec listesi, guc ve isi butcesi. Yalniz modul durumu degisince kurulur.
 func _build() -> void:
@@ -279,7 +211,6 @@ func _build() -> void:
 	var last: Proc = null
 	var last_alt: Proc = null
 	var last_id := ""
-	var last_half := 0
 	var last_def: ContentDb.ProcessDef = null
 	var pm_solar := sim.effect_pm("solar", "*")
 	var pm_rad := sim.effect_pm("radiator", "*")
@@ -290,36 +221,32 @@ func _build() -> void:
 		if not m.is_built() or not m.enabled:
 			continue
 		var d := sim.content.get_module(m.def_id)
-		var half := _halves(i)
-		solar += d.power_solar * pm_solar / 1000 * half / 2
-		reject += d.heat_reject * pm_rad / 1000 * half / 2
+		solar += d.power_solar * pm_solar / 1000
+		reject += d.heat_reject * pm_rad / 1000
 		base_use += d.power_use * pm_use / 1000
 		base_heat += d.heat_out
 		bat += d.battery_capacity * pm_bat / 1000
 		bat_rate += d.battery_rate
-		if half == 0:
-			continue
 		if d.thrust_altitude > 0 and sim.site == "":
 			thrust += d.thrust_altitude
 			propellant += d.thrust_propellant
 		if d.has_process():
 			var def := sim.proc_of(m, false)
 			# Art arda ayni modul tek kalemdir: sirayla dagitimla ayni sonuc.
-			if last != null and last_id == m.def_id and last_half == half and last_def == def:
+			if last != null and last_id == m.def_id and last_def == def:
 				for q in [last, last_alt]:
 					if q != null:
-						q.full += SCALE / q.cycle * half / 2
+						q.full += SCALE / q.cycle
 						q.mods.append(i)
 				continue
-			var p := _proc(i, m, def, half)
+			var p := _proc(i, m, def)
 			last = p
 			last_alt = null
 			last_id = m.def_id
-			last_half = half
 			last_def = def
 			work.append(p)
 			if def.fallback != null:
-				var alt := _proc(i, m, def.fallback, half)
+				var alt := _proc(i, m, def.fallback)
 				alt.group = G_ALT
 				alt.main = p
 				work.append(alt)
@@ -354,13 +281,13 @@ func _ref(p: Proc) -> int:
 	return p.mid * 2 + (1 if p.main != null else 0)
 
 
-func _proc(i: int, m: Sim.StationModule, def: ContentDb.ProcessDef, half: int) -> Proc:
+func _proc(i: int, m: Sim.StationModule, def: ContentDb.ProcessDef) -> Proc:
 	var p := Proc.new()
 	p.module = i
 	p.mods = [i]
 	p.mid = m.id
 	p.cycle = def.cycle_ticks
-	p.full = SCALE / def.cycle_ticks * half / 2
+	p.full = SCALE / def.cycle_ticks
 	p.energy = def.energy_per_tick() * sim.energy_pm(m.def_id) / 1000 * def.cycle_ticks
 	p.heat = def.heat_per_tick * def.cycle_ticks
 	p.credits = def.credits_per_cycle
@@ -722,10 +649,6 @@ func _show_module(m: Sim.StationModule) -> void:
 	m.pace = 0
 	if not m.enabled:
 		return
-	if sim.condition(m) == Sim.Condition.BROKEN:
-		m.state = Sim.ModuleState.STALLED
-		m.stall_reason = Sim.StallReason.BROKEN
-		return
 	if not d.has_process():
 		if sim._passive_active(d):
 			m.state = Sim.ModuleState.RUNNING
@@ -748,7 +671,7 @@ func _show_procs(p: Proc, alt: Proc, left: Array) -> void:
 		var b := mini(unit - a, alt_left)
 		main_left -= a
 		alt_left -= b
-		if not m.is_built() or not m.enabled or m.stall_reason == Sim.StallReason.BROKEN:
+		if not m.is_built() or not m.enabled:
 			continue
 		if alt != null:
 			m.alt = b > a
@@ -840,14 +763,6 @@ func next_event() -> int:
 	if sim.site == "":
 		t = mini(t, _altitude_event())
 	return maxi(t, 1)
-
-
-func _wear_event() -> int:
-	var t := NEVER
-	for i in wear.size():
-		if _iv[i] > 0 and wear[i] < _iv[i] * 3:
-			t = mini(t, _iv[i] - wear[i] % _iv[i])
-	return t
 
 
 ## value, dakikada r degisirken "value < limit" sonucunun ilk donecegi dakika.

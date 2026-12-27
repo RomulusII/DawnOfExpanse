@@ -1343,10 +1343,15 @@ func _build_stats() -> Control:
 	_tap_info(_heat, "enerji")
 	_work = _stat_row(grid, SYM_ROBOT + " İşgücü")
 	_work.set_meta("uzun_bas", true)
+	for c: Control in [grid.get_child(grid.get_child_count() - 2), _work]:
+		c.mouse_filter = Control.MOUSE_FILTER_STOP
+		c.gui_input.connect(func(e: InputEvent) -> void:
+			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+				_open_maint())
 	_build_box = _button("", _open_builds, Vector2(0, TOUCH_HEIGHT - 16))
 	_build_box.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_build_box.add_theme_font_size_override("font_size", FONT_SMALL)
-	_build_box.tooltip_text = "İnşaat sırası: süren inşaat · +sıradaki · %s bakım bekleyen · ● eksik malzeme. Dokun: sırayı ve eksikleri gör." % SYM_FIX
+	_build_box.tooltip_text = "İnşaat sırası: süren inşaat · +sıradaki · ● eksik malzeme. Dokun: sırayı ve eksikleri gör."
 	_build_box.visible = false
 	_station_body.add_child(_build_box)
 
@@ -3369,9 +3374,6 @@ func _alarm_now() -> Dictionary:
 		var here: Sim = stn
 		if here.crew > 0 and not here.crew_supplied:
 			out["ekip%d" % here.station_id] = "%s: ekibin oksijeni ya da suyu bitti" % _station_name(here.station_id)
-		for m in here.modules:
-			if m.stall_reason == Sim.StallReason.BROKEN and m.state == Sim.ModuleState.STALLED:
-				out["ariza%d_%d" % [here.station_id, m.id]] = "Arıza: " + content.get_module(m.def_id).display_name
 	return out
 
 
@@ -3610,8 +3612,11 @@ func _sync_work() -> void:
 			prog[m.id] = 0.0 if bw <= 0 else float(m.build_progress) / bw
 	view.set_build_progress(prog)
 	var jobs := {} if design else here.work_now()
-	view.set_work(_work_job(here, jobs.get("robot", [])), here.work_robots,
-		_work_job(here, jobs.get("crew", [])), here.work_crew, here.robot_count())
+	var n := [here.work_robots, here.work_crew]
+	if (jobs.get("robot", jobs.get("crew", ["build"])) as Array)[0] == "maint":
+		var held: Array = here.staff_split()["maint"]
+		n = [ceili(int(held[1]) / 1000.0), ceili(int(held[0]) / 1000.0)]
+	view.set_work(_work_job(here, jobs.get("robot", [])), n[0], _work_job(here, jobs.get("crew", [])), n[1], here.robot_count())
 
 
 func _work_job(here: Sim, ref: Array) -> Dictionary:
@@ -4091,7 +4096,8 @@ func _refresh_inspector_body() -> void:
 		text += "\n" + _bb_esc("Limanda: %s #%d" % [sim.ship_def(docked).short_name, docked.id] if docked != null
 			else SYM_DOCK + " Liman boş")
 	if m.is_built() and d.maint_interval > 0:
-		text += "\n" + _bb_esc(_maint_line(m, d))
+		text += "\n" + _bb_esc("%s bakım payı: iş gücünden %s" % [SYM_FIX,
+			_share_text(float(st().maint_need_pm()) * st().maint_of(m.def_id) / maxi(st().maint_load, 1))])
 	if m.is_built() and (d.robot_slots > 0 or d.robots > 0):
 		text += "\n" + _bb_esc("%s %d çalışıyor · yuva %d/%d" % [SYM_ROBOT,
 			st().robot_count(), st().robots_built, st().robot_slots()])
@@ -4562,18 +4568,12 @@ func _refresh() -> void:
 	_refresh_info()
 
 	# Tasarim modunda taslagin, izleme modunda kurulu usun tam kapasite dengesi.
-	# Izlemede yalniz kurulu ve acik moduller; atim radyatorlerin bugunku
-	# hali (yipranmis yarim, arizali hic atmaz; bilim etkisi dahil).
+	# Izlemede yalniz kurulu ve acik moduller; atim bilim etkisi dahil.
 	var shown: Array = _dst().modules if design else here.modules.filter(
 		func(m: Sim.StationModule) -> bool: return m.is_built() and m.enabled)
 	var cap := _capacity_stats(shown)
-	var worn_rad := 0
 	if not design:
 		cap["reject"] = here.heat_capacity
-		for m in here.modules:
-			if m.is_built() and content.get_module(m.def_id).heat_reject > 0 \
-					and here.condition(m) >= Sim.Condition.DEGRADED:
-				worn_rad += 1
 	var battery_pct := 0
 	if here.battery_capacity > 0:
 		battery_pct = here.battery_charge * 100 / here.battery_capacity
@@ -4596,7 +4596,7 @@ func _refresh() -> void:
 	_heat.add_theme_color_override("font_color", C_OK if heat_ok and not heat_now_bad else (C_WARN if heat_now_bad or design else C_CAUTION))
 
 	_work.text = _work_line(here)
-	_work.tooltip_text = "%s çalışan robot · %s çalışan insan · bekleyen iş (inşaat, bakım)" % [SYM_ROBOT, SYM_CREW]
+	_work.tooltip_text = "%s çalışan robot · %s çalışan insan · %s bakımın sürekli meşgul ettiği pay · bekleyen inşaat. Dokun: Bakım." % [SYM_ROBOT, SYM_CREW, SYM_FIX]
 	# Uyari rozetleri: [kisa yazi, agir mi, aciklama, gidilecek yer].
 	var flags: Array = []
 	var go_energy := _open_info.bind("enerji")
@@ -4605,7 +4605,7 @@ func _refresh() -> void:
 			+ "Güneş paneli ya da batarya ekle, ya da bazı modülleri kapat.", go_energy])
 	if here.overheat:
 		flags.append([SYM_HEAT + " Aşırı ısınma", true, "Radyatörler ısıyı atamıyor: modüller yavaşlıyor ya da duruyor.\n"
-			+ "Radyatör ekle, bakımsız radyatörlere bakım yap.", go_energy])
+			+ "Radyatör ekle ya da bazı modülleri kapat.", go_energy])
 	if here.power_limited:
 		flags.append([SYM_POWER + " Enerji az", true, "Enerji yetmediği için modüller tam hızda çalışamıyor.", go_energy])
 	if here.heat_limited:
@@ -4616,24 +4616,13 @@ func _refresh() -> void:
 	if not heat_ok and not here.heat_limited:
 		flags.append([SYM_HEAT + " Tam yükte fazla", false, "Bütün modüller aynı anda tam çalışırsa radyatörler ısıyı atamaz. "
 			+ "Şimdilik sorun yok; büyürken radyatör ekle.", go_energy])
-	if worn_rad > 0:
-		flags.append([SYM_HEAT + " %d radyatör yıpranmış" % worn_rad, false,
-			"Bakımı gecikmiş radyatör yarım atar, arızalı olan hiç atmaz. Bakım sırasından öne al.", _open_maint])
 	var stalled := 0
 	for m in here.modules:
 		if m.state == Sim.ModuleState.STALLED:
 			stalled += 1
 	_refresh_stalled_line(here)
-	var due := 0
-	var broken := 0
-	for m in here.modules:
-		match here.condition(m):
-			Sim.Condition.DUE, Sim.Condition.DEGRADED: due += 1
-			Sim.Condition.BROKEN: broken += 1
-	if broken > 0:
-		flags.append([SYM_BAD + " %d arızalı" % broken, true, "Arızalı modül çalışmaz. Robotlar bakım sırasına göre onarır.", _open_maint])
-	if due > 0:
-		flags.append([SYM_FIX + " %d bakım" % due, false, "Bakım zamanı gelen modüller. Gecikirse önce yavaşlar, sonra arızalanır.", _open_maint])
+	if here.maint_need_pm() > Sim.MAINT_SHARE_MAX:
+		flags.append([SYM_FIX + " Bakım yetişmiyor", true, "İş gücünün neredeyse tamamı bakımda: inşaat ve bilim çok yavaş. Robot ya da ekip ekle.", _open_maint])
 	if here.crew > 0 and not here.crew_supplied:
 		flags.append([SYM_CREW + " O₂/su yok", true, "Ekibe oksijen ya da su yetmiyor: ekip çalışmıyor. Su siparişi ver, elektroliz kur.",
 			_open_info.bind("depo")])
@@ -5791,24 +5780,17 @@ func _filter_palette() -> void:
 ## robot ve ekip sayilari, oncelik.
 func _inspector_key(module_id: int) -> String:
 	var here := st()
-	return "%s|%d|%d|%d|%d|%d|%s|%d|%d" % [_slipway_key(module_id), here.robots_built, here.robots_queued, here.robot_slots(),
-		here.crew, here.crew_on_way(), here.build_first, sim.credits / 1000, here.science_share]
+	return "%s|%d|%d|%d|%d|%d|%d|%d" % [_slipway_key(module_id), here.robots_built, here.robots_queued, here.robot_slots(),
+		here.crew, here.crew_on_way(), sim.credits / 1000, here.science_share]
 
 
 ## Istasyonun is gucu satiri: "2 robot · 6 kişi · 3 iş".
 func _work_line(here: Sim) -> String:
 	var tasks := here._work_tasks().size()
-	if tasks == 0:
-		return "%s%d %s%d" % [SYM_ROBOT, here.robot_count(), SYM_CREW, here.crew_working()]
-	return "%s%d %s%d · %d iş" % [SYM_ROBOT, here.work_robots, SYM_CREW, here.work_crew, tasks]
-
-
-func _maint_line(m: Sim.StationModule, d: ContentDb.ModuleDef) -> String:
-	var cond := st().condition(m)
-	if cond == Sim.Condition.OK:
-		return "%s bakım %s · %s sonra" % [SYM_FIX, SYM_OK, _span_text(d.maint_interval - m.wear)]
-	var left := st().maint_need(m) - m.maint_progress
-	return "%s %s · %s" % [SYM_FIX, _condition_text(m), _eta_text(left, d.complex)]
+	var maint := mini(here.maint_need_pm(), Sim.MAINT_SHARE_MAX)
+	return "%s%d %s%d" % [SYM_ROBOT, here.robot_count(), SYM_CREW, here.crew_working()] \
+		+ ("" if maint <= 0 else " · %s%s" % [SYM_FIX, _share_text(maint)]) \
+		+ ("" if tasks == 0 else " · %d iş" % tasks)
 
 
 func _crew_line() -> String:
@@ -5839,9 +5821,6 @@ func _work_actions(m: Sim.StationModule, d: ContentDb.ModuleDef) -> void:
 		_inspect_actions.add_child(hire)
 		if here.crew > 0:
 			_inspect_actions.add_child(_flow_button("Ekip gönder −1", _dismiss_crew))
-	if d.robots > 0 or d.robot_slots > 0 or d.crew_capacity > 0:
-		_inspect_actions.add_child(_flow_button(
-			"Öncelik: kurulum" if here.build_first else "Öncelik: bakım", _toggle_priority))
 
 
 func _build_robot() -> void:
@@ -5875,10 +5854,6 @@ func _hire_crew() -> void:
 
 func _dismiss_crew() -> void:
 	_do(_at({ "type": "dismiss_crew", "count": 1 }))
-
-
-func _toggle_priority() -> void:
-	_do(_at({ "type": "work_priority", "build_first": not st().build_first }))
 
 
 ## Kizak denetcisi, gemisinin durumu degisince dugmelerini yeniden kurar.
@@ -6844,9 +6819,6 @@ func _module_status(m: Sim.StationModule) -> String:
 	# Durum satiri yalnizca bir sey ANLATIYORSA yazilir. Bir tankin "boşta"
 	# olmasi haber degil; hucrede yer kaplamasin.
 	var lines: Array[String] = []
-	var cond := st().condition(m)
-	if cond != Sim.Condition.OK and m.state != Sim.ModuleState.STALLED:
-		lines.append(_condition_text(m))
 	if m.state == Sim.ModuleState.STALLED:
 		lines.append("DURDU · " + _stall_text_of(st(), m))
 	elif d.has_process():
@@ -7024,7 +6996,6 @@ func _stall_text(reason: int) -> String:
 		Sim.StallReason.OVERHEAT: return "aşırı ısınma"
 		Sim.StallReason.NO_FUEL: return "yakıt yok"
 		Sim.StallReason.NO_BERTH: return "iskele dolu"
-		Sim.StallReason.BROKEN: return "ARIZA, onarım bekliyor"
 		Sim.StallReason.RESERVE: return "rezerv: depoda %10 kalır"
 		_: return "bilinmiyor"
 
@@ -7037,7 +7008,7 @@ func _module_tooltip(d: ContentDb.ModuleDef, warn := false) -> String:
 		lines.append(d.description)
 	lines.append("kurulum %s%s" % [_work_text(d.build_work, d.complex), " · basınçlı" if d.pressurized else ""])
 	if d.maint_interval > 0:
-		lines.append("bakım her %s · %s iş" % [_span_text(d.maint_interval), _thousands(d.maint_work)])
+		lines.append("bakım payı: bir robotun %s kadarı" % _share_text(float(st().maint_of(d.id)) / content.scenario.robot_rate))
 	if d.robots > 0:
 		lines.append("%d yerleşik robot" % d.robots)
 	if d.robot_slots > 0:
@@ -7094,17 +7065,6 @@ func _eta_text(work: int, complex: bool) -> String:
 	if rate <= 0:
 		return "işçi yok"
 	return "≈ " + _span_text(maxi(work, 0) / rate + 1)
-
-
-## Bakim durumunun kisa metni (hucre ve denetci).
-func _condition_text(m: Sim.StationModule) -> String:
-	var need := st().maint_need(m)
-	var done := "" if m.maint_progress <= 0 else " %%%d" % _pct(m.maint_progress, need)
-	match st().condition(m):
-		Sim.Condition.DUE: return "BAKIM GEREKLİ" + done
-		Sim.Condition.DEGRADED: return "VERİM %50 · bakım" + done
-		Sim.Condition.BROKEN: return "ARIZA · onarım" + done
-	return ""
 
 
 func _res_name(rid: String) -> String:
@@ -8002,7 +7962,7 @@ func _sci_discovery() -> void:
 	card.add_child(_with_help(scan, "Asteroit taraması",
 		"Gözlemevleri gökyüzünü tarar ve adayları tek tek bulur. Taramaya Spektroskopi I: Su araştırması ve en az bir gözlemevi gerekir.\n"
 		+ "Kadrosuz gözlemevi Dünya'dan kumandayla bir çalışan hızında tarar. Bir gözlemevinde 5 insan ya da robot çalışabilir; her çalışan taramayı hızlandırır. Tam kadrolu bir gözlemevi bir adayı %s içinde bulur, iki gözlemevi yarı sürede. Büyük ve Dev gözlemevine 10 ve 100 kat çalışan sığar, her biri %%10 ve %%20 daha verimlidir.\n" % _span_text(content.nea.search_ticks)
-		+ "Kaç kişinin gözlem yapacağını üstteki çubuk belirler; inşaat ya da bakım çıkınca bir kısmı ona gider.\n"
+		+ "Kaç kişinin gözlem yapacağını üstteki çubuk belirler; bakımın payı önce ayrılır, inşaat çıkınca bir kısmı ona gider.\n"
 		+ "Kaç aday bulunabileceğini keşif araştırmaları belirler (gözlem menzili, Spektroskopi II)."))
 	var obs := _hbox(10)
 	card.add_child(obs)
@@ -8087,9 +8047,9 @@ func _people(milli: int) -> String:
 func _who_text(who: Array) -> String:
 	var parts: Array[String] = []
 	if int(who[0]) > 0:
-		parts.append("%s %s insan" % [SYM_CREW, _people(int(who[0]))])
+		parts.append("%s %s insan" % [SYM_CREW, _people(maxi(int(who[0]), 100))])
 	if int(who[1]) > 0:
-		parts.append("%s %s robot" % [SYM_ROBOT, _people(int(who[1]))])
+		parts.append("%s %s robot" % [SYM_ROBOT, _people(maxi(int(who[1]), 100))])
 	return "kimse" if parts.is_empty() else " · ".join(parts)
 
 
@@ -8100,7 +8060,7 @@ func _share_row(here: Sim, named: bool) -> void:
 	head.text = "İş gücü dağılımı" + (" · " + _station_name(here.station_id) if named else "")
 	_share_box.add_child(_with_help(head, "İş gücü dağılımı",
 		"Çubuk, insan ve robotları bilim ile gözlem arasında paylaştırır: biri artınca öteki azalır.\n"
-		+ "İnşaat ya da bakım çıkınca iş gücünün %%%d'ı kendiliğinden ona gider, iş bitince geri döner.\n" % (Sim.WORK_SHARE / 10)
+		+ "Bakım iş gücünün bir payını sürekli tutar. İnşaat çıkınca kalanın %%%d'ı kendiliğinden ona gider, iş bitince geri döner.\n" % (Sim.WORK_SHARE / 10)
 		+ "Yeri ya da yapacak işi olmayanlar önce öteki işe, orada da yer yoksa inşaata geçer.\n"
 		+ "Araştırma merkezi (ARGE çekirdeği) %d, gözlemevi %d çalışan alır; büyük boyları çok daha fazlasını, daha verimli.\n" % [
 			content.get_module("rd_core").researchers, content.get_module("observatory").observers]
@@ -8185,12 +8145,14 @@ func _share_info(here: Sim, split: Dictionary) -> String:
 	if int(split["obs"]) > 0:
 		lines.append("☄ Gözlem: %s → %s birim" % [_who_text(split["look"]),
 			_people(here.station_observe(split) if split["obs_on"] else 0)])
+	if int(split["maint"][0]) + int(split["maint"][1]) > 0:
+		lines.append("%s Bakım: %s" % [SYM_FIX, _who_text(split["maint"])])
 	if split["busy"]:
-		lines.append("%s İnşaat ve bakım: %s" % [SYM_BUILD, _who_text(split["build"])])
+		lines.append("%s İnşaat: %s" % [SYM_BUILD, _who_text(split["build"])])
 	elif int(split["build"][0]) + int(split["build"][1]) > 0:
-		lines.append("%s İnşaat ve bakım işi yok · boşta %s" % [SYM_BUILD, _who_text(split["build"])])
+		lines.append("%s İnşaat yok · boşta %s" % [SYM_BUILD, _who_text(split["build"])])
 	else:
-		lines.append("%s İnşaat ve bakım işi yok" % SYM_BUILD)
+		lines.append("%s İnşaat yok" % SYM_BUILD)
 	return "\n".join(lines)
 
 
@@ -8594,8 +8556,8 @@ func _effect_text(e: ContentDb.ScienceEffect) -> String:
 			text = "robot hızı (karmaşık iş) +%d" % e.per_level
 		"build_work":
 			text = "kurulum işi %s" % pct
-		"maint_interval":
-			text = "%sbakım aralığı %s" % [who, pct]
+		"maint_load":
+			text = "%sbakım yükü %s" % [who, pct]
 		"crew_supply":
 			text = "ekibin O₂ ve su ihtiyacı %s" % pct
 		"crew_wage":
@@ -10345,7 +10307,7 @@ func _refresh_stalled() -> void:
 		b.clip_text = false
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.add_theme_color_override("font_color", C_WARN if int(r[3]) == Sim.StallReason.BROKEN else Color(0.91, 0.93, 0.96))
+		b.add_theme_color_override("font_color", Color(0.91, 0.93, 0.96))
 		_stalled_list.add_child(b)
 
 
@@ -11666,12 +11628,8 @@ func _set_dot(b: Button, ok: bool) -> void:
 func _refresh_build_box() -> void:
 	var q := st().build_queue()
 	var robots := st().robots_queued
-	var due := st().maint_queue().size()
-	_build_box.visible = (not q.is_empty() or robots > 0 or due > 0) and not design
+	_build_box.visible = (not q.is_empty() or robots > 0) and not design
 	if q.is_empty():
-		if robots == 0 and due > 0:
-			_build_box.text = "%s Bakım · %d modül" % [SYM_FIX, due]
-			_build_box.add_theme_color_override("font_color", Color(0.91, 0.93, 0.96))
 		if robots > 0:
 			var rwarn := "" if st().shortfall().is_empty() else "  ●"
 			_build_box.text = "%s Robot ×%d %s malzeme%s" % [SYM_BUILD, robots, SYM_WAIT, rwarn]
@@ -11688,8 +11646,6 @@ func _refresh_build_box() -> void:
 	var what := "%%%d" % _pct(cur.build_progress, d.build_work) if cur.state == Sim.ModuleState.BUILDING \
 		else SYM_WAIT + " malzeme"
 	var more := "" if q.size() < 2 else " · +%d" % (q.size() - 1)
-	if due > 0:
-		more += " · %s%d" % [SYM_FIX, due]
 	var warn := "" if st().shortfall().is_empty() else "  ●"
 	_build_box.text = "⚒ %s %s%s%s" % [d.short_name, what, more, warn]
 	_build_box.add_theme_color_override("font_color", C_WARN if warn != "" else Color(0.91, 0.93, 0.96))
@@ -11703,14 +11659,12 @@ func _open_builds() -> void:
 	_builds_key = ""
 	_builds_show_total = false
 	_builds_open_row = 0
-	# Yalniz bakim varsa bakim sekmesiyle acilir.
-	_builds_tab = 1 if st().build_queue().is_empty() and st().robots_queued == 0 \
-		and not st().maint_queue().is_empty() else 0
+	_builds_tab = 0
 	_builds.visible = true
 	_refresh_builds()
 
 
-## Insaat penceresini bakim sekmesinde acar (uyari rozetlerinden).
+## Insaat penceresini bakim sekmesinde acar (Isgucu satiri, uyari rozeti).
 func _open_maint() -> void:
 	_open_builds()
 	if _builds.visible:
@@ -11755,14 +11709,13 @@ func _order_from_builds() -> void:
 func _refresh_builds() -> void:
 	var here := st()
 	_refresh_work_views()
-	var due := here.maint_queue()
 	for i in _builds_tabs.size():
 		_builds_tabs[i].set_pressed_no_signal(i == _builds_tab)
-	_builds_tabs[1].text = "Bakım (%d)" % due.size() if not due.is_empty() else "Bakım"
+	_builds_tabs[1].text = "Bakım " + _share_text(mini(here.maint_need_pm(), Sim.MAINT_SHARE_MAX))
 	_builds_supply.visible = _builds_tab == 0
 	if _builds_tab == 1:
 		_builds_detail.visible = false
-		_refresh_maint(here, due)
+		_refresh_maint(here)
 		return
 	var q := here.build_queue()
 	var needs := here.build_needs()
@@ -11870,105 +11823,67 @@ func _builds_summary_text(here: Sim, q: Array, needs: Dictionary, short: Diction
 	return "Yapı taşları depoda %s" % SYM_OK
 
 
-## Bakim sekmesi: zamani gelen moduller sim'in calistigi sirada (en cok
-## gecikmis once), sonra yaklasanlar. Robotlar ilk basit, ekip ilk karmasik
-## ise calisir; ayni anda en cok iki bakim ilerler.
-const MAINT_SOON_PERMILLE := 800   ## araligin bu kadari dolunca "yaklasan"
+## Binde pay, yuzde olarak: "%12", kucukse "%0,4".
+func _share_text(pm: float) -> String:
+	if pm <= 0.0:
+		return "%0"
+	return "%" + (str(roundi(pm / 10.0)) if pm >= 100.0 else ("%.1f" % maxf(pm / 10.0, 0.1)).replace(".", ","))
 
 
-var _maint_built_ms := 0
-
-func _refresh_maint(here: Sim, due: Array) -> void:
-	var now := here.work_now()
-	var soon: Array = []
+## Bakim sekmesi (docs/12 §5): is gucunun ne kadari bakima kilitli ve yuk hangi
+## modullerden geliyor (cok yukten aza).
+func _refresh_maint(here: Sim) -> void:
+	var split := here.staff_split()
+	var need := here.maint_need_pm()
+	var count := {}
 	for m in here.modules:
-		var iv := here.maint_interval_of(m.def_id)
-		if iv > 0 and m.is_built() and m.enabled and here.condition(m) == Sim.Condition.OK \
-				and m.wear * 1000 >= iv * MAINT_SOON_PERMILLE:
-			soon.append(m)
-	soon.sort_custom(func(a, b): return a.wear * 1000 / here.maint_interval_of(a.def_id) \
-		> b.wear * 1000 / here.maint_interval_of(b.def_id) or a.id < b.id)
-	var parts: Array[String] = [str(now), str(here.build_first), str(here.work_robots), str(here.work_crew)]
-	for m in due:
-		parts.append("%d:%d:%d" % [m.id, here.condition(m), _pct(m.maint_progress, here.maint_need(m))])
-	for m in soon:
-		parts.append("s%d:%d" % [m.id, (here.maint_interval_of(m.def_id) - m.wear) / 60])
-	var key := "m|" + "|".join(parts)
-	if key == _builds_key or (_builds_key.begins_with("m|") and Time.get_ticks_msec() - _maint_built_ms < LIST_REBUILD_MS):
+		if m.is_built() and content.get_module(m.def_id).maint_interval > 0:
+			count[m.def_id] = int(count.get(m.def_id, 0)) + 1
+	var key := "m|%d|%s|%d|%d|%s|%s" % [here.get_instance_id(), str(count), need, here.maint_load, str(split["maint"]), str(split["build"])]
+	if key == _builds_key:
 		return
 	_builds_key = key
-	_maint_built_ms = Time.get_ticks_msec()
 	_builds_rows = {}
 	_builds_live = {}
 	_builds_title.text = "Bakım · %s" % _station_name(_focus)
 	_clear(_builds_list)
-	var prow := _hbox(10)
-	_builds_list.add_child(prow)
-	var pri := _button("Öncelik: kurulum" if here.build_first else "Öncelik: bakım", _toggle_priority_maint)
-	prow.add_child(pri)
-	var work_l := _label(FONT_SMALL, C_DIM)
-	var split := here.staff_split()
-	var away := [int(split["sci"][0]) + int(split["look"][0]), int(split["sci"][1]) + int(split["look"][1])]
-	work_l.text = "%s%s %s%s" % [SYM_ROBOT, _people(int(split["build"][1])), SYM_CREW, _people(int(split["build"][0]))] \
-		+ ("" if int(away[0]) + int(away[1]) == 0 else " · bilim/gözlem %s%s %s%s" % [SYM_ROBOT, _people(int(away[1])), SYM_CREW, _people(int(away[0]))])
-	prow.add_child(work_l)
-	prow.add_child(_help_btn("Bakım", "Sırayla yapılır, en çok gecikmiş önce. Robotlar (%s) basit işe, ekip (%s) karmaşık işe çalışır: aynı anda en çok iki iş.\n" % [SYM_ROBOT, SYM_CREW]
-		+ "Gecikirse modül önce yarı verimle çalışır (%s), sonra arızalanır (%s).\n" % [SYM_WARN, SYM_BAD]
-		+ ("Öncelik kurulumda: bakım, inşaat bitince yapılır." if here.build_first else "Öncelik bakımda: inşaat bekler.")))
-	if due.is_empty():
-		var l := _label(FONT_SMALL, C_DIM)
-		l.text = "Bakım zamanı gelmiş modül yok."
-		_builds_list.add_child(l)
-	var robot_on: Array = now.get("robot", [])
-	var crew_on: Array = now.get("crew", [])
-	for i in due.size():
-		var m: Sim.StationModule = due[i]
-		var d := content.get_module(m.def_id)
-		var need := here.maint_need(m)
-		var who: Array[String] = []
-		if robot_on == ["maint", m.id]:
-			who.append("robotlar")
-		if crew_on == ["maint", m.id]:
-			who.append("ekip")
-		var cond := here.condition(m)
-		var l := _label(FONT_SMALL, C_WARN if cond == Sim.Condition.BROKEN else (C_ACCENT if cond == Sim.Condition.DEGRADED else C_TEXT))
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var head := "%d. %s %s · %s" % [i + 1, _module_symbol(m.def_id), d.display_name,
-			SYM_BAD + " arıza" if cond == Sim.Condition.BROKEN else (SYM_WARN + " verim %50" if cond == Sim.Condition.DEGRADED else SYM_FIX + " bakım")]
-		var info := "%%%d · %s · %s" % [_pct(m.maint_progress, need), _eta_text(need - m.maint_progress, d.complex),
-			" ".join(who.map(func(w: String) -> String: return SYM_ROBOT if w == "robotlar" else SYM_CREW)) if not who.is_empty()
-			else SYM_WAIT + " sırada"]
-		l.text = "%s\n%s" % [head, info]
-		l.tooltip_text = "%s · iş %d · %%%d bitti%s" % ["karmaşık (ekip işi)" if d.complex else "basit (robot işi)", need,
-			_pct(m.maint_progress, need), "" if who.is_empty() else " · çalışan: " + " ve ".join(who)]
-		l.mouse_filter = Control.MOUSE_FILTER_PASS
-		_builds_list.add_child(l)
-		var bar := ProgressBar.new()
-		bar.show_percentage = false
-		bar.custom_minimum_size = Vector2(0, 10)
-		bar.max_value = maxi(need, 1)
-		bar.value = m.maint_progress
-		_builds_list.add_child(bar)
-	if not soon.is_empty():
-		var h := _label(FONT_BASE)
-		h.text = "Yaklaşan bakımlar"
-		_builds_list.add_child(h)
-		for m in soon:
-			var d := content.get_module(m.def_id)
-			var l := _label(FONT_SMALL, C_DIM)
-			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			l.text = "%s %s · %s %s" % [_module_symbol(m.def_id), d.display_name, SYM_WAIT,
-				_span_text(here.maint_interval_of(m.def_id) - m.wear)]
-			l.tooltip_text = "%s sonra bakım · iş %d · %s" % [_span_text(here.maint_interval_of(m.def_id) - m.wear),
-				d.maint_work, "karmaşık" if d.complex else "basit"]
-			l.mouse_filter = Control.MOUSE_FILTER_PASS
-			_builds_list.add_child(l)
-
-
-func _toggle_priority_maint() -> void:
-	_toggle_priority()
-	_builds_key = ""
-	_refresh_builds()
+	var late := need > Sim.MAINT_SHARE_MAX
+	var head := _label(FONT_BASE, C_WARN if late else C_TEXT)
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	head.text = "Bakıma kilitli iş gücü: %s" % _share_text(mini(need, Sim.MAINT_SHARE_MAX))
+	_builds_list.add_child(_with_help(head, "Bakım",
+		"Her modül istasyonun bakım yükünü artırır. Bu yük iş gücünün bir payını sürekli meşgul eder; inşaat, bilim ve gözlem kalanla yapılır.\n"
+		+ "Pay, modül eklenince ya da sökülünce ve iş gücü değişince yenilenir. Robot ve insan ekledikçe küçülür.\n"
+		+ "Bakım en çok %%%d alır: yetişmezse modüller bozulmaz ama inşaat ve bilim çok yavaşlar." % (Sim.MAINT_SHARE_MAX / 10)))
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, 10)
+	bar.max_value = 1000
+	bar.value = mini(need, 1000)
+	_builds_list.add_child(bar)
+	var who := _label(FONT_SMALL, C_DIM)
+	who.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	who.text = "Bakımda: %s" % _who_text(split["maint"])
+	if late:
+		who.text += "\n%s Bakım yetişmiyor: robot ya da ekip ekle." % SYM_WARN
+	_builds_list.add_child(who)
+	var ids: Array = count.keys()
+	var total := func(id: String) -> int: return here.maint_of(id) * int(count[id])
+	ids.sort_custom(func(x: String, y: String) -> bool:
+		var tx: int = total.call(x)
+		var ty: int = total.call(y)
+		return tx > ty or (tx == ty and x < y))
+	for id in ids:
+		var row := _hbox(8)
+		var l := _label(FONT_SMALL)
+		l.text = "%s %s ×%d" % [_module_symbol(id), content.get_module(id).display_name, int(count[id])]
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.clip_text = true
+		row.add_child(l)
+		var r := _label(FONT_SMALL, C_DIM)
+		r.text = _share_text(float(need) * int(total.call(id)) / maxi(here.maint_load, 1))
+		row.add_child(r)
+		_builds_list.add_child(row)
 
 
 func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> Control:

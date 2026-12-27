@@ -16,7 +16,7 @@
 
 1. **Hızlar.** Her kaynağın net hızı bir kez çıkarılır.
 2. **Sıradaki olay.** Hızları değiştirecek ilk dakika formülle bulunur: depo
-   dolar ya da boşalır, bakım eşiği geçilir, irtifa kuşağı ya da hedef gelir.
+   dolar ya da boşalır, irtifa kuşağı ya da hedef gelir.
 3. **Atla.** `miktar = başlangıç + hız × süre`; 1'e dönülür.
 
 Eşitlik nereden gelir: miktarlar ince ölçekli tamsayıdır (yuvarlama yok); hızlar
@@ -46,7 +46,7 @@ bütün istasyonlar aynı olay takviminde ilerler. Kuralları kopyalamaz: kararl
 
 | Sürekli (hız × süre) | Kararın verildiği dakika |
 |---|---|
-| İnşaat ve bakım işi | İşin bittiği dakika |
+| İnşaat işi | İşin bittiği dakika |
 | Araştırma, enstitü bütçesi, tarama | Puanın dolduğu dakika |
 | Kasa, borç ve faiz birikimi | Gün başı (maaş, faiz) |
 | İskelede bekleyen kargo (tüketim kadar iner) | Varış, yanaşma, boşalma |
@@ -110,7 +110,7 @@ telemetriden okunur (`speed` ve kare başına `sim` süresi).
 
 1. **Tek istasyon** (güç, ısı, üretim, depo, ekip yaşam desteği, aşınma,
    irtifa) ve eşitlik testi. **Bitti.**
-2. **Olaylar.** İnşaat, bakım işi, araştırma, tarama, sipariş, alıcı, maaş, faiz.
+2. **Olaylar.** İnşaat, araştırma, tarama, sipariş, alıcı, maaş, faiz.
    **Bitti.**
 3. **Asteroit istasyonları ve gemiler.** Regolit tenörü yalnız gemi gelince
    değişir. **Bitti.**

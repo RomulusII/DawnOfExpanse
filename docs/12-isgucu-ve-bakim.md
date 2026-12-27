@@ -19,7 +19,7 @@ iş gemisi** ve mürettebatı yapar; üslerde küçük kapasiteli robotlar çal�
 | W2 | Kurulum | Robotlar üs kurabilir ama **çok yavaş**; insan kurulumu hızlandırır. **Büyük modüller** insansız çok uzun sürer. |
 | W3 | Bakım | Her modül belli aralıkla bakım ister. **Bakım robotları** basit bakımı otomatik yapar; büyük modüller çok bakım ister ve onlarda insan büyük avantajdır. |
 | W4 | Eğri | **Oyun ortası insan ister**, oyun sonu **yüksek zekâlı robotlar** (otonomi araştırması) insanı gereksiz kılar: "insanları kapı dışarı et" = tam otonom zafer (docs/05 D5b). |
-| W5 | Gecikme | Deterministik: süre dolunca **bakım gerekli**; bir aralık daha geçerse **verim yarıya** iner; bir aralık daha geçerse **arıza**, modül durur ve onarım bakımdan pahalıdır. Oyuncu ne olacağını önceden görür. |
+| W5 | Gecikme | **2026-12-27'de kalktı, bkz. §5.** Eski kural: deterministik: süre dolunca **bakım gerekli**; bir aralık daha geçerse **verim yarıya** iner; bir aralık daha geçerse **arıza**, modül durur ve onarım bakımdan pahalıdır. Oyuncu ne olacağını önceden görür. |
 | W6 | Başlangıç | Şafak **yalnızca robotla** başlar. Yeni oyunda üç başlangıç seçilir (`scenario.json` → `starts`, karar 2026-12-10): **Kolay** yakıt üretimi dahil kurulu bir üs (dolu yakıt ve su, robot istasyonunda 4 robot); **Normal** kontrol, dok, robot istasyonu (2 robot), bir panel, bir batarya, bir radyatör, itici ve dolu yakıt deposu; **Zor** yalnızca kontrol ve dok. Yaşam birimi pahalı ama **erken** kurulabilir: insan getirmek oyuncunun ilk büyük kararlarından biri. |
 | W7 | İnsan bedeli | Kişi başı **O₂ + su** tüketir, yaşam birimi **güç ve ısı** yükü getirir, maaş + Dünya rotasyonu **günlük kredi** olarak düşer. Asteroitte ayrıca **radyasyon sığınağı** şart. |
 | W8 | Sıra | Yol haritasında **en başa**: işgücü ve bakım → gemi tasarımcısı → lojistik → Fe-Ni (docs/11). |
@@ -74,7 +74,7 @@ zinciri (madencilik çekirdeği, kazıcı, rafineri, metan ünitesi, kompozit at
 > olan onlar olacak. Büyük/karmaşık modülün hem kurulum işi hem bakım
 işi büyüktür: robotla kurulumu günler, insanla saatler sürer.
 
-### 2.3 Aşınma ve arıza (W5)
+### 2.3 Aşınma ve arıza (W5) — kalktı, bkz. §5
 
 - Modül çalıştıkça aşınma sayacı ilerler. `maint_interval` dolunca **bakım gerekli**.
 - Bir aralık daha bakımsız geçerse **verim %50** (süreç çevrimi iki kat uzar, güç ve
@@ -171,3 +171,19 @@ Durum: **uygulandı** (kayıt sürümü 2; eski kayıtlar açılmaz). Sayılar
 
 Testler: `tests/test_work.gd` (robot hızı, iş gemisi, bakım, robot üretimi, kalıcı ekip,
 maaş, Şafak üzerinden rota, sığınak, inşaat sırası, kayıt).
+
+## 5. Bakım tek değerdir (2026-12-27)
+
+Modüller tek tek aşınmaz, bakım sırası ve arıza yoktur. Kurulu her modül istasyonun
+**bakım yükünü** `maint_work / maint_interval` (iş/dakika) kadar artırır; kapalı modül de
+sayılır. Yük yalnızca modül eklenince, sökülünce ya da bakım araştırması bitince
+yeniden toplanır (`Sim.maint_load`).
+
+- **Kilitli pay** = yük / iş gücü (robot 10, insan 30 iş/dakika). İnsan ve robot aynı
+  oranda kilitlenir. İnşaat, bilim ve gözlem kalanı paylaşır; inşaat varken kalanın
+  %60'ı inşaatındır.
+- **Tavan %90** (`MAINT_SHARE_MAX`): yetişmeyen bakım modülü bozmaz, her şeyi yavaşlatır.
+  Kalan %10 robot istasyonu kurup durumdan çıkmaya yeter.
+- `mal_exposure` yükü seviye başına %10, `kes_radar` kazıcınınkini %25 azaltır.
+- "Öncelik: bakım / kurulum" anahtarı kalktı.
+- Ekranda: İşgücü satırında ✚ pay (dokununca Bakım sekmesi: yük hangi modüllerden).

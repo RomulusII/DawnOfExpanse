@@ -110,8 +110,8 @@ class ModuleDef extends RefCounted:
 	var build_work: int = 0          ## kurulum isi (0 = aninda kurulur)
 	## Karmasik is: robot cok yavas calisir, insan ayni hizda (work_tier).
 	var complex: bool = false
-	var maint_interval: int = 0      ## bu kadar tick'te bir bakim (0 = bakim yok)
-	var maint_work: int = 0          ## bir bakimin isi
+	var maint_interval: int = 0      ## bakim yuku = maint_work / maint_interval (0 = yok)
+	var maint_work: int = 0          ## bu aralikta istenen is
 	var robots: int = 0              ## modulle gelen yerlesik robotlar
 	var robot_slots: int = 0         ## uretilen robotlarin yuvasi
 	var observers: int = 0           ## gozlemevi: tahsis edilebilen insan ya da robot
@@ -507,7 +507,7 @@ class ScienceConfig extends RefCounted:
 
 const SCIENCE_PLACES: Array[String] = ["D", "Y"]
 const EFFECT_KINDS: Array[String] = ["solar", "battery", "radiator", "energy", "output",
-	"refine_water", "robot_rate", "robot_complex_rate", "build_work", "maint_interval",
+	"refine_water", "robot_rate", "robot_complex_rate", "build_work", "maint_load",
 	"crew_supply", "crew_wage", "ship_crew_wage", "ship_fuel", "capsule_load", "nea_targets", "nea_m_targets"]
 ## Regolit tenorunden ayrilabilen kaynaklar (Sim.grade_*).
 const GRADE_RESOURCES: Array[String] = ["water", "carbon", "feni", "pgm", "ree"]
@@ -601,7 +601,6 @@ class Scenario extends RefCounted:
 	var crew_daily_credits: int = 0   ## kisi basina gunluk maas + rotasyon
 	var crew_o2_per_hour: int = 0     ## kalici ekip, kisi basina (mili-kg)
 	var crew_water_per_hour: int = 0
-	var repair_factor: int = 3        ## ariza onarimi = bakim x bu
 
 var resources: Dictionary = {}       ## id -> ResourceDef
 var modules: Dictionary = {}         ## id -> ModuleDef
@@ -1091,19 +1090,6 @@ func get_target(id: String) -> NeaTarget:
 
 func get_supplier(id: String) -> SupplierDef:
 	return suppliers.get(id, null)
-
-
-## En kisa bakim araligi: bundan az asinan hicbir modulun bakimi gelmemistir.
-var _least_maint := -1
-
-func least_maint() -> int:
-	if _least_maint < 0:
-		for mid in module_order:
-			var iv: int = modules[mid].maint_interval
-			if iv > 0 and (_least_maint < 0 or iv < _least_maint):
-				_least_maint = iv
-		_least_maint = maxi(_least_maint, 0)
-	return _least_maint
 
 
 ## Bu hat limana yanasan yuk gemisi mi?

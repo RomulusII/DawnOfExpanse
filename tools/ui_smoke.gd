@@ -1446,37 +1446,23 @@ func _check_builds() -> void:
 	_check(sim.get_module(outer.id) == null, "x insaati kaldirmadi")
 	main._close_builds()
 	_check(not main._builds.visible, "insaat listesi kapanmadi")
-	# Bakim sekmesi: zamani gelen modul, isi, turu, yuzdesi; yalniz bakim
-	# varken kutucuk gorunur ve pencere bakim sekmesiyle acilir.
+	# Bakim sekmesi: kilitli pay ve yuk getiren moduller.
 	for m in sim.modules:
 		if m.state == Sim.ModuleState.AWAITING or m.state == Sim.ModuleState.BUILDING:
 			sim.apply_action({ "type": "remove", "module": m.id })
-	var worn: Sim.StationModule = null
-	for m in sim.modules:
-		if m.is_built() and sim.maint_interval_of(m.def_id) > 0:
-			worn = m
-			break
-	_check(worn != null, "bakimli modul yok")
-	if worn != null:
-		worn.wear = sim.maint_interval_of(worn.def_id)
-		worn.maint_progress = sim.maint_need(worn) / 2
-		main._refresh()
-		_check(main._build_box.visible and main._build_box.text.contains("Bakım"), "yalniz bakim varken kutucuk yok: %s" % main._build_box.text)
-		main._open_builds()
-		_check(main._builds_tab == 1 and main._builds_tabs[1].button_pressed, "pencere bakim sekmesiyle acilmadi")
-		_check(main._builds_tabs[1].text == "Bakım (%d)" % sim.maint_queue().size(), "bakim sekmesi sayisi yanlis")
-		var name: String = main.content.get_module(worn.def_id).display_name
-		var row_ok := false
-		for t in _texts(main._builds_list):
-			if t.contains(name) and t.contains("%50"):
-				row_ok = true
-		_check(row_ok, "bakim satiri modul/is/yuzde gostermiyor: %s" % str(_texts(main._builds_list)))
-		_check(not main._builds_supply.visible, "bakim sekmesinde yapi tasi ozeti gorunuyor")
-		main._set_builds_tab(0)
-		_check(main._builds_supply.visible and _label_with(main._builds_list, "Sırada inşaat yok"), "insaat sekmesine donulmedi")
-		main._close_builds()
-		worn.wear = 0
-		worn.maint_progress = 0
+	sim.run_ticks(1)
+	main._refresh()
+	_check(sim.maint_need_pm() > 0 and main._work.text.contains("✚%"), "isgucu satirinda bakim payi yok: %s" % main._work.text)
+	_check(not main._build_box.visible, "insaat yokken kutucuk gorunuyor")
+	main._open_maint()
+	_check(main._builds_tab == 1 and main._builds_tabs[1].button_pressed, "pencere bakim sekmesiyle acilmadi")
+	_check(main._builds_tabs[1].text.begins_with("Bakım %"), "bakim sekmesinde pay yok: %s" % main._builds_tabs[1].text)
+	var maint_texts := "|".join(_texts(main._builds_list))
+	_check(maint_texts.contains("Bakıma kilitli iş gücü") and maint_texts.contains("×1"), "bakim sekmesi eksik: %s" % maint_texts)
+	_check(not main._builds_supply.visible, "bakim sekmesinde yapi tasi ozeti gorunuyor")
+	main._set_builds_tab(0)
+	_check(main._builds_supply.visible and _label_with(main._builds_list, "Sırada inşaat yok"), "insaat sekmesine donulmedi")
+	main._close_builds()
 
 
 ## Robot istasyonu: yapi taslari yokken "Robot üret" acik; tiklaninca robot

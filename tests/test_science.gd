@@ -249,6 +249,7 @@ func _test_levels(db: ContentDb) -> void:
 
 
 func _test_orbit(db: ContentDb) -> void:
+	db = no_maint()
 	var sim := _rich(db)
 	check(not sim.apply_action({ "type": "queue_research", "node": "mal_vacweld" }), "cekirdeksiz siraya alindi")
 	eq(sim.research_blocker("mal_vacweld"), "no_lab", "cekirdeksiz engel")
@@ -271,13 +272,12 @@ func _test_orbit(db: ContentDb) -> void:
 	check(not sim.has_work(), "is yokken is var")
 	eq(sim.orbit_points(), auto + 3 * per, "ekip puani")
 	eq(int(sim.staff_split()["sci"][1]), 0, "androidsiz robot arastirdi")
-	core.wear = sim.maint_interval_of(core.def_id)
+	var site := _work_site(sim)
 	eq(sim.staff_split()["build"], [1800, bots * 1000], "is varken insaat payi")
 	eq(sim.orbit_points(), auto + 1200 * per / 1000, "is varken ekip puani")
 	sim._assign_work()
 	eq(sim.work_crew, 2, "insaattaki kisi sayisi")
-	core.wear = 0
-	core.maint_progress = 0
+	sim.modules.erase(site)
 	# Yer yetmeyince fazlasi bosta kalir ve eksik yer bildirilir.
 	sim.crew = 6
 	sim.apply_action({ "type": "set_science_share", "value": 1000 })
@@ -340,9 +340,9 @@ func _test_orbit(db: ContentDb) -> void:
 	_to_hour(sim)
 	eq(sim.research_points("kim_bubble"), db.science.autonomy_per_hour * (1000 + db.science.addon_bonus) / 1000,
 		"eklenti bonusu")
-	# Arizali cekirdek puan vermez.
-	core.wear = sim.maint_interval_of("rd_core") * 3
-	check(not sim.has_rd_core(), "arizali cekirdek calisiyor")
+	# Kapali cekirdek puan vermez.
+	core.enabled = false
+	check(not sim.has_rd_core(), "kapali cekirdek calisiyor")
 	stage_done("yorunge")
 
 
@@ -386,7 +386,7 @@ func _test_effects(db: ContentDb) -> void:
 	eq(sim.energy_pm("electrolyzer"), 1000 - 100 - 150 - 50, "elektroliz enerjisi")
 	eq(sim.energy_pm("refinery"), 950, "genel enerji indirimi")
 	eq(sim.effect_pm("solar", "*"), 1080, "gunes carpani")
-	eq(sim.maint_interval_of("solar"), db.get_module("solar").maint_interval * 1100 / 1000, "bakim araligi")
+	eq(sim.maint_of("solar"), db.get_module("solar").maint_work * 900 / db.get_module("solar").maint_interval, "bakim yuku")
 	eq(sim.effect("robot_rate", "*"), 2, "robot hizi")
 	sim.asteroids_found = true    # arama test_nea'nin konusu
 	eq(sim.visible_targets().size(), db.nea.count + 2, "kesif adaylari gostermedi")
@@ -633,3 +633,12 @@ func _test_save(db: ContentDb, sim: Sim) -> void:
 		loaded.step()
 	eq(loaded.fingerprint(), sim.fingerprint(), "yuklenen dunya 300 tick sonra ayristi")
 	stage_done("kayit")
+
+
+## Suren bir insaat (is var).
+func _work_site(sim: Sim) -> Sim.StationModule:
+	var m := Sim.StationModule.new()
+	m.def_id = "truss"
+	m.state = Sim.ModuleState.BUILDING
+	sim.modules.append(m)
+	return m

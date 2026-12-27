@@ -87,7 +87,7 @@ func _test_targets(db: ContentDb) -> void:
 	eq(targets.size(), db.nea.count + db.nea.extra + db.nea.m_count, "aday sayisi tutmuyor")
 	# Adaylar gozlemevi bulmadan gorunmez (docs/09 §4); tarama Spektroskopi I
 	# ve calisanli bir gozlemevi ister, adaylari tek tek bulur.
-	var s0 := Sim.new(db)
+	var s0 := Sim.new(no_maint())
 	eq(s0.visible_targets().size(), 0, "aranmadan aday gorundu")
 	eq(s0.asteroid_search_blocker(), "research", "spektroskopisiz tarama")
 	s0.research["kes_spec_water"] = 1
@@ -110,12 +110,15 @@ func _test_targets(db: ContentDb) -> void:
 	s0.apply_action({ "type": "set_science_share", "value": 0 })
 	eq(int(s0.staff_split()["obs_short"]), maxi(s0.robot_count() - 5, 0) * 1000, "gozlemevi yetersiz sayisi")
 	# Is cikinca %60 insaata gider, bitince doner.
-	obs.wear = s0.maint_interval_of(obs.def_id)
+	var site := Sim.StationModule.new()
+	site.def_id = "truss"
+	site.state = Sim.ModuleState.BUILDING
+	s0.modules.append(site)
 	split = s0.staff_split()
-	check(split["busy"], "bakim is sayilmadi")
+	check(split["busy"], "insaat is sayilmadi")
 	eq(int(split["build"][1]), s0.robot_count() * 600, "is varken insaat payi yanlis")
 	eq(int(split["look"][1]), s0.robot_count() * 400, "is varken gozlem payi yanlis")
-	obs.wear = 0
+	s0.modules.erase(site)
 	var rate := s0.observe_rate()
 	eq(rate, 1000 + mini(s0.robot_count(), 5) * 1000, "kadrolu tarama hizi yanlis")
 	var need := (s0.nea_search_need() - s0.nea_search_pts + rate - 1) / rate

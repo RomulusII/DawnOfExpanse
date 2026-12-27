@@ -457,15 +457,7 @@ func _process(_delta: float) -> bool:
 	if frame == 5 and builds:
 		_queue_builds()
 	if frame == 5 and OS.get_cmdline_user_args().has("bakim"):
-		# Uc modul asinmis: biri yarida, biri verim %50, biri yakinda.
-		var n := 0
-		for m in main.sim.modules:
-			var iv: int = main.sim.maint_interval_of(m.def_id)
-			if not m.is_built() or iv <= 0:
-				continue
-			m.wear = [iv * 2 + 5, iv + 10, iv - 30, iv * 9 / 10][mini(n, 3)]
-			n += 1
-		main.sim.run_ticks(3)
+		main._open_maint()
 	# "ekipipucu": insaat penceresinde "Yasam Birimi gerekli" ipucuna dokunulur.
 	if frame == 12 and OS.get_cmdline_user_args().has("ekipipucu"):
 		for wv in main._work_views:
@@ -890,11 +882,10 @@ var _work_look := Vector3.ZERO
 func _work_setup(maint: bool) -> void:
 	var sim: Sim = main.sim
 	if maint:
-		var m: Sim.StationModule = null
-		for x in sim.modules:
-			if sim.maint_interval_of(x.def_id) > 0 and x.def_id != "control":
-				m = x
-		m.wear = sim.maint_interval_of(m.def_id) * 2
+		var now := sim.work_now()
+		if now.is_empty():
+			return
+		var m := sim.get_module(int((now.values()[0] as Array)[1]))
 		_work_look = BaseView.cell_to_world(Vector2i(m.x, m.y))
 		return
 	for rid in ["struct", "mech", "elec"]:

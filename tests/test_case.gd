@@ -54,6 +54,14 @@ func give_port(sim: Sim) -> void:
 	check(false, "test limani konamadi")
 
 
+## Bakimsiz icerik: is gucu dagilimini yuvarlak sayilarla deneyen testler icin.
+func no_maint() -> ContentDb:
+	var db := ContentLoader.new().load_all()
+	for id in db.modules.keys():
+		db.modules[id].maint_interval = 0
+	return db
+
+
 func check(condition: bool, message: String) -> void:
 	assertions += 1
 	if not condition:

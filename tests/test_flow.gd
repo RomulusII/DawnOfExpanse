@@ -33,7 +33,7 @@ func _state(f: Flow) -> String:
 	var stock: Array = []
 	for k in keys:
 		stock.append([k, f.stock[k], f.vented.get(k, 0)])
-	return str([f.minute, stock, f.credits, f.altitude, f.wear, procs, f.fallen])
+	return str([f.minute, stock, f.credits, f.altitude, procs, f.fallen])
 
 
 ## Tek atlayis = dakika dakika = duzensiz parcalar.
@@ -108,7 +108,6 @@ func _test_random() -> void:
 		for rid in sim.store_capacity.keys():
 			sim.store[rid] = sim.capacity_of(rid) * rng.randi_range(0, 4) / 4
 		for m in sim.modules:
-			m.wear = rng.randi_range(0, 40000)
 			m.opt = rng.randi_range(0, 1) == 1
 		sim.crew = rng.randi_range(0, 6)
 		sim.grade_water = 100

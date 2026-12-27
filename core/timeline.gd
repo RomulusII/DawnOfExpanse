@@ -102,13 +102,12 @@ func advance(minutes: int, events: int = 0) -> int:
 		if hit:
 			_decide()
 		for p in posts:
-			if now >= p.work_due or p.flow.worn:
+			if now >= p.work_due:
 				p.plan_due = true
 				p.moved = false
 				p.settle()
 				if p.built:
 					_ship_at = now + 1
-			p.flow.worn = false
 		steps += 1
 		events -= 1
 		if events == 0:
@@ -189,7 +188,6 @@ func _plan() -> void:
 	var fresh := _top.is_empty()
 	if fresh:
 		for p in posts:
-			p._copy_wear()
 			p.plan_due = true
 		_top = { "D": sim._first_researchable("D"), "Y": sim._first_researchable("Y") }
 	for p in posts:
@@ -307,7 +305,7 @@ func _owe(n: int) -> void:
 ## gemiler, gun basi, bilim.
 func _decide() -> void:
 	turns += 1
-	_pull(false)
+	_pull()
 	var cash := sim.credits
 	var ships := now >= _ship_due
 	for p in posts:
@@ -491,7 +489,7 @@ func _rise(p: Post, rid: String, want: int) -> void:
 # --------------------------------------------------------------- Sim ile esleme ---
 
 ## Ince olcekli degerleri Sim'in tamsayilarina yazar (asagi yuvarlayarak).
-func _pull(wear := true) -> void:
+func _pull() -> void:
 	# Defter once yazilir: birikenler biten gunundur.
 	for cat in _open.keys():
 		var whole: int = int(_open[cat]) / SCALE
@@ -500,7 +498,7 @@ func _pull(wear := true) -> void:
 			sim._book(cat, whole)
 	_fade()
 	for p in posts:
-		p.pull(now, wear)
+		p.pull(now)
 	sim.credits = Fixed.div_floor(money, SCALE)
 	sim.debt_minutes = _debt / SCALE
 

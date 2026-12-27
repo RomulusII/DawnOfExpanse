@@ -1,7 +1,7 @@
 extends TestCase
 ## Isgucu ve bakim (docs/12): kurulum is ister; robot basit iste hizli,
 ## karmasik iste yavas; is gemisinin murettebati yanastigi ussu hizlandirir;
-## bakimsiz modul once yari verime duser, sonra arizalanir; robot istasyonu,
+## bakim is gucunun bir payini kilitler; robot istasyonu,
 ## kalici ekip (yasam destegi, maas) ve asteroitte siginak kurali.
 
 const LIMIT := 20000
@@ -26,6 +26,11 @@ func run() -> void:
 	_test_save(db)
 
 
+## Kurulum hizi: bakimin kilitledigi pay cikinca kalan is/dakika.
+func _speed(sim: Sim, rate: int) -> int:
+	return int(sim.staff_split(true)["build"][1]) * rate / 1000
+
+
 func _fill_blocks(sim: Sim) -> void:
 	for rid in ["struct", "mech", "elec"]:
 		sim.store[rid] = sim.capacity_of(rid)
@@ -48,7 +53,7 @@ func _test_robot_speed(db: ContentDb) -> void:
 	check(sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" }), "omurga konamadi")
 	sim.apply_action({ "type": "commit" })
 	var truss := sim.module_at(1, 0)
-	var want := Fixed.div_ceil(db.get_module("truss").build_work, sim.robot_count() * s.robot_rate)
+	var want := Fixed.div_ceil(db.get_module("truss").build_work, _speed(sim, s.robot_rate))
 	var took := _ticks_until(sim, func() -> bool: return truss.is_built())
 	eq(took, want + 1, "basit is robot hiziyla bitmedi")
 	# Ilk seviyede yalnizca kizak karmasik: gerisi insansiz da hizli kurulur
@@ -67,7 +72,7 @@ func _test_robot_speed(db: ContentDb) -> void:
 	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" }), "kizak konamadi")
 	sim.apply_action({ "type": "commit" })
 	var el := sim.module_at(2, 0)
-	var slow := Fixed.div_ceil(db.get_module("slipway").build_work, sim.robot_count() * s.robot_complex_rate)
+	var slow := Fixed.div_ceil(db.get_module("slipway").build_work, _speed(sim, s.robot_complex_rate))
 	gte(slow, want * 10, "karmasik is robotla yeterince yavas degil")
 	took = _ticks_until(sim, func() -> bool: return el.is_built())
 	eq(took, slow + 1, "karmasik is robotun karmasik hiziyla bitmedi")
@@ -104,54 +109,53 @@ func _test_work_ship(db: ContentDb) -> void:
 	stage_done("is_gemisi")
 
 
+## Bakim (docs/12 §5): moduller tek tek asinmaz; kurulu her modul istasyonun
+## yukunu artirir, yuk is gucunun bir payini surekli kilitler.
 func _test_maintenance(db: ContentDb) -> void:
 	var sim := Sim.new(db)
 	_fill_blocks(sim)
+	sim.run_ticks(1)
+	var base := sim.maint_load
+	eq(base, _load_by_hand(sim), "baslangic yuku modullerin toplami degil")
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
 	sim.apply_action({ "type": "place", "x": 1, "y": -1, "module": "solar" })
 	sim.apply_action({ "type": "commit" })
 	var panel := sim.module_at(1, -1)
+	eq(sim.maint_load, base, "kurulmamis modul bakim istedi")
 	_ticks_until(sim, func() -> bool: return panel.is_built())
-	var d := db.get_module("solar")
-	eq(sim.condition(panel), Sim.Condition.OK, "yeni panel bakim istiyor")
-	# Asinma yalnizca kurulu ve acik modulde ilerler.
-	var w := panel.wear
-	sim.step()
-	eq(panel.wear, w + 1, "asinma ilerlemiyor")
-	var truss := sim.module_at(1, 0)
-	eq(truss.wear, 0, "bakimsiz omurga asindi")
-	# Araligin sinirlari.
-	panel.wear = d.maint_interval - 1
-	eq(sim.condition(panel), Sim.Condition.OK, "aralik dolmadan bakim istendi")
-	panel.wear = d.maint_interval
-	eq(sim.condition(panel), Sim.Condition.DUE, "aralik dolunca bakim istenmedi")
-	panel.wear = d.maint_interval * 2
-	eq(sim.condition(panel), Sim.Condition.DEGRADED, "iki aralikta verim dusmedi")
-	eq(sim._effective(panel, d.power_solar), d.power_solar / 2, "verimi dusuk panel yari uretmiyor")
-	panel.wear = d.maint_interval * 3
-	eq(sim.condition(panel), Sim.Condition.BROKEN, "uc aralikta ariza olmadi")
-	eq(sim._effective(panel, d.power_solar), 0, "arizali panel uretiyor")
-	eq(sim.maint_need(panel), d.maint_work * db.scenario.repair_factor, "onarim bakimdan pahali degil")
-	# Robotlar onarir; is bitince asinma sifirlanir.
-	var need := sim.maint_need(panel)
-	var took := _ticks_until(sim, func() -> bool: return sim.condition(panel) == Sim.Condition.OK)
-	eq(took, Fixed.div_ceil(need, sim.robot_count() * db.scenario.robot_rate), "onarim robot hiziyla bitmedi")
-	lte(panel.wear, 1, "onarimdan sonra asinma sifirlanmadi")
-	# Arizali surec durur.
-	var sim2 := Sim.new(db)
-	_fill_blocks(sim2)
-	sim2.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
-	sim2.apply_action({ "type": "place", "x": 2, "y": 0, "module": "electrolyzer" })
-	sim2.apply_action({ "type": "commit" })
-	var vent := sim2.module_at(2, 0)
-	_ticks_until(sim2, func() -> bool: return vent.is_built())
-	sim2.store["water"] = 5000
-	vent.wear = db.get_module("electrolyzer").maint_interval * 3
-	sim2.robots_built = 0
-	sim2.step()
-	eq(vent.state, Sim.ModuleState.STALLED, "arizali yakit unitesi calisiyor")
-	eq(vent.stall_reason, Sim.StallReason.BROKEN, "durma nedeni ariza degil")
+	sim.run_ticks(1)
+	eq(sim.maint_load, base + sim.maint_of("solar"), "biten panel yuku artirmadi")
+	eq(sim.maint_of("truss"), 0, "omurga bakim istiyor")
+	# Yalniz modul sayisi belirler: kapatmak ve zaman degistirmez.
+	var before := sim.maint_load
+	sim.run_ticks(3000)
+	eq(sim.maint_load, before, "yuk zamanla degisti")
+	eq(panel.state, Sim.ModuleState.RUNNING, "panel zamanla durdu")
+	# Pay: yuk / is gucu; insan ve robot ayni oranda kilitlenir, kalani kurar.
+	var s := db.scenario
+	sim.crew = 0
+	eq(sim.maint_need_pm(), Fixed.div_ceil(before, sim.robot_count() * s.robot_rate), "bakim payi")
+	var split := sim.staff_split(true)
+	eq(int(split["maint"][1]), sim.robot_count() * sim.maint_need_pm(), "kilitli robot payi")
+	eq(int(split["maint"][1]) + int(split["build"][1]), sim.robot_count() * 1000, "robot payi kayip")
+	# Yetismeyen bakim her seyi durdurmaz: en cok MAINT_SHARE_MAX.
+	sim.maint_load = 10000000
+	split = sim.staff_split(true)
+	eq(int(split["maint"][1]), sim.robot_count() * Sim.MAINT_SHARE_MAX, "bakim tavani")
+	eq(int(split["build"][1]), sim.robot_count() * (1000 - Sim.MAINT_SHARE_MAX), "bakim yetismeyince insaata kimse kalmadi")
+	# Sokulen modulun yuku duser.
+	sim.apply_action({ "type": "remove", "module": panel.id })
+	sim.run_ticks(1)
+	eq(sim.maint_load, base, "sokulen panelin yuku kaldi")
 	stage_done("bakim")
+
+
+func _load_by_hand(sim: Sim) -> int:
+	var n := 0
+	for m in sim.modules:
+		if m.is_built():
+			n += sim.maint_of(m.def_id)
+	return n
 
 
 func _test_robot_building(db: ContentDb) -> void:
@@ -356,8 +360,6 @@ func _test_save(db: ContentDb) -> void:
 	sim.apply_action({ "type": "commit" })
 	sim.run_ticks(400)
 	sim.apply_action({ "type": "hire_crew", "count": 1 })
-	sim.apply_action({ "type": "work_priority", "build_first": true })
-	sim.modules[0].wear = 12345
 	var data: Variant = JSON.parse_string(JSON.stringify(sim.to_dict()))
 	var loaded := Sim.from_dict(db, data)
 	check(loaded != null, "isgucu kaydi yuklenemedi")

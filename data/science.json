@@ -19,7 +19,7 @@
     "  effects: [{ kind, target, per_level }] binde (ya da mutlak) seviye basina.",
     "    solar, battery, radiator, energy(target modul | *), output(target modul),",
     "    refine_water, robot_rate, robot_complex_rate (mutlak), build_work,",
-    "    maint_interval(target modul | *), crew_supply, crew_wage, ship_crew_wage,",
+    "    maint_load(target modul | *), crew_supply, crew_wage, ship_crew_wage,",
     "    ship_fuel, capsule_load (mutlak: seviye basina 2 kat), nea_targets (mutlak). class: etkinin gecerli oldugu aday sinifi.",
     "Kilit acan dugumler modules.json / ships.json requires_research ile baglanir."
   ],
@@ -223,8 +223,8 @@
       "id": "mal_exposure", "name": "Uzay ortamı dayanımı", "field": "mal", "kind": "A", "tier": 2, "levels": 3,
       "stages": [{ "place": "Y", "addon": "exposure_platform" }],
       "requires": [{ "node": "kes_spec_water", "level": 1 }],
-      "effects": [{ "kind": "maint_interval", "target": "*", "per_level": 100 }],
-      "description": "Malzemeler dışarıda UV, atomik oksijen ve radyasyona bırakılıp incelenir: modüller daha geç bakım ister."
+      "effects": [{ "kind": "maint_load", "target": "*", "per_level": -100 }],
+      "description": "Malzemeler dışarıda UV, atomik oksijen ve radyasyona bırakılıp incelenir: modüller daha az bakım ister."
     },
     {
       "id": "enj_pv_rad", "name": "Radyasyona dayanıklı panel", "field": "enj", "kind": "A", "tier": 2, "levels": 2,
@@ -296,8 +296,8 @@
       "id": "kes_radar", "name": "İç yapı radarı (C-tipi)", "field": "kes", "kind": "K", "tier": 2,
       "stages": [{ "place": "Y", "addon": "observatory" }],
       "requires_anomaly": "an_density",
-      "effects": [{ "kind": "maint_interval", "target": "regolith_digger", "per_level": 250, "class": "C" }],
-      "description": "Asteroit moloz yığını mı tek kaya mı, radarla görülür: kazıcı doğru yerden kazar ve daha geç yıpranır."
+      "effects": [{ "kind": "maint_load", "target": "regolith_digger", "per_level": -250, "class": "C" }],
+      "description": "Asteroit moloz yığını mı tek kaya mı, radarla görülür: kazıcı doğru yerden kazar ve daha az bakım ister."
     },
     {
       "id": "yas_deep_rad", "name": "Derin uzay radyasyonu", "field": "yas", "kind": "K", "tier": 2,

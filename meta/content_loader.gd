@@ -171,7 +171,6 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	s.crew_daily_credits = int(wf.get("crew_daily_credits", 0))
 	s.crew_o2_per_hour = int(wf.get("crew_o2_per_hour", 0))
 	s.crew_water_per_hour = int(wf.get("crew_water_per_hour", 0))
-	s.repair_factor = int(wf.get("repair_factor", 3))
 	s.start_altitude = int(scen_doc.get("start_altitude", 0))
 	s.drag_factor_milli = int(scen_doc.get("drag_factor_milli", 0))
 	s.base_drag = int(scen_doc.get("base_drag", 0))
