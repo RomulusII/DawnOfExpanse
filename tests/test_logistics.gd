@@ -783,8 +783,24 @@ func _test_auto_haul(db: ContentDb) -> void:
 	sim.step()
 	eq(sh.leg, 0, "az yukle sefere cikildi")
 	eq(sh.stall, Sim.ShipStall.NO_WORK, "isi olmayan otomatik gemi beklemiyor")
-	# Depo %90 dolu: acil -> gider.
+	# Isi olmayan gemi limani tutmaz: yakitini alir, cikar, park eder.
+	var port: Sim.StationModule = null
+	for m in sim.modules:
+		if m.def_id == "ship_port":
+			port = m
+	sh.state = Sim.ShipState.BERTHED
+	sh.berth = port.id
+	sh.phase = Sim.ShipPhase.LOAD
+	sim.step()
+	eq(sh.state, Sim.ShipState.WAITING, "isi olmayan tasiyici limanda kaldi")
+	eq(sh.berth, 0, "park eden tasiyici limani tutuyor")
+	eq(sim._find_free_port(sim._occupied_berths()), port.id, "liman yuk gemisine acilmadi")
+	# Depo %90 dolu: acil -> gider. Park etmis gemi yuklemek icin limana doner.
 	o.store["water"] = cap * 95 / 100
 	sim.step()
 	eq(sh.leg, 1, "dolmak uzere olan asteroite gidilmedi")
+	check(sh.phase != Sim.ShipPhase.LOAD or sh.state == Sim.ShipState.BERTHED,
+		"is cikan gemi limana donmeden yukluyor")
+	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.TRANSIT)
+	eq(sh.state, Sim.ShipState.TRANSIT, "is cikan gemi sefere cikmadi")
 	stage_done("otomatik_gemi")

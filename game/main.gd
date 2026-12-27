@@ -631,6 +631,8 @@ var _ship_whole: Button               ## parca seciliyken genel bakisa doner
 func _ready() -> void:
 	_mobile_web = OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile")
 	_pwa_watch.call_deferred()
+	# 3B sahne cizilmedigi karelerde (pencere ekrani kapliyorken) arka uzay karasi.
+	RenderingServer.set_default_clear_color(Color.BLACK)
 	# Telemetri ilk: yukleme sirasindaki hatalar da yakalansin.
 	telemetry = Telemetry.new()
 	telemetry.screen_name = _telemetry_screen
@@ -1188,6 +1190,24 @@ func _popup_open() -> bool:
 		or (_menu_shade != null and _menu_shade.visible) or (_confirm != null and _confirm.visible)
 
 
+## Buyuk pencere (bilgi, lojistik, insaat) ekrani kapliyor mu: telefonda
+## neredeyse tamamini orter, arkadaki 3B sahne gorunmez ve cizilmez (kare
+## hesaba kalir). Genis ekranda sahne kenarlardan gorunur, cizilmeye devam eder.
+func _scene_covered() -> bool:
+	var screen_w := get_viewport().get_visible_rect().size.x
+	for shade: Control in [_info, _logi, _builds]:
+		if shade == null or not shade.visible:
+			continue
+		var panel := shade.get_child(0).get_child(0) as Control
+		if panel.size.x >= screen_w * COVER_SHARE:
+			return true
+	return false
+
+
+## Pencere ekran genisliginin bu kadarini tutuyorsa sahneyi ortmus sayilir.
+const COVER_SHARE := 0.8
+
+
 ## Yalniz web: gelistirme masaustunde (ve test araclarinda) tavan yok.
 func _pace_frames(delta: float) -> void:
 	if not OS.has_feature("web"):
@@ -1196,7 +1216,9 @@ func _pace_frames(delta: float) -> void:
 	var covered := (_info != null and _info.visible) or (_stalled_popup != null and _stalled_popup.visible) \
 		or (_sci != null and _sci.visible) or (_logi != null and _logi.visible) or (_builds != null and _builds.visible)
 	var cap := MOBILE_FPS if _mobile_web else 0
-	if _idle_t > IDLE_AFTER and (_speed == 0 or covered):
+	# Hizli ilerlerken (1 gun/s ve ustu) pencere acikken de tavan inmez: her
+	# kare hesaba sure verir, az kare oyun saatini yavaslatir.
+	if _idle_t > IDLE_AFTER and (_speed == 0 or (covered and TICK_RATES[_speed] < SIM_FAST_RATE)):
 		cap = IDLE_FPS
 	if Engine.max_fps != cap:
 		Engine.max_fps = cap
@@ -3279,8 +3301,9 @@ func _button(text: String, cb: Callable, min_size := Vector2(0, TOUCH_HEIGHT)) -
 func _process(delta: float) -> void:
 	_pace_frames(delta)
 	# Ana menude yer istasyonu ekrani kaplar: 3B sahne cizilmez.
-	# Bilim ekrani da tam ekran opaktir.
-	var no3d := (_main_menu != null and _main_menu.visible) or (_sci != null and _sci.visible)
+	# Bilim ekrani da tam ekran opaktir; buyuk pencereler telefonda oyle.
+	var no3d := (_main_menu != null and _main_menu.visible) or (_sci != null and _sci.visible) \
+		or _scene_covered()
 	if get_viewport().disable_3d != no3d:
 		get_viewport().disable_3d = no3d
 	_watch_frame_rate(delta)
@@ -6319,7 +6342,10 @@ func _ship_status(sh: Sim.Ship) -> String:
 		return "%s: park yerinde · görev yok" % _station_name(0)
 	var where := _station_name(sh.at)
 	var line := "%s yörüngesinde bekliyor" % where
-	if sh.state == Sim.ShipState.DOCKING:
+	if sh.at == 0 and sh.state == Sim.ShipState.WAITING and sd.crew == 0 and sim.ship_dest(sh) == -2:
+		# Isi olmayan tasiyici da limani birakip park eder (docs/11 G9).
+		line = "%s: park yerinde" % where
+	elif sh.state == Sim.ShipState.DOCKING:
 		line = "%s: iskele bekliyor" % where
 	elif sh.state == Sim.ShipState.BERTHED:
 		line = "%s: yanaşık, %s" % [where, "boşaltıyor" if sh.phase == Sim.ShipPhase.UNLOAD else "yüklüyor"]

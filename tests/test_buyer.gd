@@ -146,7 +146,8 @@ func _test_port(db: ContentDb) -> void:
 	bare.run_ticks(5)
 	eq(bare.buyer_state, Sim.BuyerState.NONE, "limansiz istasyona alici geldi")
 	eq(bare.buyer_blocker(), "port", "limansizlik engel olarak gorunmuyor")
-	# Liman doluysa alici bekler.
+	# Liman doluysa alici bekler. Limani Safak'ta calisan is gemisi tutar: isi
+	# olmayan tanker limani birakip park eder.
 	var sim := _station(db)
 	sim.store["carbon"] = 300000
 	var port: Sim.StationModule = null
@@ -156,7 +157,7 @@ func _test_port(db: ContentDb) -> void:
 	var sh := Sim.Ship.new()
 	sh.id = sim._next_ship_id
 	sim._next_ship_id += 1
-	sh.design = db.get_ship("tanker").design.duplicate(true)
+	sh.design = db.get_ship("work_ship").design.duplicate(true)
 	sh.def_id = sim.ship_def(sh).id
 	sh.state = Sim.ShipState.BERTHED
 	sh.berth = port.id

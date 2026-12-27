@@ -61,6 +61,12 @@ satışlara gün başında da bakılır.
 indirir; o sırada açılan yer üretime değil gemiye gider. Boştaki taşıyıcıya 6
 saatte, takvime bağlı yakıt bekleyene saatte bir bakılır.
 
+Boştaki taşıyıcı limanda değil park yerinde bekler (docs/11 G9), yani stok
+çizgisi beklemez: istasyonun her kararında değil yalnız 6 saatte bir sorulur.
+Limanda kalsaydı her stok değişiminde bütün yük planı yeniden hesaplanırdı
+(oyuncu kaydında günlük hesabın yarıdan fazlası; 2026-12-27'de ölçüldü).
+`transfer_plan` verecek malı ya da yeri olmayan kaynağı kurallara bakmadan atlar.
+
 `tests/test_timeline.gd` hepsi birlikteyken tek adım, dakikalık adım, düzensiz
 adım ve oyuncu emirli koşuyu birebir karşılaştırır.
 

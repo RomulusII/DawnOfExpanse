@@ -3608,10 +3608,14 @@ const AUTO_MIN_LOAD_PERMILLE := 500
 
 
 static func limit_group(rid: String) -> String:
-	for g in LIMIT_GROUP_ORDER:
-		if (LIMIT_GROUPS[g] as Array).has(rid):
-			return g
-	return ""
+	if _group_of.is_empty():
+		for g in LIMIT_GROUP_ORDER:
+			for r in LIMIT_GROUPS[g]:
+				_group_of[r] = g
+	return _group_of.get(rid, "")
+
+
+static var _group_of: Dictionary = {}     ## kaynak -> grup (LIMIT_GROUPS'un tersi)
 
 
 ## Kaynagin gecerli siniri: kendi siniri, yoksa grubununki; yoksa [].
@@ -3941,8 +3945,9 @@ func transfer_plan(from: Sim, to: Sim, except: Ship = null) -> Dictionary:
 	keys.sort()
 	var plan := {}
 	for rid in keys:
+		# Verilecek mal ya da yer yoksa plan zaten sifirdir: kurallara bakilmaz.
 		var cap := to.capacity_of(rid)
-		if cap <= 0:
+		if cap <= 0 or from.amount_of(rid) <= 0 or to.amount_of(rid) >= cap:
 			continue
 		# Sinirli Safak: en cok satis esigidir, teslim tavani ya da gonderme
 		# sebebi degildir (fazlasi satilir).
@@ -3951,12 +3956,16 @@ func transfer_plan(from: Sim, to: Sim, except: Ship = null) -> Dictionary:
 		var have := to.amount_of(rid) + incoming(to.station_id, rid, except)
 		if to._world == null:
 			have += to.incoming_of(rid)    # Dunya kapsulu de yer tutar
-		var top := cap if (to.rule_max(rid) < 0 or to_home) else mini(cap, to.rule_max(rid))
+		var most := -1 if to_home else to.rule_max(rid)
+		var top := cap if most < 0 else mini(cap, most)
 		var room := maxi(0, top - have)
+		if room <= 0:
+			continue
 		var amount := from.amount_of(rid)
 		var push := 0
-		if from.rule_max(rid) >= 0 and not from_home:
-			push = mini(maxi(0, amount - from.rule_max(rid)), room)
+		var spare := -1 if from_home else from.rule_max(rid)
+		if spare >= 0:
+			push = mini(maxi(0, amount - spare), room)
 		var need := to.rule_min(rid) - have
 		if to._world == null and to.req_pct(rid) > 0:
 			need = to._mine_request(rid, have)
@@ -4515,11 +4524,16 @@ func _ship_at_station(sh: Ship) -> void:
 	var worker := sd.crew > 0
 	var founder := sd.founds != ""
 	var hauler := is_hauler(sh)
-	# Safak'ta gorevsiz cekirdek gemisi: yakitini alir, limani bosaltir, park eder.
-	var parks := founder and home and not worker
+	# Safak'ta isi olmayan gemi (cekirdek, arastirma, bos tasiyici): yakitini
+	# alir, limani bosaltir, park eder. Is cikinca yeniden yanasir. Is gemisi
+	# Safak'ta calisir, limanda kalir.
+	var parks := home and not worker
 	if hauler and home and sh.leg == 0 and sh.phase != ShipPhase.UNLOAD:
 		sh.leg = _pick_leg(sh)
 		dest = ship_dest(sh)
+		# Park etmis tasiyiciya is cikti: yuklemek icin limana doner.
+		if dest != -2 and sh.phase == ShipPhase.READY:
+			sh.phase = ShipPhase.LOAD
 	if dest == -2 and sh.phase != ShipPhase.UNLOAD:
 		# Is gemisi hedefinde: yorungede kalir ve calisir. Kollu gemi de
 		# istasyonda kalir; kolu orada calisir (docs/11 G11).

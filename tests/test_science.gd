@@ -525,6 +525,7 @@ func _test_recall(db: ContentDb, sim: Sim, sh: Sim.Ship, t: ContentDb.NeaTarget)
 	eq(sh.target, "", "donen geminin hedefi kalkmadi")
 	_run_until(sim, func() -> bool: return sh.state == Sim.ShipState.WAITING)
 	check(sh.fuel > 0, "donen gemi yakit almadi")
+	eq(sh.berth, 0, "isi biten arastirma gemisi limani tutuyor")
 	# Asagidaki sinamalar gemiyi hedefte tutar: anomali cozulmemis, aleti gemide yok.
 	sim.anomalies_solved.erase(an.id)
 	an.instrument = "robotic_arm"

@@ -103,6 +103,12 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   değişseydi yansıma küp haritası her karede yeniden hesaplanırdı.
 - Yansıma göğü yalnızca gölge/güneş geçişinde güncellenir.
 - Güneş gölgesi tek kademeli ortografik, 220 m mesafe.
+- **Örtülü sahne çizilmez (2026-12-27):** ana menü, Bilim ekranı ve ekran
+  genişliğinin %80'ini tutan pencere (Bilgi, Lojistik, İnşaat; telefonda hep
+  böyle) açıkken 3B sahne çizilmez (`disable_3d`), arka plan siyahtır. Geniş
+  ekranda sahne pencerenin yanlarından göründüğü için çizilmeye devam eder.
+  1 gün/s ve üstünde pencere açıkken boşta kare tavanı (10 fps) uygulanmaz:
+  her kare hesaba süre verir.
 - **Ölçülmedi:** gerçek telefonda fps. Sunucuda yazılımsal OpenGL (llvmpipe) ile
   çalıştı; telefonda ölçüm sıradaki iş.
 
