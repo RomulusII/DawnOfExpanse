@@ -436,6 +436,7 @@ const NEWS_MAX_LINES := 4
 
 ## Delta-v haritasi (docs/09 §4). Acikken istasyon cubugu ve 3D sahne gizlenir.
 var _map: MapView
+var _map_opens := 0                   ## olcum: harita kacinci kez aciliyor
 var _map_zoom_bar: Control           ## haritanin solunda dikey yakinlik cubugu
 var _map_slider: VSlider
 var _map_slider_drag := false
@@ -649,9 +650,17 @@ func _ready() -> void:
 	# Ag (3B model) uretim sureleri: her ag ilk istendiginde bir kez. "ag": hepsi
 	# (pencerede kac ag, en kotusu); "ag:<ad>": hangisi (perf_report tablosu).
 	ModuleArt.on_build = _on_mesh_built
+	# Acilisin adim adim suresi ("stages" satiri). motor_ms: motorun kendi
+	# acilisi (bu satira dek); sayfa_ms: web'de sayfa yuklenmeye basladigindan
+	# beri (indirme + WASM derleme dahil).
+	var boot := { "motor_ms": Time.get_ticks_msec() }
+	if OS.has_feature("web"):
+		boot["sayfa_ms"] = snappedf(float(JavaScriptBridge.eval("performance.now()", true)), 1.0)
+	telemetry.stage_begin("acilis", boot)
 	var loader := ContentLoader.new()
 	content = loader.load_all()
 	_content_hash = loader.content_hash
+	telemetry.stage("acilis", "icerik")
 	if not loader.errors.is_empty():
 		push_error("Icerik yuklenemedi: %s" % str(loader.errors))
 
@@ -669,17 +678,21 @@ func _ready() -> void:
 	view.camera_turned.connect(_on_camera_turned)
 	view.ship_part_tapped.connect(_on_ship_part_tapped)
 	view.ship_tapped.connect(_open_ship_pick)
+	telemetry.stage("acilis", "sahne")
 
 	_new_run()
 	if persist:
 		_load_settings()
 	else:
 		tutorial = false    # testler ve ekran goruntuleri rehbersiz (gerekirse acarlar)
+	telemetry.stage("acilis", "yeni_kosu")
 	_build_ui()
+	telemetry.stage("acilis", "arayuz")
 	if not _scale_saved:
 		ui_scale = _default_ui_scale()
 	_apply_ui_scale()
 	_apply_antialias()
+	telemetry.stage("acilis", "olcek")
 	get_viewport().size_changed.connect(_fit_widths)
 	get_viewport().size_changed.connect(_refresh_fullscreen)
 	# Acilista son kayit hemen yuklenir; ana menu onun ustunde acilir ve
@@ -688,9 +701,14 @@ func _ready() -> void:
 		var path := SaveGame.latest()
 		if path != "":
 			_load_from(path, false)
+	telemetry.stage("acilis", "kayit_diger")
 	_sync_view(true)
+	telemetry.stage("acilis", "esitle")
 	_refresh()
+	telemetry.stage("acilis", "yenile")
 	_open_main_menu()
+	telemetry.stage("acilis", "menu")
+	_trace_frames("acilis", 4)
 
 
 func _new_run(start_id := "") -> void:
@@ -3332,6 +3350,8 @@ func _button(text: String, cb: Callable, min_size := Vector2(0, TOUCH_HEIGHT)) -
 # ------------------------------------------------------------------ dongu ---
 
 func _process(delta: float) -> void:
+	if not _traces.is_empty():
+		_trace_tick()
 	_pace_frames(delta)
 	# Ana menude yer istasyonu ekrani kaplar: 3B sahne cizilmez.
 	# Bilim ekrani da tam ekran opaktir; buyuk pencereler telefonda oyle.
@@ -5145,8 +5165,11 @@ func _open_map() -> void:
 	_close_inspector()
 	map_open = true
 	_map_key = ""
+	_map_opens += 1
+	telemetry.stage_begin("harita", { "kacinci": _map_opens })
 	_map.epoch_jd = Ephem.jd_of(_start_date())
 	_map.visible = true
+	telemetry.stage("harita", "kur")
 	_map_zoom_bar.visible = true
 	_map_bar_top = -1.0
 	_map_frames = 0
@@ -5156,6 +5179,8 @@ func _open_map() -> void:
 	_view_bar.visible = false
 	_map_bar.visible = true
 	_refresh_map()
+	telemetry.stage("harita", "yenile")
+	_trace_frames("harita", 5)
 
 
 func _close_map() -> void:
@@ -6661,7 +6686,10 @@ func _on_main_menu_pressed() -> void:
 
 ## Kosu zaten yuklu ve duraklatilmis; menuyu kapatmak yeter.
 func _on_continue_pressed() -> void:
+	telemetry.stage_begin("devam")
 	_main_menu.visible = false
+	telemetry.stage("devam", "kapat")
+	_trace_frames("devam", 5)
 
 
 ## Devam edilebilecek bir kosu varken once sorar: ana menuden yalnizca en
@@ -6731,6 +6759,26 @@ func _save_mark() -> String:
 	return "%d:%d" % [sim.tick, replay.actions.size()] if sim != null else ""
 
 
+## Asamali olcumu (telemetry.stage_*) sonraki n kare boyunca surdurur, sonra
+## kapatir. "kare0": son isaretten ilk _process'e; "kareN": N. karenin tamami
+## (islem + cizim). Ilk cizimin maliyeti (shader, ag/doku yukleme) burada cikar.
+var _traces := {}                ## grup -> [siradaki kare, kare sayisi]
+
+func _trace_frames(group: String, n: int) -> void:
+	if telemetry.enabled:
+		_traces[group] = [0, n]
+
+
+func _trace_tick() -> void:
+	for g in _traces.keys():
+		var t: Array = _traces[g]
+		telemetry.stage(g, "kare%d" % int(t[0]))
+		t[0] = int(t[0]) + 1
+		if int(t[0]) > int(t[1]):
+			telemetry.stage_end(g)
+			_traces.erase(g)
+
+
 func _on_mesh_built(tag: String, ms: float) -> void:
 	telemetry.part("ag", ms)
 	telemetry.part("ag:" + tag, ms)
@@ -6745,7 +6793,11 @@ func _notification(what: int) -> void:
 ## Kayittan kosuyu kurar; oyun duraklatilmis gelir. announce: basari bildirimi.
 ## Hata ve "veri degismis" uyarisi her durumda gosterilir.
 func _load_from(path: String, announce := true) -> void:
-	var loaded := SaveGame.restore(content, _content_hash, SaveGame.read(path))
+	telemetry.stage("acilis", "kayit_oncesi")
+	var raw: Variant = SaveGame.read(path)
+	telemetry.stage("acilis", "kayit_oku")
+	var loaded := SaveGame.restore(content, _content_hash, raw)
+	telemetry.stage("acilis", "kayit_kur")
 	if loaded.error != "":
 		_toast_msg("Kayıt yüklenemedi: " + loaded.error)
 		return
@@ -6759,8 +6811,11 @@ func _load_from(path: String, announce := true) -> void:
 	_has_run = true
 	_saved_mark = _save_mark()
 	_close_inspector()
+	telemetry.stage("acilis", "kayit_diger")
 	_sync_view(true)
+	telemetry.stage("acilis", "kayit_esitle")
 	_refresh()
+	telemetry.stage("acilis", "kayit_yenile")
 	if loaded.content_changed:
 		_toast_msg("Oyun verisi değişmiş — bu koşu skor için doğrulanamaz")
 	elif announce:

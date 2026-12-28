@@ -10,6 +10,8 @@ extends Node
 ##              ("freeze": true = sekme gorunurken GAP_MS'i asan kare: donma)
 ##   "error"    motor/betik hatalari (OS.add_logger) ve web'de JS hatalari,
 ##              WebGL baglam kaybi (GPU coktu ya da surucu sifirlandi)
+##   "stages"   asamali olcum (stage_begin/stage/stage_end): acilis, "Devam et",
+##              haritanin acilisi — her adimin suresi ve o adimdaki cizim
 ##   "prev_open" onceki oturum temiz kapanmadan bitti (cokme, sekme kapatildi
 ##              ya da tarayici oldurdu): son bilinen bellek ve ekran
 ## Kayit 30 sn'de bir ve odak kaybinda sunucuya EKLENIR (log.php ofset
@@ -69,8 +71,15 @@ var _web := false
 var _ms := PackedFloat32Array()
 var _worst := 0.0
 var _gaps := 0
-var _sec_sum := { "sim": 0.0, "view": 0.0, "ui": 0.0, "save": 0.0, "render_cpu": 0.0, "render_gpu": 0.0 }
-var _sec_max := { "sim": 0.0, "view": 0.0, "ui": 0.0, "save": 0.0, "render_cpu": 0.0, "render_gpu": 0.0 }
+var _sec_sum := { "sim": 0.0, "view": 0.0, "ui": 0.0, "save": 0.0, "render_cpu": 0.0, "render_gpu": 0.0, "draw": 0.0 }
+var _sec_max := { "sim": 0.0, "view": 0.0, "ui": 0.0, "save": 0.0, "render_cpu": 0.0, "render_gpu": 0.0, "draw": 0.0 }
+## Cizim suresi: motorun frame_pre_draw..frame_post_draw arasi (butun gorunum
+## alanlari, arayuz dahil). Ilk cizimde shader derleme ve ag/doku yukleme de
+## buradadir; render_cpu onu gormez (yalniz ana gorunum, bir kare gecikmeli).
+var _draw_t0 := 0
+var _draw_usec := 0              ## oturum boyunca toplam (asamali olcum farkini alir)
+var _draw_last := 0.0            ## son cizim (ms); frame() okur ve sifirlar
+var _stages := {}                ## grup -> { last, t0, draw, ms, dr, extra }
 var _steps := 0
 var _draw_sum := 0.0
 var _draw_max := 0.0
@@ -157,6 +166,12 @@ func _ready() -> void:
 	add_child(_http)
 	_http.request_completed.connect(_on_uploaded)
 	_vp_rid = get_viewport().get_viewport_rid()
+	RenderingServer.frame_pre_draw.connect(func() -> void: _draw_t0 = Time.get_ticks_usec())
+	RenderingServer.frame_post_draw.connect(func() -> void:
+		if _draw_t0 > 0:
+			var d := Time.get_ticks_usec() - _draw_t0
+			_draw_usec += d
+			_draw_last += d / 1000.0)
 	RenderingServer.viewport_set_measure_render_time(_vp_rid, true)
 	_catcher = _Catcher.new()
 	OS.add_logger(_catcher)
@@ -240,6 +255,9 @@ func frame(sim_ms: float, view_ms: float, ui_ms: float, save_ms: float, steps: i
 		_add("save", save_ms)
 		_add("render_cpu", rc)
 		_add("render_gpu", rg)
+		var dr := _draw_last
+		_draw_last = 0.0
+		_add("draw", dr)
 		_steps += steps
 		var draws := Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 		_draw_sum += draws
@@ -259,7 +277,7 @@ func frame(sim_ms: float, view_ms: float, ui_ms: float, save_ms: float, steps: i
 					_spikes += 1
 				var line := { "ev": "spike", "ms": _r(ms), "startup": Time.get_ticks_msec() < 8000, "sim": _r(sim_ms), "view": _r(view_ms), "ui": _r(ui_ms),
 					"save": _r(save_ms),
-					"render_cpu": _r(rc), "render_gpu": _r(rg), "steps": steps, "draws": int(draws),
+					"render_cpu": _r(rc), "render_gpu": _r(rg), "draw": _r(dr), "steps": steps, "draws": int(draws),
 					"screen": scr, "ctx": _ctx() }
 				if long:
 					line["freeze"] = true
@@ -293,6 +311,40 @@ func _was_hidden(frame_ms: float) -> bool:
 	var a := _away
 	_away = false
 	return a
+
+
+## Asamali olcum: bir isin (acilis, harita acilisi) adim adim suresi. stage()
+## son isaretten bu yana geceni o ada yazar; arada cizim olduysa onu da ayri
+## tutar. stage_end tek "stages" satiri yazar. Grup acik degilse stage() bos.
+func stage_begin(group: String, extra := {}) -> void:
+	if not enabled:
+		return
+	var now := Time.get_ticks_usec()
+	_stages[group] = { "last": now, "t0": now, "draw": _draw_usec, "ms": {}, "dr": {}, "extra": extra }
+
+
+func stage(group: String, name: String) -> void:
+	var g: Variant = _stages.get(group)
+	if g == null:
+		return
+	var now := Time.get_ticks_usec()
+	g["ms"][name] = snappedf(float(g["ms"].get(name, 0.0)) + (now - int(g["last"])) / 1000.0, 0.1)
+	var d := _draw_usec - int(g["draw"])
+	if d > 0:
+		g["dr"][name] = snappedf(float(g["dr"].get(name, 0.0)) + d / 1000.0, 0.1)
+	g["last"] = now
+	g["draw"] = _draw_usec
+
+
+func stage_end(group: String) -> void:
+	var g: Variant = _stages.get(group)
+	if g == null:
+		return
+	_stages.erase(group)
+	var line := { "ev": "stages", "name": group,
+		"total": snappedf((int(g["last"]) - int(g["t0"])) / 1000.0, 0.1), "ms": g["ms"], "draw": g["dr"] }
+	line.merge(g["extra"])
+	_write(line)
 
 
 ## Bir kod parcasinin suresi (ms). Pencere basina n/ort/en kotu yazilir.

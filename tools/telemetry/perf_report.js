@@ -142,6 +142,14 @@ function report(file) {
     console.log(R(`  ! önceki oturum yarıda bitti: ${p.file}`) +
       ` son ${f1(p.fps)} fps, bellek ${f1(p.mem && p.mem.static)} MB, ekran ${JSON.stringify(p.screens)}`);
   }
+  // Aşamalı ölçümler: açılış, "Devam et", haritanın açılışı.
+  for (const s of ev.filter(e => e.ev === "stages")) {
+    const extra = ["sayfa_ms", "motor_ms", "kacinci"].filter(k => s[k] != null).map(k => `${k} ${s[k]}`).join(" · ");
+    console.log(`  ${B("aşamalar: " + s.name)} t=${f1(s.t)}s toplam ${B(f1(s.total) + " ms")}` + (extra ? D(`  (${extra})`) : ""));
+    const rows = Object.entries(s.ms || {}).filter(([, v]) => v >= 1).sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `${k} ${f1(v)}` + ((s.draw || {})[k] >= 1 ? D(` (çizim ${f1(s.draw[k])})`) : ""));
+    console.log(`    ${rows.join("  ")}`);
+  }
   if (!perf.length) return;
 
   // Genel
@@ -192,7 +200,9 @@ function report(file) {
       const known = SECTIONS.reduce((a, k) => a + (s[k] || 0), 0);
       // Bölümler kareyi açıklamıyorsa (yarıdan azı): motor içi (fizik, GC yok; çoğu zaman
       // gölgelendirici derleme, doku yükleme ya da tarayıcının kendi durması).
-      const why = known < s.ms / 2 ? "açıklanmayan" : SEC_NAME[top[0]];
+      // "çizim": frame_pre_draw..post_draw (build 266+); ilk çizimde gölgelendirici
+      // derleme ve ağ/doku yükleme buradadır.
+      const why = (s.draw || 0) >= s.ms / 2 ? "çizim" : known < s.ms / 2 ? "açıklanmayan" : SEC_NAME[top[0]];
       const k = `${s.screen} · ${why}`;
       const g = cause[k] || (cause[k] = { n: 0, max: 0 });
       g.n++; g.max = Math.max(g.max, s.ms);
