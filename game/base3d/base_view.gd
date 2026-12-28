@@ -471,7 +471,11 @@ func show_layout(entries: Array, station := 0, key := "") -> void:
 	var mkey := "|".join(keys)
 	_merged_node = null
 	_loose_nodes = []
-	if _merged_mesh == null:
+	if _merged_mesh == null and defer_merge:
+		# Acilista (ana menunun arkasinda) ilk birlestirme de karelere bolunur.
+		_merged_key = ""
+		_merged_parts = {}
+	elif _merged_mesh == null:
 		_merged_key = mkey
 		_merged_parts = _part_set(keys)
 		_merged_mesh = _merge(solid)
@@ -914,6 +918,31 @@ var _merged_node: MeshInstance3D
 var _loose_nodes: Array = []           ## birlestirme bitene kadar ayri cizilen parcalar
 var _merge_job: Dictionary = {}
 const MERGE_BUDGET_MS := 4
+## Kare basina birlestirme butcesi (ms). Acilista ana menunun arkasinda main
+## bunu yukseltir: ekranda oynanacak bir sey yokken daha buyuk dilim.
+var merge_budget_ms := MERGE_BUDGET_MS
+## Acik: hic birlesik ag yokken de (ilk kurulus) birlestirme karelere bolunur.
+var defer_merge := false
+
+
+## Bekleyen birlestirmenin ilerlemesi, 0..1 (is yoksa 1).
+func merge_progress() -> float:
+	if _merge_job.is_empty():
+		return 1.0
+	var parts: Array = _merge_job["parts"]
+	var order: Array = _merge_job["order"]
+	var i: int = _merge_job["i"]
+	if i < parts.size():
+		return 0.8 * i / maxf(parts.size(), 1.0)
+	var out: ArrayMesh = _merge_job.get("out")
+	return 0.8 + 0.2 * (out.get_surface_count() if out != null else 0) / maxf(order.size(), 1.0)
+
+
+## Acilis on cizimi: once yalniz gok ve Dunya cizilir, sonra us (shader
+## derlemeleri iki kareye yayilir).
+func set_content_visible(on: bool) -> void:
+	_modules_root.visible = on
+	_links_root.visible = on
 
 
 var _merged_station := -1
@@ -1028,7 +1057,7 @@ func _step_merge() -> void:
 	var tools: Dictionary = _merge_job["tools"]
 	var order: Array = _merge_job["order"]
 	var i: int = _merge_job["i"]
-	while i < parts.size() and Time.get_ticks_msec() - t0 < MERGE_BUDGET_MS:
+	while i < parts.size() and Time.get_ticks_msec() - t0 < merge_budget_ms:
 		_merge_into(tools, order, parts[i])
 		i += 1
 	_merge_job["i"] = i
@@ -1038,7 +1067,7 @@ func _step_merge() -> void:
 	var out: ArrayMesh = _merge_job.get("out", ArrayMesh.new())
 	_merge_job["out"] = out
 	while out.get_surface_count() < order.size():
-		if out.get_surface_count() > 0 and Time.get_ticks_msec() - t0 >= MERGE_BUDGET_MS:
+		if out.get_surface_count() > 0 and Time.get_ticks_msec() - t0 >= merge_budget_ms:
 			return
 		var m: Material = order[out.get_surface_count()]
 		(tools[m] as SurfaceTool).commit(out)

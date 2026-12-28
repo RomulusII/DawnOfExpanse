@@ -345,6 +345,8 @@ func stage_end(group: String) -> void:
 		"total": snappedf((int(g["last"]) - int(g["t0"])) / 1000.0, 0.1), "ms": g["ms"], "draw": g["dr"] }
 	line.merge(g["extra"])
 	_write(line)
+	# Hemen gonder: kisa denemeler (ac, bak, kapat) 30 sn'lik gonderimi beklemez.
+	_upload()
 
 
 ## Bir kod parcasinin suresi (ms). Pencere basina n/ort/en kotu yazilir.

@@ -701,9 +701,14 @@ func _ready() -> void:
 	if persist:
 		var path := SaveGame.latest()
 		if path != "":
-			_load_from(path, false)
+			_load_from(path, false, false)
 	telemetry.stage("acilis", "kayit_diger")
-	_sync_view(true)
+	# Kayit yuklendiyse us sahnesi burada kurulmaz: ana menu hemen acilir,
+	# sahne onun arkasinda kare kare hazirlanir (_boot_tick).
+	if _has_run:
+		_boot_start()
+	else:
+		_sync_view(true)
 	telemetry.stage("acilis", "esitle")
 	_refresh()
 	telemetry.stage("acilis", "yenile")
@@ -713,6 +718,7 @@ func _ready() -> void:
 
 
 func _new_run(start_id := "") -> void:
+	_boot_cancel()
 	_return_to = {}
 	if design:
 		_exit_design()
@@ -1791,6 +1797,13 @@ func _build_main_menu() -> void:
 	_continue_button = _button("Devam et", _on_continue_pressed, Vector2(0, TOUCH_HEIGHT + 16))
 	_continue_button.theme_type_variation = "PrimaryButton"
 	box.add_child(_continue_button)
+	_boot_bar = ProgressBar.new()
+	_boot_bar.min_value = 0.0
+	_boot_bar.max_value = 1.0
+	_boot_bar.show_percentage = false
+	_boot_bar.custom_minimum_size = Vector2(0, 14)
+	_boot_bar.visible = false
+	box.add_child(_boot_bar)
 	_continue_info = _label(FONT_SMALL, C_DIM)
 	_continue_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_continue_info)
@@ -3353,10 +3366,13 @@ func _button(text: String, cb: Callable, min_size := Vector2(0, TOUCH_HEIGHT)) -
 func _process(delta: float) -> void:
 	if not _traces.is_empty():
 		_trace_tick()
+	if _boot != BOOT_NONE:
+		_boot_tick()
 	_pace_frames(delta)
-	# Ana menude yer istasyonu ekrani kaplar: 3B sahne cizilmez.
-	# Bilim ekrani da tam ekran opaktir; buyuk pencereler telefonda oyle.
-	var no3d := (_main_menu != null and _main_menu.visible) or (_sci != null and _sci.visible) \
+	# Ana menude yer istasyonu ekrani kaplar: 3B sahne cizilmez (acilistaki on
+	# cizim haric: _boot_tick). Bilim ekrani da tam ekran opaktir; buyuk
+	# pencereler telefonda oyle.
+	var no3d := (_main_menu != null and _main_menu.visible and _boot != BOOT_DRAW) or (_sci != null and _sci.visible) \
 		or _scene_covered()
 	if get_viewport().disable_3d != no3d:
 		get_viewport().disable_3d = no3d
@@ -6693,9 +6709,20 @@ func _on_main_menu_pressed() -> void:
 	_open_main_menu()
 
 
-## Kosu zaten yuklu ve duraklatilmis; menuyu kapatmak yeter.
+## Kosu zaten yuklu ve duraklatilmis; menuyu kapatmak yeter. Acilistaki on
+## yukleme surerken basildiysa menu kalir, cubuk ilerler; bitince kapanir.
 func _on_continue_pressed() -> void:
-	telemetry.stage_begin("devam")
+	telemetry.stage_begin("devam", { "hazir": _boot == BOOT_NONE })
+	if _boot != BOOT_NONE:
+		_boot_wait = true
+		_continue_button.disabled = true
+		_continue_button.text = "Yükleniyor…"
+		_boot_bar.visible = true
+		return
+	_finish_continue()
+
+
+func _finish_continue() -> void:
 	_main_menu.visible = false
 	telemetry.stage("devam", "kapat")
 	_trace_frames("devam", 5)
@@ -6801,7 +6828,124 @@ func _notification(what: int) -> void:
 
 ## Kayittan kosuyu kurar; oyun duraklatilmis gelir. announce: basari bildirimi.
 ## Hata ve "veri degismis" uyarisi her durumda gosterilir.
-func _load_from(path: String, announce := true) -> void:
+# --------------------------------------------------- acilista on yukleme ---
+#
+# Eski telefonda us sahnesini kurmak (aglar ~2 sn, birlestirme ~2 sn) ve ilk
+# kez cizmek (~5 sn, shader derleme) acilisi 10 sn uzatiyordu: once menuden
+# once, sonra "Devam et"te. Simdi menu hemen acilir; bu isler onun arkasinda
+# kare basina kucuk dilimlerle yapilir, oyuncu menuye bakarken gecen sure
+# kullanilir. Menu kilitlenmez: "Yeni oyun" on yuklemeyi iptal eder
+# (_new_run), "Devam et" bitmeden basilirsa dilim buyur ve cubuk gorunur.
+
+const BOOT_NONE := 0
+const BOOT_MESH := 1      ## modul aglari uretilir (kare basina butce kadar)
+const BOOT_BUILD := 2     ## sahne kurulur (tek kare)
+const BOOT_MERGE := 3     ## tek aga birlestirme (BaseView, kare basina butce)
+const BOOT_DRAW := 4      ## menunun arkasinda ilk cizim: shader ve GPU yuklemesi
+const BOOT_BUDGET_MS := 20        ## oyuncu menudeyken kare basina
+const BOOT_BUDGET_WAIT_MS := 60   ## "Devam et" basildi, bekliyor
+var _boot := BOOT_NONE
+var _boot_arts: Array = []
+var _boot_i := 0
+var _boot_frames := 0
+var _boot_wait := false
+var _boot_bar: ProgressBar
+
+
+func _boot_start() -> void:
+	var seen := {}
+	for e in _layout_entries():
+		var art := String(e.get("art", e["def"]))
+		seen[art] = true
+		if art.trim_suffix("@big") == "solar":
+			seen[art + "@mast"] = true
+			seen["solar_wing"] = true
+	_boot_arts = seen.keys()
+	_boot_i = 0
+	_boot = BOOT_MESH
+	view.defer_merge = true
+	telemetry.stage_begin("onyukleme", { "ag": _boot_arts.size(), "modul": st().modules.size() })
+
+
+func _boot_tick() -> void:
+	_idle_t = 0.0    # bostayken kare tavani 10'a inmesin: yukleme yavaslar
+	var budget := BOOT_BUDGET_WAIT_MS if _boot_wait else BOOT_BUDGET_MS
+	view.merge_budget_ms = budget
+	var done := 0.0
+	match _boot:
+		BOOT_MESH:
+			var t0 := Time.get_ticks_msec()
+			while _boot_i < _boot_arts.size() and Time.get_ticks_msec() - t0 < budget:
+				ModuleArt.mesh_for(String(_boot_arts[_boot_i]))
+				_boot_i += 1
+			done = 0.35 * _boot_i / maxf(_boot_arts.size(), 1.0)
+			if _boot_i >= _boot_arts.size():
+				telemetry.stage("onyukleme", "ag")
+				_boot = BOOT_BUILD
+		BOOT_BUILD:
+			_sync_view(true)
+			view.defer_merge = false
+			telemetry.stage("onyukleme", "kur")
+			_boot = BOOT_MERGE
+			done = 0.45
+		BOOT_MERGE:
+			var m := view.merge_progress()
+			done = 0.45 + 0.35 * m
+			if m >= 1.0:
+				telemetry.stage("onyukleme", "birlestir")
+				# Ilk cizim iki kareye: once gok ve Dunya, sonra us.
+				view.set_content_visible(false)
+				_boot_frames = 0
+				_boot = BOOT_DRAW
+		BOOT_DRAW:
+			# Bu karelerde 3B acik (_process): menu ustunu orter.
+			_boot_frames += 1
+			done = 0.8 + 0.04 * _boot_frames
+			if _boot_frames == 2:
+				telemetry.stage("onyukleme", "cizim_gok")
+				view.set_content_visible(true)
+			elif _boot_frames == 3:
+				telemetry.stage("onyukleme", "cizim_us")
+			elif _boot_frames >= 5:
+				telemetry.stage("onyukleme", "cizim_son")
+				_boot_end()
+				return
+	_boot_bar.value = done
+
+
+func _boot_end() -> void:
+	var waited := _boot_wait
+	_boot_reset()
+	telemetry.stage_end("onyukleme")
+	if waited:
+		telemetry.stage("devam", "yukleme")
+		_finish_continue()
+
+
+## Yeni kosu (yeni oyun, baska kayit): hazirlanan sahne artik gecersiz.
+func _boot_cancel() -> void:
+	if _boot == BOOT_NONE:
+		return
+	_boot_reset()
+	telemetry.stage("onyukleme", "iptal")
+	telemetry.stage_end("onyukleme")
+	telemetry.stage_end("devam")
+
+
+func _boot_reset() -> void:
+	_boot = BOOT_NONE
+	_boot_wait = false
+	_boot_arts = []
+	view.defer_merge = false
+	view.merge_budget_ms = BaseView.MERGE_BUDGET_MS
+	view.set_content_visible(true)
+	if _continue_button != null:
+		_continue_button.disabled = false
+		_continue_button.text = "Devam et"
+		_boot_bar.visible = false
+
+
+func _load_from(path: String, announce := true, sync := true) -> void:
 	telemetry.stage("acilis", "kayit_oncesi")
 	var raw: Variant = SaveGame.read(path)
 	telemetry.stage("acilis", "kayit_oku")
@@ -6821,7 +6965,8 @@ func _load_from(path: String, announce := true) -> void:
 	_saved_mark = _save_mark()
 	_close_inspector()
 	telemetry.stage("acilis", "kayit_diger")
-	_sync_view(true)
+	if sync:
+		_sync_view(true)
 	telemetry.stage("acilis", "kayit_esitle")
 	_refresh()
 	telemetry.stage("acilis", "kayit_yenile")
