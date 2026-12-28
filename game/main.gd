@@ -646,6 +646,9 @@ func _ready() -> void:
 	telemetry.screen_name = _telemetry_screen
 	telemetry.context = _telemetry_context
 	add_child(telemetry)
+	# Ag (3B model) uretim sureleri: her ag ilk istendiginde bir kez. "ag": hepsi
+	# (pencerede kac ag, en kotusu); "ag:<ad>": hangisi (perf_report tablosu).
+	ModuleArt.on_build = _on_mesh_built
 	var loader := ContentLoader.new()
 	content = loader.load_all()
 	_content_hash = loader.content_hash
@@ -6726,6 +6729,11 @@ func _autosave(force := false) -> void:
 
 func _save_mark() -> String:
 	return "%d:%d" % [sim.tick, replay.actions.size()] if sim != null else ""
+
+
+func _on_mesh_built(tag: String, ms: float) -> void:
+	telemetry.part("ag", ms)
+	telemetry.part("ag:" + tag, ms)
 
 
 func _notification(what: int) -> void:

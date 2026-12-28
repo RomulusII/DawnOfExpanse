@@ -24,6 +24,12 @@ static var _meshes: Dictionary = {}
 static var _prims: Dictionary = {}
 static var _link_meshes: Dictionary = {}
 
+## Olcum: bir ag ILK KEZ uretildiginde (onbellekte yokken) cagrilir: (ad, ms).
+## Sure Kit'in kurulusundan commit'in sonuna: ilkel govdeler, birlestirme ve
+## ekran kartina yukleme cagrisi dahil; ilk cizimdeki maliyet (tampon yukleme,
+## shader) haric — o karenin render_cpu'sunda gorunur. Bos ise olcum yok.
+static var on_build: Callable
+
 
 # ---------------------------------------------------------------- malzemeler ---
 
@@ -356,6 +362,11 @@ static func _piece(st: SurfaceTool) -> Mesh:
 ## Parcalari malzeme basina toplayan kucuk yardimci.
 class Kit extends RefCounted:
 	var tools: Dictionary = {}     ## malzeme adi -> SurfaceTool
+	var tag := ""                  ## olcumdeki ad (ModuleArt.on_build)
+	var t0 := Time.get_ticks_usec()
+
+	func _init(tag_ := "") -> void:
+		tag = tag_
 
 	func add(mesh: Mesh, mat_name: String, pos := Vector3.ZERO, rot := Vector3.ZERO,
 			basis_override: Variant = null) -> void:
@@ -419,6 +430,8 @@ class Kit extends RefCounted:
 			out.surface_set_material(out.get_surface_count() - 1, ModuleArt.mat(n))
 			cpu.surfaces.append(arr)
 		out.set_meta(ModuleArt.CPU_META, cpu)
+		if ModuleArt.on_build.is_valid():
+			ModuleArt.on_build.call(tag, (Time.get_ticks_usec() - t0) / 1000.0)
 		return out
 
 
@@ -427,7 +440,7 @@ class Kit extends RefCounted:
 ## def_id icin onbellekteki agi dondurur; tanimadigi tip icin genel bir kutu.
 static func mesh_for(art_id: String) -> ArrayMesh:
 	if not _meshes.has(art_id):
-		var k := Kit.new()
+		var k := Kit.new(art_id)
 		# "<taban>@big": cok hucreli buyuk boy (docs/15). Baglanti agizlari
 		# modelde degil, kenar hucrelerine hizali tunellerdedir.
 		# "<taban>@mast": gunes paneli kanatsiz (kanatlar ayri, gunesi izler).
@@ -488,7 +501,7 @@ static var _mast := false            ## mesh_for: gunes paneli kanatsiz
 static func link_joint_mesh(pressurized: bool) -> ArrayMesh:
 	var key := "jp" if pressurized else "jt"
 	if not _link_meshes.has(key):
-		var k := Kit.new()
+		var k := Kit.new("link:" + key)
 		if pressurized:
 			k.add(_sphere(1.15, 16), "hull", Vector3(0, AXIS, 0))
 		else:
@@ -561,7 +574,7 @@ const SHIP_TAIL := 4.4
 static func ship_mesh(kind: String) -> ArrayMesh:
 	var key := "ship:" + kind
 	if not _meshes.has(key):
-		var k := Kit.new()
+		var k := Kit.new(key)
 		# Kenetlenme adaptoru ve konik on govde
 		k.add(_cyl(0.75, 0.5, 20), "steel", Vector3(0, 0, -3.45), _HZ)
 		k.add(_torus(0.78, 0.08), "dark", Vector3(0, 0, -3.68), Vector3(PI / 2, 0, 0))
@@ -703,7 +716,7 @@ static func ship_hull(design: Array, accent: String) -> Dictionary:
 	var key := "hull:%s:%d:%d:%s" % [accent, keel_x, nose_y, str(cyls)]
 	if _meshes.has(key):
 		return { "mesh": _meshes[key], "hatches": cyls, "lift": lift }
-	var k := Kit.new()
+	var k := Kit.new("hull:" + accent)
 	var t := HULL_PLATE
 	for c in cyls:
 		var cx: float = c["cx"]
@@ -832,7 +845,7 @@ static func ship_shell_leaf_mesh(r: float, length: float) -> ArrayMesh:
 	var key := "leaf:%.2f:%.2f" % [r, length]
 	if _meshes.has(key):
 		return _meshes[key]
-	var k := Kit.new()
+	var k := Kit.new(key)
 	var t := HULL_PLATE
 	var seg := maxi(_hull_segments(r) / 2, 6)
 	var o := Vector3(r, 0, 0)
@@ -867,7 +880,7 @@ static func ship_cradle_mesh(cyls: Array, lift: float) -> ArrayMesh:
 	var key := "cradle:%.2f:%s" % [lift, str(cyls)]
 	if _meshes.has(key):
 		return _meshes[key]
-	var k := Kit.new()
+	var k := Kit.new("cradle")
 	for c in cyls:
 		var cx: float = c["cx"]
 		var r: float = c["r"]
@@ -893,7 +906,7 @@ static func ship_part_mesh(pid: String, w: int, h: int) -> ArrayMesh:
 	var key := "part:%s:%d:%d" % [pid, w, h]
 	if _meshes.has(key):
 		return _meshes[key]
-	var k := Kit.new()
+	var k := Kit.new(key)
 	var sx := SHIP_CELL * w
 	var sz := SHIP_CELL * h
 	match pid:
@@ -1035,7 +1048,7 @@ static func ship_part_mesh(pid: String, w: int, h: int) -> ArrayMesh:
 static func science_dish_mesh() -> ArrayMesh:
 	if _meshes.has("sci_dish"):
 		return _meshes["sci_dish"]
-	var k := Kit.new()
+	var k := Kit.new("sci_dish")
 	k.add(_sphere(0.3, 10), "steel", Vector3.ZERO)
 	k.add(_cyl(2.6, 0.18, 32, 0.5), "dish", Vector3(0, 0.2, -0.3), Vector3(0.6, 0, 0))
 	k.add(_sphere(0.22, 10), "dark", Vector3(0, 1.0, 0.4))
@@ -1051,7 +1064,7 @@ static func lander_mesh(sx: float, sz: float) -> ArrayMesh:
 	var key := "lander:%d:%d" % [roundi(sx), roundi(sz)]
 	if _meshes.has(key):
 		return _meshes[key]
-	var k := Kit.new()
+	var k := Kit.new(key)
 	k.add(_cyl(2.0, 2.0, 8), "gold", Vector3(0, -0.1, 0))
 	k.add(_cyl(1.4, 0.8, 8, 0.9), "gold", Vector3(0, 1.3, 0))
 	k.add(_cyl(0.5, 0.9, 16, 1.0), "bell", Vector3(0, -1.4, 0))
@@ -1091,7 +1104,7 @@ static func port_corridor_mesh(length: float, up: bool) -> ArrayMesh:
 	var key := "corridor:%.1f:%s" % [length, up]
 	if _meshes.has(key):
 		return _meshes[key]
-	var k := Kit.new()
+	var k := Kit.new(key)
 	var s := 1.0 if up else -1.0
 	var a := Vector3(0, AXIS + s * 1.9, 0)
 	var b := Vector3(0, AXIS + s * length, 0)
@@ -1113,7 +1126,7 @@ static func ship_link_mesh(pressurized: bool, along_x: bool) -> ArrayMesh:
 	var key := "slink:%s:%s" % [pressurized, along_x]
 	if _meshes.has(key):
 		return _meshes[key]
-	var k := Kit.new()
+	var k := Kit.new(key)
 	var half := SHIP_CELL * 0.5
 	var a := Vector3(-half, AXIS, 0) if along_x else Vector3(0, AXIS, -half)
 	var b := -a + Vector3(0, AXIS * 2, 0)
@@ -1666,7 +1679,7 @@ static func _generic(k: Kit) -> void:
 static func link_mesh(pressurized: bool) -> ArrayMesh:
 	var key := "p" if pressurized else "t"
 	if not _link_meshes.has(key):
-		var k := Kit.new()
+		var k := Kit.new("link:" + key)
 		var a := Vector3(-CELL * 0.5, AXIS, 0)
 		var b := Vector3(CELL * 0.5, AXIS, 0)
 		if pressurized:
@@ -1805,7 +1818,7 @@ static func _ladder(k: Kit, a: Vector3, b: Vector3) -> void:
 static func dig_cart_mesh() -> ArrayMesh:
 	var key := "dig:cart"
 	if not _meshes.has(key):
-		var k := Kit.new()
+		var k := Kit.new(key)
 		k.add(_box(Vector3(4.6, 1.6, 6.4)), "orange", Vector3(0, 1.3, 0))
 		k.add(_box(Vector3(4.8, 0.3, 6.8)), "dark", Vector3(0, 0.45, 0))
 		k.add(_box(Vector3(2.2, 1.6, 2.0)), "hull", Vector3(-1.0, 2.9, 1.6))
@@ -1824,7 +1837,7 @@ static func dig_cart_mesh() -> ArrayMesh:
 static func dig_wheel_mesh() -> ArrayMesh:
 	var key := "dig:wheel"
 	if not _meshes.has(key):
-		var k := Kit.new()
+		var k := Kit.new(key)
 		k.add(_cyl(0.85, 0.6, 14), "dark", Vector3.ZERO, _HX)
 		k.add(_cyl(0.45, 0.66, 10), "steel", Vector3.ZERO, _HX)
 		for i in 6:
@@ -1838,7 +1851,7 @@ static func dig_wheel_mesh() -> ArrayMesh:
 static func dig_bucket_mesh() -> ArrayMesh:
 	var key := "dig:bucket"
 	if not _meshes.has(key):
-		var k := Kit.new()
+		var k := Kit.new(key)
 		k.add(_torus(1.9, 0.18), "steel", Vector3.ZERO, Vector3(0, 0, PI / 2))
 		k.add(_cyl(0.35, 3.6, 10), "dark", Vector3.ZERO, _HX)
 		for i in 8:
@@ -1854,7 +1867,7 @@ static func dig_bucket_mesh() -> ArrayMesh:
 static func dig_arm_mesh(length: float, tool := false) -> ArrayMesh:
 	var key := "dig:arm%.1f%d" % [length, int(tool)]
 	if not _meshes.has(key):
-		var k := Kit.new()
+		var k := Kit.new(key)
 		k.add(_box(Vector3(0.6, length, 0.6)), "orange" if not tool else "hull", Vector3(0, length * 0.5, 0))
 		k.add(_cyl(0.5, 0.9, 12), "dark", Vector3.ZERO, _HX)
 		if tool:
@@ -1874,7 +1887,7 @@ const ROBOT_PADS: Array[Vector3] = [Vector3(-2.7, AXIS - 1.2, -2.7), Vector3(2.7
 static func mini_robot_mesh() -> ArrayMesh:
 	var key := "work:robot"
 	if not _meshes.has(key):
-		var k := Kit.new()
+		var k := Kit.new(key)
 		_mini_robot(k, Vector3.ZERO, PI)
 		# Manevra memeleri.
 		for d in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
@@ -1888,7 +1901,7 @@ static func mini_robot_mesh() -> ArrayMesh:
 static func astronaut_mesh() -> ArrayMesh:
 	var key := "work:astro"
 	if not _meshes.has(key):
-		var k := Kit.new()
+		var k := Kit.new(key)
 		k.add(_box(Vector3(0.62, 0.72, 0.4)), "fabric", Vector3(0, 1.25, 0))
 		k.add(_box(Vector3(0.56, 0.3, 0.36)), "fabric", Vector3(0, 0.82, 0))
 		k.add(_sphere(0.27, 14), "fabric", Vector3(0, 1.82, 0))

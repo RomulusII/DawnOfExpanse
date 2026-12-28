@@ -83,6 +83,20 @@ const devices = {};
 // Build başına: bilgi paneli ekranlarında (info:*) arayüz süresi ve adlı parça
 // ölçümleri (telemetry.part). Bir değişikliğin öncesi/sonrası buradan okunur.
 const builds = {};
+// Cihaz başına ağ (3B model) üretim süreleri: "ag:<ad>" parçaları
+// (ModuleArt.on_build). Her ağ oturumda bir kez üretilir; n = kaç oturumda.
+const meshes = {};
+
+function collectMeshes(id, dev, ev) {
+  for (const p of ev.filter(e => e.ev === "perf")) {
+    for (const [k, v] of Object.entries(p.parts || {})) {
+      if (!k.startsWith("ag:")) continue;
+      const d = meshes[id] || (meshes[id] = { info: dev, parts: {} });
+      const g = d.parts[k.slice(3)] || (d.parts[k.slice(3)] = { n: 0, sum: 0, max: 0 });
+      g.n += v.n; g.sum += v.avg * v.n; g.max = Math.max(g.max, v.max);
+    }
+  }
+}
 
 function collectBuild(ev) {
   const ses = ev.find(e => e.ev === "session") || {};
@@ -92,6 +106,7 @@ function collectBuild(ev) {
       b.info.frames += p.frames; b.info.ui += (p.ui_avg || 0) * p.frames; b.info.ms += p.ms_avg * p.frames;
     }
     for (const [k, v] of Object.entries(p.parts || {})) {
+      if (k.startsWith("ag:")) continue;    // ağ üretimi: cihaz başına ayrı tablo
       const g = b.parts[k] || (b.parts[k] = { n: 0, sum: 0, max: 0 });
       g.n += v.n; g.sum += v.avg * v.n; g.max = Math.max(g.max, v.max);
     }
@@ -106,6 +121,7 @@ function report(file) {
   const id = deviceOf(file);
   collect(id, dev, ev);
   collectBuild(ev);
+  collectMeshes(id, dev, ev);
   if (summaryOnly) return;
   const perf = ev.filter(e => e.ev === "perf");
   const spikes = ev.filter(e => e.ev === "spike");
@@ -281,6 +297,25 @@ if (ids.length) {
     if (d.gl_lost) console.log(R(`      WebGL bağlamı ${d.gl_lost} kez kayboldu (GPU çöktü ya da sürücü sıfırlandı)`));
   }
   console.log(D("  çökme: kapanmadan biten önceki oturum (sekmeyi kapatmak da sayılabilir; sık ise bak)"));
+}
+
+// Ağ üretimi: hangi model ilk istendiğinde kaç ms tutuyor (cihaz başına).
+// Tek ağ bölünemez: en kötü süre, o ağın kare içinde yol açtığı takılmadır.
+const mids = Object.keys(meshes);
+if (mids.length) {
+  console.log("\n" + B("Ağ üretimi (ilk istendiğinde, ms)"));
+  for (const id of mids) {
+    const d = meshes[id];
+    const all = Object.entries(d.parts);
+    const one = v => v.sum / v.n;
+    const total = all.reduce((s, [, v]) => s + one(v), 0);
+    const over = ms => all.filter(([, v]) => v.max >= ms).length;
+    console.log(`  ${B(d.info.name || id)}${d.info.model ? " · " + d.info.model : ""}: ${all.length} ağ, oturum başına toplam ` +
+      `${f1(total)} ms · 8 ms üstü ${over(8)} · 16 ms üstü ${over(16)} · 50 ms üstü ${over(50)}`);
+    const top = all.sort((x, y) => y[1].max - x[1].max).slice(0, 15)
+      .map(([k, v]) => `${k} ${f1(one(v))}/${f1(v.max)}`).join("  ");
+    console.log(D(`    en ağırlar (ort/en kötü): ${top}`));
+  }
 }
 
 // Build karşılaştırması: bilgi paneli açıkken kare ve arayüz süresi, parça ölçümleri.
