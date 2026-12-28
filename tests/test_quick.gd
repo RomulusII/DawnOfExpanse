@@ -9,14 +9,15 @@ extends TestCase
 
 
 func expected_stages() -> Array[String]:
-	return ["onbellek", "yon_bilgisi", "ayni_yer", "asteroit", "budama", "secim", "govde_alani", "toplu_eylem",
-		"artimli_hucreler", "sizinti"]
+	return ["onbellek", "yon_bilgisi", "ayni_yer", "izgara", "asteroit", "budama", "secim", "govde_alani",
+		"toplu_eylem", "artimli_hucreler", "sizinti"]
 
 
 func run() -> void:
 	var db := _open_db()
 	var sim := Sim.new(db)
 	_test_same(db, sim)
+	_test_grid(db, sim)
 	_test_cache(db, sim)
 	_test_outpost(db)
 	_test_probe(sim)
@@ -111,6 +112,194 @@ const SEQ_B := ["warehouse_2", "habitat_2", "radiator_2", "solar_2", "slipway", 
 const SEQ_C := ["warehouse_3", "radiator_3", "observatory_2", "rd_core_2", "tank_gas_3", "warehouse_4",
 	"robot_station_2", "electrolyzer_2", "habitat", "solar", "radiator", "ship_port", "truss", "carbon_silo",
 	"composite_shop", "mag_separator", "thruster_2", "lab_power", "lab_propulsion", "tank_cryo_4"]
+
+
+## Izgara sorgulari (komsular, bos yanlar, alan cevresi, sinir hucreleri) tam
+## sayi anahtarla ve acik yazilmis dort yonle calisir (Sim._key, KEY_ROW):
+## yer aramasinin suresi bunlardadir. Burada her biri, yon listesi ve module_at
+## ile yazilmis dolaysiz tanimla karsilastirilir; buyume payi dolaysiz bir
+## yayilimla, baglanma tablosu sinif cifti listesiyle.
+func _test_grid(db: ContentDb, sim: Sim) -> void:
+	# Anahtar tek ve (y, x) sirasinda artar, eksi koordinatlarda da.
+	var keys := {}
+	var prev := -(1 << 62)
+	var ordered := true
+	for y in range(-40, 41):
+		for x in range(-40, 41):
+			var k: int = sim._key(x, y)
+			ordered = ordered and k > prev
+			prev = k
+			keys[k] = true
+	check(ordered, "hucre anahtari (y, x) sirasinda artmiyor")
+	eq(keys.size(), 81 * 81, "hucre anahtarlari cakisiyor")
+
+	var x0 := 0
+	var x1 := 0
+	var y0 := 0
+	var y1 := 0
+	for m in sim.modules:
+		for mc in sim.module_cells(m):
+			x0 = mini(x0, mc.x)
+			x1 = maxi(x1, mc.x)
+			y0 = mini(y0, mc.y)
+			y1 = maxi(y1, mc.y)
+	var wrong: Array[String] = []
+	var cells := 0
+	var rects := 0
+	var touching := 0
+	for y in range(y0 - 3, y1 + 4):
+		for x in range(x0 - 3, x1 + 4):
+			cells += 1
+			var near: Array[int] = []
+			var free: Array[Vector2i] = []
+			var full: Array[String] = []
+			for dir in Fixed.DIRS:
+				var c := Vector2i(x + Fixed.dir_delta_x(dir), y + Fixed.dir_delta_y(dir))
+				var m := sim.module_at(c.x, c.y)
+				if m != null:
+					near.append(m.id)
+					full.append(dir)
+				else:
+					free.append(c)
+			if str(sim.neighbors_of(x, y)) != str(near):
+				wrong.append("neighbors_of(%d, %d)" % [x, y])
+			if str(sim._cells_around(Vector2i(x, y))) != str(free):
+				wrong.append("_cells_around(%d, %d)" % [x, y])
+			if sim.slipway_dir(x, y) != (Fixed.dir_opposite(full[0]) if full.size() == 1 else ""):
+				wrong.append("slipway_dir(%d, %d)" % [x, y])
+			var away: Array[String] = []
+			for dir in full:
+				away.append(Fixed.dir_opposite(dir))
+			for dir in Fixed.DIRS:
+				if not away.has(dir):
+					away.append(dir)
+			if str(sim._multicell_dirs(x, y)) != str(away):
+				wrong.append("_multicell_dirs(%d, %d)" % [x, y])
+			if (x + y) % 2 != 0:
+				continue
+			for dir in Fixed.DIRS:
+				for size: int in [2, 4]:
+					rects += 1
+					var r := sim.foot_rect(x, y, dir, size)
+					var ids: Array[int] = []
+					for cy in range(int(r["y0"]), int(r["y1"]) + 1):
+						for cx in range(int(r["x0"]), int(r["x1"]) + 1):
+							for d2 in Fixed.DIRS:
+								var nx := cx + Fixed.dir_delta_x(d2)
+								var ny := cy + Fixed.dir_delta_y(d2)
+								if Sim._rect_has(r, nx, ny):
+									continue
+								var nm := sim.module_at(nx, ny)
+								if nm != null and not ids.has(nm.id):
+									ids.append(nm.id)
+					var inside := 0
+					for m in sim.modules:
+						if Sim._rect_has(r, m.x, m.y):
+							inside += 1
+					if ids.size() >= 2:
+						touching += 1
+					if str(sim._rect_neighbors(r)) != str(ids):
+						wrong.append("_rect_neighbors(%d, %d, %s, %d)" % [x, y, dir, size])
+					if sim._modules_in(r) != inside or sim._any_module_in(r) != (inside > 0):
+						wrong.append("_modules_in(%d, %d, %s, %d)" % [x, y, dir, size])
+	for m in sim.modules:
+		var ports: Array[String] = []
+		for dir in Fixed.DIRS:
+			if sim.module_at(m.x + Fixed.dir_delta_x(dir), m.y + Fixed.dir_delta_y(dir)) == null:
+				ports.append(dir)
+		if str(sim.free_ports(m.id)) != str(ports):
+			wrong.append("free_ports(%d)" % m.id)
+	eq(wrong.size(), 0, "izgara sorgusu dolaysiz tanimdan farkli: %s" % str(wrong.slice(0, 6)))
+	gte(cells, 400, "izgara denemesi az hucre gezdi")
+	gte(touching, 100, "alan cevresi denemesinde birden cok komsulu alan az")
+
+	# Sinir hucreleri: usse bitisik bos hucrelerin hepsi, (y, x) sirasinda
+	# (esit puanda ilk gelen kazanir: sira sonucu belirler).
+	var edge := _edge(sim)
+	edge.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
+	eq(str(sim._frontier()), str(edge), "sinir hucreleri eksik ya da (y, x) sirasinda degil")
+
+	# Buyume payi: oturumsuz, oturumda, atlanan hucre ve ek alanla.
+	var bad_growth: Array[String] = []
+	var grown := 0
+	eq(sim.pressure_growth(), _growth_ref(sim, Vector2i(1 << 30, 0), []), "buyume payi dolaysiz yayilimdan farkli")
+	for i in range(0, edge.size(), 3):
+		var c := edge[i]
+		var extra: Array = [sim.foot_rect(c.x, c.y, Fixed.DIRS[i % 4], 3)] if i % 2 == 0 else []
+		var want := _growth_ref(sim, c, extra)
+		var plain := sim.pressure_growth(c, extra)
+		sim.scan_begin()
+		var cached := sim.pressure_growth(c, extra)
+		sim.scan_end()
+		grown += 1
+		if plain != want or cached != want:
+			bad_growth.append("%s ek %d: beklenen %d, oturumsuz %d, oturumda %d" % [c, extra.size(), want, plain, cached])
+	eq(bad_growth.size(), 0, "buyume payi dolaysiz yayilimdan farkli: %s" % str(bad_growth.slice(0, 4)))
+	gte(grown, 20, "buyume payi denemesi az")
+
+	# Baglanma: sinif cifti tablosu, listeyi tek tek gezmekle ayni.
+	var bad_link: Array[String] = []
+	var links := 0
+	for a_id in db.module_order:
+		for b_id in db.module_order:
+			var a := db.get_module(a_id)
+			var b := db.get_module(b_id)
+			var want := false
+			if a.id == b.id and ContentDb.SAME_TYPE_LINKS.has(a.id):
+				want = true
+			else:
+				for pair in ContentDb.PLACEMENT_LINKS:
+					if (pair[0] == a.placement_class and pair[1] == b.placement_class) \
+							or (pair[0] == b.placement_class and pair[1] == a.placement_class):
+						want = a.id == b.id if a.placement_class == "kanat" and b.placement_class == "kanat" else true
+						break
+			if want:
+				links += 1
+			if db.can_link(a, b) != want:
+				bad_link.append("%s-%s" % [a_id, b_id])
+	eq(bad_link.size(), 0, "baglanma kurali sinif listesinden farkli: %s" % str(bad_link.slice(0, 6)))
+	gte(links, 100, "baglanabilen cift az: deneme bir sey olcmuyor")
+
+	# Kurulamayan tip (yer, adet, on kosul) icin yer onerilmez.
+	var blocked := 0
+	for mid in db.module_order:
+		if sim.quick_block(mid) != Sim.PlaceError.OK:
+			blocked += 1
+			check(sim.quick_spot(mid).is_empty(), "%s kurulamazken yer onerildi" % mid)
+	gte(blocked, 1, "kurulamayan tip yok: deneme bir sey olcmuyor")
+	stage_done("izgara")
+
+
+## Buyume payinin dolaysiz tanimi: basincli govdeden bos ve kapali olmayan
+## hucreler uzerinden en cok GROWTH_DEPTH adimda varilan hucre sayisi.
+func _growth_ref(sim: Sim, skip: Vector2i, extra: Array) -> int:
+	var rects: Array = sim.build_zones()
+	rects.append_array(sim.footprints())
+	rects.append_array(sim.port_areas())
+	rects.append_array(extra)
+	var seen := {}
+	var layer: Array[Vector2i] = []
+	for m in sim.modules:
+		if sim.content.get_module(m.def_id).pressurized:
+			layer.append_array(sim.module_cells(m))
+	var n := 0
+	for depth in Sim.GROWTH_DEPTH:
+		var next: Array[Vector2i] = []
+		for c in layer:
+			for dir in Fixed.DIRS:
+				var nc := Vector2i(c.x + Fixed.dir_delta_x(dir), c.y + Fixed.dir_delta_y(dir))
+				if seen.has(nc) or sim.module_at(nc.x, nc.y) != null:
+					continue
+				seen[nc] = true
+				var closed := nc == skip
+				for r in rects:
+					if Sim._rect_has(r, nc.x, nc.y):
+						closed = true
+				if not closed:
+					next.append(nc)
+		n += next.size()
+		layer = next
+	return n
 
 
 func _test_same(db: ContentDb, sim: Sim) -> void:
@@ -585,7 +774,7 @@ func _test_batch(db: ContentDb) -> void:
 ## omurgali yerlestirme) ve asteroit (kok basincsiz: ilk basincli modul kurali
 ## her yerde degistirir; kazi sahasi).
 func _test_next(db: ContentDb) -> void:
-	var counts := [0, 0, 0]      # karsilastirma, artimli yoldan gelen, degisen yanit
+	var counts := [0, 0, 0, 0]   # karsilastirma, artimli yoldan gelen, degisen yanit, araya adim girmis donus
 	var sim := Sim.new(db)
 	_next_run(db, sim, SEQ_A + SEQ_B + SEQ_C, "Safak", counts)
 	var w := Sim.new(db)
@@ -605,6 +794,7 @@ func _test_next(db: ContentDb) -> void:
 	gte(counts[0], 600, "artimli hucre karsilastirmasi az")
 	gte(counts[1] * 10, counts[0] * 8, "artimli yol cogu adimda kullanilmadi (%d / %d)" % [counts[1], counts[0]])
 	gte(counts[2], 200, "yerlestirmeler konabilir hucreleri degistirmedi: deneme bir sey olcmuyor")
+	gte(counts[3], 150, "tipe donus (arada birkac modul eklenmis) az denendi")
 	stage_done("artimli_hucreler")
 
 
@@ -612,6 +802,10 @@ func _next_run(db: ContentDb, st: Sim, seq: Array, where: String, counts: Array)
 	# Her adimda donen bir pencere + alanli tipler hep (etki alani en genis olanlar).
 	var always: Array[String] = ["ship_port", "slipway", "habitat", "warehouse_4", "radiator_2", "lab_bio",
 		"regolith_digger", "shelter"]
+	# Uc adimda bir sorulanlar: oyuncu baska tipler kurup bu tipe geri doner
+	# (tasarim ekrani yaniti tip basina saklar). Arada birkac modul eklenmistir.
+	var spaced: Array[String] = ["warehouse", "truss", "solar", "habitat_2", "warehouse_2", "tank_water",
+		"radiator", "battery", "regolith_silo"]
 	var states := {}
 	var step := 0
 	for mid: String in seq:
@@ -621,10 +815,23 @@ func _next_run(db: ContentDb, st: Sim, seq: Array, where: String, counts: Array)
 			var t: String = db.module_order[(step * 6 + i) % db.module_order.size()]
 			if not tools.has(t):
 				tools.append(t)
+		if step % 3 == 0:
+			for t in spaced:
+				if not tools.has(t):
+					tools.append(t)
 		# Onceki durum: bu adimin araclari icin taze yanit (onceki adimdan kalan
-		# varsa o da artimli gelmis olabilir: zincirleme de denenir).
+		# varsa o da artimli gelmis olabilir: zincirleme de denenir). Saklanan
+		# yanit eskiyse (arada adimlar gecti) sonuc yine bastan hesaplananla ayni olmali.
 		for t in tools:
-			states[t] = st.placeable_next(states.get(t, {}), t)
+			var old: Dictionary = states.get(t, {})
+			states[t] = st.placeable_next(old, t)
+			if old.is_empty() or (old["sig"] as Array).size() == (states[t]["sig"] as Array).size():
+				continue
+			if bool(states[t]["grown"]):
+				counts[3] += 1
+			if _cell_set(states[t]["cells"]) != _cell_set(st.placeable_cells(t)):
+				check(false, "%s adim %d: %s tipine donuste hucreler farkli (%d modul eklenmisti)" % [
+					where, step, t, ((states[t]["sig"] as Array).size() - (old["sig"] as Array).size()) / Sim.SIG_N])
 		if st.quick_block(mid) != Sim.PlaceError.OK or not _build(st, mid):
 			continue
 		for t in tools:
@@ -696,6 +903,23 @@ func _next_far(db: ContentDb) -> void:
 	check(_place(st, Vector2i(th.x + 1, th.y), "truss"), "uzak etki sahnesi: iticinin dogusuna omurga konamadi")
 	_far_step(st, ["truss", "warehouse", "battery", "warehouse_2"], Vector2i(th.x, th.y - 1), "truss",
 		"warehouse", Vector2i(th.x, th.y + 1), true, "iticinin son bos yani")
+
+	# 3b) Ayni kural, cok hucreli iticide: bos yanlar capa hucresinden sayilir
+	#     ama komsuluk alanin her hucresinden. Itici kuzey sutununun dogusunda
+	#     (capasi sutundan iki hucre otede, alani kuzeybatiya uzar); capanin
+	#     guneyine omurga konunca alanin UZAK kosesine bitisik hucre uc hucre
+	#     oteden kapanir (etki alani payi bunun icin: PLACE_REACH_EXTRA).
+	var cx := xs + 5
+	var big := Vector2i(cx + 2, y0 - 5)
+	check(_place(st, big, "thruster_2"), "uzak etki sahnesi: buyuk itici kurulamadi")
+	var bm := st.module_at(cx + 1, y0 - 6)
+	check(bm != null and bm.def_id == "thruster_2", "uzak etki sahnesi: buyuk iticinin alani beklenen yonde degil")
+	eq(st.free_ports(st.module_at(big.x, big.y).id).size(), 2, "uzak etki sahnesi: buyuk iticinin iki bos yani olmali")
+	var corner := Vector2i(cx + 1, y0 - 7)
+	var south := Vector2i(big.x, big.y + 1)
+	gte(maxi(absi(corner.x - south.x), absi(corner.y - south.y)), 3, "uzak etki sahnesi: buyuk iticide izlenen hucre yeterince uzak degil")
+	_far_step(st, ["truss", "warehouse", "battery", "warehouse_2"], south, "truss",
+		"warehouse", corner, true, "buyuk iticinin son bos yani")
 
 	# 4) On kosul: romorkor montaj tezgahi olmadan hicbir yere konamaz (yanit
 	#    bos). Tezgah kurulunca yanit her yerde degisir: bos yanittan buyutulmez.

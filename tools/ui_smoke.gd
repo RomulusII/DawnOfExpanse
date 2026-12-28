@@ -2619,25 +2619,36 @@ func _check_layout_add() -> void:
 	main._sync_view(true)
 	var adds0: int = v.layout_adds
 	var placed := 0
+	var returns := 0
 	for mid: String in ["warehouse", "truss", "solar", "warehouse_2", "warehouse", "battery", "warehouse_2",
 			"radiator", "tank_water", "habitat"]:
 		if main._dst().quick_block(mid) != Sim.PlaceError.OK:
 			continue
+		# Daha once secilmis tipe donus: arada baska tipler kuruldu, saklanan
+		# yanit yalniz onlarin cevresinde yenilenir (bastan hesaplanmaz).
+		var back: bool = main._valid_states.has(mid)
 		main._set_tool(mid)
 		main._sync_view()
+		if back:
+			returns += 1
+			_check(bool(main._valid_states[mid]["grown"]), "%s: tipe donuste saklanan yanit kullanilmadi" % mid)
+			_check(_cells_text(main._valid_states[mid]["cells"]) == _cells_text(main._dst().placeable_cells(mid)),
+				"%s: tipe donuste konabilir hucreler bastan hesaplanandan farkli" % mid)
 		var builds0: int = v.layout_builds
 		if not main._auto_place(mid):
 			continue
 		main._sync_view()
 		placed += 1
 		_check(v.layout_builds == builds0, "%s: taslak modul eklenince sahne bastan kuruldu" % mid)
-		_check(_cells_text(main._valid_state["cells"]) == _cells_text(main._dst().placeable_cells(mid)),
+		_check(bool(main._valid_states[mid]["grown"]), "%s: art arda yerlestirmede hucreler bastan hesaplandi" % mid)
+		_check(_cells_text(main._valid_states[mid]["cells"]) == _cells_text(main._dst().placeable_cells(mid)),
 			"%s: konabilir hucreler bastan hesaplanandan farkli" % mid)
 		var inc: String = v.layout_signature()
 		v._shown_ok = false
 		main._sync_view(true)
 		_check(v.layout_signature() == inc, "%s: eklemeyle guncellenen sahne bastan kurulandan farkli" % mid)
 	_check(placed >= 7, "sahne ekleme denemesinde yerlestirme az: %d" % placed)
+	_check(returns >= 2, "tipe donus denenmedi: %d" % returns)
 	_check(v._shown_spurs.size() > 0, "dirsek olusmadi: deneme cok hucreli modulun baglantisini olcmuyor")
 	_check(v.layout_adds - adds0 >= placed, "sahne ekleme yolu kullanilmadi")
 	# Geri al: modul sahneden kalkar (bastan kurulur), hucreler yine dogru.

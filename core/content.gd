@@ -1171,6 +1171,9 @@ const PLACEMENT_LINKS: Array = [
 ## ama bataryalar yan yana dizilip bir batarya bankasi olusturabilir.
 const SAME_TYPE_LINKS: Array[String] = ["battery"]
 
+var _link_table := {}             ## sinif -> { baglanabildigi sinif: true } (PLACEMENT_LINKS'ten)
+const _NO_LINKS := {}
+
 
 ## Iki modul tipi birbirine BAGLANABILIR mi? Izinsiz cift yan yana durabilir
 ## ama aralarinda baglanti olmaz (docs/08 §3).
@@ -1179,13 +1182,19 @@ func can_link(a: ModuleDef, b: ModuleDef) -> bool:
 		return false
 	if a.id == b.id and SAME_TYPE_LINKS.has(a.id):
 		return true
-	for pair in PLACEMENT_LINKS:
-		if (pair[0] == a.placement_class and pair[1] == b.placement_class) \
-				or (pair[0] == b.placement_class and pair[1] == a.placement_class):
-			if a.placement_class == "kanat" and b.placement_class == "kanat":
-				return a.id == b.id
-			return true
-	return false
+	# Sinif cifti tablodan (yer aramasi bunu hucre basina birkac kez sorar).
+	if _link_table.is_empty():
+		for pair in PLACEMENT_LINKS:
+			for i in 2:
+				var links: Dictionary = _link_table.get(pair[i], {})
+				links[pair[1 - i]] = true
+				_link_table[pair[i]] = links
+	var row: Dictionary = _link_table.get(a.placement_class, _NO_LINKS)
+	if not row.has(b.placement_class):
+		return false
+	if a.placement_class == "kanat" and b.placement_class == "kanat":
+		return a.id == b.id
+	return true
 
 
 func get_resource(id: String) -> ResourceDef:

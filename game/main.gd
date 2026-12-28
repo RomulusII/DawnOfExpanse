@@ -229,7 +229,8 @@ var _last_tick_usec := 0
 var _held_fraction := 0.0             ## duraklatilinca donan tick kesri (gorsel)
 var _layout_key := ""
 var _draft_rev := 0                   ## taslak her degistiginde artar (tasarimda gorunum anahtari)
-var _valid_state := {}                ## son konabilir hucre sorusu (Sim.placeable_next)
+var _valid_states := {}               ## tip -> son konabilir hucre yaniti (Sim.placeable_next)
+const VALID_KEEP := 12                ## en cok bu kadar tipin yaniti saklanir (son kullanilanlar)
 var _draft_stamp: Array = []          ## taslagin kuruldugu andaki gercek kosu (_real_stamp)
 var _real_rev := 0                    ## gercek kosuya uygulanan eylem sayisi (_do)
 
@@ -4439,6 +4440,7 @@ func _enter_design() -> void:
 	_ops = []
 	_undo.clear()
 	_redo.clear()
+	_valid_states.clear()
 	_draft = sim.clone()
 	_draft_rev += 1
 	_draft_stamp = _real_stamp()
@@ -4461,6 +4463,7 @@ func _exit_design() -> void:
 	_ops = []
 	_undo.clear()
 	_redo.clear()
+	_valid_states.clear()
 	view.set_design(false)
 	if _view_bar != null:
 		_view_bar.visible = true
@@ -4748,10 +4751,16 @@ func _valid_cells() -> Array:
 		return out
 	# Tek arama oturumunda sorulur (Sim.placeable_cells): hucre basina alan
 	# listeleri yeniden kurulmaz.
-	# Art arda yerlestirmede yalniz yeni modulun cevresi yeniden denetlenir
-	# (Sim.placeable_next); arac ya da yerlesim baska turlu degistiyse hepsi.
-	_valid_state = _dst().placeable_next(_valid_state, _tool)
-	return _valid_state["cells"]
+	# Art arda yerlestirmede yalniz yeni modullerin cevresi yeniden denetlenir
+	# (Sim.placeable_next); yerlesim baska turlu degistiyse hepsi. Yanit tip
+	# basina saklanir: menuden baska tipe gecip geri donunce de aradaki
+	# modullerin cevresi yeter (dokunus araci degistirip ayni karede yerlestirir).
+	var state: Dictionary = _dst().placeable_next(_valid_states.get(_tool, {}), _tool)
+	_valid_states.erase(_tool)          # son kullanilan sona
+	_valid_states[_tool] = state
+	if _valid_states.size() > VALID_KEEP:
+		_valid_states.erase(_valid_states.keys()[0])
+	return state["cells"]
 
 
 # ---------------------------------------------------------------- HUD ---

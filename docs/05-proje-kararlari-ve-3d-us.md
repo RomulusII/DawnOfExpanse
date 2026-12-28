@@ -201,6 +201,30 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   Toplam (PC, 202 modül, yerleştirme başına ortalama): 126 → 52 ms; aramanın
   dışında kalan 89 → 13,5 ms. Kalan sürenin çoğu yer aramasının kendisi
   (tek hücreli 23–30 ms, omurgalı arama 110–140 ms).
+- **Izgara anahtarı tam sayı (2026-12-28):** hücre anahtarı `"x:y"` dizesi
+  yerine `y * KEY_ROW + x` (`Sim._key`); komşu hücre toplamayla bulunur
+  (doğu +1, batı −1, güney +KEY_ROW, kuzey −KEY_ROW) ve anahtar sırası (y, x)
+  sırasıdır. Yer aramasının süresi kuralda değil, her ızgara sorgusunda kurulan
+  dizede ve yön adından fark üreten çağrılardaydı: `neighbors_of` 7,8 → ~1 µs.
+  Aynı turda: hücreden bağımsız ön koşul (`quick_block`) aday başına değil
+  arama başına bir kez sorulur; `_cell_error` ve `_cell_static` komşuları bir
+  kez gezer; sınır hücreleri sayı sıralamasıyla dizilir; büyüme payı anahtarlar
+  üzerinden yayılır; bağlanma kuralı sınıf çifti tablosundan okunur
+  (`ContentDb.can_link`). Sonuç değişmez: eski kodun ürettiği döküm (iki oyuncu
+  kaydı, her istasyon × her tip için kural kodları, seçilen yer, büyüme payı,
+  36 adımlık dizi) bayt bayt aynı; `tests/test_quick.gd` "izgara" aşaması her
+  sorguyu yön listesi ve `module_at` ile yazılmış dolaysız tanımla
+  karşılaştırır. PC, 202 modül, yerleştirme başına ortalama: toplam 52 → 24 ms,
+  yer araması 38 → 11 ms (omurgasız 17–66 → 4–17, omurgalı 110–143 → 41–53),
+  konabilir hücreler 6 → 2 ms. Kayıttaki `_grid` yüklenirken okunmaz
+  (modüllerden yeniden kurulur); eski kayıtlar açılır.
+- **Konabilir hücre yanıtı tip başına saklanır (2026-12-28):** menüden bir
+  tipe dokunmak aracı değiştirip aynı karede yerleştirir; tek yanıt saklanınca
+  her tip değişiminde hepsi baştan hesaplanıyordu. `main._valid_states` son 12
+  tipin yanıtını tutar; `placeable_next` araya giren her modülün etki alanını
+  ayrı dikdörtgen olarak yeniden denetler (hepsini saran tek dikdörtgen dağınık
+  modüllerde neredeyse bütün üstü). Kazanç küçük: 240 modülde tipe dönüşte tek
+  hücreli tipte 3,0 → 2,2 ms, iki hücrelide 10 → 7 ms.
 - **Donmalar kayda geçer (2026-12-28):** sekme görünürken 2 sn'yi aşan kare
   eskiden "sekme arka plandaydı" sayılıp atılıyordu; tasarım ekranındaki
   donmalar bu yüzden telemetride yoktu. Şimdi sayfa görünürlüğünün son
