@@ -95,6 +95,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 				m.sites.append(String(site))
 		m.outpost_root = bool(entry.get("outpost_root", false))
 		m.arm_only = bool(entry.get("arm_only", false))
+		m.filler = bool(entry.get("filler", false))
 		m.power_use = int(entry.get("power_use", 0))
 		m.power_solar = int(entry.get("power_solar", 0))
 		m.battery_capacity = int(entry.get("battery_capacity", 0))

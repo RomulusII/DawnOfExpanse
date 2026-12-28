@@ -451,6 +451,7 @@ static func mesh_for(art_id: String) -> ArrayMesh:
 			"control": _control(k)
 			"docking": _docking(k)
 			"truss": _truss_node(k)
+			"corridor": _corridor(k)
 			"warehouse": _warehouse(k)
 			"solar": _solar(k)
 			"solar_wing": _solar_wing(k, Transform3D())
@@ -1158,6 +1159,20 @@ static func _truss_node(k: Kit) -> void:
 	k.add(_box(Vector3(1.2, 1.0, 1.2)), "dark", Vector3(0, AXIS, 0))
 	k.add(_cyl(0.18, 4.0, 10), "steel", Vector3(0, AXIS + a + 0.2, 0), _HX)
 	k.add(_cyl(0.18, 4.0, 10), "steel", Vector3(0, AXIS + a + 0.2, 0), _HZ)
+
+
+static func _corridor(k: Kit) -> void:
+	# Basincli koridor: dort yone agzi olan kisa, bos gecit dugumu. Govdesi
+	# yasam ve laboratuvar modullerinden belirgin bicimde incedir.
+	k.add(_sphere(1.5, 20), "hull", Vector3(0, AXIS, 0))
+	k.add(_cyl(1.05, 5.4, 20), "hull", Vector3(0, AXIS, 0), _HX)
+	k.add(_cyl(1.05, 5.4, 20), "hull", Vector3(0, AXIS, 0), _HZ)
+	for s in [-1.0, 1.0]:
+		k.add(_torus(1.08, 0.11), "steel", Vector3(s * 2.7, AXIS, 0), Vector3(0, 0, PI / 2))
+		k.add(_torus(1.08, 0.11), "steel", Vector3(0, AXIS, s * 2.7), Vector3(PI / 2, 0, 0))
+		k.add(_torus(1.08, 0.06), "back", Vector3(s * 1.7, AXIS, 0), Vector3(0, 0, PI / 2))
+		k.add(_torus(1.08, 0.06), "back", Vector3(0, AXIS, s * 1.7), Vector3(PI / 2, 0, 0))
+	_porthole(k, 1.5, 0.0, 0.0, 0.26)
 
 
 static func _anchor(k: Kit) -> void:

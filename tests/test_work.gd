@@ -298,7 +298,9 @@ func _test_shelter(db: ContentDb) -> void:
 	eq(o.place_error(1, 1, "habitat"), Sim.PlaceError.PRESSURE_DETACHED, "yasam birimi basincli govdeden kopuk kondu")
 	eq(sim.place_error(0, 1, "shelter"), Sim.PlaceError.SITE, "siginak Safak'a konabildi")
 	check(o.apply_action({ "type": "place", "station": 1, "x": 3, "y": 0, "module": "habitat" }), "yasam birimi konamadi")
-	eq(o.remove_error(o.module_at(2, 0).id), Sim.RemoveError.SPLITS_STATION, "aradaki siginak sokulebildi")
+	# Aradaki siginak sokulurse yerinde koridor kalir: yasam birimi kopmaz.
+	eq(o.remove_error(o.module_at(2, 0).id), Sim.RemoveError.OK, "aradaki siginak sokulemiyor")
+	eq(o.remove_filler(o.module_at(2, 0).id), "corridor", "aradaki siginagin yerinde koridor kalmali")
 	eq(o.remove_error(o.module_at(3, 0).id), Sim.RemoveError.OK, "uctaki yasam birimi sokulemedi")
 	stage_done("siginak")
 

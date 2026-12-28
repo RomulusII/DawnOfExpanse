@@ -163,6 +163,11 @@ class ModuleDef extends RefCounted:
 	var outpost_root: bool = false
 	## Yalniz robotik kol kurar (docs/11 G12): oyuncu elle koyamaz.
 	var arm_only: bool = false
+	## Dolgu parca (omurga, basincli koridor): islevi yalniz komsularini
+	## birbirine baglamaktir. Bir modul sokulunce us ya da basincli govde
+	## bolunecekse yerinde dolgu parca kalir (Sim.remove_filler); dolgu parcanin
+	## ustune baska modul kurulabilir (Sim.place_over_error).
+	var filler: bool = false
 
 	func allowed_at(site: String) -> bool:
 		return sites.has(site)
@@ -1173,6 +1178,21 @@ const SAME_TYPE_LINKS: Array[String] = ["battery"]
 
 var _link_table := {}             ## sinif -> { baglanabildigi sinif: true } (PLACEMENT_LINKS'ten)
 const _NO_LINKS := {}
+var _fillers := {}                ## basincli mi -> dolgu parca tanimi (filler_for)
+
+
+## Bu modul sokulunce yerinde kalabilecek dolgu parca: basinclinin yerinde
+## basincli koridor, digerlerinin yerinde omurga (yoksa null).
+func filler_for(d: ModuleDef) -> ModuleDef:
+	if d == null:
+		return null
+	if _fillers.is_empty():
+		_fillers = { true: null, false: null }
+		for mid in module_order:
+			var m: ModuleDef = modules[mid]
+			if m.filler and _fillers[m.pressurized] == null:
+				_fillers[m.pressurized] = m
+	return _fillers[d.pressurized]
 
 
 ## Iki modul tipi birbirine BAGLANABILIR mi? Izinsiz cift yan yana durabilir
@@ -1227,6 +1247,15 @@ func validate() -> Array[String]:
 				errors.append("%s: gecersiz yer '%s'" % [mid, site])
 		if m.outpost_root and (m.is_root or not m.allowed_at("nea")):
 			errors.append("%s: asteroit koku asteroitte kurulmali ve Safak'in koku olmamali" % mid)
+		# Dolgu parca her yerde, kosulsuz ve sinirsiz birakilabilmeli; tek hucre.
+		if m.filler and (m.is_root or m.outpost_root or m.has_zone() or m.footprint > 0 or m.port_area > 0
+				or m.needs_free_side or m.max_instances >= 0 or m.sites.size() < 2 or m.requires_module != ""
+				or m.requires_anywhere != "" or m.requires_license != "" or m.requires_research != ""
+				or m.nea_research != "" or not m.site_requires.is_empty() or not m.rd_addon.is_empty()
+				or m.rd_core or m.berths > 0 or m.tier != 1 or m.size_base != ""):
+			errors.append("%s: dolgu parca tek hucreli, kosulsuz ve sinirsiz olmali" % mid)
+		if m.filler and filler_for(m) != m:
+			errors.append("%s: ayni turden (basincli / basincsiz) ikinci dolgu parca" % mid)
 		if m.build_work < 0 or m.maint_interval < 0 or m.maint_work < 0:
 			errors.append("%s: is ve bakim degerleri negatif olamaz" % mid)
 		if m.maint_interval > 0 and m.maint_work <= 0:

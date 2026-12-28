@@ -85,10 +85,37 @@ Birbirine bağlanabilen sınıf çiftleri (`core/content.gd` → `PLACEMENT_LINK
 1. Kök modül sökülemez.
 2. Üs ikiye bölünemez. Bütünlük **bağlantılar** üzerinden denetlenir: yalnızca
    izinsiz komşusuyla yan yana kalan modül kopmuş sayılır.
-3. **Basınçlı gövde ikiye bölünemez.** Ortadaki basınçlı modül, uçtakiler
-   sökülmeden sökülemez — üs omurga üzerinden bağlı kalsa bile.
+3. **Basınçlı gövde ikiye bölünemez** — üs omurga üzerinden bağlı kalsa bile.
+4. Basınçsız bilim platformu basınçlı gövdeye bitişik kalır.
 
-Sökme bir bağlantıyı yalnızca kaldırdığı için başka bir kural ihlali doğuramaz.
+**Dolgu parça (2026-12-29).** 2–4. kuralı bozacak bir söküm artık reddedilmez:
+modül sökülür, yerinde bir **dolgu parça** kalır ve komşuları tutar. Basınçsız
+modülün yerinde **omurga**, basınçlı modülün yerinde **basınçlı koridor**
+(`corridor`: ucuz, işlevsiz, basınçlı) kalır. Kuralı bozmayan sökümde bir şey
+kalmaz.
+
+- Reddedilen sökümler: kök, kızağında gemi olan kızak ve **dolgu parçanın
+  kendisi** (omurga ya da koridor üssü tutuyorsa sökülemez; yerine konacak daha
+  basit bir parça yok).
+- Çok hücreli modülün alanında yalnız **gereken** hücrelere parça kalır: bütün
+  hücreler dolu sayılır, sonra komşulara en uzak hücreden başlayarak, çıkınca
+  hiçbir kuralı bozmayan hücreler boşaltılır.
+- Parça modülün durumunu devralır: kurulu modülün yerinde hemen kurulu,
+  inşaattakinin yerinde inşaatta, tasarının yerinde tasarı. Bedeli modülün
+  iadesinden düşülür; iade yetmezse fark depodan alınır, depo da yetmezse
+  parça elindeki payla malzeme bekler (yapı taşı yoktan var olmaz).
+- **Kendiliğinden sökülme:** sökümden kalmış parça (`left`) tuttuğu şey de
+  sökülünce gider, bedeli iade edilir. Yalnız o sökümün boşalttığı hücrelerin
+  çevresine bakılır. Oyuncunun kendi koyduğu omurga ve koridor hiç
+  kendiliğinden sökülmez.
+- **Üstüne kurma:** omurganın ya da koridorun bulunduğu hücreye başka bir modül
+  konabilir. Koşul: hücre boş olsaydı modül oraya konabilecekti ve değişimden
+  sonra üs tek parça, basınçlı gövde tek parça, bilim platformları gövdeye
+  bitişik. Alttaki parçanın bedeli iade edilir. Çok hücreli modül, alanındaki
+  bütün dolgu parçaların yerine geçer; alanında dolgu olmayan bir modül varsa
+  konamaz. Otomatik yerleştirme dolgu parçaların üstünü hedeflemez (elle).
+- Dolgu parça içerikte `filler` ile işaretlenir; basınçlı ve basınçsız için
+  birer tane olur, tek hücreli ve koşulsuzdur (`ContentDb.validate`).
 
 ---
 

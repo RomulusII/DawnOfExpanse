@@ -207,8 +207,12 @@ func _test_pressurized_body() -> void:
 	check(sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "truss" }), "ikinci omurga konamadi")
 	check(sim.apply_action({ "type": "place", "x": 2, "y": -1, "module": "docking" }), "ucuncu dok konamadi")
 	var tip := sim.module_at(2, -1).id
-	# Us omurga uzerinden bagli kalir ama basincli govde ikiye bolunur.
-	eq(sim.remove_error(middle), Sim.RemoveError.SPLITS_PRESSURE, "ortadaki basincli modul sokulebildi")
+	# Us omurga uzerinden bagli kalir ama basincli govde ikiye bolunur: ortadaki
+	# sokulurse yerinde basincli koridor kalir (tests/test_filler.gd), uctaki
+	# iz birakmadan sokulur.
+	eq(sim.remove_error(middle), Sim.RemoveError.OK, "ortadaki basincli modul sokulemiyor")
+	eq(sim.remove_filler(middle), "corridor", "ortadaki basincli modulun yerinde koridor kalmali")
+	eq(sim.remove_filler(tip), "", "uctaki basincli modulun yerinde bir sey kalmamali")
 	check(sim.apply_action({ "type": "remove", "module": tip }), "uctaki basincli modul sokulemedi")
 	check(sim.apply_action({ "type": "remove", "module": middle }), "uc sokulunce ortadaki sokulemedi")
 	stage_done("basincli_govde")

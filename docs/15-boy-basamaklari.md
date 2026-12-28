@@ -26,8 +26,8 @@ büyük boyları bilimle açılır.
 - **S5** Büyük boy, tabanının bilim etkilerini alır. Örneğin elektroliz verimi
   Dev elektrolizörü de etkiler.
 - **S6** "Küçükleri sök": bir büyük modül kurulunca istasyondaki aynı ailenin
-  küçük boyları sökülür ve bedelleri iade edilir. Üssü ikiye bölecek olanlar
-  kalır. Kurulu büyük modülde düğme sökümü hemen yapar. Kurulmamış büyük
+  küçük boyları sökülür ve bedelleri iade edilir. Üssü tutan küçüğün yerinde
+  dolgu parça kalır (2026-12-29, docs/08 §4). Kurulu büyük modülde düğme sökümü hemen yapar. Kurulmamış büyük
   modülde açılıp kapanan bir işarettir ve söküm modül bitince yapılır.
 - **S7** Basamak sayıları:
 

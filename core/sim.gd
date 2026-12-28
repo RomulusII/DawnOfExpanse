@@ -63,6 +63,9 @@ class StationModule extends RefCounted:
 	## Boy basamagi (docs/15): kurulunca istasyondaki ayni ailenin kucuk
 	## boylarini sok (bedelleri iade edilir).
 	var replaces: bool = false
+	## Sokulen bir modulun yerinde kalmis dolgu parca (omurga, koridor): ussu
+	## bir arada tuttugu surece durur, ucta kalinca kendiliginden sokulur.
+	var left: bool = false
 	## Insaat alanina tasinmis yapi taslari (AWAITING): depodan cikar, yer
 	## acar; fatura tamamlaninca insaat baslar. Sokulurse depoya doner.
 	var staged: Dictionary = {}
@@ -680,20 +683,11 @@ func _do_place(x: int, y: int, def_id: String) -> bool:
 	if not can_place(x, y, def_id):
 		if scanned:
 			scan_end()
-		return false
-	var m := StationModule.new()
-	m.id = _next_id
-	_next_id += 1
-	m.def_id = def_id
-	m.x = x
-	m.y = y
+		# Hucre (ya da alan) bos degil ama orada yalniz dolgu parca varsa ustune.
+		return _do_place_over(x, y, def_id)
 	# Yeni modul once TASARIDIR. Malzeme ancak "Insa Et" dendikten ve fatura
 	# karsilandiktan sonra harcanir; boylece tasarlamak bedava, kurmak pahalidir.
-	m.state = ModuleState.PLANNED
-	if content.get_module(def_id).has_zone():
-		m.zone_dir = slipway_dir(x, y)
-	if content.get_module(def_id).footprint > 0:
-		m.foot_dir = _foot_dir_for(x, y, content.get_module(def_id))
+	var m := _new_module(x, y, d0, _foot_dir_for(x, y, d0) if d0.footprint > 0 else "")
 	modules.append(m)
 	_occupy(m)
 	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
@@ -701,6 +695,183 @@ func _do_place(x: int, y: int, def_id: String) -> bool:
 		_scan_add(m)
 	if scanned:
 		scan_end()
+	return true
+
+
+## Yeni TASARI modul (listeye eklenmez). foot_dir: alanli modulun alan yonu.
+func _new_module(x: int, y: int, d: ContentDb.ModuleDef, foot_dir: String) -> StationModule:
+	var m := StationModule.new()
+	m.id = _next_id
+	_next_id += 1
+	m.def_id = d.id
+	m.x = x
+	m.y = y
+	m.state = ModuleState.PLANNED
+	if d.has_zone():
+		m.zone_dir = slipway_dir(x, y)
+	if d.footprint > 0:
+		m.foot_dir = foot_dir
+	return m
+
+
+# ------------------------------------------------- dolgu parcanin ustune kurma ---
+
+## _over_plan'in "ustune kurma soz konusu degil" yaniti (hucrede / alanda dolgu
+## parca yok): cagiran olagan yerlesim hatasini gosterir.
+const NO_OVER := -1
+
+
+## Dolgu parcanin (omurga, basincli koridor) USTUNE kurma. Hucre, cok hucreli
+## modulde butun alan, dolgu parcalardan bosalmis sayilir; modul oraya olagan
+## kurallarla konabiliyorsa ve yerine gecince hicbir komsu usten kopmuyor,
+## basincli govde bolunmuyor, hicbir bilim platformu govdeden ayrilmiyorsa
+## konur. Kaldirilan parcalarin bedeli iade edilir. Yaniti: PlaceError.OK, neden
+## olmadigi, ya da NO_OVER.
+func place_over_error(x: int, y: int, def_id: String) -> int:
+	var pre := quick_block(def_id)
+	if pre != PlaceError.OK:
+		return pre
+	return int(_over_plan(x, y, content.get_module(def_id))["err"])
+
+
+## Olagan yolla ya da dolgu parcanin ustune: bu tip bu hucreye konabilir mi?
+func can_place_any(x: int, y: int, def_id: String) -> bool:
+	return can_place(x, y, def_id) or place_over_error(x, y, def_id) == PlaceError.OK
+
+
+## Ustune kurma plani: { err, dir (cok hucrelide alan yonu), lift (kaldirilacak
+## dolgu parcalar) }. Deneme gercek listeyi degistirip geri koyar; acik arama
+## oturumu varsa bitince taze kurulur.
+func _over_plan(x: int, y: int, d: ContentDb.ModuleDef) -> Dictionary:
+	var here := module_at(x, y)
+	if here != null and (here.def_id == d.id or not content.get_module(here.def_id).filler):
+		return { "err": NO_OVER }
+	if here == null and not d.multicell:
+		return { "err": NO_OVER }
+	var depth := 0
+	if _scan != null:
+		depth = _scan.depth
+		_scan = null
+	var out := { "err": NO_OVER }
+	if not d.multicell:
+		out = _over_try(x, y, d, "", [here])
+	else:
+		# Yon tercihi olagan yerlesimdeki gibi: hucredeki parca yokmus gibi.
+		var own: Array = [] if here == null else [here]
+		var at := _lift(own)
+		var dirs := _multicell_dirs(x, y)
+		_unlift(own, at)
+		for dir in dirs:
+			var lift: Variant = _fillers_in(foot_rect(x, y, dir, d.footprint))
+			if lift == null or (lift as Array).is_empty():
+				continue
+			var res := _over_try(x, y, d, dir, lift)
+			if int(res["err"]) == PlaceError.OK:
+				out = res
+				break
+			if int(out["err"]) == NO_OVER:
+				out = res
+	if depth > 0:
+		scan_begin()
+		if _scan != null:
+			_scan.depth = depth
+	return out
+
+
+## Dikdortgendeki moduller: hepsi dolgu parcaysa listesi (bos olabilir), biri
+## bile baska turdense null.
+func _fillers_in(r: Dictionary) -> Variant:
+	var out: Array = []
+	for cy in range(int(r["y0"]), int(r["y1"]) + 1):
+		for cx in range(int(r["x0"]), int(r["x1"]) + 1):
+			var m := module_at(cx, cy)
+			if m == null or out.has(m):
+				continue
+			if not content.get_module(m.def_id).filler:
+				return null
+			out.append(m)
+	return out
+
+
+## Parcalar kaldirilmisken modul (x, y)'ye konabiliyor mu, konunca yapi bozuluyor mu?
+func _over_try(x: int, y: int, d: ContentDb.ModuleDef, dir: String, lift: Array) -> Dictionary:
+	var near := {}
+	for f: StationModule in lift:
+		for nid in neighbors_of(f.x, f.y):
+			near[nid] = true
+	var at := _lift(lift)
+	var e: int = _multicell_error(x, y, d, dir) if d.multicell else _cell_error(x, y, d)
+	if e == PlaceError.OK:
+		var m := _new_module(x, y, d, dir if d.multicell else (slipway_dir(x, y) if d.footprint > 0 else ""))
+		_next_id -= 1                    # deneme: kimlik harcanmaz
+		m.id = -1 - modules.size()
+		modules.append(m)
+		_occupy(m)
+		e = _over_breaks(near)
+		modules.pop_back()
+		_vacate(m)
+	_unlift(lift, at)
+	return { "err": e, "dir": dir, "lift": lift }
+
+
+## Ustune kurma denemesinden sonra yapi: us tek parca mi, govde tek parca mi,
+## kaldirilan parcalarin komsusu bilim platformlari hala govdeye bitisik mi?
+func _over_breaks(near: Dictionary) -> int:
+	if not _stays_connected_without(null, false):
+		return PlaceError.OVER_DETACHES
+	if not _stays_connected_without(null, true):
+		return PlaceError.OVER_SPLITS_PRESSURE
+	for nid in near.keys():
+		var n := get_module(int(nid))
+		if n != null and _needs_hull(n) and not _has_hull_neighbor(n, null):
+			return PlaceError.OVER_SCIENCE
+	return PlaceError.OK
+
+
+## Modulleri gecici olarak listeden ve izgaradan kaldirir; yanit _unlift icin
+## listedeki yerleridir.
+func _lift(mods: Array) -> Array:
+	var at: Array = []
+	for m: StationModule in mods:
+		at.append(modules.find(m))
+	var order: Array = range(mods.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return int(at[a]) > int(at[b]))
+	for i: int in order:
+		modules.remove_at(int(at[i]))
+		_vacate(mods[i])
+	return at
+
+
+func _unlift(mods: Array, at: Array) -> void:
+	var order: Array = range(mods.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return int(at[a]) < int(at[b]))
+	for i: int in order:
+		modules.insert(int(at[i]), mods[i])
+		_occupy(mods[i])
+
+
+func _do_place_over(x: int, y: int, def_id: String) -> bool:
+	if quick_block(def_id) != PlaceError.OK:
+		return false
+	var d := content.get_module(def_id)
+	var plan := _over_plan(x, y, d)
+	if int(plan["err"]) != PlaceError.OK:
+		return false
+	var depth := 0
+	if _scan != null:
+		depth = _scan.depth
+		_scan = null
+	for f: StationModule in plan["lift"]:
+		_give_back(_take_out(f))
+	var dir := String(plan["dir"])
+	var m := _new_module(x, y, d, dir if d.multicell else (slipway_dir(x, y) if d.footprint > 0 else ""))
+	modules.append(m)
+	_occupy(m)
+	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
+	if depth > 0:
+		scan_begin()
+		if _scan != null:
+			_scan.depth = depth
 	return true
 
 
@@ -1613,6 +1784,9 @@ enum PlaceError {
 	LOCKED,            ## kilidi henuz acilmadi (docs/13: lisans ya da kilometre tasi)
 	PORT_OVERLAP,      ## limanin gemi alani baska bir limaninkiyle cakisiyor (docs/11 G9)
 	SCIENCE_DETACHED,  ## basincsiz bilim modulu (platform) basincli govdeye bitismiyor
+	OVER_DETACHES,     ## dolgu parcanin ustune kurulursa bir komsu usten kopar
+	OVER_SPLITS_PRESSURE, ## koridorun ustune kurulursa basincli govde bolunur
+	OVER_SCIENCE,      ## koridorun ustune kurulursa bir bilim platformu govdeden kopar
 }
 
 ## Sokum reddinin sebebi.
@@ -1623,6 +1797,7 @@ enum RemoveError {
 	SPLITS_STATION,    ## us ikiye bolunur
 	SPLITS_PRESSURE,   ## basincli govde ikiye bolunur
 	SHIP_ON_SLIPWAY,   ## kizakta gemi var
+	DETACHES_SCIENCE,  ## bir bilim platformu basincli govdeden kopar
 }
 
 
@@ -2237,70 +2412,156 @@ func free_ports(module_id: int) -> Array[String]:
 	return out
 
 
-## Kok modul sokulemez. Sokum ussu ikiye bolecekse de sokulemez: istasyon
-## hicbir zaman parcalanamaz (kopan parca yorungede suzulurdu). Basincli govde
-## de bolunemez: ortadaki basincli modul, uctakiler sokulmeden sokulemez.
+## Kok modul sokulemez. Istasyon hicbir zaman parcalanamaz (kopan parca
+## yorungede suzulurdu), basincli govde de bolunemez. Sokum bunlardan birini
+## bozacaksa (ya da bir bilim platformunu govdeden ayiracaksa) modul yine
+## sokulur ama yerinde DOLGU PARCA kalir: basinclinin yerinde koridor,
+## digerlerinin yerinde omurga (remove_filler). Boylece sokum hicbir bitisiklik
+## kuralini bozmaz. Dolgu parcanin kendisi yerine bir sey birakmaz: boluyorsa
+## sokulemez (once ona bagli olan sokulur).
 func can_remove(module_id: int) -> bool:
 	return remove_error(module_id) == RemoveError.OK
 
 
 func remove_error(module_id: int) -> int:
-	var m := get_module(module_id)
+	return int(_remove_plan(get_module(module_id))[0])
+
+
+## Sokulurse yerinde kalacak dolgu parcanin tipi ("" = bir sey kalmaz ya da
+## modul sokulemez). Cok hucreli modulde yalniz gereken hucrelere kalir.
+func remove_filler(module_id: int) -> String:
+	var fd: ContentDb.ModuleDef = _remove_plan(get_module(module_id))[1]
+	return "" if fd == null else fd.id
+
+
+## [RemoveError, yerinde kalacak dolgu parcanin tanimi ya da null].
+func _remove_plan(m: StationModule) -> Array:
 	if m == null:
-		return RemoveError.UNKNOWN
+		return [RemoveError.UNKNOWN, null]
 	var d := content.get_module(m.def_id)
 	if d.is_root or d.outpost_root:
-		return RemoveError.ROOT
-	if d.has_zone() and slipway_ship(module_id) != null:
-		return RemoveError.SHIP_ON_SLIPWAY
+		return [RemoveError.ROOT, null]
+	if d.has_zone() and slipway_ship(m.id) != null:
+		return [RemoveError.SHIP_ON_SLIPWAY, null]
+	var why := _removal_breaks(m, d)
+	if why == RemoveError.OK:
+		return [RemoveError.OK, null]
+	var fd := content.filler_for(d)
+	if d.filler or fd == null:
+		return [why, null]
+	return [RemoveError.OK, fd]
+
+
+## Modul sokulup hucresi BOS kalsaydi bozulacak kural (OK = hicbiri).
+func _removal_breaks(m: StationModule, d: ContentDb.ModuleDef) -> int:
 	if not _stays_connected_without(m, false):
 		return RemoveError.SPLITS_STATION
-	if d.pressurized and not _stays_connected_without(m, true):
-		return RemoveError.SPLITS_PRESSURE
+	if d.pressurized:
+		if not _stays_connected_without(m, true):
+			return RemoveError.SPLITS_PRESSURE
+		for nid in module_neighbors(m):
+			var n := get_module(nid)
+			if _needs_hull(n) and not _has_hull_neighbor(n, m):
+				return RemoveError.DETACHES_SCIENCE
 	return RemoveError.OK
 
 
+## Basincsiz bilim modulu (platform): ARGE'ye basincli govde uzerinden baglanir
+## (_linked_to_core), govdeye bitisik durmak zorundadir (SCIENCE_DETACHED).
+func _needs_hull(m: StationModule) -> bool:
+	var d := content.get_module(m.def_id)
+	return not d.pressurized and not d.rd_addon.is_empty()
+
+
+## `without` disinda basincli bir komsusu var mi?
+func _has_hull_neighbor(m: StationModule, without: StationModule) -> bool:
+	for nid in module_neighbors(m):
+		var n := get_module(nid)
+		if n != null and n != without and content.get_module(n.def_id).pressurized:
+			return true
+	return false
+
+
 ## Kokten baslayip `gone` disindaki modullere BAGLANTILAR uzerinden ulasilabiliyor
-## mu? Yan yana ama izinsiz komsular baglanti sayilmaz.
+## mu? Yan yana ama izinsiz komsular baglanti sayilmaz. gone null olabilir: us
+## oldugu haliyle tek parca mi?
 ## pressurized_only: yalnizca basincli moduller uzerinden yururluk; kalan her
 ## basincli modul kokun basincli govdesine bagli kalmali.
+## Modul kimlikten sozlukle bulunur: get_module listeyi bastan tarar, 300
+## modullu uste tek yoklama 300 bin adim ediyordu.
 func _stays_connected_without(gone: StationModule, pressurized_only: bool) -> bool:
+	var by_id := {}
 	var root: StationModule = null
+	var first_hull: StationModule = null
+	var expected := 0
 	for m in modules:
-		if m != gone and (content.get_module(m.def_id).is_root or content.get_module(m.def_id).outpost_root):
+		if m == gone:
+			continue
+		by_id[m.id] = m
+		var d := content.get_module(m.def_id)
+		if root == null and (d.is_root or d.outpost_root):
 			root = m
-			break
+		if d.pressurized and first_hull == null:
+			first_hull = m
+		if not pressurized_only or d.pressurized:
+			expected += 1
 	if root == null:
 		return false
 	# Asteroitte kok basincsizdir: basincli govde ilk basincli modulden yurur.
 	if pressurized_only and not content.get_module(root.def_id).pressurized:
-		root = null
-		for m in modules:
-			if m != gone and content.get_module(m.def_id).pressurized:
-				root = m
-				break
+		root = first_hull
 		if root == null:
 			return true
 	var seen := { root.id: true }
 	var queue: Array = [root]
 	while not queue.is_empty():
 		var c: StationModule = queue.pop_back()
+		var cd := content.get_module(c.def_id)
 		for nid in module_neighbors(c):
-			if nid == gone.id or seen.has(nid):
+			if seen.has(nid):
 				continue
-			if not content.can_link(content.get_module(c.def_id), content.get_module(get_module(nid).def_id)):
+			var n: StationModule = by_id.get(nid)
+			if n == null:
 				continue
-			if pressurized_only and not content.get_module(get_module(nid).def_id).pressurized:
+			var nd := content.get_module(n.def_id)
+			if not content.can_link(cd, nd):
+				continue
+			if pressurized_only and not nd.pressurized:
 				continue
 			seen[nid] = true
-			queue.append(get_module(nid))
-	var expected := 0
-	for m in modules:
-		if m == gone:
-			continue
-		if not pressurized_only or content.get_module(m.def_id).pressurized:
-			expected += 1
+			queue.append(n)
 	return seen.size() == expected
+
+
+## Baglanti parcalari: [modul id -> parca numarasi, parca sayisi].
+## pressurized_only: yalniz basincli moduller ve aralarindaki baglantilar.
+func _link_parts(pressurized_only: bool) -> Array:
+	var by_id := {}
+	for m in modules:
+		by_id[m.id] = m
+	var part := {}
+	var count := 0
+	for m in modules:
+		if part.has(m.id) or (pressurized_only and not content.get_module(m.def_id).pressurized):
+			continue
+		part[m.id] = count
+		var todo: Array = [m]
+		while not todo.is_empty():
+			var c: StationModule = todo.pop_back()
+			var cd := content.get_module(c.def_id)
+			for nid in module_neighbors(c):
+				if part.has(nid):
+					continue
+				var n: StationModule = by_id.get(nid)
+				if n == null:
+					continue
+				var nd := content.get_module(n.def_id)
+				if (pressurized_only and not nd.pressurized) or not content.can_link(cd, nd):
+					continue
+				part[nid] = count
+				todo.append(n)
+		count += 1
+	return [part, count]
 
 
 ## Boy basamagi (docs/15): bu buyuk modulden KUCUK, ayni ailedeki kurulu
@@ -2335,40 +2596,254 @@ func _run_replacements() -> void:
 	for big in modules.duplicate():
 		if not big.replaces or not big.is_built():
 			continue
-		var progress := true
-		while progress:
-			progress = false
-			for m: StationModule in smaller_of(big.id):
-				if can_remove(m.id) and _do_remove(m.id):
-					progress = true
+		# Ussu tutan kucugun yerinde dolgu parca kalir; tuttugu sey de sokulunce
+		# o parca kendiliginden gider (_drop_spare_fillers), sira farketmez.
+		for m: StationModule in smaller_of(big.id):
+			_do_remove(m.id)
 		big.replaces = false
 
 
 func _do_remove(module_id: int) -> bool:
 	_scan = null    # gercek degisiklik: arama onbellegi (acik kalmissa) gecersiz
-	if not can_remove(module_id):
-		return false
 	var m := get_module(module_id)
-	for i in modules.size():
-		if modules[i].id == module_id:
-			modules.remove_at(i)
-			break
+	var plan := _remove_plan(m)
+	if int(plan[0]) != RemoveError.OK:
+		return false
+	var fd: ContentDb.ModuleDef = plan[1]
+	var cells := module_cells(m)
+	var back := _take_out(m)
+	var kept: Array[Vector2i] = []
+	if fd != null:
+		kept = _leave_fillers(m, fd, cells, back)
+	_give_back(back)
+	var freed: Array[Vector2i] = []
+	for c in cells:
+		if not kept.has(c):
+			freed.append(c)
+	_drop_spare_fillers(freed)
+	return true
+
+
+## Modulu listeden ve izgaradan cikarir; yanit iade edilecek yapi taslaridir.
+## Yapi taslari TAM iade edilir. Skor = sure oldugu icin bedel zaten zamandir;
+## malzemeden ayrica kesmek "kur, sok, yeniden kur" denemelerini cezalandirir
+## ve speedrun oyununda tam istenmeyen sey odur.
+func _take_out(m: StationModule) -> Dictionary:
+	modules.erase(m)
 	_vacate(m)
 	_instance_count[m.def_id] = int(_instance_count.get(m.def_id, 1)) - 1
-	_free_ships_at(module_id)
-
-	# Yapi taslari TAM iade edilir. Skor = sure oldugu icin bedel zaten zamandir;
-	# malzemeden ayrica kesmek "kur, sok, yeniden kur" denemelerini cezalandirir
-	# ve speedrun oyununda tam istenmeyen sey odur.
-	# Not: depo kapasitesi yetmiyorsa tasan kisim kaybolur (_recalc_station kirpar).
+	_free_ships_at(m.id)
 	if m.is_paid():
-		var d := content.get_module(m.def_id)
-		for rid in d.cost.keys():
-			store[rid] = int(store.get(rid, 0)) + int(d.cost[rid])
-	else:
-		for rid in m.staged.keys():
-			store[rid] = int(store.get(rid, 0)) + int(m.staged[rid])
+		return content.get_module(m.def_id).cost.duplicate()
+	return m.staged.duplicate()
+
+
+## Not: depo kapasitesi yetmiyorsa tasan kisim kaybolur (_recalc_station kirpar).
+func _give_back(back: Dictionary) -> void:
+	for rid in back.keys():
+		if int(back[rid]) > 0:
+			store[rid] = int(store.get(rid, 0)) + int(back[rid])
+
+
+## Sokulen modulun yerine dolgu parca koyar: tek hucrelide o hucreye, cok
+## hucrelide alaninin yalniz GEREKEN hucrelerine (_needed_cells); yanit parca
+## kalan hucrelerdir. Parca modulun durumunu devralir: tasarinin yerinde tasari
+## kalir; kurulu modulun yerinde hemen kurulu, insaati surenin yerinde insaatta
+## gelir. Bedeli once modulun iadesinden dusulur, iade yetmezse fark depodan
+## alinir (yapi tasi yoktan var olmaz); depo da yetmiyorsa ya da modul henuz
+## odenmemisse parca eldeki payiyla malzeme bekler.
+func _leave_fillers(m: StationModule, fd: ContentDb.ModuleDef, cells: Array[Vector2i], back: Dictionary) -> Array[Vector2i]:
+	var keep := cells
+	if cells.size() > 1:
+		keep = _needed_cells(fd, cells)
+	for c in keep:
+		var f := _new_module(c.x, c.y, fd, "")
+		f.left = true
+		if m.state != ModuleState.PLANNED:
+			var paid := {}
+			var covered := m.is_paid()
+			for rid in fd.cost.keys():
+				var n := mini(int(fd.cost[rid]), int(back.get(rid, 0)))
+				if n > 0:
+					paid[rid] = n
+					back[rid] = int(back[rid]) - n
+				if int(store.get(rid, 0)) < int(fd.cost[rid]) - n:
+					covered = false
+			if covered:
+				for rid in fd.cost.keys():
+					var short := int(fd.cost[rid]) - int(paid.get(rid, 0))
+					if short > 0:
+						store[rid] = int(store[rid]) - short
+				f.state = ModuleState.BUILDING if not m.is_built() and fd.build_work > 0 else ModuleState.IDLE
+				if f.is_built():
+					_mark_built(fd.id)
+			else:
+				f.state = ModuleState.AWAITING
+				f.staged = paid
+		modules.append(f)
+		_occupy(f)
+		_instance_count[fd.id] = int(_instance_count.get(fd.id, 0)) + 1
+	return keep
+
+
+## Cok hucreli modul sokuldu (listede yok): alaninin hangi hucrelerinde dolgu
+## parca kalmali? Butun hucreler dolu sayilir, sonra cikarilinca yapiyi bozmayan
+## hucreler tek tek cikarilir: us tek parca, (koridorda) basincli govde tek
+## parca kalmali, govdeye yalniz bu alandan bitisen her bilim platformunun
+## yaninda bir koridor durmali. Cikarma sirasi: baglanilacak hucrelere toplam
+## uzakligi en buyuk olan once; boylece kalanlar komsulari en kisa yoldan baglar.
+## Yoklama ussu yeniden gezmez: alan disindaki moduller parca numarasiyla
+## (_link_parts) temsil edilir, sonuc her adimda butun ussu yoklamakla aynidir
+## (tests/test_filler.gd karsilastirir).
+func _needed_cells(fd: ContentDb.ModuleDef, cells: Array[Vector2i]) -> Array[Vector2i]:
+	var n := cells.size()
+	var index := {}
+	for i in n:
+		index[_key(cells[i].x, cells[i].y)] = i
+	var by_id := {}
+	for m in modules:
+		by_id[m.id] = m
+	var st: Array = _link_parts(false)
+	var hull: Array = _link_parts(true) if fd.pressurized else [{}, 0]
+	var adj: Array = []                 # hucre -> bitisik alan hucreleri
+	var parts: Array = []               # hucre -> baglandigi dis parcalar
+	var hull_parts: Array = []          # hucre -> baglandigi basincli dis parcalar
+	var wards := {}                     # govdeye muhtac platform id -> [bitisik hucreler]
+	var ends: Array[int] = []           # disariya baglanan hucreler
+	for i in n:
+		var k := _key(cells[i].x, cells[i].y)
+		var a: Array[int] = []
+		var p: Array[int] = []
+		var hp: Array[int] = []
+		var is_end := false
+		for step in KEY_STEP:
+			var k2 := k + step
+			if index.has(k2):
+				a.append(int(index[k2]))
+				continue
+			var o: StationModule = by_id.get(int(_grid.get(k2, 0)))
+			if o == null:
+				continue
+			var od := content.get_module(o.def_id)
+			if content.can_link(fd, od):
+				is_end = true
+				p.append(int(st[0][o.id]))
+				if fd.pressurized and od.pressurized:
+					hp.append(int(hull[0][o.id]))
+			if fd.pressurized and _needs_hull(o) and not _has_hull_neighbor(o, null):
+				is_end = true
+				if not wards.has(o.id):
+					wards[o.id] = []
+				(wards[o.id] as Array).append(i)
+		adj.append(a)
+		parts.append(p)
+		hull_parts.append(hp)
+		if is_end:
+			ends.append(i)
+	var order: Array = []
+	for i in n:
+		var far := 0
+		for e in ends:
+			far += absi(cells[i].x - cells[e].x) + absi(cells[i].y - cells[e].y)
+		order.append([far, i])
+	order.sort_custom(func(a: Array, b: Array) -> bool:
+		return int(a[0]) > int(b[0]) or (int(a[0]) == int(b[0]) and int(a[1]) < int(b[1])))
+	var mask: Array[bool] = []
+	mask.resize(n)
+	mask.fill(true)
+	var again := true
+	while again:
+		again = false
+		for o: Array in order:
+			var i := int(o[1])
+			if not mask[i]:
+				continue
+			mask[i] = false
+			if _one_part(mask, adj, parts, int(st[1])) and (not fd.pressurized
+					or (_one_part(mask, adj, hull_parts, int(hull[1])) and _wards_held(mask, wards))):
+				again = true
+			else:
+				mask[i] = true
+	var out: Array[Vector2i] = []
+	for i in n:
+		if mask[i]:
+			out.append(cells[i])
+	return out
+
+
+## Maskedeki hucreler ve `count` dis parca tek bir bagli kume mi? (parts:
+## hucre -> baglandigi dis parcalar.)
+static func _one_part(mask: Array[bool], adj: Array, parts: Array, count: int) -> bool:
+	var n := mask.size()
+	var up := PackedInt32Array()
+	up.resize(n + count)
+	for i in n + count:
+		up[i] = i
+	for i in n:
+		if not mask[i]:
+			continue
+		for j: int in adj[i]:
+			if mask[j]:
+				_join(up, i, j)
+		for p: int in parts[i]:
+			_join(up, i, n + p)
+	var root := -1
+	for i in n + count:
+		if i < n and not mask[i]:
+			continue
+		var r := _top(up, i)
+		if root < 0:
+			root = r
+		elif r != root:
+			return false
 	return true
+
+
+static func _top(up: PackedInt32Array, i: int) -> int:
+	while up[i] != i:
+		up[i] = up[up[i]]
+		i = up[i]
+	return i
+
+
+static func _join(up: PackedInt32Array, a: int, b: int) -> void:
+	var ra := _top(up, a)
+	var rb := _top(up, b)
+	if ra != rb:
+		up[ra] = rb
+
+
+static func _wards_held(mask: Array[bool], wards: Dictionary) -> bool:
+	for id in wards.keys():
+		var held := false
+		for i: int in wards[id]:
+			if mask[i]:
+				held = true
+				break
+		if not held:
+			return false
+	return true
+
+
+## Sokum hucre bosaltti: o hucrelerin komsusu, daha once SOKUMDEN KALMIS dolgu
+## parcalar (left) artik bir sey tutmuyorsa (cikarilinca hicbir kural
+## bozulmuyorsa) kendiliginden sokulur, bedelleri iade edilir; bosalttiklari
+## hucrelerin komsulari da ayni gozle yoklanir. Zinciri icten disa soken
+## oyuncunun ardinda bos omurgalar birikmez. Yalniz bosalan hucrenin cevresine
+## bakilir: baska yerde gereksizlesmis bir parca ilgisiz bir sokumle kaybolmaz.
+## Oyuncunun kendi koydugu omurga (left degil) hic kendiliginden sokulmez.
+func _drop_spare_fillers(freed: Array[Vector2i]) -> void:
+	var todo := freed.duplicate()
+	while not todo.is_empty():
+		var c: Vector2i = todo.pop_back()
+		for nid in neighbors_of(c.x, c.y):
+			var f := get_module(nid)
+			if f == null or not f.left:
+				continue
+			if _removal_breaks(f, content.get_module(f.def_id)) != RemoveError.OK:
+				continue
+			todo.append(Vector2i(f.x, f.y))
+			_give_back(_take_out(f))
 
 
 ## Eski secenek (fazla H2 atimi). Atilacak ciktilar artik hep atilir; kayit
@@ -7486,6 +7961,7 @@ func to_dict() -> Dictionary:
 			"zone_dir": m.zone_dir,
 			"foot_dir": m.foot_dir,
 			"replaces": m.replaces,
+			"left": m.left,
 			"staged": m.staged.duplicate(),
 		})
 	var ords: Array = []
@@ -7689,6 +8165,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			m.zone_dir = String(e.get("zone_dir", ""))
 			m.foot_dir = String(e.get("foot_dir", ""))
 			m.replaces = bool(e.get("replaces", false))
+			m.left = bool(e.get("left", false))
 			var stg: Dictionary = e.get("staged", {})
 			for rid in stg.keys():
 				m.staged[String(rid)] = int(stg[rid])

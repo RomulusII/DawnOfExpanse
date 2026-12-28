@@ -1604,6 +1604,8 @@ func _drive() -> void:
 	_check_science()
 	main._start_new_game()
 	_check_nea()
+	main._start_new_game()
+	_check_fillers()
 	main._start_new_game()    # iade denemesi (siparis, tick) temiz kosuya sizmasin    # haritadaki deneme (tick, yatirim) temiz kosuya sizmasin
 	var sim: Sim = main.sim
 	# 1) Oyun bos baslamaz: kontrol + en az bir dok hazir gelir.
@@ -2600,6 +2602,119 @@ func _check_draft_extend() -> void:
 	for op in main._ops:
 		fresh.apply_action(op)
 	_check(str(fresh.to_dict()) == str(main._draft.to_dict()), "geri aldiktan sonra taslak bastan kurulandan farkli")
+
+
+## Dolgu parca (tests/test_filler.gd kurallari) tasarim ekraninda: ussu tutan
+## modul sokulunce yerinde omurga kalir (sayilara ve faturaya girmez), kalan
+## omurgaya dokunmak sokuleni geri getirir, omurganin ustune modul kurulur,
+## ussu tutan omurga sokulemez; kabul edilince gercek us taslakla ayni olur.
+func _check_fillers() -> void:
+	var sim: Sim = main.st()
+	# Ussun dogu ucunda bos bir sira: omurga - ambar - ambar (hepsi kurulu).
+	var mx := -1000
+	for m: Sim.StationModule in sim.modules:
+		mx = maxi(mx, int(sim.module_rect(m)["x1"]))
+	var row := -1000
+	for y in range(-60, 61):
+		if sim.module_at(mx, y) == null:
+			continue
+		var free := true
+		for x in range(mx + 1, mx + 5):
+			if sim.zone_owner_at(x, y) != 0 or sim.foot_owner_at(x, y) != 0:
+				free = false
+			for a: Dictionary in sim.port_areas():
+				if Sim._rect_has(a, x, y):
+					free = false
+		if free:
+			row = y
+			break
+	_check(row > -1000, "dolgu denemesi icin bos sira bulunamadi")
+	if row == -1000:
+		return
+	sim._spawn_built("truss", mx + 1, row)
+	sim._spawn_built("warehouse", mx + 2, row)
+	sim._spawn_built("warehouse", mx + 3, row)
+	sim._recalc_station()
+	var hold: Sim.StationModule = sim.module_at(mx + 1, row)
+	var w1: Sim.StationModule = sim.module_at(mx + 2, row)
+	var cell := Vector2i(mx + 2, row)
+	main._enter_design()
+	main._refresh_menu_counts()
+	var truss_count: String = _count("truss")
+	# 1) Ussu tutan ambar sokulur: yerinde omurga kalir.
+	main._set_tool("remove")
+	main._on_cell_tapped(cell)
+	var left: Sim.StationModule = main._dst().module_at(cell.x, cell.y)
+	_check(main._dst().get_module(w1.id) == null, "ussu tutan ambar taslakta sokulmedi")
+	_check(left != null and left.def_id == "truss" and left.left and left.is_built(),
+		"sokulen ambarin yerinde kurulu omurga yok")
+	_check(main._toast.text.begins_with("Yerinde omurga kalır"), "kalan omurga bildirilmedi: %s" % main._toast.text)
+	_check(main._change_counts() == Vector2i(0, 1), "kalan omurga eklenen modul sayildi: %s" % main._change_counts())
+	_check(main._design_added_bill().is_empty(), "kalan omurga faturaya girdi: %s" % main._design_added_bill())
+	main._refresh_menu_counts()
+	_check(_count("truss") == truss_count, "kalan omurga menu sayisina girdi: %s" % _count("truss"))
+	# Sahne: sokulen (kirmizi) once, yerindeki omurga (taslak) sonra; hucre omurgada kalir.
+	var gone_at := -1
+	var left_at := -1
+	var entries: Array = main._layout_entries()
+	for i in entries.size():
+		var e: Dictionary = entries[i]
+		if int(e["id"]) == w1.id and int(e["look"]) == BaseView.Look.REMOVE:
+			gone_at = i
+		if left != null and int(e["id"]) == left.id and int(e["look"]) == BaseView.Look.ADD:
+			left_at = i
+	_check(gone_at >= 0 and left_at > gone_at, "sahne girdileri: sokulen %d, kalan omurga %d" % [gone_at, left_at])
+	main._sync_view(true)
+	var shown: String = main.view.layout_signature()
+	main.view._shown_ok = false
+	main._sync_view(true)
+	_check(main.view.layout_signature() == shown, "dolgulu sahne bastan kurulandan farkli")
+	# 2) Kalan omurgaya dokunmak ambari geri getirir.
+	main._on_cell_tapped(cell)
+	_check(main._dst().get_module(w1.id) != null and main._ops.is_empty(), "kalan omurgaya dokununca ambar geri gelmedi")
+	_check(main._toast.text.contains("geri getirildi"), "geri getirme bildirilmedi: %s" % main._toast.text)
+	# 3) Ussu tutan omurga sokulemez.
+	main._on_cell_tapped(Vector2i(mx + 1, row))
+	_check(main._dst().get_module(hold.id) != null and main._ops.is_empty(), "ussu tutan omurga sokuldu")
+	_check(main._toast.text.begins_with("Sökülemez: üs ikiye bölünür"), "omurga reddi bildirilmedi: %s" % main._toast.text)
+	# 4) Yeniden sok, kalan omurganin ustune tank kur.
+	main._on_cell_tapped(cell)
+	main._set_tool("tank_water")
+	_check(not main._valid_cells().has(cell), "dolu hucre konabilir hucrelerde")
+	main._on_cell_tapped(cell)
+	var over: Sim.StationModule = main._dst().module_at(cell.x, cell.y)
+	_check(over != null and over.def_id == "tank_water", "kalan omurganin ustune tank kurulamadi: %s" % main._toast.text)
+	_check(main._toast.text.begins_with("Üstüne kuruldu"), "ustune kurma bildirilmedi: %s" % main._toast.text)
+	_check(main._change_counts() == Vector2i(1, 1), "ustune kurmada sayilar: %s" % main._change_counts())
+	# Ayni tur ustune konmaz; dolgu olmayan hucre doludur.
+	main._set_tool("truss")
+	var n_ops: int = main._ops.size()
+	main._on_cell_tapped(Vector2i(mx + 1, row))
+	main._on_cell_tapped(Vector2i(mx + 3, row))
+	_check(main._ops.size() == n_ops, "dolu hucreye omurga kondu")
+	# Ustune kurulamayan arac: neden metni bos olmamali, taslak degismemeli.
+	main._set_tool("habitat")
+	var can: bool = main._dst().can_place_any(mx + 1, row, "habitat")
+	main._on_cell_tapped(Vector2i(mx + 1, row))
+	_check((main._ops.size() > n_ops) == can, "ustune kurma kurali ile dokunus uyusmuyor")
+	_check(can or main._why_not(Vector2i(mx + 1, row), "habitat") != "", "neden metni bos")
+	if main._ops.size() > n_ops:
+		main._design_undo()
+	# 5) Kabul: gercek us taslakla ayni olur.
+	var want := {}
+	for m: Sim.StationModule in main._dst().modules:
+		want[m.id] = m.def_id
+	main._accept_design_go()
+	_check(not main.design, "kabul tasarimdan cikarmadi")
+	var real: Sim = main.st()
+	var got := {}
+	for m: Sim.StationModule in real.modules:
+		got[m.id] = m.def_id
+	_check(got == want, "kabul edilen us taslaktan farkli")
+	var tank: Sim.StationModule = real.module_at(cell.x, cell.y)
+	_check(tank != null and tank.def_id == "tank_water" and not tank.is_built(), "kabulden sonra tank insaat sirasinda degil")
+	_check(real.get_module(w1.id) == null, "kabulden sonra ambar duruyor")
+	_check(real._stays_connected_without(null, false), "kabulden sonra us bolunmus")
 
 
 ## Tasarimda taslak modul eklenince sahne bastan kurulmaz, yalniz eklenen

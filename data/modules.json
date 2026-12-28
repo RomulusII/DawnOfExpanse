@@ -103,11 +103,25 @@
       "display_name": "Yapısal Omurga",
       "short_name": "Omurga",
       "category": "structure",
-      "description": "Ucuz kafes eleman: üssü uzatır, sıcak ya da tehlikeli modülleri gövdeden uzak tutar.",
+      "description": "Ucuz kafes eleman: üssü uzatır, sıcak ya da tehlikeli modülleri gövdeden uzak tutar. Komşularını üsse bağlayan bir modül sökülünce yerinde omurga kalır. Üstüne başka modül kurulabilir.",
+      "filler": true,
       "build_work": 800,
       "mass": 4000000,
       "drag_area": 2,
       "cost": { "struct": 8 }
+    },
+    {
+      "id": "corridor",
+      "class": "basincli",
+      "display_name": "Basınçlı Koridor",
+      "short_name": "Koridor",
+      "category": "structure",
+      "description": "Boş basınçlı geçit: gövdeyi uzatır, iki yanındaki modülleri birbirine bağlar; içinde ekip ya da donanım barınmaz. Gövdeyi bir arada tutan basınçlı bir modül sökülünce yerinde koridor kalır. Üstüne başka modül kurulabilir.",
+      "filler": true,
+      "build_work": 1200,
+      "mass": 5000000,
+      "drag_area": 2,
+      "cost": { "struct": 12 }
     },
     {
       "id": "warehouse",

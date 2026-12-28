@@ -108,6 +108,7 @@ const SHIP_TYPE_SYMBOLS := {
 const MODULE_SYMBOLS := {
 	"control": "◉",
 	"truss": "╬",
+	"corridor": "═",
 	"docking": "⚓",
 	"thruster": "➤",
 	"assembler": "⚒",
@@ -2420,12 +2421,17 @@ func _close_group_menu() -> void:
 ## 1 daha ekleniyor; "(+1)" hic yok, ilk kez ekleniyor; "(2 −1)" biri
 ## sokulecek. Ussde olan = gercek kosudaki moduller (insaati suren dahil);
 ## +/− = taslagin gercek kosudan farki (_change_counts ile ayni sayim).
-## Taslagin gercek usten farki: [eklenen moduller, sokulen moduller]. Modul
+## Taslagin gercek usten farki: [eklenen moduller, sokulen moduller, sokumden
+## kalan dolgu parcalar]. Kalan parca (omurga, koridor) oyuncunun ekledigi bir
+## modul degildir: sokulen modulun yerinde kendiliginden kalir, bedeli iadeden
+## dusulur; sayilara ve faturaya girmez. Tasari halindeki (sokulen de tasariydi)
+## kalan parca ise kurulacaktir: eklenenlerle sayilir. Modul
 ## kimlikten sozlukle aranir: get_module listeyi bastan tarar, 200 modulde her
 ## cagrida 40 bin adim ediyordu (menu sayilari 8 ms, fatura 5 ms; 2026-12-28).
 func _draft_diff() -> Array:
 	var added: Array = []
 	var removed: Array = []
+	var left: Array = []
 	var real_by := {}
 	for m in st().modules:
 		real_by[m.id] = m
@@ -2434,12 +2440,15 @@ func _draft_diff() -> Array:
 		draft_by[m.id] = m
 		var real: Sim.StationModule = real_by.get(m.id)
 		if real == null or real.def_id != m.def_id:
-			added.append(m)
+			if m.left and m.state != Sim.ModuleState.PLANNED:
+				left.append(m)
+			else:
+				added.append(m)
 	for m in st().modules:
 		var d: Sim.StationModule = draft_by.get(m.id)
 		if d == null or d.def_id != m.def_id:
 			removed.append(m)
-	return [added, removed]
+	return [added, removed, left]
 
 
 func _refresh_menu_counts() -> void:
@@ -4051,15 +4060,19 @@ func _layout_entries() -> Array:
 	var draft_by := {}
 	for m in _dst().modules:
 		draft_by[m.id] = m
+	# Sokulecekler once: ayni hucreye gelen taslak (sokulenin yerinde kalan
+	# omurga, dolgu parcanin ustune kurulan modul) listede sonra gelir, hucre ve
+	# baglantilar ona gore cizilir (BaseView: hucre son girdide kalir).
+	for m in st().modules:
+		var d: Sim.StationModule = draft_by.get(m.id)
+		if d == null or d.def_id != m.def_id:
+			out.append(_entry(m, BaseView.Look.REMOVE))
+	for m in _dst().modules:
 		var real: Sim.StationModule = real_by.get(m.id)
 		if real == null or real.def_id != m.def_id:
 			out.append(_entry(m, BaseView.Look.ADD))
 		else:
 			out.append(_entry(real, BaseView.Look.OK if real.is_built() else BaseView.Look.BUILD))
-	for m in st().modules:
-		var d: Sim.StationModule = draft_by.get(m.id)
-		if d == null or d.def_id != m.def_id:
-			out.append(_entry(m, BaseView.Look.REMOVE))
 	return out
 
 
@@ -4676,44 +4689,68 @@ func _design_redo() -> void:
 func _design_tap(cell: Vector2i) -> void:
 	var here := _dst().module_at(cell.x, cell.y)
 	if _tool == "remove":
-		if here != null:
-			var d := content.get_module(here.def_id)
-			if d.is_root or d.outpost_root:
-				_toast_msg("%s sökülemez" % d.display_name)
-			elif not _push_change(_ops + [_at({ "type": "remove", "module": here.id })]):
-				var why := _dst().remove_error(here.id)
-				if why == Sim.RemoveError.SHIP_ON_SLIPWAY:
-					_toast_msg("Sökülemez: kızakta gemi var")
-				elif why == Sim.RemoveError.SPLITS_PRESSURE:
-					_toast_msg("Sökülemez: gövde bölünür", "Basınçlı gövde ikiye bölünür: önce uçtaki modülü sök.")
-				else:
-					_toast_msg("Sökülemez: üs ikiye bölünür")
-			return
-		# Kirmizi (sokulecek) module dokunmak onu geri getirir.
+		# Kirmizi (sokulecek) module dokunmak onu geri getirir. Yerinde dolgu
+		# parca (omurga, koridor) kaldiysa o parcaya dokunmak da ayni seydir.
 		var gone := st().module_at(cell.x, cell.y)
-		if gone != null:
+		if gone != null and _dst().get_module(gone.id) == null \
+				and (here == null or (here.left and st().get_module(here.id) == null)):
 			var trimmed: Array = []
 			for op in _ops:
 				if not (op["type"] == "remove" and int(op["module"]) == gone.id):
 					trimmed.append(op)
 			if trimmed.size() != _ops.size() and _push_change(trimmed):
 				_toast_msg("%s geri getirildi" % content.get_module(gone.def_id).display_name)
+				return
+			if here == null:
+				if trimmed.size() == _ops.size():
+					_toast_msg("Geri al (↶) ile geri getirilir", "%s, üstüne başka modül kurulduğu için söküldü." % content.get_module(gone.def_id).display_name)
+				return
+		if here != null:
+			var d := content.get_module(here.def_id)
+			if d.is_root or d.outpost_root:
+				_toast_msg("%s sökülemez" % d.display_name)
+				return
+			var leaves := _dst().remove_filler(here.id)
+			if not _push_change(_ops + [_at({ "type": "remove", "module": here.id })]):
+				_toast_remove_error(_dst().remove_error(here.id), "Sökülemez", "sök")
+			elif leaves != "":
+				var fd := content.get_module(leaves)
+				_toast_msg("Yerinde %s kalır" % fd.short_name.to_lower(),
+					"%s komşularını üsse bağlıyordu: sökülünce yerinde %s kalır ve onları tutar, bedeli iadeden düşülür. Üstüne başka modül kurabilirsin; tuttuğu modüller de sökülünce kendiliğinden gider." % [
+						d.display_name, fd.display_name.to_lower()])
 		return
 
-	if here != null:
+	if here != null and (here.def_id == _tool or not content.get_module(here.def_id).filler):
 		_toast_msg("%s · bu hücre dolu" % content.get_module(here.def_id).display_name)
 		return
 	var action := _attach_action_for(cell, _tool)
 	if action.is_empty():
 		_toast_msg(_why_not(cell, _tool))
 		return
-	_push_change(_ops + [action])
+	# Olagan yolla konamiyorsa dolgu parcanin (omurga, koridor) ustune kuruluyor.
+	var over := not _dst().can_place(cell.x, cell.y, _tool)
+	if _push_change(_ops + [action]) and over:
+		_toast_msg("Üstüne kuruldu", "Altında kalan omurga ya da koridor sökülür; yapı taşları depoya döner.")
+
+
+## Sokum reddinin nedeni. verb: "sök" (tasarim) ya da "kaldır" (insaat sirasi).
+func _toast_remove_error(why: int, head: String, verb: String) -> void:
+	match why:
+		Sim.RemoveError.SHIP_ON_SLIPWAY:
+			_toast_msg("%s: kızakta gemi var" % head)
+		Sim.RemoveError.SPLITS_PRESSURE:
+			_toast_msg("%s: gövde bölünür" % head, "Bu koridor basınçlı gövdeyi bir arada tutuyor: önce uçtaki modülü %s ya da üstüne basınçlı bir modül kur." % verb)
+		Sim.RemoveError.DETACHES_SCIENCE:
+			_toast_msg("%s: bilim platformu gövdeden kopar" % head, "Yanındaki platform basınçlı gövdeye yalnız bu koridorla bitişiyor.")
+		_:
+			_toast_msg("%s: üs ikiye bölünür" % head, "Bu parça komşularını üsse bağlıyor: önce ona bağlı modülü %s ya da üstüne başka bir modül kur." % verb)
 
 
 ## Hucreye bu tipi koymak icin gecerli bir "place" eylemi (yoksa bos).
 ## Kural (docs/05): usse bitisik her bos hucre; bitisik moduller kendiliginden bagli.
+## Dolgu parcanin (omurga, koridor) ustune de kurulur (Sim.place_over_error).
 func _attach_action_for(cell: Vector2i, def_id: String) -> Dictionary:
-	if not _dst().can_place(cell.x, cell.y, def_id):
+	if not _dst().can_place_any(cell.x, cell.y, def_id):
 		return {}
 	return _at({ "type": "place", "x": cell.x, "y": cell.y, "module": def_id })
 
@@ -4729,10 +4766,25 @@ func _why_not(cell: Vector2i, def_id: String) -> String:
 			"asteroitte" if d.allowed_at("nea") else "alçak yörüngede"]
 	if not _dst().module_unlocked(def_id):
 		return _lock_reason(d)
-	match _dst().place_error(cell.x, cell.y, def_id):
+	var err := _dst().place_error(cell.x, cell.y, def_id)
+	# Hucrede (ya da alanda) dolgu parca varsa neden ustune kurulamadigi.
+	var over := _dst().place_over_error(cell.x, cell.y, def_id)
+	if over != Sim.NO_OVER:
+		err = over
+	match err:
+		Sim.PlaceError.OVER_DETACHES:
+			return "%s buraya kurulamaz: bir komşu üsten kopar" % d.short_name
+		Sim.PlaceError.OVER_SPLITS_PRESSURE:
+			return "Kurulamaz: basınçlı gövde bölünür"
+		Sim.PlaceError.OVER_SCIENCE:
+			return "Kurulamaz: bilim platformu gövdeden kopar"
+		Sim.PlaceError.OCCUPIED:
+			return "Bu hücre dolu"
 		Sim.PlaceError.INCOMPATIBLE:
-			var other := content.get_module(_dst().get_module(
-				_dst().incompatible_neighbor(cell.x, cell.y, def_id)).def_id)
+			var bad := _dst().get_module(_dst().incompatible_neighbor(cell.x, cell.y, def_id))
+			if bad == null:
+				return "%s buradaki komşularına bağlanamaz" % d.short_name
+			var other := content.get_module(bad.def_id)
 			if d.placement_class == "kanat":
 				return "%s yalnızca omurgaya ya da başka bir %s modülüne bağlanır" % [
 					d.display_name, d.short_name.to_lower()]
@@ -12577,12 +12629,16 @@ func _ask_cancel_build(module_id: int) -> void:
 	var freed := st().blocks_value(st().shortfall_freed(module_id))
 	if freed > 0:
 		back += " Bunun için alınacak ~%s ₢'lik yapı taşı alınmaz." % _thousands(freed)
+	var leaves := st().remove_filler(module_id)
+	if leaves != "":
+		back += " Ona bağlı modüller var: yerine %s kurulur." % content.get_module(leaves).display_name.to_lower()
 	_ask("%s kaldırılsın mı?" % d.short_name, "Yapı taşları depoya döner." if m.is_paid() or not m.staged.is_empty() else "Henüz yapı taşı harcanmadı.",
 		"Kaldır", _cancel_build.bind(module_id), back + " Depoda yer yoksa sığmayan kısım kaybolur.")
 
 
 ## Insaat sirasindan modulu kaldirir: alana tasinmis ya da odenmis yapi
-## taslari depoya doner. Usu bolecekse (ustune baska modul bagli) kaldirilmaz.
+## taslari depoya doner. Ussu bolecekse (ustune baska modul bagli) yerine
+## dolgu parca (omurga, koridor) kurulur; dolgu parcanin kendisi kaldirilamaz.
 func _cancel_build(module_id: int) -> void:
 	var m := st().get_module(module_id)
 	if m == null:
@@ -12594,13 +12650,7 @@ func _cancel_build(module_id: int) -> void:
 		_layout_key = ""
 		_refresh_builds()
 		return
-	var why := st().remove_error(module_id)
-	if why == Sim.RemoveError.SHIP_ON_SLIPWAY:
-		_toast_msg("Kaldırılamaz: kızakta gemi var")
-	elif why == Sim.RemoveError.SPLITS_PRESSURE:
-		_toast_msg("Kaldırılamaz: gövde bölünür", "Basınçlı gövde ikiye bölünür: önce uçtaki modülü kaldır.")
-	else:
-		_toast_msg("Kaldırılamaz: üs bölünür", "Üs ikiye bölünür: önce ona bağlı modülü kaldır.")
+	_toast_remove_error(st().remove_error(module_id), "Kaldırılamaz", "kaldır")
 
 
 # ------------------------------------------------------------ baslik listesi ---

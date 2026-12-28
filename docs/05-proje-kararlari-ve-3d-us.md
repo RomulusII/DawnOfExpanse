@@ -229,6 +229,20 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   çekilir. Aynı 72 modüllük dizi: 45 × 83 hücre, doluluk %16 → 35 × 37, %46.
   Kural değişmedi (elle her yere konur), kurulu modüller yerinde kalır.
   Denetim: `tests/test_quick.gd` "derli_toplu".
+- **Söküm kural bozmaz: dolgu parça (Akin, 2026-12-29):** üssü ikiye bölecek,
+  basınçlı gövdeyi bölecek ya da bilim platformunu gövdeden koparacak söküm
+  reddedilmez; modülün yerinde omurga, basınçlı modülün yerinde yeni **basınçlı
+  koridor** kalır. Omurganın ve koridorun üstüne, kurallar tutuyorsa, başka
+  modül kurulur. Ayrıntı ve sınırlar docs/08 §4. Seçilen varsayımlar: parça
+  yalnız gerektiğinde kalır; bedeli iadeden (yetmezse depodan) düşülür; tuttuğu
+  şey sökülünce kendiliğinden gider; omurga ve koridorun kendisi üssü tutuyorsa
+  sökülemez. Tasarım ekranında sökülen modül kırmızı, yerinde kalan parça
+  tasarı renginde görünür; kalan parça sayaca ve faturaya girmez; söküm
+  düğmesiyle sökülmüş modülün hücresine dokunmak sökümü geri alır. Bilinen
+  eksik: konabilir hücre vurgusu üstüne kurulabilir dolgu parçaları göstermez.
+  Denetim: `tests/test_filler.gd` (her modülü sökme ve her dolgu parçanın
+  üstüne her tipi kurma taraması, yapı taşı korunumu), `tools/ui_smoke.gd`
+  `_check_fillers`.
 - **Konabilir hücre yanıtı tip başına saklanır (2026-12-28):** menüden bir
   tipe dokunmak aracı değiştirip aynı karede yerleştirir; tek yanıt saklanınca
   her tip değişiminde hepsi baştan hesaplanıyordu. `main._valid_states` son 12

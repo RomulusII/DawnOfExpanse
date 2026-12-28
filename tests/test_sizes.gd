@@ -157,7 +157,8 @@ func _test_multicell() -> void:
 	var small := sim.module_at(far.x, far.y)
 	check(small != null and sim.module_neighbors(small).has(big.id), "uzak kenar baga sayilmadi")
 	check(sim.linked_neighbors(far.x, far.y, "habitat").has(big.id), "baglanti listesi")
-	eq(sim.remove_error(big.id), Sim.RemoveError.SPLITS_STATION, "buyuk sokulunce kucuk kopmali")
+	# Buyuk sokulurse kucuk kopardi: yerinde koridor kalir (tests/test_filler.gd).
+	eq(sim.remove_filler(big.id), "corridor", "buyuk sokulunce kucuk kopmali: yerinde koridor kalir")
 	var back := Sim.from_dict(sim.content, sim.to_dict())
 	for c in cells:
 		check(back.module_at(c.x, c.y) != null and back.module_at(c.x, c.y).id == big.id, "kayitta hucre kayboldu")

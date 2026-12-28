@@ -52,8 +52,9 @@ Bunun sonucu: modül bağlamak bir *yönlendirme* kararı değil, bir *oran* kar
   konabilir. Tasarım modunda hücreye dokunmak yeter.
 - Bitişik her modül kendiliğinden bağlıdır: iki basınçlı modül arasında tünel, diğerlerinde
   kafes. Bağlantının oyun etkisi yoktur — her şey ortak havuzu paylaşır.
-- **Sökme:** kök modül sökülemez; sökülünce üssü ikiye bölecek modül de sökülemez.
-  Bunun dışında her modül sökülebilir. İstasyon hiçbir zaman parçalanamaz.
+- **Sökme:** kök modül sökülemez. Sökülünce üssü ikiye bölecek modülün yerinde
+  omurga (basınçlıysa basınçlı koridor) kalır ve komşuları tutar; üstüne başka
+  modül kurulabilir (2026-12-29, docs/08 §4). İstasyon hiçbir zaman parçalanamaz.
 - **Omurga (truss)** artık port genişletici değil, ucuz bir kafes elemandır: üssü uzatır,
   modülleri birbirinden uzak tutar.
 - Eski `attach` eylemi (komşu + yön) hâlâ kabul edilir ve aynı hücreye `place` demektir;
