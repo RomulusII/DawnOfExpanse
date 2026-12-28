@@ -9,7 +9,8 @@ extends TestCase
 
 
 func expected_stages() -> Array[String]:
-	return ["onbellek", "yon_bilgisi", "ayni_yer", "asteroit", "budama", "secim", "govde_alani", "toplu_eylem", "sizinti"]
+	return ["onbellek", "yon_bilgisi", "ayni_yer", "asteroit", "budama", "secim", "govde_alani", "toplu_eylem",
+		"artimli_hucreler", "sizinti"]
 
 
 func run() -> void:
@@ -23,6 +24,7 @@ func run() -> void:
 	_test_pick()
 	_test_reserve(db, sim)
 	_test_batch(db)
+	_test_next(db)
 	_test_leak(db)
 
 
@@ -575,6 +577,215 @@ func _test_batch(db: ContentDb) -> void:
 	gte(refused, 60, "toplu eylemde reddedilen az")
 	gte(removed, 3, "toplu eylemde sokum az")
 	stage_done("toplu_eylem")
+
+
+## Konabilir hucreler art arda sorulunca (Sim.placeable_next) yalniz yeni
+## modulun cevresi yeniden denetlenir. Her adimda, bastan hesaplananla AYNI
+## hucre kumesi cikmali: Safak'ta buyuyen us (liman, kizak, cok hucreli boylar,
+## omurgali yerlestirme) ve asteroit (kok basincsiz: ilk basincli modul kurali
+## her yerde degistirir; kazi sahasi).
+func _test_next(db: ContentDb) -> void:
+	var counts := [0, 0, 0]      # karsilastirma, artimli yoldan gelen, degisen yanit
+	var sim := Sim.new(db)
+	_next_run(db, sim, SEQ_A + SEQ_B + SEQ_C, "Safak", counts)
+	var w := Sim.new(db)
+	var sh := Sim.Ship.new()
+	sh.id = w._next_ship_id
+	w._next_ship_id += 1
+	sh.design = db.get_variant("core_ship", "mk1").design.duplicate(true)
+	sh.def_id = w.ship_def(sh).id
+	sh.target = db.nea_targets()[0].id
+	w.ships.append(sh)
+	w._found_outpost(sh)
+	if not w.outposts.is_empty():
+		_next_hull(db, w.outposts[0])
+		_next_run(db, w.outposts[0], ["regolith_digger", "regolith_silo", "solar", "truss", "shelter", "radiator",
+			"warehouse", "habitat", "regolith_digger", "warehouse_2", "battery", "refinery", "tank_water_3"], "asteroit", counts)
+	_next_far(db)
+	gte(counts[0], 600, "artimli hucre karsilastirmasi az")
+	gte(counts[1] * 10, counts[0] * 8, "artimli yol cogu adimda kullanilmadi (%d / %d)" % [counts[1], counts[0]])
+	gte(counts[2], 200, "yerlestirmeler konabilir hucreleri degistirmedi: deneme bir sey olcmuyor")
+	stage_done("artimli_hucreler")
+
+
+func _next_run(db: ContentDb, st: Sim, seq: Array, where: String, counts: Array) -> void:
+	# Her adimda donen bir pencere + alanli tipler hep (etki alani en genis olanlar).
+	var always: Array[String] = ["ship_port", "slipway", "habitat", "warehouse_4", "radiator_2", "lab_bio",
+		"regolith_digger", "shelter"]
+	var states := {}
+	var step := 0
+	for mid: String in seq:
+		step += 1
+		var tools: Array[String] = always.duplicate()
+		for i in 6:
+			var t: String = db.module_order[(step * 6 + i) % db.module_order.size()]
+			if not tools.has(t):
+				tools.append(t)
+		# Onceki durum: bu adimin araclari icin taze yanit (onceki adimdan kalan
+		# varsa o da artimli gelmis olabilir: zincirleme de denenir).
+		for t in tools:
+			states[t] = st.placeable_next(states.get(t, {}), t)
+		if st.quick_block(mid) != Sim.PlaceError.OK or not _build(st, mid):
+			continue
+		for t in tools:
+			var before: Dictionary = states[t]
+			var n0 := st.modules.size()
+			var grown: Dictionary = st.placeable_next(before, t)
+			var full := st.placeable_cells(t)
+			counts[0] += 1
+			if _cell_set(grown["cells"]) != _cell_set(full):
+				check(false, "%s adim %d (%s kuruldu): %s icin artimli hucreler farkli\n   artimli: %s\n   bastan:  %s" % [
+					where, step, mid, t, _cell_set(grown["cells"]), _cell_set(full)])
+			if bool(before["ok"]) and bool(grown["ok"]):
+				counts[1] += 1
+			if _cell_set(before["cells"]) != _cell_set(full):
+				counts[2] += 1
+			eq(st.modules.size(), n0, "placeable_next modul listesini degistirdi")
+			states[t] = grown
+	# Sokum: ozet artik eskisinin devami degil, bastan hesaplanir.
+	var last: Sim.StationModule = st.modules[st.modules.size() - 1]
+	if st.can_remove(last.id):
+		var t := "warehouse"
+		var before: Dictionary = st.placeable_next({}, t)
+		check(st.world().apply_action({ "type": "remove", "module": last.id, "station": st.station_id }), "%s: son modul sokulemedi" % where)
+		eq(_cell_set(st.placeable_next(before, t)["cells"]), _cell_set(st.placeable_cells(t)), "%s: sokumden sonra hucreler farkli" % where)
+
+
+## Uzak etkiler: yeni modul, kendinden uzaktaki hucrenin yanitini degistirir.
+## Kendiliginden buyuyen kucuk uste bunlar olusmaz; burada bilerek kurulur.
+## Her sahnede once "uzaktaki hucrenin yaniti gercekten degisti" denetlenir
+## (yoksa sahne bir sey olcmez), sonra artimli yanit bastan hesapla karsilastirilir.
+func _next_far(db: ContentDb) -> void:
+	var st := Sim.new(db)
+	# Ussun dogusuna uzun bir omurga kolu (bos alana cikmak icin), ucunda iki
+	# yana dogru birer sutun: kizak bolgesinin kenarina degen hucreler.
+	var tip := Vector2i(-(1 << 20), 0)
+	for m in st.modules:
+		for mc in st.module_cells(m):
+			if mc.x > tip.x:
+				tip = mc
+	var ok := true
+	for i in 18:
+		ok = ok and _place(st, Vector2i(tip.x + 1 + i, tip.y), "truss")
+	check(ok, "uzak etki sahnesi: omurga kolu kurulamadi")
+	var y0 := tip.y
+	var xs := tip.x + 8                 # kizagin baglanacagi kol hucresi
+	for i in 10:
+		ok = ok and _place(st, Vector2i(xs + 5, y0 - 1 - i), "truss")    # kuzey sutunu
+		ok = ok and _place(st, Vector2i(xs + 5, y0 + 1 + i), "truss")    # guney sutunu
+	check(ok, "uzak etki sahnesi: sutunlar kurulamadi")
+
+	# 1) Aracin kendi uzun alani: kizak (xs, y0+1)'e konabiliyor; bolgesinin
+	#    ucuna (9 hucre otede) omurga konunca konamaz.
+	var slip := Vector2i(xs, y0 + 1)
+	var far1 := Vector2i(xs + 4, y0 + 10)
+	_far_step(st, ["slipway", "truss", "warehouse", "warehouse_2"], far1, "truss",
+		"slipway", slip, true, "kizak araci, bolgesinin ucuna omurga")
+
+	# 2) Yeni modulun uzun alani: kizak (xs, y0-1)'e konunca bolgesinin ucundaki
+	#    (sutuna bitisik) hucreye artik hicbir sey konamaz.
+	var far2 := Vector2i(xs + 4, y0 - 10)
+	_far_step(st, ["truss", "warehouse", "solar", "slipway", "warehouse_3"], Vector2i(xs, y0 - 1), "slipway",
+		"truss", far2, true, "yeni kizagin bolgesi")
+
+	# 3) Bos yan kurali: iticinin son bos yani kapatilamaz. Itici kolun ucunda
+	#    (uc bos yan); dogusuna omurga (iki bos yan); kuzeyine omurga konunca
+	#    (bir bos yan) guneyindeki hucre iki hucre oteden kapanir.
+	var th := Vector2i(tip.x + 19, y0)
+	check(_place(st, th, "thruster"), "uzak etki sahnesi: itici kurulamadi")
+	check(_place(st, Vector2i(th.x + 1, th.y), "truss"), "uzak etki sahnesi: iticinin dogusuna omurga konamadi")
+	_far_step(st, ["truss", "warehouse", "battery", "warehouse_2"], Vector2i(th.x, th.y - 1), "truss",
+		"warehouse", Vector2i(th.x, th.y + 1), true, "iticinin son bos yani")
+
+	# 4) On kosul: romorkor montaj tezgahi olmadan hicbir yere konamaz (yanit
+	#    bos). Tezgah kurulunca yanit her yerde degisir: bos yanittan buyutulmez.
+	var tug0: Dictionary = st.placeable_next({}, "tug")
+	eq(st.quick_block("tug"), Sim.PlaceError.REQUIRES, "romorkor tezgahsiz engellenmiyor: sahne on kosulu olcmuyor")
+	check((tug0["cells"] as Array).is_empty(), "on kosulu saglanmayan tipe hucre cikti")
+	check(_build(st, "assembler"), "montaj tezgahi kurulamadi")
+	var tug1: Dictionary = st.placeable_next(tug0, "tug")
+	gte((tug1["cells"] as Array).size(), 10, "tezgahtan sonra romorkore yer cikmadi")
+	eq(_cell_set(tug1["cells"]), _cell_set(st.placeable_cells("tug")), "on kosul saglaninca artimli hucreler farkli")
+
+	# 5) Arac degisince onceki aracin yaniti kullanilmaz.
+	var wh: Dictionary = st.placeable_next({}, "warehouse")
+	check(_cell_set(wh["cells"]) != _cell_set(st.placeable_cells("habitat")), "ambar ile yasam modulunun hucreleri ayni: sahne araci olcmuyor")
+	eq(_cell_set(st.placeable_next(wh, "habitat")["cells"]), _cell_set(st.placeable_cells("habitat")), "arac degisince onceki aracin hucreleri kullanildi")
+
+
+## Ilk basincli modul: asteroitte kok basincsizdir, basincli tip o ana dek her
+## yere baglanir; ilki konunca yalniz ona bitisebilir. Yanit usun OBUR ucunda da
+## degisir (hicbir alan oraya uzanmaz): uzun bir kolun ucundaki hucre izlenir.
+func _next_hull(db: ContentDb, o: Sim) -> void:
+	# Kurulusta gelen basincli moduller sokulur (uctan baslayarak): geriye
+	# basincsiz bir us kalir, sahne ILK basincli modulu olcer.
+	for _i in 8:
+		for m: Sim.StationModule in o.modules.duplicate():
+			if db.get_module(m.def_id).pressurized and o.can_remove(m.id):
+				o.world().apply_action({ "type": "remove", "module": m.id, "station": o.station_id })
+	var hull := ""
+	for mid: String in db.module_order:
+		var d := db.get_module(mid)
+		if d.pressurized and not d.multicell and o.quick_block(mid) == Sim.PlaceError.OK:
+			hull = mid
+			break
+	check(hull != "", "asteroitte kurulabilir basincli tip yok")
+	for m in o.modules:
+		check(not db.get_module(m.def_id).pressurized, "asteroitte basincli modul zaten var: sahne ilk modulu olcmuyor")
+	if hull == "":
+		return
+	# Kolun ucu: guneye dogru 14 omurga (ya da kurulabildigi kadar).
+	var tip := Vector2i(0, -(1 << 20))
+	var top := Vector2i(0, 1 << 20)
+	for m in o.modules:
+		for mc in o.module_cells(m):
+			if mc.y > tip.y:
+				tip = mc
+			if mc.y < top.y:
+				top = mc
+	var n := 0
+	for _i in 14:
+		if not _place(o, Vector2i(tip.x, tip.y + 1), "truss"):
+			break
+		tip.y += 1
+		n += 1
+	gte(n, 12, "asteroitte uzun kol kurulamadi")
+	# Ilk basincli modul usun kuzey ucuna; izlenen hucre kolun guney ucunun otesi.
+	var at := Vector2i(top.x, top.y - 1)
+	if not o.can_place(at.x, at.y, hull):
+		for c in _edge(o):
+			if c.y <= top.y and o.can_place(c.x, c.y, hull):
+				at = c
+				break
+	_far_step(o, [hull, "truss", "warehouse", "solar"], at, hull, hull, Vector2i(tip.x, tip.y + 1), true, "asteroitte ilk basincli modul")
+
+
+## tools icin onceki yanit alinir, (at, mid) kurulur, artimli yanit bastan
+## hesapla karsilastirilir. watch_tool'un watch hucresindeki yaniti kurulumdan
+## once evet, sonra hayir olmali (was = true) ve hucre kurulan yerden en az iki
+## hucre uzakta olmali: sahne uzak etkiyi gercekten olcuyor.
+func _far_step(st: Sim, tools: Array, at: Vector2i, mid: String, watch_tool: String, watch: Vector2i,
+		was: bool, where: String) -> void:
+	if not tools.has(watch_tool):
+		tools.append(watch_tool)
+	var before := {}
+	for t: String in tools:
+		before[t] = st.placeable_next({}, t)
+	eq((before[watch_tool]["cells"] as Array).has(watch), was, "%s: izlenen hucre kurulumdan once beklenen durumda degil" % where)
+	check(_place(st, at, mid), "%s: %s kurulamadi" % [where, mid])
+	gte(maxi(absi(watch.x - at.x), absi(watch.y - at.y)), 2, "%s: izlenen hucre uzak degil" % where)
+	eq(st.placeable_cells(watch_tool).has(watch), not was, "%s: izlenen hucrenin yaniti degismedi" % where)
+	for t: String in tools:
+		var grown: Dictionary = st.placeable_next(before[t], t)
+		eq(_cell_set(grown["cells"]), _cell_set(st.placeable_cells(t)), "%s: %s icin artimli hucreler farkli" % [where, t])
+
+
+func _cell_set(cells: Array) -> String:
+	var keys: Array = []
+	for c: Vector2i in cells:
+		keys.append(c.y * 100000 + c.x)
+	keys.sort()
+	return str(keys)
 
 
 ## Oturum arama bitince kapanir; acik kalmis oturum zaman ilerleyince atilir,

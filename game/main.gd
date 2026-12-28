@@ -229,6 +229,7 @@ var _last_tick_usec := 0
 var _held_fraction := 0.0             ## duraklatilinca donan tick kesri (gorsel)
 var _layout_key := ""
 var _draft_rev := 0                   ## taslak her degistiginde artar (tasarimda gorunum anahtari)
+var _valid_state := {}                ## son konabilir hucre sorusu (Sim.placeable_next)
 var _draft_stamp: Array = []          ## taslagin kuruldugu andaki gercek kosu (_real_stamp)
 var _real_rev := 0                    ## gercek kosuya uygulanan eylem sayisi (_do)
 
@@ -2384,6 +2385,28 @@ func _close_group_menu() -> void:
 ## 1 daha ekleniyor; "(+1)" hic yok, ilk kez ekleniyor; "(2 −1)" biri
 ## sokulecek. Ussde olan = gercek kosudaki moduller (insaati suren dahil);
 ## +/− = taslagin gercek kosudan farki (_change_counts ile ayni sayim).
+## Taslagin gercek usten farki: [eklenen moduller, sokulen moduller]. Modul
+## kimlikten sozlukle aranir: get_module listeyi bastan tarar, 200 modulde her
+## cagrida 40 bin adim ediyordu (menu sayilari 8 ms, fatura 5 ms; 2026-12-28).
+func _draft_diff() -> Array:
+	var added: Array = []
+	var removed: Array = []
+	var real_by := {}
+	for m in st().modules:
+		real_by[m.id] = m
+	var draft_by := {}
+	for m in _dst().modules:
+		draft_by[m.id] = m
+		var real: Sim.StationModule = real_by.get(m.id)
+		if real == null or real.def_id != m.def_id:
+			added.append(m)
+	for m in st().modules:
+		var d: Sim.StationModule = draft_by.get(m.id)
+		if d == null or d.def_id != m.def_id:
+			removed.append(m)
+	return [added, removed]
+
+
 func _refresh_menu_counts() -> void:
 	var have := {}
 	var added := {}
@@ -2391,14 +2414,11 @@ func _refresh_menu_counts() -> void:
 	for m in st().modules:
 		have[m.def_id] = int(have.get(m.def_id, 0)) + 1
 	if _draft != null:
-		for m in _dst().modules:
-			var real := st().get_module(m.id)
-			if real == null or real.def_id != m.def_id:
-				added[m.def_id] = int(added.get(m.def_id, 0)) + 1
-		for m in st().modules:
-			var d := _dst().get_module(m.id)
-			if d == null or d.def_id != m.def_id:
-				removed[m.def_id] = int(removed.get(m.def_id, 0)) + 1
+		var diff := _draft_diff()
+		for m: Sim.StationModule in diff[0]:
+			added[m.def_id] = int(added.get(m.def_id, 0)) + 1
+		for m: Sim.StationModule in diff[1]:
+			removed[m.def_id] = int(removed.get(m.def_id, 0)) + 1
 	for mid in _menu_counts.keys():
 		var l: Label = _menu_counts[mid]
 		l.text = _count_text(int(have.get(mid, 0)), int(added.get(mid, 0)), int(removed.get(mid, 0)))
@@ -3983,14 +4003,21 @@ func _layout_entries() -> Array:
 		for m in st().modules:
 			out.append(_entry(m, BaseView.Look.OK if m.is_built() else BaseView.Look.BUILD))
 		return out
+	# Kimlikten module: get_module listeyi bastan tarar, 200 modulde iki dongu
+	# 40 bin adim ediyordu (5 ms; 2026-12-28).
+	var real_by := {}
+	for m in st().modules:
+		real_by[m.id] = m
+	var draft_by := {}
 	for m in _dst().modules:
-		var real := st().get_module(m.id)
+		draft_by[m.id] = m
+		var real: Sim.StationModule = real_by.get(m.id)
 		if real == null or real.def_id != m.def_id:
 			out.append(_entry(m, BaseView.Look.ADD))
 		else:
 			out.append(_entry(real, BaseView.Look.OK if real.is_built() else BaseView.Look.BUILD))
 	for m in st().modules:
-		var d := _dst().get_module(m.id)
+		var d: Sim.StationModule = draft_by.get(m.id)
 		if d == null or d.def_id != m.def_id:
 			out.append(_entry(m, BaseView.Look.REMOVE))
 	return out
@@ -4463,26 +4490,14 @@ func _change_summary() -> String:
 
 ## x = eklenen, y = sokulen modul sayisi (taslak ile gercek kosu farki).
 func _change_counts() -> Vector2i:
-	var added := 0
-	var removed := 0
-	for m in _dst().modules:
-		var real := st().get_module(m.id)
-		if real == null or real.def_id != m.def_id:
-			added += 1
-	for m in st().modules:
-		var d := _dst().get_module(m.id)
-		if d == null or d.def_id != m.def_id:
-			removed += 1
-	return Vector2i(added, removed)
+	var diff := _draft_diff()
+	return Vector2i((diff[0] as Array).size(), (diff[1] as Array).size())
 
 
 ## Taslakta eklenen modullerin faturasi.
 func _design_added_bill() -> Dictionary:
 	var bill := {}
-	for m in _dst().modules:
-		var real := st().get_module(m.id)
-		if real != null and real.def_id == m.def_id:
-			continue
+	for m: Sim.StationModule in _draft_diff()[0]:
 		var d := content.get_module(m.def_id)
 		for rid in d.cost.keys():
 			bill[rid] = int(bill.get(rid, 0)) + int(d.cost[rid])
@@ -4710,7 +4725,10 @@ func _valid_cells() -> Array:
 		return out
 	# Tek arama oturumunda sorulur (Sim.placeable_cells): hucre basina alan
 	# listeleri yeniden kurulmaz.
-	return _dst().placeable_cells(_tool)
+	# Art arda yerlestirmede yalniz yeni modulun cevresi yeniden denetlenir
+	# (Sim.placeable_next); arac ya da yerlesim baska turlu degistiyse hepsi.
+	_valid_state = _dst().placeable_next(_valid_state, _tool)
+	return _valid_state["cells"]
 
 
 # ---------------------------------------------------------------- HUD ---

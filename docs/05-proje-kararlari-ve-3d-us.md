@@ -176,6 +176,31 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   duraklatılmış) yalnız yeni işlem eklenir (`_extend_draft`). Tasarımda görünüm
   anahtarı her karede bütün modüllerin yazısından kurulmaz; taslak sayacı
   (`_draft_rev`) kullanılır.
+- **Taslak modül sahneye eklenir, sahne baştan kurulmaz (2026-12-28):**
+  tasarımda yeni girdi listesi ekrandakinin aynısı + yalnız yeni taslak
+  modüllerse `show_layout` yalnız onları, dört yanlarındaki bağlantıları ve
+  dirsekleri çizer (`BaseView._add_to_layout`; 202 modülde 20 → 0,5 ms). Başka
+  her değişiklikte (söküm, geri al, görünüş değişimi, yeni modülün hücresi
+  sökülecek bir modülün hücresiyse) eskisi gibi baştan kurulur. Dirseğin
+  görünüşü artık o kenar hücresine gelen bağlantıların en kalıcısıdır (eskiden
+  ilk rastlanan): kalıcı dirsek, yanına taslak konunca taslak görünüşe dönmez.
+  Denetim: `tools/ui_smoke.gd` her eklemeden sonra sahnenin özetini
+  (`layout_signature`) baştan kurulanla karşılaştırır.
+- **Konabilir hücreler yalnız yeni modülün çevresinde yeniden denetlenir
+  (2026-12-28):** `Sim.placeable_next` önceki yanıtı alır; o günden beri yalnız
+  modül EKLENDİYSE (yerleşim özeti öncekinin devamıysa) yeni modüllerin etki
+  alanının (hücreleri + bölge / alan / gemi alanı, çevresinde aracın erimi
+  kadar pay) dışındaki hücrelerin yanıtını korur. Dayanağı: `_cell_error`
+  yalnız yakın çevreye bakar; tek genel koşul "üste basınçlı modül var mı"dır,
+  ilk basınçlı modülde hepsi baştan hesaplanır. Sonuç `placeable_cells` ile
+  aynı kümedir (`tests/test_quick.gd` "artimli_hucreler": büyüyen üs, asteroit
+  ve uzak etki sahneleri; iki oyuncu kaydında 22 400 karşılaştırma, fark yok).
+  202 modülde 15–37 → 4–14 ms (en pahalısı dört hücreli boylar). Menü
+  sayıları, fatura ve girdi listesi modülü kimlikten sözlükle arar
+  (`_draft_diff`): menü sayıları 8 → 4, üst çubuk 8 → 3, girdi listesi 5 → 2 ms.
+  Toplam (PC, 202 modül, yerleştirme başına ortalama): 126 → 52 ms; aramanın
+  dışında kalan 89 → 13,5 ms. Kalan sürenin çoğu yer aramasının kendisi
+  (tek hücreli 23–30 ms, omurgalı arama 110–140 ms).
 - **Donmalar kayda geçer (2026-12-28):** sekme görünürken 2 sn'yi aşan kare
   eskiden "sekme arka plandaydı" sayılıp atılıyordu; tasarım ekranındaki
   donmalar bu yüzden telemetride yoktu. Şimdi sayfa görünürlüğünün son

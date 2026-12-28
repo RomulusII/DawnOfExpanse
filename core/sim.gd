@@ -1366,6 +1366,10 @@ func _reserve() -> Dictionary:
 ## bunlari boyar): modul, hucre ve yon sirasinda, her hucre ilk gorulusunde.
 func placeable_cells(def_id: String) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
+	# On kosul saglanmiyorsa hicbir hucre olmaz (place_error hepsinde onu doner).
+	if quick_block(def_id) != PlaceError.OK:
+		return out
+	var d := content.get_module(def_id)
 	scan_begin()
 	var seen := {}
 	for m: StationModule in modules:
@@ -1375,8 +1379,120 @@ func placeable_cells(def_id: String) -> Array[Vector2i]:
 				if seen.has(c) or module_at(c.x, c.y) != null:
 					continue
 				seen[c] = true
-				if can_place(c.x, c.y, def_id):
+				if _cell_error(c.x, c.y, d) == PlaceError.OK:
 					out.append(c)
+	scan_end()
+	return out
+
+
+## placeable_cells'in art arda sorulan hali (tasarim ekrani her yerlestirmeden
+## sonra sorar). prev: onceki cagrinin dondurdugu sozluk ({} olabilir). Donen:
+## { def, cells, sig, ok }. Onceki yanit ayni tip icinse ve o gunden beri yalniz
+## modul EKLENDIYSE, yeni modullerin etki alaninin disindaki hucrelerin yaniti
+## degismez: yalniz o alan yeniden denetlenir. Sonuc placeable_cells ile ayni
+## hucre kumesidir (sira farkli olabilir); tests/test_quick.gd karsilastirir.
+func placeable_next(prev: Dictionary, def_id: String) -> Dictionary:
+	var sig := _layout_sig()
+	var ok := quick_block(def_id) == PlaceError.OK
+	var cells: Array[Vector2i] = []
+	if ok:
+		var old: Array = prev.get("sig", [])
+		if String(prev.get("def", "")) == def_id and bool(prev.get("ok", false)) and _sig_extends(old, sig):
+			cells = _placeable_grow(content.get_module(def_id), prev["cells"], (old.size() - 1) / SIG_N)
+		else:
+			cells = placeable_cells(def_id)
+	return { "def": def_id, "cells": cells, "sig": sig, "ok": ok }
+
+
+## Yerlesimin ozeti: istasyon, sonra modul basina SIG_N deger. Bir ozet
+## digerinin BASI ise aradaki fark yalniz sona eklenmis modullerdir.
+const SIG_N := 7
+
+func _layout_sig() -> Array:
+	var out: Array = [station_id]
+	for m: StationModule in modules:
+		out.append(m.id)
+		out.append(m.def_id)
+		out.append(m.x)
+		out.append(m.y)
+		out.append(m.foot_dir)
+		out.append(m.zone_dir)
+		out.append(m.state)
+	return out
+
+
+static func _sig_extends(old: Array, now: Array) -> bool:
+	if old.is_empty() or old.size() > now.size():
+		return false
+	for i in old.size():
+		if old[i] != now[i]:
+			return false
+	return true
+
+
+## Bir tipin (x, y)'ye konup konamayacagi, o hucreden en cok bu kadar uzaktaki
+## hucrelere bakar: kendi alani / bolgesi / gemi alani, cevresindeki komsular
+## ve komsunun bos yan sayisi (komsu cok hucreliyse capasi 3 hucre otede olabilir).
+const PLACE_REACH_EXTRA := 6
+const PLACE_GROW_MAX_AREA := 4000     ## etki alani bundan buyukse hepsi bastan
+
+func _place_reach(d: ContentDb.ModuleDef) -> int:
+	return maxi(maxi(d.footprint, d.zone_length), maxi(d.zone_width / 2 + 1, d.port_area / 2 + 1)) + PLACE_REACH_EXTRA
+
+
+## Modulun dokundugu her sey: hucreleri, kizak bolgesi, buyuk alani, gemi alani.
+func _reach_rect(m: StationModule) -> Dictionary:
+	var r := { "x0": m.x, "x1": m.x, "y0": m.y, "y1": m.y }
+	for a: Dictionary in [_zone_of(m), _foot_of(m), _port_of(m)]:
+		if not a.is_empty():
+			r = { "x0": mini(int(r["x0"]), int(a["x0"])), "x1": maxi(int(r["x1"]), int(a["x1"])),
+				"y0": mini(int(r["y0"]), int(a["y0"])), "y1": maxi(int(r["y1"]), int(a["y1"])) }
+	return r
+
+
+func _placeable_grow(d: ContentDb.ModuleDef, prev: Array[Vector2i], since: int) -> Array[Vector2i]:
+	if since >= modules.size():
+		return prev.duplicate()
+	# Ilk basincli modul kurali her yerde degistirir (basincli tip o ana dek her
+	# yere baglanir, sonra yalniz govdeye): bastan.
+	var had_hull := false
+	for i in since:
+		if content.get_module(modules[i].def_id).pressurized:
+			had_hull = true
+			break
+	var area := {}
+	for i in range(since, modules.size()):
+		var m: StationModule = modules[i]
+		if not had_hull and content.get_module(m.def_id).pressurized:
+			return placeable_cells(d.id)
+		var r := _reach_rect(m)
+		if area.is_empty():
+			area = r
+		else:
+			area = { "x0": mini(int(area["x0"]), int(r["x0"])), "x1": maxi(int(area["x1"]), int(r["x1"])),
+				"y0": mini(int(area["y0"]), int(r["y0"])), "y1": maxi(int(area["y1"]), int(r["y1"])) }
+	var g := _place_reach(d)
+	var x0 := int(area["x0"]) - g
+	var x1 := int(area["x1"]) + g
+	var y0 := int(area["y0"]) - g
+	var y1 := int(area["y1"]) + g
+	if (x1 - x0 + 1) * (y1 - y0 + 1) > PLACE_GROW_MAX_AREA:
+		return placeable_cells(d.id)
+	var out: Array[Vector2i] = []
+	for c in prev:
+		if c.x < x0 or c.x > x1 or c.y < y0 or c.y > y1:
+			out.append(c)
+	scan_begin()
+	for cy in range(y0, y1 + 1):
+		for cx in range(x0, x1 + 1):
+			if _grid.has(_key(cx, cy)):
+				continue
+			# Usse bitisik bos hucre (placeable_cells'in taradiklari).
+			if not (_grid.has(_key(cx + 1, cy)) or _grid.has(_key(cx - 1, cy))
+					or _grid.has(_key(cx, cy + 1)) or _grid.has(_key(cx, cy - 1))):
+				continue
+			if _cell_error(cx, cy, d) == PlaceError.OK:
+				out.append(Vector2i(cx, cy))
 	scan_end()
 	return out
 
@@ -1427,19 +1543,18 @@ func can_place(x: int, y: int, def_id: String) -> bool:
 ## ama baglanmaz); basincli modul basincli govdeye baglanir; bos yan isteyen
 ## modullerin bos yani korunur.
 func place_error(x: int, y: int, def_id: String) -> int:
-	var d := content.get_module(def_id)
-	if d == null or d.is_root or d.outpost_root or d.arm_only:
-		return PlaceError.UNKNOWN
-	if not d.allowed_at(site_kind()):
-		return PlaceError.SITE
-	if d.max_instances >= 0 and int(_instance_count.get(def_id, 0)) >= d.max_instances:
-		return PlaceError.MAX_INSTANCES
-	if d.requires_module != "" and not has_module_type(d.requires_module):
-		return PlaceError.REQUIRES
-	if not module_unlocked(def_id):
-		return PlaceError.LOCKED
-	if d.site_requires.has(site_kind()) and not has_module_type(String(d.site_requires[site_kind()])):
-		return PlaceError.REQUIRES
+	# Hucreden bagimsiz on kosullar (tip, yer, adet, kilit): quick_block.
+	var pre := quick_block(def_id)
+	if pre != PlaceError.OK:
+		return pre
+	return _cell_error(x, y, content.get_module(def_id))
+
+
+## place_error'un hucreye bagli kismi: on kosullar (quick_block) saglanmis
+## sayilir. Yalniz modullerin yerine ve alanlarina bakar; placeable_next'in
+## "uzaktaki hucrenin yaniti degismez" dayanagi budur.
+func _cell_error(x: int, y: int, d: ContentDb.ModuleDef) -> int:
+	var def_id := d.id
 	var k := _key(x, y)
 	if _grid.has(k):
 		return PlaceError.OCCUPIED

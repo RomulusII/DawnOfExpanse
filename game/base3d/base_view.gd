@@ -365,6 +365,9 @@ func _flat_mat(c: Color) -> StandardMaterial3D:
 func show_layout(entries: Array, station := 0, key := "") -> void:
 	_use_station(station)
 	_stash_key = key
+	if design and key == "" and _add_to_layout(entries):
+		return
+	layout_builds += 1
 	for c in _modules_root.get_children():
 		c.queue_free()
 	_solar_wings.clear()
@@ -374,9 +377,12 @@ func show_layout(entries: Array, station := 0, key := "") -> void:
 	for c in _marks_root.get_children():
 		c.queue_free()
 
-	var at: Dictionary = {}
-	var b := Rect2i()
-	var first := true
+	_shown = {}
+	_shown_at = {}
+	_shown_spurs = {}
+	_shown_box = Rect2i()
+	_shown_any = false
+	var keyed := true
 	# Kalici (OK) parcalar tek bir aga, malzeme basina tek yuzeye birlestirilir:
 	# 25 modullu us ~15 cizim cagrisi olur, ~200 degil. Yerlesim seyrek degistigi
 	# icin bu birlestirme yalnizca degisiklikte yapilir.
@@ -390,19 +396,14 @@ func show_layout(entries: Array, station := 0, key := "") -> void:
 	for e in entries:
 		var cell := Vector2i(int(e["x"]), int(e["y"]))
 		var turn := Basis(Vector3.UP, float(e.get("yaw", 0.0)))
-		at[cell] = e
+		_shown_at[cell] = e
 		for c in e.get("cells", []):
-			at[c] = e
-		if first:
-			b = Rect2i(cell, Vector2i(1, 1))
-			first = false
+			_shown_at[c] = e
+		if e.has("id"):
+			_shown[int(e["id"]) * 8 + int(e["look"])] = e
 		else:
-			b = b.expand(cell).expand(cell + Vector2i(1, 1))
-		if e.has("foot"):
-			var f: Dictionary = e["foot"]
-			var fr := Rect2i(int(f["x0"]), int(f["y0"]), int(f["x1"]) - int(f["x0"]) + 1, int(f["y1"]) - int(f["y0"]) + 1)
-			b = fr if first else b.merge(fr)
-			first = false
+			keyed = false
+		_grow_box(e, cell)
 		var art := String(e.get("art", e["def"]))
 		var mesh := ModuleArt.mesh_for(art)
 		art = art.trim_suffix("@big")
@@ -438,26 +439,8 @@ func show_layout(entries: Array, station := 0, key := "") -> void:
 					fallback.append(at_xf * Vector3(0, ModuleArt.AXIS + 2.6, 0))
 			solid.append([mesh, at_xf])
 			continue
-		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.transform = mxf
-		mi.material_override = _ghost_mats[look]
-		if look == Look.BUILD:
-			# Insaat ilerledikce koyulasir (set_build_progress).
-			var bm: StandardMaterial3D = (_ghost_mats[look] as StandardMaterial3D).duplicate()
-			bm.albedo_color.a = _build_alpha(float(e.get("progress", 0.0)))
-			mi.material_override = bm
-			_build_mats[int(e["id"])] = bm
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_mark_cell(cell, look)
-		_modules_root.add_child(mi)
-	for z in _zones:
-		if z.get("hull", false):
-			continue  # govde alani bos bir plan: kamera sinirina girmez
-		var zr := Rect2i(int(z["x0"]), int(z["y0"]), int(z["x1"]) - int(z["x0"]) + 1, int(z["y1"]) - int(z["y0"]) + 1)
-		b = zr if first else b.merge(zr)
-		first = false
-	_bounds = b
+		_add_ghost(e, cell, mesh, mxf, look)
+	_set_bounds()
 	# Robot istasyonu yoksa robotlar kontrol modulunun ustunde bekler; yasam
 	# modulu yoksa insanlar kontrol modulunden cikar.
 	if robot_homes.is_empty():
@@ -472,33 +455,11 @@ func show_layout(entries: Array, station := 0, key := "") -> void:
 	# Baglantilar: her komsu cift icin bir kez (dogu ve guney komsusu). Cok
 	# hucreli modulun kendi hucreleri arasinda baglanti yoktur; ona gelen tunel
 	# kenar hucresinin hizasindan girer ve modelin eksenine doner (dirsek).
-	var spurs := {}
-	for cell in at.keys():
-		var e: Dictionary = at[cell]
-		for step in [Vector2i(1, 0), Vector2i(0, 1)]:
-			var other: Vector2i = cell + step
-			if not at.has(other):
-				continue
-			var o: Dictionary = at[other]
-			if o == e:
-				continue
-			if _linkable.is_valid() and not _linkable.call(String(e["def"]), String(o["def"])):
-				continue
-			var look := _link_look(int(e["look"]), int(o["look"]))
-			if look < 0:
-				continue
-			var pres: bool = _pressurized.get(String(e["def"]), false) and _pressurized.get(String(o["def"]), false)
-			var mid := (cell_to_world(cell) + cell_to_world(other)) * 0.5
-			var xf := Transform3D(Basis() if step.x == 1 else Basis(Vector3.UP, PI / 2), mid)
-			_add_link(solid, ModuleArt.link_mesh(pres), xf, look)
-			for side in [[e, cell], [o, other]]:
-				var se: Dictionary = side[0]
-				var sc: Vector2i = side[1]
-				var sk := "%d:%s" % [int(se["id"]), str(sc)]
-				if not se.has("cells") or spurs.has(sk):
-					continue
-				spurs[sk] = true
-				_add_spur(solid, se, sc, look)
+	var want := {}
+	for cell: Vector2i in _shown_at.keys():
+		for step: Vector2i in LINK_STEPS:
+			_link_pair(solid, cell, step, want)
+	_add_spurs(solid, want)
 	# Birlesik ag yalniz kalici parcalar degisince yeniden kurulur: tasarimda
 	# arac secmek ya da taslak modul koymak onu degistirmez. Degisince (insaat
 	# bitti, modul sokuldu) birlestirme birkac kareye bolunur; o arada eski ag
@@ -545,6 +506,208 @@ func show_layout(entries: Array, station := 0, key := "") -> void:
 	_rebuild_grid()
 	_layout_ports = ports
 	_traffic.set_ports(ports)
+	_shown_ok = design and key == "" and keyed and _shown.size() == entries.size()
+
+
+## Ekrandaki yerlesimin girdileri. Tasarimda taslaga modul eklendiginde sahne
+## bastan kurulmaz, yalniz eklenenler cizilir (_add_to_layout); bunun icin son
+## cizilen girdiler burada durur.
+var _shown_ok := false               ## asagidakiler ekrandaki tasarim yerlesimini anlatiyor mu
+var _shown: Dictionary = {}          ## modul id * 8 + gorunus -> girdi
+var _shown_at: Dictionary = {}       ## hucre -> girdi (cok hucrelinin her hucresi)
+var _shown_spurs: Dictionary = {}    ## "id:hucre" -> true: dirsegi cizilmis kenar hucresi
+var _shown_box := Rect2i()           ## girdilerin kapladigi alan (bolgeler haric)
+var _shown_any := false              ## _shown_box gecerli mi
+var layout_adds := 0                 ## eklemeyle guncellenen yerlesim sayisi (test)
+var layout_builds := 0               ## bastan kurulan yerlesim sayisi (test)
+const LINK_STEPS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(0, 1)]
+
+
+## Tasarimda taslaga modul eklendi ve baska hicbir sey degismediyse yalniz
+## eklenenleri cizer (true). Eski girdilerin hepsi aynen durmali, yeniler taslak
+## (ADD) olmali; degilse false doner ve yerlesim bastan kurulur. Taslak modulun
+## baglantilari da taslaktir: kalici parcalar ve birlesik ag hic degismez.
+## Sonuc bastan kurmakla aynidir (tools/ui_smoke.gd ikisini karsilastirir).
+## 202 modullu uste bastan kurmak 22 ms, eklemek ~1 ms (PC, 2026-12-28).
+func _add_to_layout(entries: Array) -> bool:
+	if not _shown_ok or entries.size() < _shown.size():
+		return false
+	var extra: Array = []
+	var same := 0
+	for e: Dictionary in entries:
+		var look := int(e["look"])
+		var old: Variant = _shown.get(int(e.get("id", -1)) * 8 + look)
+		if old != null and old == e:
+			same += 1
+		elif look == Look.ADD and e.has("id"):
+			extra.append(e)
+		else:
+			return false
+	if same != _shown.size():
+		return false
+	# Yeni modulun hucresi ekranda baska bir girdinin olmamali: sokulecek
+	# modulun yerine konan taslakta hucre, listede sonra gelen (sokulen) girdide
+	# kalir ve baglantilar ona gore cizilir; o durum bastan kurulur.
+	var taken := {}
+	for e: Dictionary in extra:
+		var own: Array = [Vector2i(int(e["x"]), int(e["y"]))]
+		own.append_array(e.get("cells", []))
+		for c: Vector2i in own:
+			var who: Variant = taken.get(c, _shown_at.get(c))
+			if who != null and who != e:
+				return false
+			taken[c] = e
+	var cells: Array[Vector2i] = []
+	for e: Dictionary in extra:
+		var cell := Vector2i(int(e["x"]), int(e["y"]))
+		_shown[int(e["id"]) * 8 + Look.ADD] = e
+		_shown_at[cell] = e
+		cells.append(cell)
+		for c: Vector2i in e.get("cells", []):
+			_shown_at[c] = e
+			if c != cell:
+				cells.append(c)
+		_grow_box(e, cell)
+		_add_ghost(e, cell, ModuleArt.mesh_for(String(e.get("art", e["def"]))),
+			_module_xf(e, cell, Basis(Vector3.UP, float(e.get("yaw", 0.0)))), Look.ADD)
+	# Yeni hucrelerin dort yanindaki baglantilar (her cift bir kez).
+	var solid: Array = []
+	var want := {}
+	var done := {}
+	for cell in cells:
+		for step in LINK_STEPS:
+			for from: Vector2i in [cell, cell - step]:
+				var pk := Vector3i(from.x, from.y, step.x)
+				if not done.has(pk):
+					done[pk] = true
+					_link_pair(solid, from, step, want)
+	_add_spurs(solid, want)
+	_set_bounds()
+	_rebuild_grid()
+	layout_adds += 1
+	return true
+
+
+## Girdinin hucresini ve (varsa) alanini yerlesimin kutusuna katar.
+func _grow_box(e: Dictionary, cell: Vector2i) -> void:
+	var r := Rect2i(cell, Vector2i(1, 1))
+	if e.has("foot"):
+		var f: Dictionary = e["foot"]
+		r = r.merge(Rect2i(int(f["x0"]), int(f["y0"]), int(f["x1"]) - int(f["x0"]) + 1, int(f["y1"]) - int(f["y0"]) + 1))
+	_shown_box = _shown_box.merge(r) if _shown_any else r
+	_shown_any = true
+
+
+## Izgara ve kamera sinirlari: girdilerin kutusu + bolgeler.
+func _set_bounds() -> void:
+	var b := _shown_box
+	var first := not _shown_any
+	for z in _zones:
+		if z.get("hull", false):
+			continue  # govde alani bos bir plan: kamera sinirina girmez
+		var zr := Rect2i(int(z["x0"]), int(z["y0"]), int(z["x1"]) - int(z["x0"]) + 1, int(z["y1"]) - int(z["y0"]) + 1)
+		b = zr if first else b.merge(zr)
+		first = false
+	_bounds = b
+
+
+## Kalici olmayan (taslak, sokulecek, insaattaki) modulun yari saydam govdesi
+## ve hucre isareti.
+func _add_ghost(e: Dictionary, cell: Vector2i, mesh: Mesh, mxf: Transform3D, look: int) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.transform = mxf
+	mi.material_override = _ghost_mats[look]
+	if look == Look.BUILD:
+		# Insaat ilerledikce koyulasir (set_build_progress).
+		var bm: StandardMaterial3D = (_ghost_mats[look] as StandardMaterial3D).duplicate()
+		bm.albedo_color.a = _build_alpha(float(e.get("progress", 0.0)))
+		mi.material_override = bm
+		_build_mats[int(e["id"])] = bm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_mark_cell(cell, look)
+	_modules_root.add_child(mi)
+
+
+## cell ile dogu / guney komsusu (cell + step) arasindaki baglanti. Cok hucreli
+## modulun baglanan kenar hucresi want'a yazilir: "id:hucre" -> [girdi, hucre,
+## gorunus]; dirsekler sonra, en kalici gorunusle cizilir (_add_spurs).
+func _link_pair(solid: Array, cell: Vector2i, step: Vector2i, want: Dictionary) -> void:
+	var other := cell + step
+	if not _shown_at.has(cell) or not _shown_at.has(other):
+		return
+	var e: Dictionary = _shown_at[cell]
+	var o: Dictionary = _shown_at[other]
+	if o == e:
+		return
+	if _linkable.is_valid() and not _linkable.call(String(e["def"]), String(o["def"])):
+		return
+	var look := _link_look(int(e["look"]), int(o["look"]))
+	if look < 0:
+		return
+	var pres: bool = _pressurized.get(String(e["def"]), false) and _pressurized.get(String(o["def"]), false)
+	var mid := (cell_to_world(cell) + cell_to_world(other)) * 0.5
+	var xf := Transform3D(Basis() if step.x == 1 else Basis(Vector3.UP, PI / 2), mid)
+	_add_link(solid, ModuleArt.link_mesh(pres), xf, look)
+	for side in [[e, cell], [o, other]]:
+		var se: Dictionary = side[0]
+		var sc: Vector2i = side[1]
+		if not se.has("cells"):
+			continue
+		var sk := "%d:%s" % [int(se["id"]), str(sc)]
+		var had: Array = want.get(sk, [])
+		if had.is_empty() or LOOK_RANK[look] > LOOK_RANK[int(had[2])]:
+			want[sk] = [se, sc, look]
+
+
+## Dirsekler: kenar hucresine gelen baglantilarin en kalici gorunusuyle, hucre
+## basina bir kez. (Eskiden ilk rastlanan baglantinin gorunusu alinirdi: kalici
+## bir dirsek, yanina taslak modul konunca taslak gorunuse donup birlesik agi
+## bastan kurdurabiliyordu.) Taslak en dusuk siradadir: sonradan eklenen taslak
+## baglanti var olan dirsegi degistirmez.
+const LOOK_RANK := { Look.OK: 3, Look.BUILD: 2, Look.REMOVE: 1, Look.ADD: 0 }
+
+func _add_spurs(solid: Array, want: Dictionary) -> void:
+	for sk: String in want.keys():
+		if _shown_spurs.has(sk):
+			continue
+		_shown_spurs[sk] = true
+		var w: Array = want[sk]
+		_add_spur(solid, w[0], w[1], int(w[2]))
+
+
+## Ekrandaki yerlesimin ozeti (yalniz test): her dugumun agi, yeri ve
+## malzemesi, sirali. Eklemeyle guncellenen sahne ile bastan kurulan bununla
+## karsilastirilir.
+func layout_signature() -> String:
+	var out: PackedStringArray = []
+	var roots: Array[Node3D] = [_modules_root, _links_root, _marks_root]
+	for ri in roots.size():
+		for c in roots[ri].get_children():
+			var mi := c as MeshInstance3D
+			if mi == null or mi.is_queued_for_deletion():
+				continue
+			# Gunes kanatlari her karede doner: yerlesimin parcasi degil.
+			var wing := false
+			for w: Array in _solar_wings:
+				if w[0] == mi:
+					wing = true
+			if wing:
+				continue
+			var mat := "-"
+			var mo := mi.material_override
+			if mo != null:
+				mat = "m%.3f" % (mo as StandardMaterial3D).albedo_color.a if mo is StandardMaterial3D else "?"
+				for look: int in _ghost_mats.keys():
+					if mo == _ghost_mats[look]:
+						mat = "g%d" % look
+				for look: int in _cell_mats.keys():
+					if mo == _cell_mats[look]:
+						mat = "c%d" % look
+			var mesh := "isaret" if ri == 2 else str(mi.mesh.get_instance_id())
+			out.append("%d|%s|%s|%s" % [ri, mesh, str(mi.transform), mat])
+	out.sort()
+	return "%s %d\n%s" % [str(_bounds), out.size(), "\n".join(out)]
 
 
 # --------------------------------------------------------------- iscilik ---
@@ -763,6 +926,7 @@ var _merged_by: Dictionary = {}        ## istasyon -> [anahtar, ag, parcalar, su
 func _use_station(id: int) -> void:
 	if id == _merged_station:
 		return
+	_shown_ok = false
 	if _merged_station >= 0:
 		_stash_layout()
 		_merged_by[_merged_station] = [_merged_key, _merged_mesh, _merged_parts, _merge_job]
@@ -814,6 +978,7 @@ func restore_layout(station: int, key: String) -> bool:
 	var s: Dictionary = _stash[station]
 	_stash.erase(station)
 	_use_station(station)
+	_shown_ok = false
 	for n in [_modules_root, _links_root, _marks_root]:
 		n.queue_free()
 	_modules_root = s["roots"][0]

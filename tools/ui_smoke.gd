@@ -930,6 +930,7 @@ func _check_nea() -> void:
 	var seen: Vector2 = main.view.screen_of(Vector2i(int(placed.get("x", 0)), int(placed.get("y", 0))))
 	_check(seen.y > 0.0 and seen.y < main._design_bar.get_global_rect().position.y, "yeni modul gorunen alanda degil: %s" % seen)
 	_check_draft_extend()
+	_check_layout_add()
 	main._auto_check.button_pressed = auto0
 	main._cancel_design()
 
@@ -2599,6 +2600,96 @@ func _check_draft_extend() -> void:
 	for op in main._ops:
 		fresh.apply_action(op)
 	_check(str(fresh.to_dict()) == str(main._draft.to_dict()), "geri aldiktan sonra taslak bastan kurulandan farkli")
+
+
+## Tasarimda taslak modul eklenince sahne bastan kurulmaz, yalniz eklenen
+## cizilir (BaseView._add_to_layout); konabilir hucreler de yalniz yeni modulun
+## cevresinde yeniden denetlenir (Sim.placeable_next). Ikisi de bastan kurulan
+## / hesaplananla ayni olmali.
+func _check_layout_add() -> void:
+	var v: BaseView = main.view
+	# Cok hucreli boylar deneme ussunde kilitli. Dirsekler (cok hucreli modulun
+	# kenar hucresine gelen baglanti) de denensin diye Ambar II'nin kilitleri
+	# bu denetim boyunca kaldirilir.
+	var big: ContentDb.ModuleDef = main.content.get_module("warehouse_2")
+	var locks: Array = [big.requires_license, big.requires_research, big.requires_anywhere]
+	big.requires_license = ""
+	big.requires_research = ""
+	big.requires_anywhere = ""
+	main._sync_view(true)
+	var adds0: int = v.layout_adds
+	var placed := 0
+	for mid: String in ["warehouse", "truss", "solar", "warehouse_2", "warehouse", "battery", "warehouse_2",
+			"radiator", "tank_water", "habitat"]:
+		if main._dst().quick_block(mid) != Sim.PlaceError.OK:
+			continue
+		main._set_tool(mid)
+		main._sync_view()
+		var builds0: int = v.layout_builds
+		if not main._auto_place(mid):
+			continue
+		main._sync_view()
+		placed += 1
+		_check(v.layout_builds == builds0, "%s: taslak modul eklenince sahne bastan kuruldu" % mid)
+		_check(_cells_text(main._valid_state["cells"]) == _cells_text(main._dst().placeable_cells(mid)),
+			"%s: konabilir hucreler bastan hesaplanandan farkli" % mid)
+		var inc: String = v.layout_signature()
+		v._shown_ok = false
+		main._sync_view(true)
+		_check(v.layout_signature() == inc, "%s: eklemeyle guncellenen sahne bastan kurulandan farkli" % mid)
+	_check(placed >= 7, "sahne ekleme denemesinde yerlestirme az: %d" % placed)
+	_check(v._shown_spurs.size() > 0, "dirsek olusmadi: deneme cok hucreli modulun baglantisini olcmuyor")
+	_check(v.layout_adds - adds0 >= placed, "sahne ekleme yolu kullanilmadi")
+	# Geri al: modul sahneden kalkar (bastan kurulur), hucreler yine dogru.
+	var n: int = v._shown.size()
+	main._design_undo()
+	main._sync_view()
+	_check(v._shown.size() < n, "geri alinca taslak modul sahneden kalkmadi")
+	_check(_cells_text(main._valid_cells()) == _cells_text(main._dst().placeable_cells(main._tool)),
+		"geri aldiktan sonra konabilir hucreler farkli")
+
+	# Sokulecek modulun hucresine yeni taslak: hucre listede sonra gelen
+	# (sokulen) girdide kalir ve baglantilar ona gore cizilir; ekleme yolu bunu
+	# kendisi cizmemeli, bastan kurmali. Deneme ussunde modul sokulemedigi icin
+	# (us bolunur) girdiler elle kurulur: bir gercek modul "sokulecek" yapilir,
+	# hucresine taslak omurga eklenir.
+	var base: Array = main._layout_entries()
+	var pick := -1
+	for i in base.size():
+		var e: Dictionary = base[i]
+		if int(e["look"]) == BaseView.Look.OK and not e.has("cells") and String(e["def"]) != "control":
+			pick = i
+	_check(pick >= 0, "sokulecek gercek modul girdisi bulunamadi")
+	if pick >= 0:
+		var gone: Dictionary = (base[pick] as Dictionary).duplicate(true)
+		gone["look"] = BaseView.Look.REMOVE
+		base.remove_at(pick)
+		base.append(gone)
+		v.show_layout(base, main._focus, "")
+		var ghost := { "id": 999999, "def": "truss", "art": main.content.get_module("truss").base_id(),
+			"x": int(gone["x"]), "y": int(gone["y"]), "look": BaseView.Look.ADD }
+		var more: Array = base.duplicate()
+		more.insert(more.size() - 1, ghost)
+		var builds1: int = v.layout_builds
+		v.show_layout(more, main._focus, "")
+		_check(v.layout_builds == builds1 + 1, "sokulenin hucresine konan taslak eklemeyle cizildi (bastan kurulmali)")
+		var got: String = v.layout_signature()
+		v._shown_ok = false
+		v.show_layout(more, main._focus, "")
+		_check(v.layout_signature() == got, "sokulenin yerine konan taslakta sahne bastan kurulandan farkli")
+		v._shown_ok = false
+		main._sync_view(true)
+	big.requires_license = String(locks[0])
+	big.requires_research = String(locks[1])
+	big.requires_anywhere = String(locks[2])
+
+
+func _cells_text(cells: Array) -> String:
+	var keys: Array = []
+	for c: Vector2i in cells:
+		keys.append(c.y * 100000 + c.x)
+	keys.sort()
+	return str(keys)
 
 
 func _check_night_shader() -> void:
