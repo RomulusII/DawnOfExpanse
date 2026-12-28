@@ -218,6 +218,17 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   yer araması 38 → 11 ms (omurgasız 17–66 → 4–17, omurgalı 110–143 → 41–53),
   konabilir hücreler 6 → 2 ms. Kayıttaki `_grid` yüklenirken okunmaz
   (modüllerden yeniden kurulur); eski kayıtlar açılır.
+- **Otomatik yerleştirme büyük boyları merkeze yakın koyar (2026-12-28):**
+  yer puanındaki "kökten uzaklaştıkça artı puan" terimi kızak ve kazıcı uca
+  gitsin diye yazılmıştı; çok hücreli boylar (2, 3, 4) boylarını aynı alanda
+  (`footprint`) tuttuğu için ödülü onlar da alıyordu. Aynı tipe bitişme
+  ödülüyle birleşince her yeni büyük modül öncekinin kökten en uzak ucuna
+  takılıyor, üs çapraz bir zincir halinde uzuyordu (oyuncu kaydı: 329 modül,
+  100 × 116 hücre). Artık ödül yalnız önünde alanı olan tek hücreli modüllere
+  (kızak, kazıcı) ve limana işler; çok hücreli boylar da küçükler gibi merkeze
+  çekilir. Aynı 72 modüllük dizi: 45 × 83 hücre, doluluk %16 → 35 × 37, %46.
+  Kural değişmedi (elle her yere konur), kurulu modüller yerinde kalır.
+  Denetim: `tests/test_quick.gd` "derli_toplu".
 - **Konabilir hücre yanıtı tip başına saklanır (2026-12-28):** menüden bir
   tipe dokunmak aracı değiştirip aynı karede yerleştirir; tek yanıt saklanınca
   her tip değişiminde hepsi baştan hesaplanıyordu. `main._valid_states` son 12

@@ -10,7 +10,7 @@ extends TestCase
 
 func expected_stages() -> Array[String]:
 	return ["onbellek", "yon_bilgisi", "ayni_yer", "izgara", "asteroit", "budama", "secim", "govde_alani",
-		"toplu_eylem", "artimli_hucreler", "sizinti"]
+		"toplu_eylem", "artimli_hucreler", "derli_toplu", "sizinti"]
 
 
 func run() -> void:
@@ -26,7 +26,58 @@ func run() -> void:
 	_test_reserve(db, sim)
 	_test_batch(db)
 	_test_next(db)
+	_test_compact(db)
 	_test_leak(db)
+
+
+## Otomatik yerlestirme ussu derli toplu tutar: buyuk boy moduller de kucukler
+## gibi merkeze yakin durur. Uzaklik odulu (kizak ve kazici icin) cok hucreli
+## boylara da islerken her yeni modul oncekinin en uzak ucuna takiliyor, ayni
+## dizi 45 x 83 hucrelik capraz bir zincir kuruyordu (dolu hucre orani %16).
+func _test_compact(db: ContentDb) -> void:
+	var sim := Sim.new(db)
+	var seq: Array = ["truss", "warehouse", "solar", "radiator", "habitat", "battery", "tank_water", "rd_core",
+		"lab_bio", "electrolyzer", "tank_gas", "thruster", "docking", "robot_station", "ship_port"]
+	for i in 16:
+		seq.append("solar_2")
+	for i in 6:
+		seq.append("battery_3")
+	for i in 5:
+		seq.append("tank_water_4")
+	for i in 5:
+		seq.append("warehouse_4")
+	for i in 4:
+		seq.append("radiator_3")
+	var built := 0
+	for mid: String in seq:
+		if sim.quick_block(mid) == Sim.PlaceError.OK and _build(sim, mid):
+			built += 1
+	gte(built, 45, "derli toplu denemesinde kurulan modul az")
+	var root := sim._root_cell()
+	var x0 := root.x
+	var x1 := root.x
+	var y0 := root.y
+	var y1 := root.y
+	var filled := 0
+	var far := 0
+	var far_id := ""
+	for m in sim.modules:
+		var d := db.get_module(m.def_id)
+		for c in sim.module_cells(m):
+			filled += 1
+			x0 = mini(x0, c.x)
+			x1 = maxi(x1, c.x)
+			y0 = mini(y0, c.y)
+			y1 = maxi(y1, c.y)
+			var dist := absi(c.x - root.x) + absi(c.y - root.y)
+			if d.multicell and dist > far:
+				far = dist
+				far_id = m.def_id
+	var area := (x1 - x0 + 1) * (y1 - y0 + 1)
+	gte(filled * 100 / area, 30, "us daginik: %d x %d hucrelik kutunun yalniz %%%d'i dolu" % [
+		x1 - x0 + 1, y1 - y0 + 1, filled * 100 / area])
+	lte(far, 45, "buyuk boy modul kokten cok uzaga kondu: %s, %d hucre" % [far_id, far])
+	stage_done("derli_toplu")
 
 
 ## Kilitsiz icerik: her modul her yerde denenebilsin.

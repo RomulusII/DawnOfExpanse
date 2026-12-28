@@ -1143,7 +1143,11 @@ func _cell_static(c: Vector2i, d: ContentDb.ModuleDef, base: int) -> int:
 		# Liman ucta, gemi alani modullerden bos ve govdeden uzak.
 		s -= 120 * _modules_in(port_rect(c.x, c.y, d))
 		s += dist * 10 + free * 15
-	elif d.has_zone() or d.footprint > 0:
+	elif d.has_zone() or (d.footprint > 0 and not d.multicell):
+		# Kizak ve kazici (onunde alani olanlar) uca gider. Cok hucreli boylar da
+		# boyunu `footprint` ile tutar ama kucukler gibi merkeze yakin durur:
+		# uzaklik odulunu onlar da alinca her yeni modul oncekinin kokten en uzak
+		# ucuna takiliyor, us capraz bir zincir halinde uzuyordu.
 		s += dist * 5
 	else:
 		s -= dist * 3
