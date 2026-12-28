@@ -154,6 +154,7 @@ func _process(_delta: float) -> bool:
 					print("boy kurulamadi: %s" % mid)
 			for m in main.sim.modules:
 				m.state = Sim.ModuleState.IDLE
+				main.sim._mark_built(m.def_id)
 			main.view.dist = 260.0
 			main.view._update_camera()
 		# 120. tick gunesli evre, 150. tick golge evresi.
@@ -422,6 +423,7 @@ func _process(_delta: float) -> bool:
 		for m in main.st().modules:
 			if m.def_id == "methane_plant":
 				m.state = Sim.ModuleState.IDLE
+				main.sim._mark_built(m.def_id)
 				main._refresh()
 				main._open_inspector(m.id)
 	# "modul=electrolyzer": o modulun bilgi paneli acik.
@@ -484,6 +486,7 @@ func _process(_delta: float) -> bool:
 						ks.apply_action({ "type": "place", "x": x, "y": y, "module": "observatory" })
 						ks.apply_action({ "type": "commit" })
 						ks.module_at(x, y).state = Sim.ModuleState.IDLE
+						ks._mark_built("observatory")
 						done = true
 			if done:
 				break
@@ -502,6 +505,7 @@ func _process(_delta: float) -> bool:
 							ks.apply_action({ "type": "commit" })
 							var cm := ks.module_at(x, y)
 							cm.state = Sim.ModuleState.IDLE
+							ks._mark_built(cm.def_id)
 							put = true
 				if put:
 					break
@@ -825,6 +829,7 @@ func _science_world() -> void:
 	sim.apply_action({ "type": "commit" })
 	for m in sim.modules:
 		m.state = Sim.ModuleState.IDLE
+		sim._mark_built(m.def_id)
 	sim.crew = 3                 # ucu de arastirmaci (is cikinca %60'i insaatta)
 	sim.crew_supplied = true
 	sim.research["kim_electro"] = 1
@@ -915,6 +920,7 @@ func _port_shot() -> void:
 	here.apply_action({ "type": "commit" })
 	var port := here.module_at(spot.x, spot.y)
 	port.state = Sim.ModuleState.IDLE
+	here._mark_built(port.def_id)
 	var args := OS.get_cmdline_user_args()
 	if args.has("liman=ayril"):
 		# Alici gemi satistan sonra ayriliyor: ana motor yaniyor.

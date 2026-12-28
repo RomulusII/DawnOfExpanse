@@ -81,6 +81,9 @@ func _found(sim: Sim, sh: Sim.Ship, t: ContentDb.NeaTarget) -> Sim:
 	eq(sh.at, o.station_id, "gemi kurdugu istasyonda kalmadi")
 	_run_until(sim, func() -> bool: return _all_built(o) and sim.ship_in_port(sh))
 	check(_all_built(o), "kol ilk modulleri kuramadi")
+	# Asteroitte kurulan modulun isareti dunyanin listesine yazilir (docs/13).
+	eq(unmarked(sim), [], "asteroitte kurulan modul kilometre tasi listesinde yok")
+	check(o.ever_built.is_empty(), "kilometre tasi dunyaya degil asteroit istasyonuna yazildi")
 	check(sim.ship_in_port(sh), "gemi limana yanasmadi")
 	check(sh.cargo.is_empty(), "kit gemide kaldi: %s" % str(sh.cargo))
 	if before == 0:
@@ -156,9 +159,9 @@ func _test_option_refit(db: ContentDb) -> void:
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
 	sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" })
 	sim.apply_action({ "type": "commit" })
-	sim.module_at(1, 0).state = Sim.ModuleState.IDLE
+	build_now(sim, sim.module_at(1, 0))
 	var slip := sim.module_at(2, 0)
-	slip.state = Sim.ModuleState.IDLE
+	build_now(sim, slip)
 	sim.ever_built["anchor"] = true
 	var sh := _ship(sim, "tanker")
 	check(not sim.apply_action({ "type": "refit_ship", "ship": sh.id, "slipway": slip.id, "variant": "mk1",

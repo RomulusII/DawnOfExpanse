@@ -2517,6 +2517,7 @@ func _place_built_main(def_id: String) -> Sim.StationModule:
 					sim.apply_action({ "type": "commit" })
 					var m := sim.module_at(x, y)
 					m.state = Sim.ModuleState.IDLE
+					sim._mark_built(m.def_id)
 					return m
 	return null
 
@@ -2582,7 +2583,11 @@ func _check_plus_in_menu() -> void:
 	w.research["mal_casting"] = 1
 	w.research["kim_mond"] = 1
 	w.ever_built["mag_separator"] = true
-	main._refresh_info()
+	# Her karedeki yenileme (_refresh): kilidi acilan modul AYNI karede gorunur
+	# (sorgu saklanmaz; pencere ya da sekme yeniden acilmadan).
+	main._refresh()
+	_check((row[2] as Control).visible and plus.visible,
+		"kilidi yaklasan dokumhane ayni yenilemede gorunmedi: satir %s, + %s" % [(row[2] as Control).visible, plus.visible])
 	main._filter_palette()
 	_check(not sim.module_unlocked("foundry") and bool(main._palette_ok.get("foundry", false)),
 		"tek adim uzaktaki dokumhane menude degil")
@@ -2598,6 +2603,8 @@ func _check_plus_in_menu() -> void:
 				"%s sayfasinda menude olmayan modulun +'si var: %s" % [tab, String(e[1])])
 	for mid in main._palette_ok.keys():
 		_check(bool(main._palette_ok[mid]) == main._menu_ok(String(mid), main.st()), "menu kurali ayrisiyor: " + String(mid))
+	main._show_info_tab("uretim")
+	_check(plus.visible, "test kosulu: kilit geri gelmeden once dokumhane +'si gorunmuyor")
 	for k in keep.keys():
 		if int(keep[k]) == 0:
 			w.research.erase(k)
@@ -2605,9 +2612,10 @@ func _check_plus_in_menu() -> void:
 			w.research[k] = keep[k]
 	if not had_sep:
 		w.ever_built.erase("mag_separator")
-	main._show_info_tab("uretim")
+	main._refresh()
+	_check(not (row[2] as Control).visible and not plus.visible,
+		"kilit geri gelince dokumhane ayni yenilemede gizlenmedi: satir %s, + %s" % [(row[2] as Control).visible, plus.visible])
 	main._filter_palette()
-	_check(not plus.visible, "kilit geri gelince dokumhane +'si gizlenmedi")
 
 
 func _check_plus() -> void:

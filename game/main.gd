@@ -3663,13 +3663,10 @@ func _set_focus(id: int) -> void:
 
 ## Tek giris noktasi: her oyuncu eylemi hem simulasyona hem replay'e gider.
 ## Kayit ile oynanan kosunun ayrisamamasi bu tekillige bagli.
-var _cmd_count := 0                   ## uygulanan komut sayisi (saklanan sorgulari eskitir)
-
 func _do(action: Dictionary) -> bool:
 	var at_tick := sim.tick
 	if not sim.apply_action(action):
 		return false
-	_cmd_count += 1
 	replay.record(at_tick, action)
 	return true
 
@@ -4719,7 +4716,7 @@ func _refresh() -> void:
 	else:
 		_credits.text = "%s ₢ ›" % _thousands(sim.credits)
 		_credits.remove_theme_color_override("font_color")
-	_refresh_info(true)
+	_refresh_info()
 	if _ship_open != 0:
 		# Istasyon kutusu gizli; gemi ekrani kapaninca yenilenir (_close_ship).
 		_refresh_ship_pick()
@@ -10705,13 +10702,9 @@ func _close_info() -> void:
 		_info.visible = false
 
 
-## lazy: her karedeki yenileme (saklanan menu sorgulari kullanilir); digerleri
-## (pencere, sekme acildi) sorgulari bastan yapar.
-func _refresh_info(lazy := false) -> void:
+func _refresh_info() -> void:
 	if _info == null or not _info.visible:
 		return
-	if not lazy:
-		_in_menu_key = ""
 	var t0 := Time.get_ticks_usec()
 	_refresh_info_body()
 	telemetry.part("info:" + _info_tab, (Time.get_ticks_usec() - t0) / 1000.0)
@@ -10919,27 +10912,12 @@ func _place_mark() -> void:
 
 
 ## Ailenin en az bir boyu bu istasyonun tasarim menusunde mi ("+" buna bakar)?
-## Kilit sorgulari pahali (butun istasyonlarin modulleri taranir), sayfa ise
-## her yenilemede sorar: sonuc ayni istasyon icin en cok IN_MENU_MSEC saklanir;
-## komut uygulaninca, pencere ya da sekme acilinca hemen silinir.
-const IN_MENU_MSEC := 1000
-var _in_menu := {}                    ## taban modul id -> bool
-var _in_menu_key := ""
-var _in_menu_at := 0                  ## saklananlarin hesaplandigi an (msec)
-var _fam_shown := {}                  ## taban modul id -> bool (satir gorunur mu; ayni omur)
-
+## Her yenilemede bastan sorulur, sonuc SAKLANMAZ: kilit sorgulari yalniz
+## lisans, arastirma ve kilometre tasi listesine bakar (modul listesi taranmaz,
+## Sim.has_built_anywhere), kilidi acilan modul ayni karede gorunur.
 func _family_in_menu(base: String) -> bool:
 	var here := st()
-	var key := "%d:%d:%d" % [sim.get_instance_id(), _focus, _cmd_count]
-	var now := Time.get_ticks_msec()
-	if key != _in_menu_key or now - _in_menu_at > IN_MENU_MSEC:
-		_in_menu_key = key
-		_in_menu_at = now
-		_in_menu.clear()
-		_fam_shown.clear()
-	if not _in_menu.has(base):
-		_in_menu[base] = _family(base).any(func(mid: Variant) -> bool: return _menu_ok(String(mid), here))
-	return _in_menu[base]
+	return _family(base).any(func(mid: Variant) -> bool: return _menu_ok(String(mid), here))
 
 
 ## Bilgi penceresinin acik sayfasindaki dugmenin sayfasi mi?
@@ -10953,14 +10931,8 @@ func _on_info_page(c: Control) -> bool:
 func _family_shown(base: String) -> bool:
 	if _family_in_menu(base):
 		return true
-	if not _fam_shown.has(base):
-		var here_has := false
-		for m in st().modules:
-			if m.state != Sim.ModuleState.PLANNED and content.base_of(m.def_id) == base:
-				here_has = true
-				break
-		_fam_shown[base] = here_has
-	return _fam_shown[base]
+	var here := st()
+	return _family(base).any(func(mid: Variant) -> bool: return here.instance_count(String(mid)) > 0)
 
 
 ## Sayfadaki "+" gorunur mu: yalniz tasarim menusunde olan modul icin.

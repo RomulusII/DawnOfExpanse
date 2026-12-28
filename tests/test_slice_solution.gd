@@ -41,6 +41,8 @@ func _test_reference_solution_wins() -> void:
 		gte(sim.altitude, FuelGoal.MIN_ALTITUDE, "hedef aninda irtifa esigin altinda")
 		check(not sim.brownout, "hedef aninda istasyon karartmada")
 		check(not sim.overheat, "hedef aninda istasyon asiri isinmis")
+	# Butun bir kosu boyunca kurulan her modul kilometre tasi listesinde.
+	eq(unmarked(sim), [], "oynanan kosuda kurulu modul kilometre tasi listesinde yok")
 	stage_done("referans_cozum")
 
 
@@ -301,7 +303,7 @@ func _test_ship_port() -> void:
 	eq(sim.port_areas()[0]["x0"], -3, "liman alani limana ortali degil")
 	check(sim.apply_action({ "type": "commit" }), "tasari onaylanamadi")
 	var port := sim.module_at(1, 0)
-	port.state = Sim.ModuleState.IDLE
+	build_now(sim, port)
 	var dock := sim.module_at(0, -1)
 	# Gemi once limana, siparis yalniz doka; iskele sayisi limani saymaz.
 	eq(sim._find_free_berth({}, true), port.id, "gemi limana yanasmiyor")

@@ -80,7 +80,7 @@ func _place_built(sim: Sim, def_id: String, near: Sim.StationModule = null, at: 
 			sim.apply_action({ "type": "place", "x": c[0], "y": c[1], "module": def_id })
 			sim.apply_action({ "type": "commit" })
 			var m := sim.module_at(c[0], c[1])
-			m.state = Sim.ModuleState.IDLE
+			build_now(sim, m)
 			return m
 	return null
 
@@ -436,9 +436,9 @@ func _fly(db: ContentDb) -> Sim:
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
 	sim.apply_action({ "type": "place", "x": 2, "y": 0, "module": "slipway" })
 	sim.apply_action({ "type": "commit" })
-	sim.module_at(1, 0).state = Sim.ModuleState.IDLE
+	build_now(sim, sim.module_at(1, 0))
 	var slip := sim.module_at(2, 0)
-	slip.state = Sim.ModuleState.IDLE
+	build_now(sim, slip)
 	check(sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": "research_ship",
 		"variant": "mk1" }), "arastirma gemisi baslatilamadi")
 	var sh: Sim.Ship = sim.ships[0]

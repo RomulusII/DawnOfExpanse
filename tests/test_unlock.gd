@@ -5,8 +5,11 @@ extends TestCase
 ## Kilometre taslari kalicidir. Arayuz "tek adim uzaktakileri" soluk gosterir.
 
 
+const BUILD_LIMIT := 60000
+
+
 func expected_stages() -> Array[String]:
-	return ["baslangic", "zincir", "lisans", "tek_adim", "kalici", "gemiler", "kayit", "hizli_kurulum", "govde_payi"]
+	return ["baslangic", "zincir", "lisans", "tek_adim", "kalici", "isaret", "gemiler", "kayit", "hizli_kurulum", "govde_payi"]
 
 
 func run() -> void:
@@ -16,6 +19,7 @@ func run() -> void:
 	_test_license(db)
 	_test_near(db)
 	_test_permanent(db)
+	_test_marks(db)
 	_test_ships(db)
 	_test_save(db)
 	_test_quick_build()
@@ -198,8 +202,9 @@ func _test_permanent(db: ContentDb) -> void:
 	check(sim.apply_action({ "type": "commit" }), "tasari onaylanamadi")
 	check(not sim.ship_unlocked("core_ship"), "kurulmamis kizak cekirdek gemisini acti")
 	var slip := sim.module_at(2, 0)
-	slip.state = Sim.ModuleState.IDLE    # kurulum testi test_work'te; burada kilit
-	sim.step()
+	# Kizak GERCEKTEN kurulur: kilometre tasini insaatin kendisi yazar.
+	_build(sim, slip)
+	check(slip.is_built(), "kizak kurulamadi")
 	check(sim.ever_built.has("slipway"), "kurulan kizak kilometre tasi olarak yazilmadi")
 	# Cekirdek gemisi ayrica yorungede Spektroskopi I ister (docs/14).
 	check(not sim.ship_unlocked("core_ship"), "spektroskopisiz cekirdek gemisi acildi")
@@ -210,6 +215,105 @@ func _test_permanent(db: ContentDb) -> void:
 	check(sim.ship_unlocked("core_ship") and sim.module_unlocked("anchor"),
 		"sokulen kizakla kilit geri kapandi")
 	stage_done("kalici")
+
+
+## Gercek insaat: yapi taslari hep dolu, modul kurulana dek adim adim.
+func _build(sim: Sim, m: Sim.StationModule) -> void:
+	var n := 0
+	while not m.is_built() and n < BUILD_LIMIT:
+		for rid in ["struct", "mech", "elec"]:
+			sim.store[rid] = sim.capacity_of(rid)
+		sim.step()
+		n += 1
+
+
+## Kilometre tasini KURULUM yazar, modul kurulu duruma gectigi adimda; kilit
+## sorgusu yalniz listeye bakar, modul listesini TARAMAZ (arayuz bunu her
+## karede sorar). Kayit yuklenirken liste bir kez tamamlanir.
+func _test_marks(db: ContentDb) -> void:
+	var sim := Sim.new(db)
+	# Baslangic duzeni: hic adim atilmadan listededir.
+	eq(unmarked(sim), [], "baslangic modulleri kilometre tasi listesinde degil")
+	check(sim.has_built_anywhere(db.root_module_id()), "kok modul kurulmus sayilmadi")
+	# Tasari, malzeme bekleyen ve insa halindeki modul yazilmaz; biten yazilir.
+	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
+	sim.apply_action({ "type": "place", "x": 1, "y": 1, "module": "robot_station" })
+	var rs := sim.module_at(1, 1)
+	check(rs != null and not sim.has_built_anywhere("robot_station"), "tasari kurulmus sayildi")
+	check(sim.apply_action({ "type": "commit" }), "tasari onaylanamadi")
+	sim.step()
+	check(not sim.has_built_anywhere("robot_station"), "malzeme bekleyen modul kurulmus sayildi")
+	var n := 0
+	while rs.state != Sim.ModuleState.BUILDING and not rs.is_built() and n < BUILD_LIMIT:
+		for rid in ["struct", "mech", "elec"]:
+			sim.store[rid] = sim.capacity_of(rid)
+		sim.step()
+		n += 1
+	eq(rs.state, Sim.ModuleState.BUILDING, "robot istasyonu insaata gecmedi")
+	check(not sim.has_built_anywhere("robot_station"), "insa halindeki modul kurulmus sayildi")
+	_build(sim, rs)
+	check(rs.is_built(), "robot istasyonu kurulamadi")
+	check(sim.has_built_anywhere("robot_station") and sim.has_built_anywhere("truss"),
+		"biten insaat kilometre tasi listesine yazilmadi")
+	eq(unmarked(sim), [], "kurulu modul kilometre tasi listesinde yok")
+
+	# Insaat isi olmayan modul malzemesi gelince dogrudan kurulur: o da yazilir.
+	var db0 := ContentLoader.new().load_all()
+	db0.modules["robot_station"].build_work = 0
+	var s0 := Sim.new(db0)
+	s0.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
+	s0.apply_action({ "type": "place", "x": 1, "y": 1, "module": "robot_station" })
+	s0.apply_action({ "type": "commit" })
+	var rs0 := s0.module_at(1, 1)
+	var seen_building := false
+	var n0 := 0
+	while not rs0.is_built() and n0 < BUILD_LIMIT:
+		for rid in ["struct", "mech", "elec"]:
+			s0.store[rid] = s0.capacity_of(rid)
+		s0.step()
+		seen_building = seen_building or rs0.state == Sim.ModuleState.BUILDING
+		n0 += 1
+	check(rs0.is_built() and not seen_building, "issiz modul dogrudan kurulmadi")
+	check(s0.has_built_anywhere("robot_station"), "issiz kurulan modul kilometre tasi listesine yazilmadi")
+
+	# Sorgu modul listesini taramaz: listeye yazilmadan kurulu gorunen modul
+	# (oyunda olusamaz; elle konur) ne sorguda ne de oyun akisinda sayilir.
+	var ghost_id := ""
+	for mid in db.module_order:
+		if not sim.ever_built.has(mid) and db.get_module(mid).tier == 1 and not db.get_module(mid).multicell:
+			ghost_id = mid
+			break
+	check(ghost_id != "", "hic kurulmamis modul tipi bulunamadi")
+	var ghost := Sim.StationModule.new()
+	ghost.id = sim._next_id
+	sim._next_id += 1
+	ghost.def_id = ghost_id
+	ghost.x = 500
+	ghost.state = Sim.ModuleState.IDLE
+	sim.modules.append(ghost)
+	check(not sim.has_built_anywhere(ghost_id), "kilit sorgusu modul listesini tariyor")
+	sim.run_ticks(3 * Fixed.TICKS_PER_DAY)
+	check(not sim.ever_built.has(ghost_id), "oyun akisi modul listesini tarayip isaret yazdi")
+	check(not sim.has_built_anywhere(ghost_id), "kilit sorgusu modul listesini tariyor (adimdan sonra)")
+	eq(unmarked(sim), [ghost_id], "denetim, listede olmayan kurulu modulu gormedi")
+	# Asteroit istasyonu da ayni listeye (dunyaninkine) bakar.
+	var o := Sim.new(db, db.nea_targets()[0].id, sim)
+	sim.outposts.append(o)
+	check(not o.has_built_anywhere(ghost_id), "asteroit istasyonu modul listesini tariyor")
+	check(o.has_built_anywhere("robot_station"), "asteroit istasyonu dunyanin listesine bakmiyor")
+	check(o.ever_built.is_empty() and sim.has_built_anywhere(db.outpost_root_id()),
+		"asteroit kokunun isareti dunyaya yazilmadi")
+	# Kayit yuklenirken liste bir kez tamamlanir (eski ya da elle duzenlenmis kayit).
+	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(loaded != null, "kayit yuklenemedi")
+	if loaded == null:
+		return
+	check(loaded.has_built_anywhere(ghost_id), "yuklemede kurulu modul listeye yazilmadi")
+	eq(unmarked(loaded), [], "yuklenen kayitta kurulu modul listede yok")
+	# Tam listeli kayit yuklenince liste degismez.
+	var again := Sim.from_dict(db, JSON.parse_string(JSON.stringify(loaded.to_dict())))
+	eq(again.to_dict()["ever_built"], loaded.to_dict()["ever_built"], "yukleme listeyi degistirdi")
+	stage_done("isaret")
 
 
 func _test_ships(db: ContentDb) -> void:

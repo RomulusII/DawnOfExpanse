@@ -90,7 +90,7 @@ func _built(sim: Sim, mid: String) -> Sim.StationModule:
 	var m: Sim.StationModule = sim.modules[sim.modules.size() - 1]
 	for x in sim.modules:
 		if not x.is_built():
-			x.state = Sim.ModuleState.IDLE
+			build_now(sim, x)
 	sim._recalc_station()
 	return m
 
@@ -99,7 +99,7 @@ func _built(sim: Sim, mid: String) -> Sim.StationModule:
 func _placed(sim: Sim, mid: String) -> Sim.StationModule:
 	check(sim.apply_action({ "type": "quick_build", "module": mid }), "%s kurulamadi" % mid)
 	var m: Sim.StationModule = sim.modules[sim.modules.size() - 1]
-	m.state = Sim.ModuleState.IDLE
+	build_now(sim, m)
 	sim._recalc_station()
 	return m
 
@@ -199,7 +199,7 @@ func _test_replace() -> void:
 	check(sim.apply_action({ "type": "replace_small", "module": big.id, "on": true }), "isaret")
 	check(sim.get_module(a.id) != null, "kurulmadan sokuldu")
 	var s0 := int(sim.store.get("struct", 0))
-	big.state = Sim.ModuleState.IDLE
+	build_now(sim, big)
 	sim._recalc_station()
 	sim._run_replacements()
 	check(sim.get_module(a.id) == null and sim.get_module(b.id) == null, "kucukler sokulmedi")
@@ -271,5 +271,5 @@ func _test_staging() -> void:
 func _only_awaiting(sim: Sim, keep: Sim.StationModule) -> void:
 	for x in sim.modules:
 		if x != keep and not x.is_built():
-			x.state = Sim.ModuleState.IDLE
+			build_now(sim, x)
 	sim._recalc_station()

@@ -492,6 +492,7 @@ func _spawn_built(def_id: String, x: int, y: int) -> void:
 	m.x = x
 	m.y = y
 	m.state = ModuleState.IDLE
+	_mark_built(def_id)
 	if content.get_module(def_id).footprint > 0:
 		m.foot_dir = _foot_dir_for(x, y, content.get_module(def_id))
 	modules.append(m)
@@ -2913,11 +2914,20 @@ func research_unlock(def_id: String) -> String:
 	return ""
 
 
-## Dunyadaki tum istasyonlarda kurulu modulleri kilometre tasi olarak kaydeder.
+## Modul KURULDU: tipi dunyanin kilometre taslarina yazilir (docs/13). Bir
+## modulu kurulu duruma geciren her yer bunu cagirir (_spawn_built,
+## _step_builds, _add_work); has_built_anywhere yalniz bu listeye bakar.
+func _mark_built(def_id: String) -> void:
+	world().ever_built[def_id] = true
+
+
+## Kayit yuklenirken BIR KEZ: kurulu duran her modulun tipi listede olsun
+## (eski kayit, elle duzenlenmis kayit). Oyun akisinda cagrilmaz: orada modul
+## listesi taranmaz, isareti _mark_built koyar.
 func _note_built() -> void:
 	for st in all_stations():
 		for m in st.modules:
-			if m.state >= ModuleState.IDLE and not ever_built.has(m.def_id):
+			if m.is_built():
 				ever_built[m.def_id] = true
 
 
@@ -4966,6 +4976,8 @@ func _step_builds() -> void:
 		if ok:
 			m.staged.clear()
 			m.state = ModuleState.BUILDING if d.build_work > 0 else ModuleState.IDLE
+			if m.is_built():
+				_mark_built(m.def_id)
 	# 2) Insaatin kendisi is havuzundan ilerler (Post.run, docs/12).
 
 
@@ -5293,6 +5305,7 @@ func _add_work(t: Dictionary, amount: int) -> void:
 			if m.build_progress >= content.get_module(m.def_id).build_work:
 				m.build_progress = content.get_module(m.def_id).build_work
 				m.state = ModuleState.IDLE
+				_mark_built(m.def_id)
 		"ship":
 			var sh: Ship = t["ref"]
 			if sh.state != ShipState.BUILDING:
@@ -6576,15 +6589,11 @@ func outpost_at(target_id: String) -> Sim:
 
 
 ## B5: dunyadaki herhangi bir istasyonda bu tipte modul KURULMUS mu (tasari
-## degil)? Bir kez kurulmus olmasi yeter (docs/13).
+## degil)? Bir kez kurulmus olmasi yeter (docs/13). Yalniz kilometre tasi
+## listesine bakar; modul listesi TARANMAZ (arayuz bunu her karede, modul
+## basina birkac kez sorar). Listeyi _mark_built gunceller.
 func has_built_anywhere(def_id: String) -> bool:
-	if world().ever_built.has(def_id):
-		return true
-	for st in world().all_stations():
-		for m in st.modules:
-			if m.def_id == def_id and m.is_built():
-				return true
-	return false
+	return world().ever_built.has(def_id)
 
 
 ## Geminin tasarimi: modeli + aletleri + ek parcalari (turetilmis).
@@ -7150,6 +7159,8 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	for lid in d.get("licenses", []):
 		if content_db.get_license(String(lid)) != null:
 			s.licenses[String(lid)] = true
+	# Sim.new() varsayilan baslangicin modullerini isaretledi: liste kayittan gelir.
+	s.ever_built.clear()
 	for mid in d.get("ever_built", []):
 		if content_db.get_module(String(mid)) != null:
 			s.ever_built[String(mid)] = true
@@ -7257,6 +7268,10 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		if o == null:
 			return null
 		s.outposts.append(o)
+	# Kurulu duran her modulun tipi listede olsun (yuklemede bir kez; oyun
+	# akisinda _mark_built yazar, modul listesi taranmaz).
+	if world == null:
+		s._note_built()
 	for e in d.get("ships", []):
 		var def_id := String(e.get("def_id", ""))
 		# Metan tankeri artik tankerin surumu (docs/11 G14).

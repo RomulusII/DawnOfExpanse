@@ -194,6 +194,7 @@ olmayan modülün (ön koşul modülü hiç kurulmamış ve o da kilitli: Karbon
 önce Dökümhane, Makine Atölyesi, PGM Ayrıştırıcı; PGM'den önce Elektronik
 Fabrikası) ne satırı ne "+"sı vardır; istasyonda duran modülün satırı (adet,
 tarif) her durumda kalır. Kural tek yerdedir (`_menu_ok`); menü ve sayfalar onu
-kullanır. Kilit sorguları pahalı olduğundan (bütün istasyonların modülleri
-taranır) sayfanın sonucu en çok 1 saniye saklanır; komut uygulanınca ya da
-pencere/sekme açılınca hemen yenilenir.
+kullanır. Sorgu her yenilemede baştan yapılır, sonucu saklanmaz: kilidi açılan
+modül aynı karede görünür. Bu ucuzdur, çünkü kilit sorguları yalnız lisans,
+araştırma ve kilometre taşı listesine bakar; modül listesi taranmaz (docs/13,
+2026-12-28).

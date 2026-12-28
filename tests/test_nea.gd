@@ -411,8 +411,8 @@ func _test_ship_parts(db: ContentDb) -> void:
 	if slip == null:
 		check(false, "kizak konamadi")
 		return
-	slip.state = Sim.ModuleState.IDLE
-	sim.module_at(1, 0).state = Sim.ModuleState.IDLE    # fatura yalniz gemininki kalsin
+	build_now(sim, slip)
+	build_now(sim, sim.module_at(1, 0))    # fatura yalniz gemininki kalsin
 	var act := func(ship: String, variant: String) -> bool:
 		return sim.apply_action({ "type": "build_ship", "at": 0, "slipway": slip.id, "ship": ship, "variant": variant })
 	check(not act.call("yok", ""), "tanimsiz tur kabul edildi")
@@ -889,6 +889,6 @@ func _place_built(sim: Sim, def_id: String) -> Sim.StationModule:
 					sim.apply_action({ "type": "place", "x": x, "y": y, "module": def_id })
 					sim.apply_action({ "type": "commit" })
 					var m := sim.module_at(x, y)
-					m.state = Sim.ModuleState.IDLE
+					build_now(sim, m)
 					return m
 	return null

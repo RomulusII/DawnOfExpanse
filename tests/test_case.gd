@@ -54,6 +54,25 @@ func give_port(sim: Sim) -> void:
 	check(false, "test limani konamadi")
 
 
+## Modulu insaatsiz KURULU yapar. Oyundaki gibi kilometre tasini da yazar:
+## kilit sorgulari modul listesini taramaz, yalniz listeye bakar (docs/13).
+func build_now(sim: Sim, m: Sim.StationModule) -> void:
+	m.state = Sim.ModuleState.IDLE
+	sim._mark_built(m.def_id)
+
+
+## Kurulu durup kilometre tasi listesinde OLMAYAN modul tipleri. Bos olmali:
+## modulu kurulu duruma geciren her yol listeyi o anda yazar.
+func unmarked(sim: Sim) -> Array:
+	var out: Array = []
+	var w := sim.world()
+	for st in w.all_stations():
+		for m in st.modules:
+			if m.is_built() and not w.ever_built.has(m.def_id) and not out.has(m.def_id):
+				out.append(m.def_id)
+	return out
+
+
 ## Bakimsiz icerik: is gucu dagilimini yuvarlak sayilarla deneyen testler icin.
 func no_maint() -> ContentDb:
 	var db := ContentLoader.new().load_all()

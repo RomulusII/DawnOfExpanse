@@ -42,9 +42,18 @@ eklenir.
   (kilometre taşı modülü). Lisanslar `scenario.json` → `licenses` (ad, açıklama,
   bedel).
 - **Durum** (yalnızca dünyada, Şafak): `licenses` (alınan lisanslar) ve
-  `ever_built` (en az bir kez kurulmuş modül tipleri). `ever_built` her tick
-  sonunda tüm istasyonlardan güncellenir. İlk asteroit istasyonu kuruluşta
-  maden çekirdeğini getirir; kilometre taşı odur.
+  `ever_built` (en az bir kez kurulmuş modül tipleri). İlk asteroit istasyonu
+  kuruluşta maden çekirdeğini getirir; kilometre taşı odur.
+- **Liste kurulum anında yazılır, sorgu modül listesini taramaz (2026-12-28).**
+  Bir modülü kurulu duruma geçiren her yer (başlangıç düzeni, işsiz modülün
+  malzemesinin tamamlanması, inşaatın bitmesi) tipini o anda dünyanın listesine
+  yazar (`Sim._mark_built`); asteroit istasyonu da dünyanın listesine yazar.
+  `has_built_anywhere` yalnız bu listeye bakar: arayüz bu soruyu her karede,
+  modül başına birkaç kez sorar ve eskiden "kurulmamış" yanıtı için bütün
+  istasyonların bütün modülleri taranıyordu. Kayıt yüklenirken liste bir kez
+  tamamlanır (eski ya da elle düzenlenmiş kayıt); oyun akışında tarama yoktur.
+  Testler modülü elle kurulu yaparken `TestCase.build_now` kullanır (listeyi
+  de yazar); `tests/test_unlock.gd` "isaret" aşaması bu kuralı denetler.
 - **Eylem:** `buy_license {license}`. Yalnızca dünyada, bir kez, kredi yetiyorsa.
 - **Yerleşim:** kilitli modül `PlaceError.LOCKED` alır. Yer (`sites`) ve istasyon
   içi ön koşullar (`requires_module`, `site_requires`) ayrıca denetlenir.

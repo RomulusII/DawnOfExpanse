@@ -342,7 +342,7 @@ func _port_base(db: ContentDb, tanks: int) -> Sim:
 		sim._next_id += 1
 		m.def_id = id
 		m.x = 300 + 20 * sim.modules.size()
-		m.state = Sim.ModuleState.IDLE
+		build_now(sim, m)
 		sim.modules.append(m)
 	sim._recalc_station()
 	return sim
@@ -763,7 +763,7 @@ func _place_built(sim: Sim, def_id: String) -> Sim.StationModule:
 					sim.apply_action({ "type": "place", "x": x, "y": y, "module": def_id })
 					sim.apply_action({ "type": "commit" })
 					var m := sim.module_at(x, y)
-					m.state = Sim.ModuleState.IDLE
+					build_now(sim, m)
 					return m
 	return null
 
