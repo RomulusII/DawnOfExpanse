@@ -1290,6 +1290,7 @@ func _check_auto_water() -> void:
 	main._show_info_tab("uretim")
 	_check(not main._prod_rows.is_empty(), "uretim sekmesi bos")
 	_check_plus_in_menu()
+	_check_night_shader()
 	# Yakit ve O2 sekmesi: ayristirma/yakit modulleri burada, Uretim'de degil;
 	# altinda yalniz su/gaz/yakit depolari, depo kurma dugmeleriyle.
 	var in_prod := false
@@ -2559,6 +2560,34 @@ func _check_alarm(sim: Sim) -> void:
 ## Dokumhane: on kosulu (Karbonil) hic kurulmadi ve Karbonil de kilitli ->
 ## menude yok, Imalat'ta ne satiri ne "+"si var. Tek adim kalinca (Karbonil
 ## acik, kendi arastirmasi tamam) menude soluk gorunur; satir ve "+" gelir.
+## Gece/gunduz gecisi malzemenin SHADER'ini degistirmez: parlama ozelligi hep
+## acik, yalniz gucu degisir. Ozelligi acip kapamak web'de her gece basinda (ve
+## akis hizina her geciste) 6 program derletiyordu: telefonda ~0,9 sn donma.
+func _check_night_shader() -> void:
+	var view = main.view
+	var keep: float = view._daylight
+	var win := ModuleArt.mat("win") as StandardMaterial3D
+	var strip := ModuleArt.mat("strip") as StandardMaterial3D
+	for light in [1.0, 0.0, 0.6, 1.0]:
+		view._daylight = light
+		view._apply_daylight()
+		_check(win.emission_enabled and strip.emission_enabled,
+			"isik %.1f: pencere/serit parlama ozelligi kapandi (shader degisir)" % light)
+		_check((win.emission_energy_multiplier > 0.0) == (light < 0.99) and (strip.emission_energy_multiplier > 0.0) == (light < 0.99),
+			"isik %.1f: parlama gucu isiga uymuyor (pencere %.2f, serit %.2f)" % [light, win.emission_energy_multiplier, strip.emission_energy_multiplier])
+	# Isikli butun modul malzemeleri ayni ozellik kumesinde: tek shader'i paylasir.
+	for name in ModuleArt._mats.keys():
+		var m := ModuleArt._mats[name] as StandardMaterial3D
+		if m == null or m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+			continue
+		_check(m.emission_enabled and m.albedo_texture != null,
+			"isikli malzeme ortak shader'dan ayrisiyor: %s" % name)
+		if name != "win" and name != "strip":
+			_check(m.emission_energy_multiplier == 0.0, "parlamayan malzeme parliyor: %s" % name)
+	view._daylight = keep
+	view._apply_daylight()
+
+
 func _check_plus_in_menu() -> void:
 	var sim: Sim = main.sim
 	var w: Sim = sim.world()

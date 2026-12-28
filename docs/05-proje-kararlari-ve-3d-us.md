@@ -102,6 +102,18 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   örneklenir. Dünya gök (sky) shader'ı değil, kameraya bağlı uzak bir levhadır — gök
   değişseydi yansıma küp haritası her karede yeniden hesaplanırdı.
 - Yansıma göğü yalnızca gölge/güneş geçişinde güncellenir.
+- **Her ayrı malzeme türü (shader) web'de 6 program derletir (2026-12-28 ölçümü).**
+  Godot yeni bir shader'ı ilk çizimde, ana iş parçacığında derler: 4 varsayılan
+  sürüm (renk, derinlik, ikisinin çoklu-örnek halleri) + kullanılan özelleşmeler;
+  her biri ~90 KB kaynak. Telefonda (Redmi Note 8 Pro) bir shader ≈ 0,9 sn donma.
+  Oyun başında 28 program (4 malzeme türü + gök), haritanın ilk açılışında 16+,
+  tasarıma ilk girişte 6 program derlenir. Kural: **malzeme özelliği oyun
+  sırasında açılıp kapatılmaz** (anahtar değişir, yeni shader derlenir; eski
+  shader kullanıcısı kalmayınca silinir ve geri dönünce yeniden derlenir).
+  Pencere ve şerit parlaması bu yüzden hep açıktır, gece yalnız gücü değişir
+  (`ModuleArt._std`, `BaseView._apply_daylight`): eskiden her gece başında ve
+  akış hızına her geçişte 6 program derleniyordu. Ölçüm: tarayıcıda
+  `WebGL2RenderingContext.prototype.linkProgram` sayılarak.
 - Güneş gölgesi tek kademeli ortografik, 220 m mesafe.
 - **Örtülü sahne çizilmez (2026-12-27):** ana menü, Bilim ekranı ve ekran
   genişliğinin %80'ini tutan pencere (Bilgi, Lojistik, İnşaat; telefonda hep

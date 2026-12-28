@@ -1965,7 +1965,9 @@ func _process(delta: float) -> void:
 ## Gunes/golge isigi. Golge gercekte zifiri karanlik; oynanis icin (1) goz
 ## karanliga alisir gibi pozlama artar, (2) mavimsi gece dolgusu kalir,
 ## (3) pencereler sicak isikla yanar. Uc da telefonda bedava: yeni isik yok,
-## pencere ortak tek malzemenin parlamasi.
+## pencere ortak tek malzemenin parlamasi. Parlama OZELLIGI hep aciktir
+## (ModuleArt._std), burada yalniz gucu degisir: ozelligi acip kapamak her
+## gece basinda shader derletir (web'de donma).
 const NIGHT_EXPOSURE := 1.55
 const NIGHT_FILL := Color(0.34, 0.41, 0.58)
 const WINDOW_GLOW := Color(1.0, 0.62, 0.26)
@@ -1985,13 +1987,11 @@ func _apply_daylight() -> void:
 	_env.ambient_light_energy = lerpf(0.55, 0.55, _daylight)
 	_env.tonemap_exposure = lerpf(NIGHT_EXPOSURE, 1.0, _daylight)
 	var win := ModuleArt.mat("win") as StandardMaterial3D
-	win.emission_enabled = night > 0.01
 	win.emission = WINDOW_GLOW
-	win.emission_energy_multiplier = night * 1.2
+	win.emission_energy_multiplier = night * 1.2 if night > 0.01 else 0.0
 	var strip := ModuleArt.mat("strip") as StandardMaterial3D
-	strip.emission_enabled = night > 0.01
 	strip.emission = STRIP_GLOW
-	strip.emission_energy_multiplier = night * 1.5
+	strip.emission_energy_multiplier = night * 1.5 if night > 0.01 else 0.0
 
 
 func _keyboard(delta: float) -> void:

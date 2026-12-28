@@ -44,6 +44,14 @@ static func _std(color: Color, rough: float, metal: float, tex: Texture2D = null
 	# ilk cizimde ana is parcaciginda derlenir; her ayri shader acilista telefonda
 	# saniyeler demek (2026-12-05 olcumu: modul shader'lari acilis donmasinin ~%85'i).
 	m.albedo_texture = tex if tex != null else _white_tex()
+	# Parlama da HEP acik, gucu 0 (siyah): gorunum ayni. Gece pencere ve serit
+	# yalniz GUCU degistirir (BaseView._apply_daylight). Ozelligi acip kapamak
+	# yeni bir shader demektir: 6 program derlenir (telefonda ~0,9 sn donma) ve
+	# gunduz donunce shader silindigi icin HER gece basinda yeniden derlenir
+	# (2026-12-28 olcumu). Hepsinde acik ki isikli malzemeler tek shader'da kalsin.
+	m.emission_enabled = true
+	m.emission = Color.BLACK
+	m.emission_energy_multiplier = 0.0
 	m.uv1_scale = uv_scale
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
