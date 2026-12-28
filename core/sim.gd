@@ -191,6 +191,8 @@ var modules: Array = []              ## StationModule, id sirasinda
 var _grid: Dictionary = {}           ## "x:y" -> modul id
 var _next_id: int = 1
 var _instance_count: Dictionary = {} ## def_id -> kurulu + insa halindeki sayi
+var _scan: ScanCache = null          ## acik arama oturumu (kayda girmez; bkz. scan_begin)
+var _scan_off := false               ## yalniz test: onbelleksiz ve budamasiz referans yol
 
 ## Ortak stok: istasyon genelinde tek envanter.
 var store: Dictionary = {}           ## kaynak_id -> miktar
@@ -514,7 +516,15 @@ func apply_action(action: Dictionary) -> bool:
 			return false
 		return st.apply_action(action)
 	var ok := false
-	match String(action.get("type", "")):
+	var kind := String(action.get("type", ""))
+	# Acik arama oturumu (tasarim taslagi eylemleri art arda uygularken acik
+	# tutar): yerlestirme onbellegi kendi gunceller (_do_place); baska her eylem
+	# onbelleksiz calisir, bitince oturum taze kurulur.
+	var scan_depth := 0
+	if _scan != null and kind != "place" and kind != "attach":
+		scan_depth = _scan.depth
+		_scan = null
+	match kind:
 		"place":
 			ok = _do_place(int(action.get("x", 0)), int(action.get("y", 0)),
 				String(action.get("module", "")))
@@ -647,6 +657,11 @@ func apply_action(action: Dictionary) -> bool:
 	if ok:
 		_recalc_station()
 		world()._touched = true
+	if scan_depth > 0:
+		_scan = null
+		scan_begin()
+		if _scan != null:
+			_scan.depth = scan_depth
 	return ok
 
 
@@ -655,7 +670,16 @@ func apply_action(action: Dictionary) -> bool:
 ## konabilir ve bitisik her modul bagli sayilir (basincli ciftler tunelle,
 ## digerleri kafesle). Hepsi ortak havuzu paylasir.
 func _do_place(x: int, y: int, def_id: String) -> bool:
+	# Cok hucreli modulde kural ve alan yonu ayni hucreleri birkac kez sorar:
+	# ikisi tek arama oturumunda. Disarida acik bir oturum varsa (eylemler art
+	# arda uygulaniyor) o kullanilir ve yeni modulle guncellenir.
+	var d0 := content.get_module(def_id)
+	var scanned := d0 != null and d0.multicell
+	if scanned:
+		scan_begin()
 	if not can_place(x, y, def_id):
+		if scanned:
+			scan_end()
 		return false
 	var m := StationModule.new()
 	m.id = _next_id
@@ -673,6 +697,10 @@ func _do_place(x: int, y: int, def_id: String) -> bool:
 	modules.append(m)
 	_occupy(m)
 	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
+	if _scan != null:
+		_scan_add(m)
+	if scanned:
+		scan_end()
 	return true
 
 
@@ -763,12 +791,14 @@ func _in_hull_reserve(c: Vector2i, d: ContentDb.ModuleDef, res: Dictionary) -> b
 	if res.is_empty():
 		return false
 	if d.multicell:
-		_temp_add(c.x, c.y, d.id)
-		var cells := module_cells(modules[modules.size() - 1])
-		_temp_pop()
-		for cc in cells:
-			if _rect_has(res, cc.x, cc.y):
+		# Modulun kaplayacagi hucreler: konabildigi yondeki alan, yon yoksa
+		# yalniz kendi hucresi (gecici ekleyip module_cells sormakla ayni).
+		var dir := multicell_dir(c.x, c.y, d.id)
+		if dir == "":
+			if _rect_has(res, c.x, c.y):
 				return true
+		elif _rects_overlap(res, foot_rect(c.x, c.y, dir, d.footprint)):
+			return true
 	elif _rect_has(res, c.x, c.y):
 		return true
 	if d.has_zone() and _rects_overlap(res, zone_rect(c.x, c.y, slipway_dir(c.x, c.y), d)):
@@ -787,21 +817,29 @@ func _in_hull_reserve(c: Vector2i, d: ContentDb.ModuleDef, res: Dictionary) -> b
 ## ve liman gemi alani dolu sayilir. skip: dolu sayilacak hucre; extra: ayrica
 ## kapanacak alanlar.
 func pressure_growth(skip := Vector2i(1 << 30, 0), extra: Array = []) -> int:
-	var rects: Array = build_zones()
-	rects.append_array(footprints())
-	rects.append_array(port_areas())
-	rects.append_array(extra)
+	# Arama oturumunda alanlar hucre tablosundan sorulur (_growth_blocked);
+	# oturum disinda listeler burada bir kez kurulur.
+	var rects: Array = extra
+	var hull: Array = modules
+	if _scan != null:
+		hull = _scan.press
+		_scan.growth_calls += 1
+	else:
+		rects = build_zones()
+		rects.append_array(footprints())
+		rects.append_array(port_areas())
+		rects.append_array(extra)
 	var seen := {}
 	var frontier: Array[Vector2i] = []
-	for m in modules:
-		if not content.get_module(m.def_id).pressurized:
+	for m: StationModule in hull:
+		if _scan == null and not content.get_module(m.def_id).pressurized:
 			continue
 		for c in _module_cells_around(m):
 			var k := _key(c.x, c.y)
 			if seen.has(k):
 				continue
 			seen[k] = true
-			if c != skip and not _in_rects(rects, c):
+			if c != skip and not _growth_blocked(rects, c, k):
 				frontier.append(c)
 	var n := frontier.size()
 	for depth in range(1, GROWTH_DEPTH):
@@ -812,11 +850,19 @@ func pressure_growth(skip := Vector2i(1 << 30, 0), extra: Array = []) -> int:
 				if seen.has(k):
 					continue
 				seen[k] = true
-				if nc != skip and not _in_rects(rects, nc):
+				if nc != skip and not _growth_blocked(rects, nc, k):
 					next.append(nc)
 		n += next.size()
 		frontier = next
 	return n
+
+
+## Hucre bir kizak bolgesinde, buyuk modul alaninda, liman alaninda ya da
+## rects'te mi? Oturumda ilk ucu hucre tablosundan (rects yalniz ek alanlar).
+func _growth_blocked(rects: Array, c: Vector2i, k: String) -> bool:
+	if _scan != null and (_scan.zone_cells.has(k) or _scan.foot_cells.has(k) or _scan.port_cells.has(k)):
+		return true
+	return _in_rects(rects, c)
 
 
 func _in_rects(rects: Array, c: Vector2i) -> bool:
@@ -829,9 +875,19 @@ func _in_rects(rects: Array, c: Vector2i) -> bool:
 ## En iyi yer: { at: Vector2i, truss: [Vector2i...] } ya da {}. Once omurgasiz
 ## yerler; hicbiri yoksa bir, sonra iki omurgali yollar denenir.
 func quick_spot(def_id: String) -> Dictionary:
+	scan_begin()
+	var out := _quick_spot(def_id)
+	scan_end()
+	return out
+
+
+func _quick_spot(def_id: String) -> Dictionary:
 	# Buyume payi bir kez, omurgasiz olculur; gecici omurgalarin yedigi de kayba yazilir.
 	var base := pressure_growth() if _has_pressurized() else -1
-	var best := _best_cell(def_id, _frontier(), base)
+	# Sinir hucreleri bir kez: asagidaki donguler de ayni (gecici eklemeler
+	# geri alinmis) durumdan baslar.
+	var edge := _frontier()
+	var best := _best_cell(def_id, edge, base)
 	if not best.is_empty() and (int(best["score"]) > QUICK_GOOD_SCORE or def_id == "truss"):
 		return { "at": best["at"], "truss": [] }
 	if def_id == "truss":
@@ -843,19 +899,20 @@ func quick_spot(def_id: String) -> Dictionary:
 		pick = { "at": best["at"], "truss": [] }
 		pick_score = int(best["score"])
 	var res := hull_reserve()
-	for t1 in _frontier():
+	for t1 in edge:
 		if not can_place(t1.x, t1.y, "truss"):
 			continue
 		var p1 := QUICK_TRUSS_PENALTY + (HULL_RESERVE_PENALTY if _rect_has_safe(res, t1) else 0)
 		_temp_add(t1.x, t1.y, "truss")
-		var b := _best_cell(def_id, _cells_around(t1), base)
+		# Esik: bu yol ancak puani eldeki secimi (cezasiyla) gecerse secilir.
+		var b := _best_cell(def_id, _cells_around(t1), base, NO_FLOOR if pick.is_empty() else pick_score + p1)
 		if not b.is_empty() and (pick.is_empty() or int(b["score"]) - p1 > pick_score):
 			pick = { "at": b["at"], "truss": [t1] }
 			pick_score = int(b["score"]) - p1
 		_temp_pop()
 	if not pick.is_empty():
 		return pick
-	for t1 in _frontier():
+	for t1 in edge:
 		if not can_place(t1.x, t1.y, "truss"):
 			continue
 		_temp_add(t1.x, t1.y, "truss")
@@ -865,7 +922,7 @@ func quick_spot(def_id: String) -> Dictionary:
 			var p2 := 2 * QUICK_TRUSS_PENALTY + (HULL_RESERVE_PENALTY if _rect_has_safe(res, t1) else 0) \
 				+ (HULL_RESERVE_PENALTY if _rect_has_safe(res, t2) else 0)
 			_temp_add(t2.x, t2.y, "truss")
-			var b := _best_cell(def_id, _cells_around(t2), base)
+			var b := _best_cell(def_id, _cells_around(t2), base, NO_FLOOR if pick.is_empty() else pick_score + p2)
 			if not b.is_empty() and (pick.is_empty() or int(b["score"]) - p2 > pick_score):
 				pick = { "at": b["at"], "truss": [t1, t2] }
 				pick_score = int(b["score"]) - p2
@@ -911,7 +968,62 @@ func _cells_around(c: Vector2i) -> Array[Vector2i]:
 
 ## Adaylardan kurallara uyan en yuksek puanli hucre: { at, score } ya da {}.
 ## base: govdenin buyume payi (-1: basincli govde yok, olculmez).
-func _best_cell(def_id: String, cells: Array[Vector2i], base := -1) -> Dictionary:
+##
+## Puanin pahali kismi buyume payinin olcumudur (_cell_growth). Basincsiz
+## modulde o terim puani yalniz DUSURUR: ucuz kisim (_cell_static) ust sinirdir.
+## Adaylar ucuz puana gore sirayla olculur, ust siniri eldeki en iyinin altinda
+## kalan hic olculmez. Sonuc hepsini olcmekle aynidir (_best_cell_full; esitlikte
+## ilk gelen kazanir), tests/test_quick.gd ikisini karsilastirir.
+##
+## beat: cagiran yalniz puani bundan BUYUK sonucla ilgileniyor (omurgali
+## aramada eldeki secimi gecmesi gereken esik). Ust siniri esigi gecemeyen aday
+## olculmez; en iyi puan esigi gecmiyorsa donen deger {} ya da esik alti bir
+## aday olabilir (cagiran ikisini de yok sayar).
+const NO_FLOOR := -(1 << 60)
+
+func _best_cell(def_id: String, cells: Array[Vector2i], base := -1, beat := NO_FLOOR) -> Dictionary:
+	var d := content.get_module(def_id)
+	if _scan_off or d == null or base < 0 or d.pressurized:
+		return _best_cell_full(def_id, cells, base)
+	var ok: Array[Vector2i] = []
+	var stat: Array[int] = []
+	for c in cells:
+		if can_place(c.x, c.y, def_id):
+			ok.append(c)
+			stat.append(_cell_static(c, d, base))
+	var best := _pick_best(stat, func(i: int) -> int: return _cell_growth(ok[i], d, base), beat)
+	var bi := int(best[0])
+	return {} if bi < 0 else { "at": ok[bi], "score": int(best[1]) }
+
+
+## Budamali secim. stat[i]: i. adayin ucuz puani (tam puaninin UST SINIRI);
+## growth.call(i): pahali terim, hep <= 0. Tam puani (stat + growth) en yuksek
+## adayin [sirasi, puani] doner ([-1, 0]: aday yok ya da hicbiri esigi gecemez);
+## esitlikte en kucuk sira kazanir. Adaylar ust sinira gore buyukten kucuge
+## gezilir; eldeki en iyiyi artik gecemeyecek olanlar icin growth cagrilmaz.
+static func _pick_best(stat: Array[int], growth: Callable, beat: int) -> Array:
+	var order: Array = range(stat.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return stat[a] > stat[b] if stat[a] != stat[b] else a < b)
+	var best_i := -1
+	var best_s := 0
+	for i: int in order:
+		if stat[i] <= beat:
+			break           # bu ve siradakiler esigi gecemez
+		if best_i >= 0:
+			if stat[i] < best_s:
+				break       # siradakilerin ust siniri daha da dusuk
+			if stat[i] == best_s and i > best_i:
+				continue    # en iyi ihtimalle esitler, o zaman da ilk gelen kazanir
+		var s := stat[i] + int(growth.call(i))
+		if best_i < 0 or s > best_s or (s == best_s and i < best_i):
+			best_i = i
+			best_s = s
+	return [best_i, best_s]
+
+
+## _best_cell'in budamasiz hali: her adayin tam puani olculur. Basincli modulde
+## (buyume terimi artirabilir) ve govdesiz istasyonda dogrudan bu kullanilir.
+func _best_cell_full(def_id: String, cells: Array[Vector2i], base := -1) -> Dictionary:
 	var best := {}
 	for c in cells:
 		if not can_place(c.x, c.y, def_id):
@@ -927,6 +1039,12 @@ func _best_cell(def_id: String, cells: Array[Vector2i], base := -1) -> Dictionar
 ## acik kalmasi; ussun merkezine yakinlik (derli toplu kalsin).
 func _cell_score(c: Vector2i, def_id: String, base := -1) -> int:
 	var d := content.get_module(def_id)
+	return _cell_static(c, d, base) + _cell_growth(c, d, base)
+
+
+## Puanin ucuz kismi: komsuluk, govde alani, bos yan, merkeze uzaklik, liman.
+func _cell_static(c: Vector2i, d: ContentDb.ModuleDef, base: int) -> int:
+	var def_id := d.id
 	var s := 0
 	for nid in linked_neighbors(c.x, c.y, def_id):
 		var nd := content.get_module(get_module(nid).def_id)
@@ -945,34 +1063,9 @@ func _cell_score(c: Vector2i, def_id: String, base := -1) -> int:
 		var nd := content.get_module(get_module(nid).def_id)
 		if nd.rd_core and d.rd_addon.is_empty():
 			s -= 250
-	# Basincli govdenin buyume payi: basincsiz modul (ve kizak bolgesi, buyuk
-	# modul alani, liman gemi alani) govdenin buyuyecegi hucreleri yemesin.
-	# Gecici omurgalar modullerde oldugundan onlarin yedigi de sayilir.
-	if base >= 0 and d.pressurized:
-		# Basincli modul govdeyi disari dogru buyutsun: payi artiran yer iyi.
-		_temp_add(c.x, c.y, def_id)
-		var grown := pressure_growth()
-		_temp_pop()
-		s += (grown - base) * GROWTH_GAIN_BONUS
-		if grown < GROWTH_MIN and grown < base:
-			s -= GROWTH_SQUEEZE_PENALTY
-	if base >= 0 and not d.pressurized:
-		var extra: Array = []
-		if d.has_zone():
-			extra.append(zone_rect(c.x, c.y, slipway_dir(c.x, c.y), d))
-		if d.footprint > 0:
-			extra.append(foot_rect(c.x, c.y, _foot_dir_for(c.x, c.y, d), d.footprint))
-		if d.port_area > 0:
-			extra.append(port_rect(c.x, c.y, d))
-		var after := pressure_growth(c, extra)
-		var lost := base - after
-		if lost > 0:
-			s -= lost * GROWTH_LOSS_PENALTY
-			if after < GROWTH_MIN:
-				s -= GROWTH_SQUEEZE_PENALTY
 	# Govde alani: basincli modul buraya, basincsiz (ARGE eklentisi disinda) disari.
 	if base >= 0:
-		var res := hull_reserve()
+		var res := _reserve()
 		if d.pressurized:
 			if _rect_has_safe(res, c):
 				s += HULL_RESERVE_BONUS
@@ -997,9 +1090,40 @@ func _cell_score(c: Vector2i, def_id: String, base := -1) -> int:
 	else:
 		s -= dist * 3
 		# Limanin gemi alanina ya da kizagin onune dusmesin (gemiler gecer).
-		for a in port_areas():
+		for a in _ports():
 			if _rect_has(a, c.x, c.y):
 				s -= 400
+	return s
+
+
+## Puanin pahali kismi: basincli govdenin buyume payi. Basincsiz modul (ve
+## kizak bolgesi, buyuk modul alani, liman gemi alani) govdenin buyuyecegi
+## hucreleri yemesin; gecici omurgalar modullerde oldugundan onlarin yedigi de
+## sayilir. Basincsiz modulde sonuc <= 0'dir (_best_cell buna dayanir).
+func _cell_growth(c: Vector2i, d: ContentDb.ModuleDef, base: int) -> int:
+	var s := 0
+	if base >= 0 and d.pressurized:
+		# Basincli modul govdeyi disari dogru buyutsun: payi artiran yer iyi.
+		_temp_add(c.x, c.y, d.id)
+		var grown := pressure_growth()
+		_temp_pop()
+		s += (grown - base) * GROWTH_GAIN_BONUS
+		if grown < GROWTH_MIN and grown < base:
+			s -= GROWTH_SQUEEZE_PENALTY
+	if base >= 0 and not d.pressurized:
+		var extra: Array = []
+		if d.has_zone():
+			extra.append(zone_rect(c.x, c.y, slipway_dir(c.x, c.y), d))
+		if d.footprint > 0:
+			extra.append(foot_rect(c.x, c.y, _foot_dir_for(c.x, c.y, d), d.footprint))
+		if d.port_area > 0:
+			extra.append(port_rect(c.x, c.y, d))
+		var after := pressure_growth(c, extra)
+		var lost := base - after
+		if lost > 0:
+			s -= lost * GROWTH_LOSS_PENALTY
+			if after < GROWTH_MIN:
+				s -= GROWTH_SQUEEZE_PENALTY
 	return s
 
 
@@ -1103,12 +1227,158 @@ func _temp_add(x: int, y: int, def_id: String) -> void:
 	modules.append(m)
 	_occupy(m)
 	_instance_count[def_id] = int(_instance_count.get(def_id, 0)) + 1
+	if _scan != null:
+		_scan_add(m)
 
 
 func _temp_pop() -> void:
 	var m: StationModule = modules.pop_back()
 	_vacate(m)
 	_instance_count[m.def_id] = int(_instance_count.get(m.def_id, 0)) - 1
+	if _scan != null:
+		_scan_drop(m)
+
+
+# ------------------------------------------------------------ arama oturumu ---
+
+## Yer aramasi (quick_spot, placeable_cells) yuzlerce hucre icin kural sorar.
+## Her sorgu kizak bolgelerinin, buyuk modul alanlarinin ve liman alanlarinin
+## listesini butun modulleri gezerek kurarsa sure modul sayisinin karesiyle
+## buyur (2026-12-28: 202 modullu Safak'ta tek yerlestirme telefonda saniyeler).
+## Oturumda bu listeler BIR KEZ kurulur, yanlarinda hucre tablolari ve id
+## dizini durur. Oturum icinde durumu yalniz _temp_add/_temp_pop degistirir;
+## onlar onbellegi de gunceller. Oturum disinda hicbir sorgu onbellege bakmaz,
+## gercek yerlestirme ve sokum acik kalmis oturumu atar. Sonuclar onbelleksiz
+## halle aynidir (tests/test_quick.gd karsilastirir).
+class ScanCache extends RefCounted:
+	var depth := 1
+	var zones: Array = []          ## build_zones() ile ayni liste
+	var foots: Array = []          ## footprints() ile ayni liste
+	var ports: Array = []          ## port_areas() ile ayni liste
+	var zone_cells := {}           ## hucre anahtari -> o hucreyi kapsayan bolge sayisi
+	var foot_cells := {}
+	var port_cells := {}
+	var by_id := {}                ## modul id -> StationModule
+	var press: Array = []          ## basincli moduller, modul sirasinda
+	var reserve := {}              ## hull_reserve()
+	var reserve_ok := false
+	var growth_calls := 0          ## bu oturumda kac buyume payi olcumu yapildi (test)
+	var probes := {}               ## "tip|x:y" -> _multicell_probe sonucu
+	var probe_calls := 0           ## saklanandan DONMEYEN _multicell_probe sayisi (test)
+
+
+## Arama oturumunu acar (ic ice acilabilir). Her scan_begin'e bir scan_end.
+func scan_begin() -> void:
+	if _scan_off:
+		return
+	if _scan != null:
+		_scan.depth += 1
+		return
+	var sc := ScanCache.new()
+	_scan = sc
+	for m: StationModule in modules:
+		_scan_add(m)
+
+
+func scan_end() -> void:
+	if _scan == null:
+		return
+	_scan.depth -= 1
+	if _scan.depth <= 0:
+		_scan = null
+
+
+## Modulu onbellege ekler: listelerde sona gelir (moduller de sona eklenir).
+func _scan_add(m: StationModule) -> void:
+	var sc := _scan
+	var d := content.get_module(m.def_id)
+	if not sc.by_id.has(m.id):
+		sc.by_id[m.id] = m
+	if d != null and d.pressurized:
+		sc.press.append(m)
+	var z := _zone_of(m)
+	if not z.is_empty():
+		sc.zones.append(z)
+		_scan_mark(sc.zone_cells, z, 1)
+	var f := _foot_of(m)
+	if not f.is_empty():
+		sc.foots.append(f)
+		_scan_mark(sc.foot_cells, f, 1)
+	var p := _port_of(m)
+	if not p.is_empty():
+		sc.ports.append(p)
+		_scan_mark(sc.port_cells, p, 1)
+	sc.reserve_ok = false
+	sc.probes.clear()
+
+
+## Son eklenen modulu onbellekten cikarir (_temp_pop: hep sondaki).
+func _scan_drop(m: StationModule) -> void:
+	var sc := _scan
+	if sc.by_id.get(m.id) == m:
+		sc.by_id.erase(m.id)
+	if not sc.press.is_empty() and sc.press[sc.press.size() - 1] == m:
+		sc.press.pop_back()
+	if not sc.zones.is_empty() and int(sc.zones[sc.zones.size() - 1]["module"]) == m.id:
+		_scan_mark(sc.zone_cells, sc.zones.pop_back(), -1)
+	if not sc.foots.is_empty() and int(sc.foots[sc.foots.size() - 1]["module"]) == m.id:
+		_scan_mark(sc.foot_cells, sc.foots.pop_back(), -1)
+	if not sc.ports.is_empty() and int(sc.ports[sc.ports.size() - 1]["module"]) == m.id:
+		_scan_mark(sc.port_cells, sc.ports.pop_back(), -1)
+	sc.reserve_ok = false
+	sc.probes.clear()
+
+
+func _scan_mark(cells: Dictionary, r: Dictionary, by: int) -> void:
+	for cy in range(int(r["y0"]), int(r["y1"]) + 1):
+		for cx in range(int(r["x0"]), int(r["x1"]) + 1):
+			var k := _key(cx, cy)
+			var n := int(cells.get(k, 0)) + by
+			if n > 0:
+				cells[k] = n
+			else:
+				cells.erase(k)
+
+
+## Alan listeleri: oturumda onbellekten (DEGISTIRILMEZ), disinda taze kurulur.
+func _zones() -> Array:
+	return _scan.zones if _scan != null else build_zones()
+
+
+func _foots() -> Array:
+	return _scan.foots if _scan != null else footprints()
+
+
+func _ports() -> Array:
+	return _scan.ports if _scan != null else port_areas()
+
+
+func _reserve() -> Dictionary:
+	if _scan == null:
+		return hull_reserve()
+	if not _scan.reserve_ok:
+		_scan.reserve = hull_reserve()
+		_scan.reserve_ok = true
+	return _scan.reserve
+
+
+## Usse bitisik bos hucrelerden bu tipin konabilecekleri (tasarim ekrani
+## bunlari boyar): modul, hucre ve yon sirasinda, her hucre ilk gorulusunde.
+func placeable_cells(def_id: String) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	scan_begin()
+	var seen := {}
+	for m: StationModule in modules:
+		for mc in module_cells(m):
+			for dir in Fixed.DIRS:
+				var c := Vector2i(mc.x + Fixed.dir_delta_x(dir), mc.y + Fixed.dir_delta_y(dir))
+				if seen.has(c) or module_at(c.x, c.y) != null:
+					continue
+				seen[c] = true
+				if can_place(c.x, c.y, def_id):
+					out.append(c)
+	scan_end()
+	return out
 
 
 ## Yerlestirme reddinin sebebi. Arayuz bunu oyuncuya okunur bir mesaja cevirir;
@@ -1170,22 +1440,23 @@ func place_error(x: int, y: int, def_id: String) -> int:
 		return PlaceError.LOCKED
 	if d.site_requires.has(site_kind()) and not has_module_type(String(d.site_requires[site_kind()])):
 		return PlaceError.REQUIRES
-	if _grid.has(_key(x, y)):
+	var k := _key(x, y)
+	if _grid.has(k):
 		return PlaceError.OCCUPIED
-	if zone_owner_at(x, y) != 0:
-		return PlaceError.IN_BUILD_ZONE
-	if foot_owner_at(x, y) != 0:
-		return PlaceError.IN_FOOTPRINT
+	if _scan != null:
+		# Hucre bos: tabloda olmasi bir bolgenin / baska modulun alaninin icinde demek.
+		if _scan.zone_cells.has(k):
+			return PlaceError.IN_BUILD_ZONE
+		if _scan.foot_cells.has(k):
+			return PlaceError.IN_FOOTPRINT
+	else:
+		if zone_owner_at(x, y) != 0:
+			return PlaceError.IN_BUILD_ZONE
+		if foot_owner_at(x, y) != 0:
+			return PlaceError.IN_FOOTPRINT
 	if d.multicell:
-		var dirs := _multicell_dirs(x, y)
-		var first_err := PlaceError.FOOT_BLOCKED
-		for i in dirs.size():
-			var e := _multicell_error(x, y, d, dirs[i])
-			if e == PlaceError.OK:
-				return e
-			if i == 0:
-				first_err = e
-		return first_err
+		var probe := _multicell_probe(x, y, d)
+		return PlaceError.OK if String(probe[0]) != "" else int(probe[1])
 	var near := neighbors_of(x, y)
 	if near.is_empty():
 		return PlaceError.DETACHED
@@ -1216,7 +1487,7 @@ func place_error(x: int, y: int, def_id: String) -> int:
 			return PlaceError.BLOCKS_FREE_SIDE
 	if d.port_area > 0:
 		var pr := port_rect(x, y, d)
-		for a in port_areas():
+		for a in _ports():
 			if _rects_overlap(pr, a):
 				return PlaceError.PORT_OVERLAP
 	if d.has_zone():
@@ -1226,10 +1497,10 @@ func place_error(x: int, y: int, def_id: String) -> int:
 		for m in modules:
 			if _rect_has(r, m.x, m.y):
 				return PlaceError.ZONE_BLOCKED
-		for z in build_zones():
+		for z in _zones():
 			if _rects_overlap(r, z):
 				return PlaceError.ZONE_OVERLAP
-		for f in footprints():
+		for f in _foots():
 			if _rects_overlap(r, f):
 				return PlaceError.ZONE_OVERLAP
 	if d.footprint > 0:
@@ -1239,10 +1510,10 @@ func place_error(x: int, y: int, def_id: String) -> int:
 		for m in modules:
 			if _rect_has(fr, m.x, m.y):
 				return PlaceError.FOOT_BLOCKED
-		for z in build_zones():
+		for z in _zones():
 			if _rects_overlap(fr, z):
 				return PlaceError.FOOT_BLOCKED
-		for f in footprints():
+		for f in _foots():
 			if _rects_overlap(fr, f):
 				return PlaceError.FOOT_BLOCKED
 	return PlaceError.OK
@@ -1266,21 +1537,30 @@ func foot_rect(x: int, y: int, dir: String, n: int) -> Dictionary:
 ## Buyuk modullerin (tasari dahil) alanlari; "module": modulun id'si.
 func footprints() -> Array:
 	var out: Array = []
-	for m in modules:
-		if m.foot_dir == "":
-			continue
-		var d := content.get_module(m.def_id)
-		if d == null or d.footprint <= 0:
-			continue
-		var r := foot_rect(m.x, m.y, m.foot_dir, d.footprint)
-		r["module"] = m.id
-		out.append(r)
+	for m: StationModule in modules:
+		var r := _foot_of(m)
+		if not r.is_empty():
+			out.append(r)
 	return out
+
+
+## Modulun buyuk alani ({}: yok). footprints() ve arama onbellegi bunu kullanir.
+func _foot_of(m: StationModule) -> Dictionary:
+	if m.foot_dir == "":
+		return {}
+	var d := content.get_module(m.def_id)
+	if d == null or d.footprint <= 0:
+		return {}
+	var r := foot_rect(m.x, m.y, m.foot_dir, d.footprint)
+	r["module"] = m.id
+	return r
 
 
 ## Hucre hangi buyuk modulun alaninda (kendi hucresi haric)? 0 = hicbirinin.
 func foot_owner_at(x: int, y: int) -> int:
-	for f in footprints():
+	if _scan != null and not _scan.foot_cells.has(_key(x, y)):
+		return 0
+	for f in _foots():
 		if _rect_has(f, x, y):
 			var m := get_module(int(f["module"]))
 			if m != null and m.x == x and m.y == y:
@@ -1333,13 +1613,20 @@ func zone_rect(x: int, y: int, dir: String, d: ContentDb.ModuleDef) -> Dictionar
 ## Her biri zone_rect sozlugu + "module": kizagin id'si.
 func build_zones() -> Array:
 	var out: Array = []
-	for m in modules:
-		if m.zone_dir == "":
-			continue
-		var r := zone_rect(m.x, m.y, m.zone_dir, content.get_module(m.def_id))
-		r["module"] = m.id
-		out.append(r)
+	for m: StationModule in modules:
+		var r := _zone_of(m)
+		if not r.is_empty():
+			out.append(r)
 	return out
+
+
+## Modulun kizak bolgesi ({}: yok). build_zones() ve arama onbellegi bunu kullanir.
+func _zone_of(m: StationModule) -> Dictionary:
+	if m.zone_dir == "":
+		return {}
+	var r := zone_rect(m.x, m.y, m.zone_dir, content.get_module(m.def_id))
+	r["module"] = m.id
+	return r
 
 
 ## Limanin gemi alani: modulun ortasinda port_area x port_area (istasyon
@@ -1352,15 +1639,22 @@ func port_rect(x: int, y: int, d: ContentDb.ModuleDef) -> Dictionary:
 ## Butun limanlarin (tasari dahil) gemi alanlari; "module": limanin id'si.
 func port_areas() -> Array:
 	var out: Array = []
-	for m in modules:
-		var d := content.get_module(m.def_id)
-		if d.port_area <= 0:
-			continue
-		var r := port_rect(m.x, m.y, d)
-		r["module"] = m.id
-		r["port"] = true
-		out.append(r)
+	for m: StationModule in modules:
+		var r := _port_of(m)
+		if not r.is_empty():
+			out.append(r)
 	return out
+
+
+## Modulun liman alani ({}: yok). port_areas() ve arama onbellegi bunu kullanir.
+func _port_of(m: StationModule) -> Dictionary:
+	var d := content.get_module(m.def_id)
+	if d.port_area <= 0:
+		return {}
+	var r := port_rect(m.x, m.y, d)
+	r["module"] = m.id
+	r["port"] = true
+	return r
 
 
 ## Limanda yanasik gemi (yoksa null).
@@ -1373,7 +1667,9 @@ func ship_at_port(module_id: int) -> Ship:
 
 ## Hucre hangi kizagin insaat bolgesinde? (0 = hicbirinin)
 func zone_owner_at(x: int, y: int) -> int:
-	for z in build_zones():
+	if _scan != null and not _scan.zone_cells.has(_key(x, y)):
+		return 0
+	for z in _zones():
 		if _rect_has(z, x, y):
 			return int(z["module"])
 	return 0
@@ -1528,10 +1824,33 @@ func multicell_dir(x: int, y: int, def_id: String) -> String:
 	var d := content.get_module(def_id)
 	if d == null or not d.multicell:
 		return ""
-	for dir in _multicell_dirs(x, y):
-		if _multicell_error(x, y, d, dir) == PlaceError.OK:
-			return dir
-	return ""
+	return String(_multicell_probe(x, y, d)[0])
+
+
+## Cok hucreli modul (x, y)'ye hangi yonde konur: [kurallara uyan ilk yon
+## ("" = yok), ilk denenen yonun hatasi]. Arama oturumunda hucre basina bir kez
+## hesaplanir: kural sorgusu, alan yonu ve puanlama ayni soruyu bes kez
+## soruyordu. Gecici ekleme / geri alma saklananlari siler.
+func _multicell_probe(x: int, y: int, d: ContentDb.ModuleDef) -> Array:
+	var pk := ""
+	if _scan != null:
+		pk = "%s|%d:%d" % [d.id, x, y]
+		if _scan.probes.has(pk):
+			return _scan.probes[pk]
+	var out: Array = ["", PlaceError.FOOT_BLOCKED]
+	if _scan != null:
+		_scan.probe_calls += 1
+	var dirs := _multicell_dirs(x, y)
+	for i in dirs.size():
+		var e := _multicell_error(x, y, d, dirs[i])
+		if e == PlaceError.OK:
+			out = [dirs[i], PlaceError.OK]
+			break
+		if i == 0:
+			out[1] = e
+	if _scan != null:
+		_scan.probes[pk] = out
+	return out
 
 
 ## Buyuk modulun alan yonu: cok hucreliyse kurallara uyan yon, kazici gibi
@@ -1548,9 +1867,16 @@ func _foot_dir_for(x: int, y: int, d: ContentDb.ModuleDef) -> String:
 ## basincli govdeye degiyor, bos yan isteyen komsunun son yanini kapatmiyor.
 func _multicell_error(x: int, y: int, d: ContentDb.ModuleDef, dir: String) -> int:
 	var r := foot_rect(x, y, dir, d.footprint)
+	var sc := _scan
 	for cy in range(int(r["y0"]), int(r["y1"]) + 1):
 		for cx in range(int(r["x0"]), int(r["x1"]) + 1):
-			if _grid.has(_key(cx, cy)) or zone_owner_at(cx, cy) != 0 or foot_owner_at(cx, cy) != 0:
+			if sc != null:
+				# Dolu, bir bolgede ya da bir alanda: uc tablo, tek anahtar. (Alan
+				# sahibinin kendi hucresi zaten doludur.)
+				var k := _key(cx, cy)
+				if _grid.has(k) or sc.zone_cells.has(k) or sc.foot_cells.has(k):
+					return PlaceError.FOOT_BLOCKED
+			elif _grid.has(_key(cx, cy)) or zone_owner_at(cx, cy) != 0 or foot_owner_at(cx, cy) != 0:
 				return PlaceError.FOOT_BLOCKED
 	var near := _rect_neighbors(r)
 	if near.is_empty():
@@ -1579,10 +1905,10 @@ func _multicell_error(x: int, y: int, d: ContentDb.ModuleDef, dir: String) -> in
 				left += 1
 		if left == 0:
 			return PlaceError.BLOCKS_FREE_SIDE
-	for z in build_zones():
+	for z in _zones():
 		if _rects_overlap(r, z):
 			return PlaceError.FOOT_BLOCKED
-	for a in port_areas():
+	for a in _ports():
 		if _rects_overlap(r, a):
 			return PlaceError.FOOT_BLOCKED
 	return PlaceError.OK
@@ -1607,6 +1933,8 @@ func neighbors_of(x: int, y: int) -> Array[int]:
 
 
 func _has_pressurized() -> bool:
+	if _scan != null:
+		return not _scan.press.is_empty()
 	for m in modules:
 		if content.get_module(m.def_id).pressurized:
 			return true
@@ -1743,6 +2071,7 @@ func _run_replacements() -> void:
 
 
 func _do_remove(module_id: int) -> bool:
+	_scan = null    # gercek degisiklik: arama onbellegi (acik kalmissa) gecersiz
 	if not can_remove(module_id):
 		return false
 	var m := get_module(module_id)
@@ -4855,6 +5184,10 @@ func _ship_settle(sh: Ship, st: Sim) -> void:
 func advance(minutes: int, turns: int = 0) -> int:
 	if _world != null or deorbited or minutes <= 0:
 		return 0
+	# Arama oturumu zamani asamaz: acik kalmis (sizmis) onbellek burada atilir.
+	_scan = null
+	for o: Sim in outposts:
+		o._scan = null
 	if _line == null:
 		_line = Timeline.new(self, _line_saved)
 		_line_saved = {}
@@ -6634,6 +6967,8 @@ func ship_heading_to(target_id: String) -> Ship:
 
 
 func get_module(module_id: int) -> StationModule:
+	if _scan != null:
+		return _scan.by_id.get(module_id)
 	for m in modules:
 		if m.id == module_id:
 			return m

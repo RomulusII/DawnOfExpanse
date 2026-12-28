@@ -7,6 +7,7 @@ extends Node
 ## kucuk kalsin, olcum olculeni bozmasin). Ayrica:
 ##   "session"  acilista cihaz, GPU, ekran, build
 ##   "spike"    SPIKE_MS'den uzun kare: o karenin bolumleri ve ekran
+##              ("freeze": true = sekme gorunurken GAP_MS'i asan kare: donma)
 ##   "error"    motor/betik hatalari (OS.add_logger) ve web'de JS hatalari,
 ##              WebGL baglam kaybi (GPU coktu ya da surucu sifirlandi)
 ##   "prev_open" onceki oturum temiz kapanmadan bitti (cokme, sekme kapatildi
@@ -26,9 +27,11 @@ const CONFIG_PATH := "res://telemetry.json"
 const WINDOW_SEC := 10.0
 const UPLOAD_SEC := 30.0
 const SPIKE_MS := 100.0
-const GAP_MS := 2000.0            ## bundan uzun kare: sekme arka plandaydi, olcum degil
+const GAP_MS := 2000.0            ## bundan uzun kare: sekme arka plandaysa bekleme, gorunurse DONMA
+const BIG_SPIKE_MS := 500.0       ## bundan uzun kare MAX_SPIKES dolsa da yazilir
 const MAX_FRAMES := 2400          ## pencere tamponu (240 fps x 10 sn)
 const MAX_SPIKES := 20            ## pencere basina en cok spike satiri
+const MAX_BIG_SPIKES := 20        ## pencere basina en cok buyuk spike satiri (ayri kota)
 const MAX_PENDING := 1 << 20      ## gonderilemeyen bayt siniri (asilirsa perf satirlari dusur)
 const DEVICE_PATH := "user://telemetry_device"
 const OPEN_KEY := "doe_telemetry_open"    ## web: localStorage; native: user:// dosyasi
@@ -80,6 +83,9 @@ var _parts := {}
 var _counts := {}
 var _spikes := 0
 var _spikes_cut := 0
+var _big_spikes := 0             ## BIG_SPIKE_MS'i asan, yazilan kare sayisi
+var _freezes := 0                ## sekme gorunurken GAP_MS'i asan kare sayisi
+var _away := false               ## native: odak kaybi goruldu (sonraki uzun kare bekleme sayilir)
 var _errors := {}                ## anahtar -> { msg, n }
 var _catcher: _Catcher
 var _vp_rid: RID
@@ -190,6 +196,7 @@ func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED:
 			# Sekme arka plana ya da uygulama askiya: elde olani hemen gonder.
+			_away = true
 			_flush_window()
 			_upload()
 		NOTIFICATION_WM_CLOSE_REQUEST:
@@ -210,11 +217,18 @@ func frame(sim_ms: float, view_ms: float, ui_ms: float, save_ms: float, steps: i
 	var ms := (now - _last_usec) / 1000.0
 	_last_usec = now
 	var dt := ms / 1000.0
-	if ms >= GAP_MS:
+	var long := ms >= GAP_MS
+	if long and _was_hidden(ms):
 		# Sekme arka planda kaldi: kare degil bekleme. Pencere de bastan.
 		_gaps += 1
 		dt = 0.0
 	else:
+		# Sekme gorunurken GAP_MS'i asan kare gercek donmadir (oyuncu bekledi):
+		# olcume girer ve satiri kota dolsa da yazilir. Eskiden o da "bekleme"
+		# sayilip atiliyordu; tasarim ekranindaki 2-3 sn'lik donmalar kayitta
+		# yoktu (2026-12-28).
+		if long:
+			_freezes += 1
 		if _ms.size() < MAX_FRAMES:
 			_ms.append(ms)
 		_worst = maxf(_worst, ms)
@@ -235,12 +249,28 @@ func frame(sim_ms: float, view_ms: float, ui_ms: float, save_ms: float, steps: i
 		var scr: String = screen_name.call() if screen_name.is_valid() else "?"
 		_screens[scr] = int(_screens.get(scr, 0)) + 1
 		if ms >= SPIKE_MS:
-			if _spikes < MAX_SPIKES:
-				_spikes += 1
-				_write({ "ev": "spike", "ms": _r(ms), "startup": Time.get_ticks_msec() < 8000, "sim": _r(sim_ms), "view": _r(view_ms), "ui": _r(ui_ms),
+			# Surekli agir ekranda (her kare > SPIKE_MS) kota birkac saniyede
+			# dolar; asil uzun kareler ayri kotadan yazilir, donmalar hep.
+			var big := ms >= BIG_SPIKE_MS and _big_spikes < MAX_BIG_SPIKES
+			if _spikes < MAX_SPIKES or big or long:
+				if ms >= BIG_SPIKE_MS:
+					_big_spikes += 1
+				else:
+					_spikes += 1
+				var line := { "ev": "spike", "ms": _r(ms), "startup": Time.get_ticks_msec() < 8000, "sim": _r(sim_ms), "view": _r(view_ms), "ui": _r(ui_ms),
 					"save": _r(save_ms),
 					"render_cpu": _r(rc), "render_gpu": _r(rg), "steps": steps, "draws": int(draws),
-					"screen": scr, "ctx": _ctx() })
+					"screen": scr, "ctx": _ctx() }
+				if long:
+					line["freeze"] = true
+				# Karenin olculen bolumleri disinda kalan is (dokunus isleyicileri):
+				# o ana dek bu pencerede olculen adli parcalarin en kotusu ipucu verir.
+				if ms >= BIG_SPIKE_MS and not _parts.is_empty():
+					var worst := {}
+					for k in _parts.keys():
+						worst[k] = snappedf(float((_parts[k] as Array)[2]), 0.1)
+					line["parts_max"] = worst
+				_write(line)
 			else:
 				_spikes_cut += 1
 	_window_left -= dt
@@ -250,6 +280,19 @@ func frame(sim_ms: float, view_ms: float, ui_ms: float, save_ms: float, steps: i
 	if _upload_left <= 0.0:
 		_upload_left = _upload_sec
 		_upload()
+
+
+## Uzun kare sirasinda sekme gizlendi mi (ya da uygulama odagi birakti mi)?
+## Web: sayfa gorunurlugu bu karenin suresi icinde degistiyse evet (degisim
+## anini JS tutar, _install_js_hooks). Native: odak kaybi bildirimi geldiyse.
+func _was_hidden(frame_ms: float) -> bool:
+	if _web:
+		var v: Variant = JavaScriptBridge.eval(
+			"(document.hidden || (performance.now() - (window.__doeVis || -1e12)) < %d) ? 1 : 0" % int(frame_ms + 500.0), true)
+		return v != null and int(v) == 1
+	var a := _away
+	_away = false
+	return a
 
 
 ## Bir kod parcasinin suresi (ms). Pencere basina n/ort/en kotu yazilir.
@@ -307,7 +350,7 @@ func _flush_window() -> void:
 		"ev": "perf", "frames": n, "fps": _r(1000.0 / mean if mean > 0.0 else 0.0),
 		"ms_avg": _r(mean), "ms_p50": _r(sorted[n / 2]), "ms_p95": _r(sorted[mini(n - 1, n * 95 / 100)]),
 		"ms_p99": _r(sorted[mini(n - 1, n * 99 / 100)]), "ms_max": _r(_worst),
-		"steps": _steps, "gaps": _gaps, "spikes": _spikes + _spikes_cut,
+		"steps": _steps, "gaps": _gaps, "freezes": _freezes, "spikes": _spikes + _big_spikes + _spikes_cut,
 		"draws_avg": _r(_draw_sum / n), "draws_max": int(_draw_max), "prims_max": int(_prim_max),
 		"objs_max": int(_obj_max), "screens": _screens.duplicate(), "mem": _memory(), "ctx": _ctx(),
 	}
@@ -347,6 +390,8 @@ func _reset_window() -> void:
 	_counts = {}
 	_spikes = 0
 	_spikes_cut = 0
+	_big_spikes = 0
+	_freezes = 0
 
 
 ## Bellek (MB). static: motorun kendi ayirdigi (web'de WASM yiginin buyuk
@@ -425,6 +470,13 @@ func _install_js_hooks() -> void:
 			c.addEventListener('webglcontextrestored', function(){ add('webglcontextrestored'); });
 		}
 		window.addEventListener('pagehide', function(){ try { localStorage.removeItem('%s'); } catch(e) {} });
+		// Sayfa gorunurlugunun son degistigi an: uzun karenin bekleme mi donma mi
+		// oldugunu ayirir (Telemetry._was_hidden).
+		window.__doeVis = document.hidden ? performance.now() : -1e12;
+		var vis = function(){ window.__doeVis = performance.now(); };
+		document.addEventListener('visibilitychange', vis);
+		document.addEventListener('freeze', vis);
+		document.addEventListener('resume', vis);
 		// Chrome: tarayici kimlik metni modeli gizler ("Android 10; K"); model
 		// ayrica, izin istemeyen bu arabirimden sorulur (asenkron).
 		if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {

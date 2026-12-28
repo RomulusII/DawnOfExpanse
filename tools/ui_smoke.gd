@@ -929,6 +929,7 @@ func _check_nea() -> void:
 	main.view._update_camera()
 	var seen: Vector2 = main.view.screen_of(Vector2i(int(placed.get("x", 0)), int(placed.get("y", 0))))
 	_check(seen.y > 0.0 and seen.y < main._design_bar.get_global_rect().position.y, "yeni modul gorunen alanda degil: %s" % seen)
+	_check_draft_extend()
 	main._auto_check.button_pressed = auto0
 	main._cancel_design()
 
@@ -2563,6 +2564,43 @@ func _check_alarm(sim: Sim) -> void:
 ## Gece/gunduz gecisi malzemenin SHADER'ini degistirmez: parlama ozelligi hep
 ## acik, yalniz gucu degisir. Ozelligi acip kapamak web'de her gece basinda (ve
 ## akis hizina her geciste) 6 program derletiyordu: telefonda ~0,9 sn donma.
+## Art arda yerlestirmede taslak bastan kurulmaz, yalniz eklenen eylem
+## uygulanir (main._extend_draft). Sonuc bastan kurulan taslakla ayni olmali;
+## gercek kosu degisince (eylem) hizli yol kullanilmamali; geri al calismali.
+func _check_draft_extend() -> void:
+	var rev0: int = main._draft_rev
+	var draft0: Sim = main._draft
+	for mid: String in ["warehouse", "habitat", "warehouse_2", "solar", "tank_water", "radiator"]:
+		if main._dst().quick_block(mid) == Sim.PlaceError.OK:
+			main._auto_place(mid)
+	_check(main._ops.size() >= 5, "art arda yerlestirme taslaga girmedi: %d" % main._ops.size())
+	_check(main._draft == draft0, "art arda yerlestirmede taslak bastan kuruldu (hizli yol calismiyor)")
+	_check(main._draft_rev > rev0, "taslak degisti ama gorunum anahtari ayni kaldi")
+	var fresh: Sim = main.sim.clone()
+	for op in main._ops:
+		_check(fresh.apply_action(op), "taslak eylemi taze kopyada uygulanamadi")
+	_check(str(fresh.to_dict()) == str(main._draft.to_dict()), "eklenerek buyuyen taslak, bastan kurulandan farkli")
+	# Yerlesim gorunumu de yetisiyor: anahtar degisti, sahne taslaktaki modulleri gosteriyor.
+	var key0: String = main._view_key()
+	main._auto_place("battery")
+	_check(main._view_key() != key0, "yerlestirmeden sonra gorunum anahtari degismedi")
+	# Gercek kosu degisince (burada: zararsiz bir eylem) hizli yol kapanir.
+	var n_ops: int = main._ops.size()
+	main._do({ "type": "set_vent", "vent": false })
+	var draft1: Sim = main._draft
+	main._auto_place("battery")
+	_check(main._ops.size() > n_ops, "gercek eylemden sonra yerlestirme taslaga girmedi")
+	_check(main._draft != draft1, "gercek kosu degistigi halde taslak bastan kurulmadi")
+	# Geri al: son eklenen gider, taslak yine bastan kurulanla ayni.
+	var mods: int = main._dst().modules.size()
+	main._design_undo()
+	_check(main._dst().modules.size() < mods, "geri al taslaktan modul cikarmadi")
+	fresh = main.sim.clone()
+	for op in main._ops:
+		fresh.apply_action(op)
+	_check(str(fresh.to_dict()) == str(main._draft.to_dict()), "geri aldiktan sonra taslak bastan kurulandan farkli")
+
+
 func _check_night_shader() -> void:
 	var view = main.view
 	var keep: float = view._daylight

@@ -228,6 +228,9 @@ var _speed := 0
 var _last_tick_usec := 0
 var _held_fraction := 0.0             ## duraklatilinca donan tick kesri (gorsel)
 var _layout_key := ""
+var _draft_rev := 0                   ## taslak her degistiginde artar (tasarimda gorunum anahtari)
+var _draft_stamp: Array = []          ## taslagin kuruldugu andaki gercek kosu (_real_stamp)
+var _real_rev := 0                    ## gercek kosuya uygulanan eylem sayisi (_do)
 
 ## Tasarim modu durumu
 var design := false
@@ -2495,7 +2498,9 @@ func _auto_place(mid: String) -> bool:
 	if _dst().quick_block(mid) != Sim.PlaceError.OK:
 		_toast_msg(_why_not(Vector2i(-9999, -9999), mid))
 		return false
+	var t0 := Time.get_ticks_usec()
 	var spot := _dst().quick_spot(mid)
+	telemetry.part("tasarim:yer", (Time.get_ticks_usec() - t0) / 1000.0)
 	if spot.is_empty():
 		_toast_msg("%s için yer yok" % d.short_name, "Kurallara uyan boş yer bulunamadı: elle yer aç.")
 		return false
@@ -3667,6 +3672,7 @@ func _do(action: Dictionary) -> bool:
 	var at_tick := sim.tick
 	if not sim.apply_action(action):
 		return false
+	_real_rev += 1
 	replay.record(at_tick, action)
 	return true
 
@@ -3688,9 +3694,14 @@ func _sync_view(force := false) -> void:
 			if not hr.is_empty():
 				zs.append(hr)
 		view.set_zones(zs)
+		var t0 := Time.get_ticks_usec()
 		if design or not view.restore_layout(_focus, key):
 			view.show_layout(_layout_entries(), _focus, "" if design else key)
+		var t1 := Time.get_ticks_usec()
 		view.set_valid_cells(_valid_cells() if design else [])
+		if design:
+			telemetry.part("tasarim:sahne", (t1 - t0) / 1000.0)
+			telemetry.part("tasarim:hucre", (Time.get_ticks_usec() - t1) / 1000.0)
 	# Akista (16x+) time-lapse: isik yorunge ortalamasinda (asteroitte golge yok).
 	view.set_timelapse(_flow_mode() and not view.in_space(), 1.0 if st().site_kind() == "nea"
 		else float(Fixed.ORBIT_SUNLIT_TICKS) / Fixed.ORBIT_TICKS)
@@ -3745,10 +3756,18 @@ func _view_key() -> String:
 			if m.state >= Sim.ModuleState.IDLE:
 				built += 1
 		return "%d/%d/%d/%d/%d" % [_focus, sim.get_instance_id(), mods.hash(), mods.size(), built]
-	var parts: Array[String] = []
-	for e in _layout_entries():
-		parts.append("%s@%d,%d:%d:%.2f" % [e["def"], e["x"], e["y"], e["look"], float(e.get("yaw", 0.0))])
-	return "%d/%s#d#%s#%d#%d" % [_focus, "|".join(parts), _tool, _ops.size(), _undo.size()]
+	# Tasarimda yerlesim yalniz taslak yeniden kurulunca degisir (_draft_rev:
+	# giris, ekleme, sokme, geri al, yinele); gercek istasyon o sirada durur,
+	# yine de modul ve kurulu sayisi anahtardadir. Eskiden her karede butun
+	# modullerin yazisi kurulurdu: 250 modulde telefonda kare basina ~45 ms
+	# (2026-12-28 olcumu).
+	var real := st().modules
+	var done := 0
+	for m in real:
+		if m.is_built():
+			done += 1
+	return "%d/#d#%d#%s#%d#%d#%d#%d#%d" % [_focus, sim.get_instance_id(), _tool, _draft_rev, _ops.size(),
+		_undo.size(), real.size(), done]
 
 
 ## Insaat saydamligi ve iscilerin animasyonu (yalniz gorsel).
@@ -4371,6 +4390,8 @@ func _enter_design() -> void:
 	_undo.clear()
 	_redo.clear()
 	_draft = sim.clone()
+	_draft_rev += 1
+	_draft_stamp = _real_stamp()
 	view.set_design(true)
 	_view_bar.visible = false
 	_design_bar.visible = true
@@ -4516,17 +4537,55 @@ func _set_tool(tool: String) -> void:
 ## Uygulanamayan eylem (kosu bu arada degisti) dusurulur.
 func _rebuild_draft() -> void:
 	_draft = sim.clone()
+	_draft_rev += 1
+	_draft_stamp = _real_stamp()
 	var kept: Array = []
+	# Eylemler tek arama oturumunda: her biri alan listelerini bastan kurmasin
+	# (oturumsuz islem basina ~2 ms; 60 islemde 125 ms, 2026-12-28 olcumu).
+	var ds := _dst()
+	ds.scan_begin()
 	for op in _ops:
 		if _draft.apply_action(op):
 			kept.append(op)
+	ds.scan_end()
 	_ops = kept
+
+
+## Gercek kosunun o anki kimligi: nesne (yukleme / yeni oyun degistirir), tick
+## ve uygulanan eylem sayisi. Taslak bununla kurulduysa ve hala ayniysa gercek
+## kosu o gunden beri degismemistir.
+func _real_stamp() -> Array:
+	return [sim.get_instance_id(), sim.tick, _real_rev]
+
+
+## Hizli yol: yeni eylemler eskilerin SONUNA eklenmisse ve gercek kosu taslak
+## kurulali beri degismediyse yalniz eklenenler taslaga uygulanir; sonuc bastan
+## kurmakla aynidir (ayni kopya, ayni eylemler, ayni sira). Bastan kurmak butun
+## dunyayi kopyalayip butun eylemleri yeniden uygular: art arda yerlestirmede
+## sure eylem sayisiyla buyuyordu. false: uygulanmadi ya da yarim kaldi, cagiran
+## bastan kurar.
+func _extend_draft(new_ops: Array) -> bool:
+	var n := _ops.size()
+	if _draft == null or new_ops.size() <= n or _draft_stamp != _real_stamp():
+		return false
+	for i in n:
+		if new_ops[i] != _ops[i]:
+			return false
+	for i in range(n, new_ops.size()):
+		if not _draft.apply_action(new_ops[i]):
+			return false
+	_ops = new_ops
+	_draft_rev += 1
+	return true
 
 
 func _push_change(new_ops: Array) -> bool:
 	var old := _ops.duplicate()
-	_ops = new_ops
-	_rebuild_draft()
+	var t0 := Time.get_ticks_usec()
+	if not _extend_draft(new_ops):
+		_ops = new_ops
+		_rebuild_draft()
+	telemetry.part("tasarim:taslak", (Time.get_ticks_usec() - t0) / 1000.0)
 	if _ops.size() != new_ops.size():
 		_ops = old
 		_rebuild_draft()
@@ -4649,18 +4708,9 @@ func _valid_cells() -> Array:
 	var out: Array = []
 	if _draft == null or _tool == "remove":
 		return out
-	var seen := {}
-	var here := _dst()
-	for m in here.modules:
-		for mc in here.module_cells(m):
-			for dir in Fixed.DIRS:
-				var c := Vector2i(mc.x + Fixed.dir_delta_x(dir), mc.y + Fixed.dir_delta_y(dir))
-				if seen.has(c) or here.module_at(c.x, c.y) != null:
-					continue
-				seen[c] = true
-				if not _attach_action_for(c, _tool).is_empty():
-					out.append(c)
-	return out
+	# Tek arama oturumunda sorulur (Sim.placeable_cells): hucre basina alan
+	# listeleri yeniden kurulmaz.
+	return _dst().placeable_cells(_tool)
 
 
 # ---------------------------------------------------------------- HUD ---

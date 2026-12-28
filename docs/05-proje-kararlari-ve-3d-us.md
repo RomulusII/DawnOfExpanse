@@ -139,6 +139,52 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   gövdeleri (kutu, silindir…) birer kez okunur (~350). Kopyalar ~10 MB bellek
   tutar. Geometri üçgen üçgen aynıdır. `tools/ui_smoke.gd` kopyasız ağ
   okunmadığını doğrular.
+- **Yer araması tek oturumda yapılır (2026-12-28):** otomatik yerleştirme
+  (`Sim.quick_spot`) ve tasarımdaki konabilir hücreler (`Sim.placeable_cells`)
+  üssün kenarındaki boş hücreleri tarar (oyuncunun 202 modüllü üssünde 230
+  hücre). Eskiden her hücre için kızak bölgeleri, büyük modül alanları ve liman
+  alanları baştan listelenir, gövdenin büyüme payı her aday için yeniden
+  ölçülürdü: iş üs büyüdükçe karesiyle artıyordu. Kurallar değişmedi, hesap
+  değişti:
+  1. Alan listeleri ve hücre tabloları arama başında bir kez kurulur
+     (`Sim.ScanCache`); geçici ekleme / geri alma ve gerçek yerleştirme onları
+     günceller, başka her eylem baştan kurdurur, zaman ilerleyince atılır.
+  2. Büyüme payı yalnız hâlâ kazanabilecek aday için ölçülür
+     (`Sim._pick_best`): adaylar ucuz puana göre sıralanır; pahalı terim
+     basınçsız modülde hep ≤ 0 olduğundan ucuz puanı eldeki en iyinin altında
+     kalanlar hiç ölçülmez (Ambar'da 162 adaydan 1'i).
+  3. Çok hücreli modülün "hangi yönde sığar" sorusu hücre başına bir kez
+     sorulur (`Sim._multicell_probe`).
+  4. Omurgayla uzatma aramasında eldeki seçimi geçemeyecek adaylar atlanır.
+  Seçilen yer aynıdır: `tests/test_quick.gd` hızlı yolu, her şeyi her hücrede
+  yeniden hesaplayan referans yolla (`Sim._scan_off`) karşılaştırır; ayrıca
+  oyuncunun iki kaydında (3 istasyon × bütün modül türleri + 36 adımlık dizi)
+  eski kodla satır satır aynı çıktı alındı. Ölçüm (PC, aynı kayıt, yerleştirme
+  başına toplam): Ambar 583 → 91 ms, Devasa boylar ~3000 → ~130 ms, Büyük
+  Radyatör 3960 → 215 ms (arama payı 442 → 26, ~1770 → ~40, 3414 → 129 ms).
+  Kalan süre çoğunlukla sahnenin yeniden kurulması (`show_layout` 25–30 ms),
+  konabilir hücre işaretleri (15–38 ms) ve arayüzdür (15 ms). Telefon PC'nin
+  4–8 katı sürer; telefonda yeni süre ÖLÇÜLMEDİ.
+  Kural: yeni bir yerleşim kuralı bir liste gerektiriyorsa `_scan_add` /
+  `_scan_drop` ve testteki `_cache_matches` birlikte güncellenir; puana pozitif
+  olabilen pahalı bir terim eklenirse budama o modül için kapatılır
+  (`_best_cell` basınçlı modülde zaten hepsini ölçer).
+- **Tasarım taslağı (2026-12-28):** taslak her değişiklikte "gerçek üssün
+  kopyası + bütün işlemler" olarak baştan kurulur; işlemler artık tek arama
+  oturumunda uygulanır (işlem başına 2 → 0,9 ms; kalanı `_recalc_station`,
+  60 işlemde 134 → 61 ms). Gerçek koşu taslak kurulalı beri değişmediyse (oyun
+  duraklatılmış) yalnız yeni işlem eklenir (`_extend_draft`). Tasarımda görünüm
+  anahtarı her karede bütün modüllerin yazısından kurulmaz; taslak sayacı
+  (`_draft_rev`) kullanılır.
+- **Donmalar kayda geçer (2026-12-28):** sekme görünürken 2 sn'yi aşan kare
+  eskiden "sekme arka plandaydı" sayılıp atılıyordu; tasarım ekranındaki
+  donmalar bu yüzden telemetride yoktu. Şimdi sayfa görünürlüğünün son
+  değiştiği an tutulur (`window.__doeVis`): kare içinde değişmediyse kare
+  ölçüme girer ve `spike` satırı `freeze: true` ile yazılır. 0,5 sn'yi aşan
+  kareler ayrı kotadan yazılır ve o pencerede ölçülen parçaların en kötüsünü
+  taşır (`parts_max`: `tasarim:yer`, `tasarim:taslak`, `tasarim:sahne`,
+  `tasarim:hucre`). Tarayıcı çizimi kendiliğinden yavaşlatırsa (pencere örtülü)
+  bu da donma görünür; bölümleri küçük olur.
 - **Ölçülmedi:** gerçek telefonda fps. Sunucuda yazılımsal OpenGL (llvmpipe) ile
   çalıştı; telefonda ölçüm sıradaki iş.
 
