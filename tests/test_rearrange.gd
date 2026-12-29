@@ -8,7 +8,7 @@ extends TestCase
 
 
 func expected_stages() -> Array[String]:
-	return ["plan", "ikinci_kez", "daginik", "bolge", "durum", "gemi", "bilim", "gecersiz", "asteroit", "kilitli", "cikmayan"]
+	return ["plan", "ikinci_kez", "daginik", "bolge", "kucukler", "durum", "gemi", "bilim", "gecersiz", "asteroit", "kilitli", "cikmayan"]
 
 
 func run() -> void:
@@ -18,6 +18,7 @@ func run() -> void:
 	_test_again(open)
 	_test_sprawl(open)
 	_test_zones(open)
+	_test_small(open)
 	_test_states(open)
 	_test_ship(open)
 	_test_science(open)
@@ -412,6 +413,209 @@ func _test_zones(db: ContentDb) -> void:
 
 ## Insaati bitmemis moduller de tasinir, durumlari kalir; kurulular once
 ## yerlesir (kurulu govde yarim modullere dayanmaz).
+## Kurulu sayar (deneme): modulu aninda kurar.
+func _finish(sim: Sim, m: Sim.StationModule) -> void:
+	m.state = Sim.ModuleState.IDLE
+	m.staged = {}
+	sim._mark_built(m.def_id)
+	sim._recalc_station()
+
+
+func _plan_drop(st: Sim) -> Rearrange:
+	var r := Rearrange.begin(st, true, true)
+	var guard := 0
+	while r.step():
+		guard += 1
+		if guard > 5000:
+			check(false, "plan bitmedi")
+			break
+	return r
+
+
+func _apply_drop(st: Sim, steps: Array) -> bool:
+	return st.world().apply_action({ "type": "rearrange", "steps": steps, "station": st.station_id, "drop_small": true })
+
+
+## Bu modulun ayni turden daha buyuk KURULU bir kardesi var mi?
+func _has_bigger(sim: Sim, m: Sim.StationModule) -> bool:
+	var d := sim.content.get_module(m.def_id)
+	for o in sim.modules:
+		var od := sim.content.get_module(o.def_id)
+		if o != m and o.is_built() and od.base_id() == d.base_id() and od.tier > d.tier:
+			return true
+	return false
+
+
+## "Kucuk modulleri sok" (Akin, 2026-12-29; docs/08 §9): ayni turun daha buyuk
+## boyu kurulu olan moduller plana girmez; uygulanirken sokulur, bedelleri iade
+## edilir. Isaret yokken eksik plan reddedilir.
+func _test_small(db: ContentDb) -> void:
+	# Kural: her turun en buyuk KURULU boyu kalir.
+	var s0 := Sim.new(db)
+	for i in range(1, 7):
+		_built(s0, "truss", i, 0)
+	var e1 := _built(s0, "electrolyzer", 1, 1)
+	var e2 := _built(s0, "electrolyzer", 2, 1)
+	var t1 := _built(s0, "tank_gas", 3, 1)
+	s0._recalc_station()
+	eq(s0.droppable_small().size(), 0, "buyugu olmayan modul sokulecek sayildi")
+	check(s0.apply_action({ "type": "quick_build", "module": "electrolyzer_2" }), "deneme: buyuk elektrolizor konamadi")
+	var big: Sim.StationModule = s0.modules[s0.modules.size() - 1]
+	eq(big.def_id, "electrolyzer_2", "deneme: son modul buyuk elektrolizor degil")
+	check(not big.is_built(), "deneme: buyuk elektrolizor kurulu geldi")
+	eq(s0.droppable_small().size(), 0, "buyugu kurulmadan kucukler sokulecek sayildi")
+	_finish(s0, big)
+	var small := s0.droppable_small()
+	eq(small.size(), 2, "iki kucuk elektrolizor sokulecek sayilmadi")
+	check(small.has(e1) and small.has(e2) and not small.has(t1) and not small.has(big), "sokulecekler yanlis")
+	# Insaati bitmemis kucuk durur (denetcideki dugme de yalniz kuruluyu soker).
+	e2.state = Sim.ModuleState.AWAITING
+	eq(s0.droppable_small(), [e1] as Array[Sim.StationModule], "insaati bitmemis kucuk sokulecek sayildi")
+	e2.state = Sim.ModuleState.IDLE
+	# Uc basamak: Dev kurulunca Buyuk de kucuktur.
+	check(s0.apply_action({ "type": "quick_build", "module": "electrolyzer_3" }), "deneme: dev elektrolizor konamadi")
+	var huge: Sim.StationModule = s0.modules[s0.modules.size() - 1]
+	_finish(s0, huge)
+	small = s0.droppable_small()
+	check(small.size() == 3 and small.has(big) and not small.has(huge), "Dev kurulunca Buyuk kucuk sayilmadi")
+	# Kok ve dolgu parcalar hic sokulmez.
+	for m in small:
+		check(not s0._stays_put(m) and not db.get_module(m.def_id).filler, "kok ya da dolgu parca sokulecek sayildi")
+
+	# Plan + uygulama (otomatik kurulmus us).
+	var sim := _world(db, SEQS[0])
+	var drop := sim.droppable_small()
+	gte(drop.size(), 5, "deneme ussunde kucuk modul az")
+	var drop_ids := {}
+	var by_def := {}
+	for m in drop:
+		drop_ids[m.id] = true
+		by_def[m.def_id] = int(by_def.get(m.def_id, 0)) + 1
+	var movable := 0
+	for m in sim.modules:
+		var d := db.get_module(m.def_id)
+		if d.filler or sim._stays_put(m):
+			check(not drop_ids.has(m.id), "%s sokulecek sayildi" % m.def_id)
+			continue
+		movable += 1
+		eq(drop_ids.has(m.id), m.is_built() and _has_bigger(sim, m), "%s: kucuk mu?" % m.def_id)
+	var worth0 := _worth(sim)
+	var roster0 := _roster(sim)
+	var sig0 := _sig(sim)
+	var plain := _plan(sim)
+	eq(plain.dropped_n, 0, "isaretsiz plan kucukleri soktu")
+	eq(plain.total, movable, "isaretsiz planda modul eksik")
+	var r := _plan_drop(sim)
+	eq(r.failed, "", "kucukler: plan cikmadi")
+	eq(r.dropped_n, drop.size(), "sokulecek kucuk sayisi")
+	eq(r.dropped, by_def, "sokulecek kucuklerin tur dokumu")
+	eq(r.total, movable - drop.size(), "plana giren modul sayisi")
+	check(r.changes(), "kucuk soken plan degisiklik saymadi")
+	for s: Array in r.steps:
+		check(not drop_ids.has(int(s[0])), "sokulecek kucuk plana girdi")
+	eq(_sig(sim), sig0, "kucukler: plan gercek ussu degistirdi")
+	# Isaret yokken eksik plan reddedilir, us degismez.
+	check(not _apply(sim, r.steps), "isaretsiz eylem kucuklerin eksik oldugu plani kabul etti")
+	eq(_sig(sim), sig0, "reddedilen plan ussu degistirdi")
+	# Isaretle bile: sokulemeyecek (buyugu olmayan) bir modul eksikse reddedilir.
+	var cut: Array = []
+	var skipped := false
+	for s: Array in r.steps:
+		var sm := sim.get_module(int(s[0]))
+		if not skipped and sm != null and sm.def_id == "ship_port":
+			skipped = true
+			continue
+		cut.append(s)
+	check(skipped, "deneme: planda liman yok")
+	check(not _apply_drop(sim, cut), "buyugu olmayan modulun eksik oldugu plan kabul edildi")
+	eq(_sig(sim), sig0, "reddedilen eksik plan ussu degistirdi")
+	check(_apply_drop(sim, r.steps), "kucukler: plan uygulanamadi")
+	for id: int in drop_ids.keys():
+		check(sim.get_module(id) == null, "kucuk modul sokulmedi")
+	var roster1 := _roster(sim)
+	for id: int in roster0.keys():
+		if drop_ids.has(id):
+			check(not roster1.has(id), "sokulen kucuk listede")
+		else:
+			eq(roster1.get(id), roster0[id], "kalan modulun kimligi / durumu degisti")
+	eq(roster1.size(), roster0.size() - drop.size(), "kalan modul sayisi")
+	eq(_worth(sim), worth0, "kucuklerin bedeli iade edilmedi (yapi tasi korunmali)")
+	eq(_sound(sim), "", "kucukler: yapi")
+	check(_grid_ok(sim), "kucukler: izgara")
+	eq(_zone_bad(sim), [], "kucukler: bolge")
+	eq(sim.droppable_small().size(), 0, "sokumden sonra hala kucuk var")
+	for def: String in by_def.keys():
+		var left := 0
+		for m in sim.modules:
+			if m.def_id == def:
+				left += 1
+		eq(sim.instance_count(def), left, "%s sayimi" % def)
+	# Kayittan gecer.
+	var back := Sim.from_dict(db, sim.to_dict())
+	eq(_sig(back), _sig(sim), "kucukler: kayit")
+
+	# Kucuk ARGE cekirdegi ve kucuk gozlemevi de sokulur: baglantisini "yitirdi"
+	# sayilmaz; kalan bilim modulleri bagli kalir.
+	var sc := _world(db, SEQS[0])
+	for mid: String in ["rd_core_2", "observatory_2"]:
+		check(sc.apply_action({ "type": "quick_build", "module": mid }), "deneme: %s konamadi" % mid)
+	for m in sc.modules:
+		if not m.is_built():
+			_finish(sc, m)
+	sc._recalc_station()
+	var linked0 := sc._science_linked()
+	gte(linked0.size(), 3, "deneme: bagli bilim modulu az")
+	var gone := {}
+	for m in sc.droppable_small():
+		gone[m.id] = m.def_id
+	check(gone.values().has("rd_core") and gone.values().has("observatory"), "kucuk bilim modulleri sokulecek sayilmadi")
+	var rs := _plan_drop(sc)
+	eq(rs.failed, "", "bilim: plan cikmadi")
+	check(_apply_drop(sc, rs.steps), "kucuk bilim modulu sokulen plan reddedildi")
+	var linked1 := sc._science_linked()
+	for id: int in linked0.keys():
+		if gone.has(id):
+			check(sc.get_module(id) == null, "kucuk bilim modulu sokulmedi")
+		else:
+			check(linked1.has(id), "%s ARGE baglantisini yitirdi" % sc.get_module(id).def_id)
+	eq(_sound(sc), "", "bilim: yapi")
+
+	# Asteroit ussunde de ayni kural (kazici turu).
+	var w := Sim.new(db)
+	var sh := Sim.Ship.new()
+	sh.id = w._next_ship_id
+	w._next_ship_id += 1
+	sh.design = db.get_variant("core_ship", "mk1").design.duplicate(true)
+	sh.def_id = w.ship_def(sh).id
+	sh.target = db.nea_targets()[0].id
+	w.ships.append(sh)
+	w._found_outpost(sh)
+	if not w.outposts.is_empty():
+		var o: Sim = w.outposts[0]
+		for mid: String in ["truss", "regolith_digger", "regolith_silo", "solar", "regolith_digger_2", "solar_2", "regolith_silo"]:
+			check(w.apply_action({ "type": "quick_build", "module": mid, "station": o.station_id }), "deneme: asteroitte %s konamadi" % mid)
+		for m in o.modules:
+			if not m.is_built():
+				m.state = Sim.ModuleState.IDLE
+				m.staged = {}
+		o._recalc_station()
+		var od := {}
+		for m in o.droppable_small():
+			od[m.id] = m.def_id
+		eq(od.size(), 2, "asteroitte sokulecek kucuk sayisi")
+		check(od.values().has("regolith_digger") and od.values().has("solar"), "asteroitte kucukler yanlis")
+		var ro := _plan_drop(o)
+		eq(ro.failed, "", "asteroit: kucuklu plan cikmadi")
+		check(_apply_drop(o, ro.steps), "asteroit: kucuklu plan uygulanamadi")
+		for id: int in od.keys():
+			check(o.get_module(id) == null, "asteroitte kucuk sokulmedi")
+		eq(_sound(o), "", "asteroit: yapi")
+		eq(w.droppable_small().size(), 0, "asteroit duzenlemesi Safak'ta kucuk buldu")
+	else:
+		check(false, "deneme: asteroit ussu kurulamadi")
+	stage_done("kucukler")
+
+
 func _test_states(db: ContentDb) -> void:
 	var sim := Sim.new(db)
 	for i in range(1, 6):

@@ -243,6 +243,11 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   Denetim: `tests/test_filler.gd` (her modülü sökme ve her dolgu parçanın
   üstüne her tipi kurma taraması, yapı taşı korunumu), `tools/ui_smoke.gd`
   `_check_fillers`.
+- **Yeniden düzenle + küçük modülleri sök (Akin, 2026-12-29):** düğmeye
+  basınca sökülebilecek küçük modül varsa `☑ Küçük modülleri sök (N)` kutusu
+  (işaretli gelir) ile Başla / Vazgeç çıkar; işaretliyken her türün en büyük
+  kurulu boyu dışındaki kurulu modüller plana girmez, kabulde sökülür ve bedeli
+  iade edilir. Kural, uygulama ve ölçümler: docs/08 §9 madde 8.
 - **Büyük boy için küçüğünü kurmak gerekmez (Akin, 2026-12-29):** boy
   basamaklarının kilidinden "bir alt basamak bir kez kurulmuş olmalı" şartı
   kalktı; basamak yalnız kendi bilim düğümüyle açılır, tabanının lisansı ve

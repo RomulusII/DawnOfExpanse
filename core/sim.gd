@@ -561,7 +561,7 @@ func apply_action(action: Dictionary) -> bool:
 		"quick_build":
 			ok = _do_quick_build(String(action.get("module", "")))
 		"rearrange":
-			ok = _do_rearrange(action.get("steps", []))
+			ok = _do_rearrange(action.get("steps", []), bool(action.get("drop_small", false)))
 		"order":
 			ok = _do_order(String(action.get("supplier", "")), action.get("items", {}))
 		"return_order":
@@ -3031,12 +3031,21 @@ func _free_ships_at(module_id: int) -> void:
 ## bekleyen) korur. Gemiler ve kapsuller limana kimlikle baglidir, liman
 ## nereye giderse oraya gider. Yeni yerlesimde yeri olmayan omurgalar ve
 ## koridorlar sokulur, bedelleri iade edilir.
-func _do_rearrange(steps: Array) -> bool:
+##
+## drop_small ("Kucuk modulleri sok", Akin 2026-12-29): planda yeri olmayan
+## KUCUK moduller (droppable_small: ayni turun daha buyugu kurulu) de sokulur,
+## bedelleri iade edilir; limanindaki gemi serbest kalir. Bu isaret yokken
+## dolgu parca disindaki her modulun yeri olmalidir.
+func _do_rearrange(steps: Array, drop_small := false) -> bool:
 	var truss := content.filler_of(false)
 	if _root_id() == 0 or steps.is_empty():
 		return false
 	var ok0 := true
 	var before := modules.duplicate()
+	var small := {}                # id -> true: yeri yoksa sokulebilir
+	if drop_small:
+		for m in droppable_small():
+			small[m.id] = true
 	var was := {}                  # id -> [x, y, zone_dir, foot_dir, left]
 	for m in modules:
 		was[m.id] = [m.x, m.y, m.zone_dir, m.foot_dir, m.left]
@@ -3075,7 +3084,8 @@ func _do_rearrange(steps: Array) -> bool:
 	scan_end()
 	if ok:
 		for id: int in lifted.keys():
-			if not placed.has(id) and not content.get_module((lifted[id] as StationModule).def_id).filler:
+			if not placed.has(id) and not small.has(id) \
+					and not content.get_module((lifted[id] as StationModule).def_id).filler:
 				ok = false
 	# Kural geregi zaten tek parca; yine de sonuc bir butun olarak denetlenir.
 	if ok and not (_stays_connected_without(null, false) and _stays_connected_without(null, true)):
@@ -3083,7 +3093,8 @@ func _do_rearrange(steps: Array) -> bool:
 	if ok:
 		var linked := _science_linked()
 		for id: int in linked0.keys():
-			if not linked.has(id):
+			# Sokulen kucuk bilim modulu baglantisini "yitirmis" sayilmaz.
+			if not linked.has(id) and (placed.has(id) or not lifted.has(id)):
 				ok = false
 	if not ok:
 		for m in before:
@@ -3105,17 +3116,43 @@ func _do_rearrange(steps: Array) -> bool:
 		if not was.has(m.id):
 			fresh.append(m)
 	var kept: Array[StationModule] = []
+	var gone: Array[StationModule] = []
 	for m: StationModule in before:
 		if placed.has(m.id) or not lifted.has(m.id):
 			kept.append(m)
 		else:
-			# Yeri kalmayan dolgu parca: sokulur, bedeli iade edilir (sayimdan
-			# _lift_all'da dusmustu).
+			# Yeri kalmayan dolgu parca ya da kucuk modul: sokulur, bedeli iade
+			# edilir (sayimdan _lift_all'da dusmustu).
+			gone.append(m)
 			_give_back(content.get_module(m.def_id).cost.duplicate() if m.is_paid() else m.staged.duplicate())
 	kept.append_array(fresh)
 	modules.assign(kept)
 	_rebuild_grid()
+	for m in gone:
+		_free_ships_at(m.id)
 	return true
+
+
+## Yeniden duzenlemede "kucuk modulleri sok"un sokecekleri: ayni turun daha
+## BUYUK boyu bu uste kurulu olan kurulu moduller; yani her turun en buyuk
+## kurulu boyu kalir. Denetcideki "Kucukleri sok" dugmesinin kurali
+## (smaller_of), butun turlere birden. Yerinde kalanlar (kok) ve kizaginda gemi
+## olan (SHIP_ON_SLIPWAY) sokulmez.
+func droppable_small() -> Array[StationModule]:
+	var top := {}                  # tur -> kurulu en buyuk boy
+	for m in modules:
+		if m.is_built():
+			var d := content.get_module(m.def_id)
+			top[d.base_id()] = maxi(int(top.get(d.base_id(), 0)), d.tier)
+	var out: Array[StationModule] = []
+	for m in modules:
+		var d := content.get_module(m.def_id)
+		if not m.is_built() or d.filler or _stays_put(m) or d.tier >= int(top.get(d.base_id(), 0)):
+			continue
+		if d.has_zone() and slipway_ship(m.id) != null:
+			continue
+		out.append(m)
+	return out
 
 
 ## Yeniden duzenlemede YERINDE kalan modul: kok ve oyuncunun kuramadigi

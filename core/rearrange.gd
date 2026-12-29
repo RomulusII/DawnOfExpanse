@@ -9,6 +9,11 @@ extends RefCounted
 ## yerlesimde gerekmeyenler ve koridorlar plana girmez (uygulanirken sokulur,
 ## bedeli iade edilir); yetmezse yeni omurga istenir (id 0).
 ##
+## drop_small ("Kucuk modulleri sok", Akin 2026-12-29): ayni turun daha buyuk
+## boyu kurulu olan moduller (Sim.droppable_small) plana hic girmez; uygulanirken
+## sokulur, bedelleri iade edilir. Daha az modul: plan da kisalir (telefonda
+## 345 modul 32 sn, 239 modul 18,5 sn).
+##
 ## Plan bir KOPYA uzerinde cikarilir, gercek kosuya dokunmaz. Uzun surer (her
 ## modul icin bir yer aramasi): step() bir modul yerlestirir, cagiran kareler
 ## arasina boler. Sonuc `steps`, Sim'in "rearrange" eylemine aynen verilir;
@@ -26,6 +31,9 @@ var failed := ""                           ## plan cikmadiysa yerlesemeyen modul
 var done := false
 var moved := 0                             ## yeri (ya da yonu) degisen modul sayisi
 var total := 0                             ## yerlestirilecek modul sayisi
+var drop_small := false                    ## kucuk moduller plana girmez (sokulur)
+var dropped := {}                          ## sokulecek kucukler: modul tipi -> adet
+var dropped_n := 0
 
 var session := true                        ## arama oturumu plan boyunca acik
 var _world: Sim                            ## kopya dunya (istasyon onu zayif tutar)
@@ -40,9 +48,10 @@ var _truss_ok := false                     ## yeni omurga kurulabilir mi (kilit,
 ## station: duzenlenecek istasyon (Safak ya da bir asteroit ussu). Dunyanin
 ## kopyasi alinir; istasyon o kopyada aranir.
 ## keep_session = false: yalniz test (her aramada taze oturum; plan ayni cikmali).
-static func begin(station: Sim, keep_session := true) -> Rearrange:
+static func begin(station: Sim, keep_session := true, drop := false) -> Rearrange:
 	var r := Rearrange.new()
 	r.session = keep_session
+	r.drop_small = drop
 	r._world = station.world().clone()
 	r.work = r._world.get_station(station.station_id)
 	r._prepare()
@@ -57,6 +66,10 @@ func _prepare() -> void:
 	work._owned = true
 	for m in work.modules:
 		_was[m.id] = [m.x, m.y, m.zone_dir, m.foot_dir]
+	var small := {}
+	if drop_small:
+		for m in work.droppable_small():
+			small[m.id] = true
 	var lifted := work._lift_all()
 	if not work._stays_connected_without(null, false):
 		# Yerinde kalan bir modul koke oteki modullerle bagliydi: duzenlenemez.
@@ -70,7 +83,10 @@ func _prepare() -> void:
 	for id: int in ids:
 		var m: Sim.StationModule = lifted[id]
 		var d := c.get_module(m.def_id)
-		if not d.filler:
+		if small.has(id):
+			dropped[m.def_id] = int(dropped.get(m.def_id, 0)) + 1
+			dropped_n += 1
+		elif not d.filler:
 			_todo.append(m)
 		elif not d.pressurized:
 			_spare.append(m)

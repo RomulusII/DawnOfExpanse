@@ -33,6 +33,9 @@ büyük boyları bilimle açılır.
   küçük boyları sökülür ve bedelleri iade edilir. Üssü tutan küçüğün yerinde
   dolgu parça kalır (2026-12-29, docs/08 §4). Kurulu büyük modülde düğme sökümü hemen yapar. Kurulmamış büyük
   modülde açılıp kapanan bir işarettir ve söküm modül bitince yapılır.
+  Bütün türlerin küçükleri bir kerede, "Yeniden düzenle"deki kutuyla da
+  sökülebilir (docs/08 §9 madde 8); orada dolgu parça kalmaz, çünkü üs zaten
+  baştan dizilir.
 - **S7** Basamak sayıları:
 
   | Tür | Basamak |

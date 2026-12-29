@@ -238,17 +238,43 @@ basınçlı gövde batıda, öteki modüller doğuda olacak biçimde çıkar.
    yarım modüllere dayanmaz). Tutmuyorsa üs olduğu gibi kalır.
 7. Kilit, adet sınırı, ön modül gibi koşullar yeni kurulum içindir; zaten üste
    olan modül taşınırken sorulmaz (hazır yerleşimle gelen kilitli modül de taşınır).
+8. **Küçük modülleri sök (Akin, 2026-12-29).** "Yeniden düzenleme bayağı iyi
+   çalıştı. Bunu küçük modülleri sök ile kombine etsek? Yeniden düzenleye
+   basınca bir checkbox olsun küçük modülleri sök, standart işaretli olabilir.
+   Sonra başla ve vazgeç diye düğme…" Düğmeye basınca, sökülebilecek küçük
+   modül varsa tasarım çubuğunda `☑ Küçük modülleri sök (N)` ile **Başla** ve
+   **Vazgeç** çıkar; kutu her seferinde işaretli gelir. İşaretliyken aynı türün
+   daha büyük boyu **kurulu** olan kurulu modüller (her türün en büyük kurulu
+   boyu kalır; denetçideki "Küçükleri sök" düğmesinin kuralı, bütün türlere
+   birden) plana hiç girmez; kabulde sökülür, bedelleri tam iade edilir.
+   Kabule kadar hiçbir şey sökülmez; geri al hepsini geri getirir. İnşaatı
+   bitmemiş küçük modül ve büyüğü henüz kurulmamış tür yerinde kalır. Sökülecek
+   küçük yoksa ara adım çıkmaz, plan hemen başlar. Önizleme notu sökülecekleri
+   tür tür yazar (en çok 5 tür, kalanı "ve N tür daha").
+   Neden: telefonda (b273 günlüğü) düzenleme 32 sn, ardından denetçiden on kez
+   "Küçükleri sök" ~2,5 dakika ve her basışta saniyelerce takılma, sonra ikinci
+   düzenleme 18,5 sn sürmüştü. Aynı kayıtta (342 modül) kutuyla: 160 küçük
+   sökülür, 177 modül kalır, plan PC'de 1,7 sn (kutusuz 2,6 sn).
+   Bilinen sonuç: sökülenlerin kapasitesi de gider (depo, güç, ısı, mürettebat).
+   Her boy bir öncekinin 10 katı olduğundan kayıp çoğu türde küçüktür, ama
+   oyuncunun görmesi için not tür dökümünü verir.
 
 **Uygulama.** Plan bir kopyada çıkarılır ve karelere bölünür (ilerleme çubuğu,
 "Durdur"); 329 modül PC'de 4,5 sn. Plan taslağa tek eylem olarak girer:
-`{ type: "rearrange", steps: [[id, x, y], ...] }` (id 0 = yeni omurga).
+`{ type: "rearrange", steps: [[id, x, y], ...] }` (id 0 = yeni omurga; küçükler
+sökülüyorsa ayrıca `drop_small: true`, yoksa bu işaret hiç yazılmaz).
 `Sim._do_rearrange` adımları sırayla uygular ve her adımda `_cell_error`'u,
 sonunda üssün ve gövdenin bütünlüğünü, eksik modül kalmadığını ve bilim
 bağlantılarını denetler; biri tutmazsa hiçbir şey değişmez. Modül listesinin
 sırası korunur. Taslakta kayan modüller sarı görünür (`BaseView.Look.MOVE`,
 aynı ağ tek MultiMesh: 329 modülde 6485 yerine 428 çizim çağrısı).
 
-Denetim: `tests/test_rearrange.gd`, `tools/ui_smoke.gd` `_check_rearrange`.
+`drop_small` yokken dolgu parça dışındaki her modülün planda yeri olmalıdır;
+varken yalnız `Sim.droppable_small()` listesindeki modüller eksik olabilir
+(sökülen küçük bilim modülü bağlantısını "yitirmiş" sayılmaz).
+
+Denetim: `tests/test_rearrange.gd` ("kucukler" dahil), `tools/ui_smoke.gd`
+`_check_rearrange`, `_check_rearrange_small`.
 
 ---
 

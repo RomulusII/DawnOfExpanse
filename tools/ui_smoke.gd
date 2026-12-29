@@ -1608,6 +1608,8 @@ func _drive() -> void:
 	_check_fillers()
 	main._start_new_game()
 	_check_rearrange()
+	main._start_new_game()
+	_check_rearrange_small()
 	main._start_new_game()    # iade denemesi (siparis, tick) temiz kosuya sizmasin    # haritadaki deneme (tick, yatirim) temiz kosuya sizmasin
 	var sim: Sim = main.sim
 	# 1) Oyun bos baslamaz: kontrol + en az bir dok hazir gelir.
@@ -2749,6 +2751,153 @@ func _check_rearrange() -> void:
 	main._cancel_design()
 	_check(not main.design, "bos taslakla tasarimdan cikilamadi")
 	print("  yeniden duzenleme: %d modul kaydi, %d omurga sokuldu" % [moved, before - real.modules.size()])
+
+
+## "Yeniden düzenle" + "Küçük modülleri sök" (Akin, 2026-12-29): sokulebilecek
+## kucuk modul varsa dugme once secenek satirini acar (kutu isaretli gelir;
+## Basla / Vazgec). Kutu isaretliyken plan kucukleri hic yerlestirmez; kabulde
+## sokulurler. Kucuk yoksa plan sorulmadan baslar.
+func _check_rearrange_small() -> void:
+	var sim: Sim = main.st()
+	for i in range(1, 9):
+		sim._spawn_built("truss", i, 0)
+	for i in range(1, 5):
+		sim._spawn_built("warehouse", i, 1)
+	sim._spawn_built("solar", 5, 1)
+	sim._spawn_built("solar", 6, 1)
+	sim._spawn_built("tank_water", 7, 1)
+	sim.research["rob_truss"] = 1
+	sim.research["enj_thinfilm"] = 1
+	sim._effects_valid = false
+	for mid: String in ["warehouse_2", "solar_2"]:
+		_check(sim.apply_action({ "type": "quick_build", "module": mid }), "deneme: %s konamadi" % mid)
+	for m in sim.modules:
+		if not m.is_built():
+			m.state = Sim.ModuleState.IDLE
+			m.staged = {}
+			sim._mark_built(m.def_id)
+	sim._recalc_station()
+	main._layout_key = ""
+	_check(sim.droppable_small().size() == 6, "deneme: 6 kucuk modul bekleniyordu: %d" % sim.droppable_small().size())
+	var before := sim.modules.size()
+	main._enter_design()
+	main._refresh()
+	# Dugme secenek satirini acar; plan baslamaz.
+	main._rearrange_button.pressed.emit()
+	main._refresh()
+	_check(main._rearrange_asking and main._rearrange_job == null, "dugme secenek satirini acmadi")
+	_check(main._rearrange_opts.visible and not main._palette.visible and not main._rearrange_button.visible
+		and not main._rearrange_row.visible and not main._auto_check.visible, "secenek satirinda cubuk yanlis")
+	_check(main._rearrange_drop.button_pressed and main._rearrange_drop.text == "Küçük modülleri sök (6)",
+		"kutu isaretli ve sayili gelmedi: %s" % main._rearrange_drop.text)
+	_check(main._accept_button.disabled and main._undo_button.disabled and main._redo_button.disabled, "secenek acikken kabul / geri al acik")
+	# Secenek acikken sahneye dokunmak modul koymaz; kabul de calismaz.
+	main._set_tool("warehouse")
+	main._auto_check.button_pressed = false
+	main._on_cell_tapped(Vector2i(9, 0))
+	_check(main._ops.is_empty(), "secenek acikken sahneye dokunmak modul koydu")
+	main._accept_design()
+	_check(main.design, "secenek acikken kabul tasarimdan cikardi")
+	# Vazgec: olagan cubuk doner.
+	main._dismiss_rearrange()
+	main._refresh()
+	_check(not main._rearrange_asking and main._palette.visible and main._rearrange_button.visible
+		and not main._rearrange_opts.visible and not main._accept_button.disabled, "vazgec olagan cubugu getirmedi")
+	main._on_cell_tapped(Vector2i(9, 0))
+	_check(main._ops.size() == 1, "deneme: vazgecten sonra modul konamadi")
+	main._design_undo()
+	main._refresh()
+	# ✗ secenegi de kapatir (taslak bos: tasarimdan cikar).
+	main._ask_rearrange()
+	_check(main._rearrange_asking, "deneme: secenek ikinci kez acilmadi")
+	main._cancel_design()
+	_check(not main.design and not main._rearrange_asking, "✗ secenek satirini kapatmadi")
+	main._enter_design()
+	main._refresh()
+	_check(not main._rearrange_asking and main._palette.visible, "tasarima secenek satiri acik girildi")
+	# Kutu kapali: kucukler durur, eylemde isaret yok.
+	main._ask_rearrange()
+	main._rearrange_drop.button_pressed = false
+	main._begin_rearrange()
+	_check(main._rearrange_job != null and not main._rearrange_job.drop_small and not main._rearrange_asking, "kutu kapaliyken plan baslamadi")
+	main._refresh()
+	_check(main._rearrange_row.visible and not main._rearrange_opts.visible, "plan baslayinca secenek satiri kalkmadi")
+	var guard := 0
+	while main._rearrange_job != null and guard < 2000:
+		main._rearrange_tick()
+		guard += 1
+	if main._rearranged():
+		_check(not (main._ops[0] as Dictionary).has("drop_small"), "kutu kapaliyken eylem kucukleri sokuyor")
+		main._refresh()
+		_check(not main._rearrange_note.text.contains("küçük modül"), "kutu kapaliyken not kucuklerden soz ediyor: %s" % main._rearrange_note.text)
+		_check(main._dst().droppable_small().size() == 6, "kutu kapaliyken kucukler taslaktan cikti")
+		main._design_undo()
+		main._refresh()
+	_check(main._ops.is_empty(), "deneme: taslak bosalmadi")
+	# Kutu her seferinde isaretli gelir; isaretliyken kucukler plana girmez.
+	main._ask_rearrange()
+	_check(main._rearrange_asking and main._rearrange_drop.button_pressed, "kutu yeniden isaretli gelmedi")
+	# Secenek acikken ileri al (Ctrl+Y) geri alinan duzenlemeyi getirmez.
+	_check(not main._redo.is_empty(), "deneme: ileri alinacak bir sey yok")
+	main._design_redo()
+	_check(main._ops.is_empty() and main._rearrange_asking, "secenek acikken ileri al calisti")
+	main._begin_rearrange()
+	_check(main._rearrange_job != null and main._rearrange_job.drop_small, "kutu isaretliyken plan kucuklerle basladi")
+	_check(main._rearrange_job.total == before - 1 - 8 - 6, "plana giren modul sayisi: %d" % main._rearrange_job.total)
+	guard = 0
+	while main._rearrange_job != null and guard < 2000:
+		main._rearrange_tick()
+		guard += 1
+	_check(main._rearranged() and bool((main._ops[0] as Dictionary).get("drop_small", false)), "kucuk soken plan taslaga girmedi")
+	_check(main._toast.text.begins_with("⇄ Yeniden düzenlendi") and main._toast_detail.contains("6 küçük modül sökülecek"),
+		"plan sonu bildirimi kucukleri soylemedi: %s / %s" % [main._toast.text, main._toast_detail])
+	main._refresh()
+	var wn: String = main.content.get_module("warehouse").short_name
+	var sn: String = main.content.get_module("solar").short_name
+	_check(main._rearrange_note.visible and main._rearrange_note.text.contains("6 küçük modül sökülüyor (4 %s, 2 %s)" % [wn, sn]),
+		"not sokulecek kucukleri tur tur yazmadi: %s" % main._rearrange_note.text)
+	_check(main._dst().droppable_small().is_empty(), "taslakta hala kucuk modul var")
+	_check(sim.modules.size() == before and sim.droppable_small().size() == 6, "kabulden once gercek us degisti")
+	# Geri al kucukleri geri getirir; ileri al yine soker.
+	main._design_undo()
+	_check(main._dst().droppable_small().size() == 6, "geri al kucukleri geri getirmedi")
+	main._design_redo()
+	_check(main._dst().droppable_small().is_empty(), "ileri al kucukleri yeniden sokmedi")
+	# Kabul: gercek uste kucukler sokulur, bedelleri depoya doner.
+	var struct0 := sim.amount_of("struct")
+	var want := {}
+	for m: Sim.StationModule in main._dst().modules:
+		want[m.id] = [m.def_id, m.x, m.y, m.foot_dir]
+	main._accept_design_go()
+	_check(not main.design, "kabul tasarimdan cikarmadi")
+	_check(main._toast.text.contains("yeniden düzenlendi") and main._toast_detail.contains("6 küçük modül söküldü"),
+		"kabul bildirimi kucukleri soylemedi: %s / %s" % [main._toast.text, main._toast_detail])
+	var real: Sim = main.st()
+	var got := {}
+	var kinds := {}
+	for m: Sim.StationModule in real.modules:
+		got[m.id] = [m.def_id, m.x, m.y, m.foot_dir]
+		kinds[m.def_id] = int(kinds.get(m.def_id, 0)) + 1
+	_check(got == want, "kabulden sonra gercek us taslakla ayni degil")
+	_check(not kinds.has("warehouse") and not kinds.has("solar") and int(kinds.get("warehouse_2", 0)) == 1
+		and int(kinds.get("solar_2", 0)) == 1 and int(kinds.get("tank_water", 0)) == 1, "kalan moduller yanlis: %s" % str(kinds))
+	_check(real.amount_of("struct") > struct0, "kucuklerin bedeli depoya donmedi")
+	_check(real._stays_connected_without(null, false), "kucukler sokulunce us bolundu")
+	var op := {}
+	for entry: Dictionary in main.replay.actions:
+		var a: Dictionary = entry["action"]
+		if String(a.get("type", "")) == "rearrange":
+			op = a
+	_check(bool(op.get("drop_small", false)), "tekrar kaydinda kucukleri sok isareti yok")
+	# Sokulecek kucuk kalmadi: dugme sormadan baslar.
+	main._enter_design()
+	main._refresh()
+	main._rearrange_button.pressed.emit()
+	_check(not main._rearrange_asking and main._rearrange_job != null, "kucuk yokken secenek soruldu")
+	main._stop_rearrange()
+	main._cancel_design()
+	_check(not main.design, "deneme: tasarimdan cikilamadi")
+	print("  yeniden duzenleme + kucukleri sok: %d modulden %d modul" % [before, real.modules.size()])
 
 
 ## Sessiz yenileme (BaseView): buyuk uste kalici parcalar degisince (yeniden
