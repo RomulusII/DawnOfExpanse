@@ -350,7 +350,9 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 ## Boy basamaklari (docs/15): taban modulden Buyuk/Dev/Devasa surumleri turetir.
 ## Basamak k (2..): kapasite, guc, isi, surec x cap^(k-1); bedel, kutle, kurulum
 ## ve bakim isi x cost^(k-1); surukleme alani alanla (size^2) buyur. Kilit:
-## basamagin bilim dugumu + bir alt basamagin bir kez kurulmus olmasi.
+## basamagin bilim dugumu, ayrica tabaninin kilitleri (lisans, kilometre tasi).
+## Bir alt basamagin kurulmus olmasi ARANMAZ (Akin, 2026-12-29: "cok kafa
+## karistirici ve gereksiz"): Buyuk Ambar icin once kucuk ambar kurmak gerekmez.
 func _add_size_tiers(db: ContentDb, base: ContentDb.ModuleDef, family: String, cfg: Dictionary) -> void:
 	var fams: Dictionary = cfg.get("families", {})
 	if not fams.has(family):
@@ -360,7 +362,6 @@ func _add_size_tiers(db: ContentDb, base: ContentDb.ModuleDef, family: String, c
 	var cap_x := int(cfg.get("capacity_x", 10))
 	var cost_x := int(cfg.get("cost_x", 7))
 	var fam: Array = [base.id]
-	var prev := base.id
 	var k := 1
 	for t in fams[family]:
 		k += 1
@@ -398,7 +399,7 @@ func _add_size_tiers(db: ContentDb, base: ContentDb.ModuleDef, family: String, c
 		m.berths = base.berths
 		m.needs_berth = base.needs_berth
 		m.requires_module = base.requires_module
-		m.requires_anywhere = prev
+		m.requires_anywhere = base.requires_anywhere
 		m.requires_license = base.requires_license
 		m.requires_research = String(t.get("research", ""))
 		m.nea_research = base.nea_research
@@ -422,7 +423,6 @@ func _add_size_tiers(db: ContentDb, base: ContentDb.ModuleDef, family: String, c
 		db.modules[m.id] = m
 		db.module_order.append(m.id)
 		fam.append(m.id)
-		prev = m.id
 	db.size_variants[base.id] = fam
 
 

@@ -21,8 +21,12 @@ büyük boyları bilimle açılır.
   basınçlı gövdeye). Alanın çevresindeki her hücreye modül bağlanabilir;
   tüneller kenar hücrelerinin hizasından girer. Kazıcının alanı ise kazı
   sahasıdır: tek komşuyla uca konur, alana modül konamaz.
-- **S4** Bir basamağın kilidi iki şeye bağlıdır: kendi bilim düğümü ve bir alt
-  basamağın bir kez kurulmuş olması.
+- **S4** Bir basamağın kilidi kendi bilim düğümüdür; ayrıca tabanının kilitleri
+  (lisans, kilometre taşı) büyük boyda da geçerlidir. Bir alt basamağın
+  kurulmuş olması **aranmaz** (Akin, 2026-12-29: "Büyük versiyonu kurmak için
+  küçük versiyondan modül kurulu olma şartını kaldıralım. Bu çok kafa
+  karıştırıcı ve gereksiz."). Önceki kural: bilim düğümü + bir alt basamağın
+  bir kez kurulmuş olması.
 - **S5** Büyük boy, tabanının bilim etkilerini alır. Örneğin elektroliz verimi
   Dev elektrolizörü de etkiler.
 - **S6** "Küçükleri sök": bir büyük modül kurulunca istasyondaki aynı ailenin

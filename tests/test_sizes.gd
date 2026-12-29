@@ -1,8 +1,9 @@
 extends TestCase
 ## Boy basamaklari (docs/15): Buyuk/Dev/Devasa surumler tabandan turetilir
-## (kapasite x10, bedel ve bakim x7 her basamakta), bilim dugumu + bir alt
-## basamagin kurulmus olmasiyla acilir, n x n alan kaplar, tabaninin bilim
-## etkilerini alir ve kurulunca ayni ailenin kucuklerini sokebilir.
+## (kapasite x10, bedel ve bakim x7 her basamakta), kendi bilim dugumuyle acilir
+## (bir alt basamagin kurulmus olmasi aranmaz; tabaninin kilitleri gecerlidir),
+## n x n alan kaplar, tabaninin bilim etkilerini alir ve kurulunca ayni ailenin
+## kucuklerini sokebilir.
 
 
 func expected_stages() -> Array[String]:
@@ -38,7 +39,7 @@ func _test_derive(db: ContentDb) -> void:
 		eq(int(v.storage["struct"]), int(w.storage["struct"]) * f, "kapasite x10^%d" % (k - 1))
 		eq(int(v.cost["struct"]), int(w.cost["struct"]) * c, "bedel x7^%d" % (k - 1))
 		eq(v.maint_work, w.maint_work * c, "bakim x7^%d" % (k - 1))
-		eq(v.requires_anywhere, "warehouse" if k == 2 else "warehouse_%d" % (k - 1), "bir alt basamak sart")
+		eq(v.requires_anywhere, "", "bir alt basamak sart kosuluyor")
 		check(v.requires_research != "" and db.get_science(v.requires_research) != null, "bilim dugumu")
 	eq(db.get_module("warehouse_2").display_name, "Büyük Yük Ambarı", "ad")
 	eq(db.get_module("warehouse_4").display_name, "Devasa Yük Ambarı", "ad")
@@ -54,6 +55,18 @@ func _test_derive(db: ContentDb) -> void:
 	eq(db.base_of("tank_gas_3"), "tank_gas", "base_of")
 	eq(db.base_of("tank_gas"), "tank_gas", "base_of taban")
 	eq((db.size_variants["warehouse"] as Array).size(), 4, "aile")
+	# Hicbir boy kendi ailesinden bir modulun kurulmasini beklemez; tabaninin
+	# kilometre tasini (varsa) aynen tasir.
+	for mid in db.module_order:
+		var d := db.get_module(mid)
+		if d.tier < 2:
+			continue
+		var b := db.get_module(d.size_base)
+		eq(d.requires_anywhere, b.requires_anywhere, "%s tabaninin kilometre tasini tasimiyor" % mid)
+		check(d.requires_anywhere == "" or db.base_of(d.requires_anywhere) != d.size_base,
+			"%s kendi ailesinden bir modul bekliyor" % mid)
+		eq(d.requires_license, b.requires_license, "%s tabaninin lisansini tasimiyor" % mid)
+	eq(db.get_module("regolith_digger_2").requires_anywhere, db.get_module("regolith_digger").requires_anywhere, "kazici kilometre tasi")
 	# Sirada tabanin hemen ardindan gelirler (palette yan yana).
 	var i := db.module_order.find("warehouse")
 	eq(db.module_order[i + 1], "warehouse_2", "sira")
@@ -63,15 +76,22 @@ func _test_derive(db: ContentDb) -> void:
 func _test_unlock(db: ContentDb) -> void:
 	var sim := Sim.new(db)
 	check(not sim.module_unlocked("warehouse_2"), "bilimsiz acik")
+	check(not sim.ever_built.has("warehouse"), "deneme: ambar kurulmus sayiliyor")
 	sim.research["rob_truss"] = 1
 	sim._effects_valid = false
-	sim.ever_built["warehouse"] = true
-	check(sim.module_unlocked("warehouse_2"), "bilim + taban ile acilmadi")
-	check(not sim.module_unlocked("warehouse_3"), "Dev, Buyuk kurulmadan acik")
+	# Kucuk ambar hic kurulmadi: Buyuk yine de acilir (yalniz bilimi yeter).
+	check(sim.module_unlocked("warehouse_2"), "Buyuk, bilimiyle acilmadi (kucugu kurulu degil)")
+	check(not sim.module_unlocked("warehouse_3"), "Dev bilimsiz acik")
 	sim.research["rob_swarm"] = 1
-	check(not sim.module_unlocked("warehouse_3"), "Dev, Buyuk kurulmadan acik")
-	sim.ever_built["warehouse_2"] = true
-	check(sim.module_unlocked("warehouse_3"), "Dev acilmadi")
+	check(sim.module_unlocked("warehouse_3"), "Dev, bilimiyle acilmadi (Buyuk kurulu degil)")
+	check(not sim.module_unlocked("warehouse_4"), "Devasa bilimsiz acik")
+	# Tabaninin kilometre tasi buyuk boyda da aranir.
+	var dg := db.get_module("regolith_digger_2")
+	if dg.requires_anywhere != "":
+		sim.research[dg.requires_research] = 1
+		sim.research[db.get_module("regolith_digger").requires_research] = 1
+		check(not sim.module_unlocked("regolith_digger_2") or sim.has_built_anywhere(dg.requires_anywhere),
+			"Buyuk kazici, tabaninin kilometre tasi olmadan acik")
 	stage_done("kilit")
 
 
