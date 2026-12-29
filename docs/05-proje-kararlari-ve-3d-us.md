@@ -243,6 +243,27 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   Denetim: `tests/test_filler.gd` (her modülü sökme ve her dolgu parçanın
   üstüne her tipi kurma taraması, yapı taşı korunumu), `tools/ui_smoke.gd`
   `_check_fillers`.
+- **Toplu değişiklikten sonra kare hızı (2026-12-29):** yeniden düzenleme
+  kabul edilince telefonda üs dakikalarca 2–3 kare/sn kalıyor, oyunu yeniden
+  yükleyince düzeliyordu. Günlük (b271, 347 modül): kabulden sonra birleşik ağ
+  geçersiz kalıyor, 3339 parça ayrı çiziliyor (çizim çağrısı 150–330 → 2100–3500,
+  düğüm 2465 → 5858); yeni ağ kare başına 4 ms ile hazırlanıyor, iş telefonda
+  2,5 sn olduğundan ~630 kare, yani 4–5 dakika sürüyor (günlük 145 sn sonra
+  bitmeden kapanmış). İki değişiklik (`game/base3d/base_view.gd`):
+  1. **Sessiz yenileme** (`quiet_merge`, yalnız yeniden düzenleme kabulünde):
+     ayrı çizilecek parça `LOOSE_MANY`'yi (200) geçiyorsa hiçbiri ayrı çizilmez;
+     ekrandaki sahne (sarı önizleme) kalır, yenisi gizli kurulur, birleşik ağı
+     kare başına 80 ms ile hazırlanır ve bitince tek seferde yerine geçer. O
+     sırada bildirim "⇄ Üs yeniden kuruluyor… %N" gösterir. PC'de aynı kayıtta
+     kabulden sonra çizim çağrısı 3304 → 430, düğüm 5544 → 2079.
+  2. **Uyarlanan pay** (her toplu değişiklikte, örn. büyük üste söküm): ayrı
+     parça 200'ü geçtiğinde birleştirme son karenin yarısı kadar pay alır
+     (4–200 ms); kare zaten yavaşken sabit 4 ms işi karelere değil dakikalara
+     yayıyordu. PC'de eski yol 95 kare / 1,4 sn, yenisi 14–18 kare / 1,0 sn.
+  Açılışta payı `main` yönetmeye devam eder. Telefonda henüz ölçülmedi
+  (beklenen: kabulden sonra birkaç saniye). Açık kalan: büyük üste tek modül
+  sökümü yine bütün üssü birkaç saniye ayrı çizer; kalıcı çözüm ağı parçalara
+  bölmek (yalnız değişen parça yeniden birleşir).
 - **Üs iki bölgedir (Akin, 2026-12-29):** kontrol modülünün solu (sütunu ve
   batısı) basınçlı gövdeye, sağı (doğusu) basınçsız modüllere ayrılır; istisna
   gövdeye bağlanması gereken bilim platformları. Otomatik yerleştirme ve

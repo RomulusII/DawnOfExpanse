@@ -371,6 +371,11 @@ func show_layout(entries: Array, station := 0, key := "") -> void:
 	if design and key == "" and _add_to_layout(entries):
 		return
 	layout_builds += 1
+	if design:
+		_release_held()                  # tasarimda taslak hemen gorunmeli
+	elif quiet_merge and _held.is_empty() and _merged_node != null and is_instance_valid(_merged_node):
+		_hold_layout()
+	quiet_merge = false
 	for c in _modules_root.get_children():
 		c.queue_free()
 	_solar_wings.clear()
@@ -499,11 +504,20 @@ func show_layout(entries: Array, station := 0, key := "") -> void:
 		var left := _merged_parts.duplicate() if additive else {}
 		if additive:
 			_show_merged()
+		var loose: Array[int] = []       # eski agda olmayan parcalar
 		for i in solid.size():
 			var n := int(left.get(keys[i], 0))
 			if n > 0:
 				left[keys[i]] = n - 1
-				continue
+			else:
+				loose.append(i)
+		# Sessiz yenileme yalniz ayri cizilecek parca cokken surer (tasarim
+		# onizlemesinin agi yalniz yerinde duran modulleri tasir: kabulde
+		# kayanlarin hepsi "yeni" parcadir). O zaman hicbiri ayri cizilmez,
+		# eski sahne ekranda kalir.
+		if loose.size() < loose_many:
+			_release_held()
+		for i in (loose if _held.is_empty() else []):
 			var mi := MeshInstance3D.new()
 			mi.mesh = solid[i][0]
 			mi.transform = solid[i][1]
@@ -511,6 +525,8 @@ func show_layout(entries: Array, station := 0, key := "") -> void:
 			_loose_nodes.append(mi)
 		if _merge_job.get("key", "") != mkey:
 			_merge_job = { "key": mkey, "parts": solid, "set": now, "i": 0, "tools": {}, "order": [] }
+	if _merge_job.is_empty():
+		_release_held()                  # kalici parcalar degismemis: bekleyecek is yok
 	_rebuild_grid()
 	_layout_ports = ports
 	_traffic.set_ports(ports)
@@ -972,6 +988,24 @@ const MERGE_BUDGET_MS := 4
 ## Kare basina birlestirme butcesi (ms). Acilista ana menunun arkasinda main
 ## bunu yukseltir: ekranda oynanacak bir sey yokken daha buyuk dilim.
 var merge_budget_ms := MERGE_BUDGET_MS
+## Ayri cizilen parca bu kadar cokken (bir modul sokuldu: butun us ayri ayri
+## ciziliyor) kare zaten yavastir; birlestirme karenin yarisina kadar pay alir.
+## Sabit 4 ms ile 342 modullu us telefonda 4-5 dakika 2-3 kare/sn kaliyordu:
+## is 2,5 sn, kare basina 4 ms = 630 kare (2026-12-29 gunlugu).
+const LOOSE_MANY := 200
+var loose_many := LOOSE_MANY           ## (test kucuk uste dusurur)
+const MERGE_BUDGET_MAX_MS := 200
+## Sessiz yenileme (quiet_merge) sirasinda kare basina butce.
+const QUIET_BUDGET_MS := 80
+## Acik: siradaki show_layout'ta ayri cizilecek parca LOOSE_MANY'yi geciyorsa
+## (yeniden duzenleme: hepsi kaydi) parcalar ayri ayri CIZILMEZ. Eski sahne
+## (kabulden hemen sonra: sari onizleme) ekranda kalir, yenisi gizli kurulur ve
+## birlesik agi hazir olunca tek seferde yerine gecer (_held). Tek kullanimlik:
+## show_layout sifirlar.
+var quiet_merge := false
+var _held: Array = []                  ## sessiz yenilemede ekranda tutulan eski kokler
+var _frame_ms := 16
+var _frame_at := 0
 ## Acik: hic birlesik ag yokken de (ilk kurulus) birlestirme karelere bolunur.
 var defer_merge := false
 
@@ -1006,6 +1040,7 @@ var _merged_by: Dictionary = {}        ## istasyon -> [anahtar, ag, parcalar, su
 func _use_station(id: int) -> void:
 	if id == _merged_station:
 		return
+	_release_held()
 	_shown_ok = false
 	if _merged_station >= 0:
 		_stash_layout()
@@ -1104,11 +1139,12 @@ func _step_merge() -> void:
 	if _merge_job.is_empty():
 		return
 	var t0 := Time.get_ticks_msec()
+	var budget := merge_budget()
 	var parts: Array = _merge_job["parts"]
 	var tools: Dictionary = _merge_job["tools"]
 	var order: Array = _merge_job["order"]
 	var i: int = _merge_job["i"]
-	while i < parts.size() and Time.get_ticks_msec() - t0 < merge_budget_ms:
+	while i < parts.size() and Time.get_ticks_msec() - t0 < budget:
 		_merge_into(tools, order, parts[i])
 		i += 1
 	_merge_job["i"] = i
@@ -1118,7 +1154,7 @@ func _step_merge() -> void:
 	var out: ArrayMesh = _merge_job.get("out", ArrayMesh.new())
 	_merge_job["out"] = out
 	while out.get_surface_count() < order.size():
-		if out.get_surface_count() > 0 and Time.get_ticks_msec() - t0 >= merge_budget_ms:
+		if out.get_surface_count() > 0 and Time.get_ticks_msec() - t0 >= budget:
 			return
 		var m: Material = order[out.get_surface_count()]
 		(tools[m] as SurfaceTool).commit(out)
@@ -1135,6 +1171,58 @@ func _step_merge() -> void:
 		_merged_node.mesh = out
 	else:
 		_show_merged()
+	_release_held()
+
+
+## Bu karede birlestirmeye ayrilan sure (ms). Acilista main yonetir
+## (merge_budget_ms); sessiz yenilemede sabit; ayri parca cokken son karenin
+## yarisi (en cok MERGE_BUDGET_MAX_MS); yoksa MERGE_BUDGET_MS.
+func merge_budget() -> int:
+	if merge_budget_ms != MERGE_BUDGET_MS:
+		return merge_budget_ms
+	if not _held.is_empty():
+		return QUIET_BUDGET_MS
+	if _loose_nodes.size() >= loose_many:
+		return clampi(_frame_ms / 2, MERGE_BUDGET_MS, MERGE_BUDGET_MAX_MS)
+	return MERGE_BUDGET_MS
+
+
+## Sessiz yenileme suruyor mu (eski sahne ekranda, yenisi hazirlaniyor)?
+func rebuilding() -> bool:
+	return not _held.is_empty()
+
+
+## Sessiz yenilemeden vazgecer (yeni oyun, yukleme): eski sahne hemen kalkar.
+func cancel_rebuild() -> void:
+	quiet_merge = false
+	_release_held()
+
+
+## Ekrandaki kokleri oldugu gibi tutar; yeni yerlesim gizli koklere kurulur.
+func _hold_layout() -> void:
+	_held = [_modules_root, _links_root, _marks_root]
+	_modules_root = Node3D.new()
+	_links_root = Node3D.new()
+	_marks_root = Node3D.new()
+	for n in [_modules_root, _links_root, _marks_root]:
+		n.visible = false
+		add_child(n)
+	# Eski koklerin dugumleri artik bu listelerde izlenmez (donmez, oynamaz).
+	_solar_wings = []
+	_dig_fx = []
+	_build_mats = {}
+
+
+## Tutulan eski sahneyi birakir, yenisini gosterir.
+func _release_held() -> void:
+	if _held.is_empty():
+		return
+	for n in _held:
+		if is_instance_valid(n):
+			(n as Node3D).queue_free()
+	_held = []
+	for n in [_modules_root, _links_root, _marks_root]:
+		n.visible = not _space_root.visible
 
 
 static func _merge_into(tools: Dictionary, order: Array, p: Array) -> void:
@@ -2176,6 +2264,10 @@ func reset_north() -> void:
 
 
 func _process(delta: float) -> void:
+	var now := Time.get_ticks_msec()
+	if _frame_at > 0:
+		_frame_ms = now - _frame_at
+	_frame_at = now
 	_step_merge()
 	step_glide(delta)
 	anim_clock += delta * maxf(_traffic.time_scale, 0.0)
@@ -2704,6 +2796,12 @@ func _set_space(on: bool) -> void:
 	var station := not on
 	for n in [_modules_root, _links_root, _marks_root, _zones_root, _ships_root, _traffic, _workers]:
 		(n as Node3D).visible = station
+	if not _held.is_empty():
+		# Sessiz yenileme: gorunen eski sahne, yenisi hazir olana dek gizli.
+		for n in _held:
+			(n as Node3D).visible = station
+		for n in [_modules_root, _links_root, _marks_root]:
+			n.visible = false
 	_rock.visible = station and _site == "nea"
 	# Bos uzayda yildizlar kalir; Dunya cok uzakta, kucuk bir nokta.
 	_earth_mat.set_shader_parameter("altitude", 1.5e6 if on or _site == "nea" else 400.0)

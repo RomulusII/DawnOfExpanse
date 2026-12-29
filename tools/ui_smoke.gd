@@ -2725,6 +2725,7 @@ func _check_rearrange() -> void:
 	_check(real.modules.size() < before, "gereksiz omurgalar gercek uste sokulmedi")
 	_check(real._stays_connected_without(null, false), "duzenlenen us bolunmus")
 	_check(real.planned_count() == 0, "kabulden sonra tasari kaldi")
+	_check_rebuild()
 	# Duzenli us: ikinci kez bir sey degismez, taslak bos kalir.
 	main._enter_design()
 	main._start_rearrange()
@@ -2737,6 +2738,76 @@ func _check_rearrange() -> void:
 	main._cancel_design()
 	_check(not main.design, "bos taslakla tasarimdan cikilamadi")
 	print("  yeniden duzenleme: %d modul kaydi, %d omurga sokuldu" % [moved, before - real.modules.size()])
+
+
+## Yeniden duzenleme kabul edildi (sahne henuz esitlenmedi): parcalar tek tek
+## cizilmez, eski sahne ekranda kalir, yenisi hazir olunca yerine gecer; o
+## sirada bildirim ilerlemeyi gosterir (2026-12-29: telefonda kabulden sonra
+## 3339 parca ayri cizilip us dakikalarca 2-3 kare/sn kaliyordu).
+func _check_rebuild() -> void:
+	var v: BaseView = main.view
+	_check(v.quiet_merge and main._rebuild_moved > 0, "kabul sessiz yenileme istemedi")
+	v.loose_many = 5               # deneme ussu kucuk: esik yine de asilsin
+	main._rebuild_tick()
+	_check(main._rebuild_moved > 0 and main._toast.text.contains("yeniden düzenlendi"),
+		"sahne esitlenmeden yenileme bitti sayildi: %s" % main._toast.text)
+	main._sync_view(true)
+	_check(not v.quiet_merge, "sessiz yenileme istegi tek kullanimlik degil")
+	_check(v.rebuilding(), "kabulden sonra sessiz yenileme baslamadi")
+	_check(v._loose_nodes.is_empty(), "sessiz yenilemede %d parca ayri cizildi" % v._loose_nodes.size())
+	_check(not v._merge_job.is_empty(), "sessiz yenilemede birlestirme isi yok")
+	_check(v._held.size() == 3 and (v._held[0] as Node3D).visible and (v._held[0] as Node3D).get_child_count() > 0,
+		"eski sahne ekranda tutulmuyor")
+	_check(not v._modules_root.visible and not v._links_root.visible and not v._held.has(v._modules_root),
+		"yeni sahne hazir olmadan gorunuyor")
+	_check(v.merge_budget() == BaseView.QUIET_BUDGET_MS, "sessiz yenilemede butce %d ms" % v.merge_budget())
+	main._rebuild_tick()
+	_check(main._toast.visible and main._toast.text.contains("yeniden kuruluyor"), "yenileme ilerlemesi bildirilmedi: %s" % main._toast.text)
+	# Bos uzay gorunumune gecip donmek gizli sahneyi one cikarmaz.
+	v._set_space(true)
+	_check(not (v._held[0] as Node3D).visible and not v._modules_root.visible, "bos uzayda us sahnesi gorunuyor")
+	v._set_space(false)
+	_check((v._held[0] as Node3D).visible and not v._modules_root.visible, "bos uzaydan donunce gizli sahne one cikti")
+	var held: Node3D = v._held[0]
+	var guard := 0
+	while v.rebuilding() and guard < 2000:
+		v._step_merge()
+		guard += 1
+	_check(not v.rebuilding() and v._merge_job.is_empty(), "sessiz yenileme bitmedi")
+	_check(v._modules_root.visible and v._links_root.visible and v._marks_root.visible, "yeni sahne gorunmuyor")
+	_check(held.is_queued_for_deletion(), "eski sahne kaldirilmadi")
+	_check(v._merged_node != null and v._merged_node.get_parent() == v._modules_root and v._merged_node.mesh == v._merged_mesh
+		and v._merged_mesh.get_surface_count() > 0, "yeni birlesik ag sahnede degil")
+	_check(v._loose_nodes.is_empty(), "yenilemeden sonra ayri parca kaldi")
+	main._rebuild_tick()
+	_check(main._rebuild_moved == 0 and main._toast.text.contains("yeniden düzenlendi"),
+		"yenileme bitince bildirim donmedi: %s" % main._toast.text)
+	# Degisiklik yokken istek asili kalmaz.
+	v.quiet_merge = true
+	main._sync_view(true)
+	_check(not v.quiet_merge and not v.rebuilding() and v._modules_root.visible, "degisiklik yokken sessiz yenileme asili kaldi")
+	# Vazgecme (yeni oyun, yukleme): eski sahne hemen kalkar.
+	v._hold_layout()
+	_check(v.rebuilding(), "deneme: sahne tutulamadi")
+	v.quiet_merge = true
+	v.cancel_rebuild()
+	_check(not v.rebuilding() and not v.quiet_merge and v._modules_root.visible, "vazgecince eski sahne kalkmadi")
+	main._sync_view(true)
+	# Birlestirme payi: acilista main'in verdigi; ayri parca cokken son karenin
+	# yarisi (4..200 ms); yoksa 4 ms.
+	v.loose_many = 0
+	v._frame_ms = 300
+	_check(v.merge_budget() == 150, "ayri parca cokken butce karenin yarisi degil: %d" % v.merge_budget())
+	v._frame_ms = 5000
+	_check(v.merge_budget() == BaseView.MERGE_BUDGET_MAX_MS, "butce ust sinirda degil: %d" % v.merge_budget())
+	v._frame_ms = 2
+	_check(v.merge_budget() == BaseView.MERGE_BUDGET_MS, "butce alt sinirin altinda: %d" % v.merge_budget())
+	v._frame_ms = 300
+	v.merge_budget_ms = 20
+	_check(v.merge_budget() == 20, "acilis butcesi ezildi: %d" % v.merge_budget())
+	v.merge_budget_ms = BaseView.MERGE_BUDGET_MS
+	v.loose_many = BaseView.LOOSE_MANY
+	_check(v.merge_budget() == BaseView.MERGE_BUDGET_MS, "ayri parca azken butce buyudu: %d" % v.merge_budget())
 
 
 func _check_fillers() -> void:
