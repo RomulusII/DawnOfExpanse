@@ -36,7 +36,8 @@ const DIST_MIN := 22.0
 const DIST_MAX := 260.0
 const TAP_SLOP := 14.0          ## piksel: bundan az kayan dokunus "tik" sayilir
 
-enum Look { OK, ADD, REMOVE, BUILD }
+## MOVE: yeniden duzenleme taslaginda yeni yerine kaymis modul (sari).
+enum Look { OK, ADD, REMOVE, BUILD, MOVE }
 
 var _shake := 0.0
 var _shake_t := 0.0
@@ -326,6 +327,8 @@ func _build_world() -> void:
 	_cell_mats[Look.ADD] = _flat_mat(Color(0.34, 0.89, 0.6, 0.22))
 	_cell_mats[Look.REMOVE] = _flat_mat(Color(1.0, 0.42, 0.35, 0.22))
 	_cell_mats[Look.BUILD] = _flat_mat(Color(0.55, 0.72, 1.0, 0.14))
+	_ghost_mats[Look.MOVE] = ModuleArt.ghost_material(Color(1.0, 0.84, 0.25, 0.62), Color(0.5, 0.38, 0.05))
+	_cell_mats[Look.MOVE] = _flat_mat(Color(1.0, 0.84, 0.25, 0.2))
 
 
 ## Onceden uretilen, kenarlari dikissiz gurultu dokusu (kara / bulut icin).
@@ -412,7 +415,7 @@ func show_layout(entries: Array, station := 0, key := "") -> void:
 		if e.get("anim", "") == "regolith_digger" and look == Look.OK:
 			_add_digger_fx(mxf, int(e["id"]))
 		# Insaattaki ya da taslaktaki dok henuz gemi alamaz; sokulecek olan alir.
-		if e.get("port", false) and (look == Look.OK or look == Look.REMOVE):
+		if e.get("port", false) and (look == Look.OK or look == Look.REMOVE or look == Look.MOVE):
 			ports[int(e["id"])] = {
 				"xf": Transform3D(turn, cell_to_world(cell)),
 				"slots": e.get("slots", [0, 1]),
@@ -460,6 +463,7 @@ func show_layout(entries: Array, station := 0, key := "") -> void:
 		for step: Vector2i in LINK_STEPS:
 			_link_pair(solid, cell, step, want)
 	_add_spurs(solid, want)
+	_batch_flush()
 	# Birlesik ag yalniz kalici parcalar degisince yeniden kurulur: tasarimda
 	# arac secmek ya da taslak modul koymak onu degistirmez. Degisince (insaat
 	# bitti, modul sokuldu) birlestirme birkac kareye bolunur; o arada eski ag
@@ -586,6 +590,7 @@ func _add_to_layout(entries: Array) -> bool:
 					done[pk] = true
 					_link_pair(solid, from, step, want)
 	_add_spurs(solid, want)
+	_batch_flush()
 	_set_bounds()
 	_rebuild_grid()
 	layout_adds += 1
@@ -615,9 +620,52 @@ func _set_bounds() -> void:
 	_bounds = b
 
 
+## Yeniden duzenleme onizlemesi (Look.MOVE) ussun butun modullerini ayni anda
+## taslak gosterir. Her biri ayri dugum olunca 329 modullu us 6485 cizim cagrisi
+## yapiyordu; ayni ag tek MultiMesh'te toplanir (ag basina yuzey sayisi kadar
+## cagri). Kok sirasi: 0 modul, 1 baglanti, 2 hucre isareti. show_layout'un
+## sonunda _batch_flush dugumleri kurar.
+var _batch: Array = [{}, {}, {}]      ## kok basina: ag -> [Transform3D, ...]
+var _move_mark: PlaneMesh
+
+
+func _batch_add(ri: int, mesh: Mesh, xf: Transform3D) -> void:
+	var by: Dictionary = _batch[ri]
+	if not by.has(mesh):
+		by[mesh] = []
+	(by[mesh] as Array).append(xf)
+
+
+func _batch_flush() -> void:
+	var roots: Array[Node3D] = [_modules_root, _links_root, _marks_root]
+	for ri in roots.size():
+		var by: Dictionary = _batch[ri]
+		for mesh: Mesh in by.keys():
+			var xfs: Array = by[mesh]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = mesh
+			mm.instance_count = xfs.size()
+			for i in xfs.size():
+				mm.set_instance_transform(i, xfs[i])
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = mm
+			node.material_override = _cell_mats[Look.MOVE] if ri == 2 else _ghost_mats[Look.MOVE]
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			roots[ri].add_child(node)
+		by.clear()
+
+
 ## Kalici olmayan (taslak, sokulecek, insaattaki) modulun yari saydam govdesi
 ## ve hucre isareti.
 func _add_ghost(e: Dictionary, cell: Vector2i, mesh: Mesh, mxf: Transform3D, look: int) -> void:
+	if look == Look.MOVE:
+		if _move_mark == null:
+			_move_mark = PlaneMesh.new()
+			_move_mark.size = Vector2(CELL * 0.92, CELL * 0.92)
+		_batch_add(0, mesh, mxf)
+		_batch_add(2, _move_mark, Transform3D(Basis(), cell_to_world(cell) + Vector3(0, 0.03, 0)))
+		return
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.transform = mxf
@@ -669,7 +717,7 @@ func _link_pair(solid: Array, cell: Vector2i, step: Vector2i, want: Dictionary) 
 ## bir dirsek, yanina taslak modul konunca taslak gorunuse donup birlesik agi
 ## bastan kurdurabiliyordu.) Taslak en dusuk siradadir: sonradan eklenen taslak
 ## baglanti var olan dirsegi degistirmez.
-const LOOK_RANK := { Look.OK: 3, Look.BUILD: 2, Look.REMOVE: 1, Look.ADD: 0 }
+const LOOK_RANK := { Look.OK: 3, Look.BUILD: 2, Look.REMOVE: 1, Look.ADD: 0, Look.MOVE: 0 }
 
 func _add_spurs(solid: Array, want: Dictionary) -> void:
 	for sk: String in want.keys():
@@ -827,6 +875,9 @@ func set_ship_time_scale(s: float, tick_rate := 0.0) -> void:
 func _add_link(solid: Array, mesh: ArrayMesh, xf: Transform3D, look: int) -> void:
 	if look == Look.OK:
 		solid.append([mesh, xf])
+		return
+	if look == Look.MOVE:
+		_batch_add(1, mesh, xf)
 		return
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
@@ -1128,9 +1179,11 @@ static func _merge(parts: Array) -> ArrayMesh:
 func _link_look(a: int, b: int) -> int:
 	if a == Look.REMOVE or b == Look.REMOVE:
 		# Sokulen modulun baglantisi da sokulur — ama yeni eklenenle hic kurulmamisti.
-		return -1 if (a == Look.ADD or b == Look.ADD) else Look.REMOVE
+		return -1 if (a == Look.ADD or b == Look.ADD or a == Look.MOVE or b == Look.MOVE) else Look.REMOVE
 	if a == Look.ADD or b == Look.ADD:
 		return Look.ADD
+	if a == Look.MOVE or b == Look.MOVE:
+		return Look.MOVE
 	if a == Look.BUILD or b == Look.BUILD:
 		return Look.BUILD
 	return Look.OK

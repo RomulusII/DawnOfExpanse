@@ -1606,6 +1606,8 @@ func _drive() -> void:
 	_check_nea()
 	main._start_new_game()
 	_check_fillers()
+	main._start_new_game()
+	_check_rearrange()
 	main._start_new_game()    # iade denemesi (siparis, tick) temiz kosuya sizmasin    # haritadaki deneme (tick, yatirim) temiz kosuya sizmasin
 	var sim: Sim = main.sim
 	# 1) Oyun bos baslamaz: kontrol + en az bir dok hazir gelir.
@@ -2608,6 +2610,135 @@ func _check_draft_extend() -> void:
 ## modul sokulunce yerinde omurga kalir (sayilara ve faturaya girmez), kalan
 ## omurgaya dokunmak sokuleni geri getirir, omurganin ustune modul kurulur,
 ## ussu tutan omurga sokulemez; kabul edilince gercek us taslakla ayni olur.
+## Yeniden duzenle (2026-12-29): dugme yalniz taslak bosken gorunur; plan
+## karelere bolunur; duzenlenmis taslaga ekleme / cikarma yok; kayanlar sari;
+## kabulde gercek us taslakla ayni yere gecer.
+func _check_rearrange() -> void:
+	var sim: Sim = main.st()
+	# Daginik us: iki uzun omurga kolu, uclarinda moduller.
+	for i in range(1, 11):
+		sim._spawn_built("truss", i, 0)
+		sim._spawn_built("truss", -i, 0)
+	sim._spawn_built("warehouse", 11, 0)
+	sim._spawn_built("warehouse", 11, 1)
+	sim._spawn_built("solar", -11, 0)
+	sim._spawn_built("solar", -11, 1)
+	sim._spawn_built("tank_water", 10, 1)
+	sim._recalc_station()
+	main._layout_key = ""
+	var before := sim.modules.size()
+	main._enter_design()
+	main._refresh()
+	_check(main._rearrange_button.visible, "yeniden duzenle dugmesi bos taslakta gorunmuyor")
+	_check(main._palette.visible and not main._rearrange_row.visible and not main._rearrange_note.visible,
+		"tasarim cubugu baslangicta olagan halinde degil")
+	# Taslakta degisiklik varken dugme yok.
+	main._set_tool("warehouse")
+	main._auto_check.button_pressed = false
+	main._on_cell_tapped(Vector2i(11, -1))
+	_check(main._ops.size() == 1, "deneme: ambar taslaga eklenemedi")
+	main._refresh()
+	_check(not main._rearrange_button.visible, "taslakta degisiklik varken yeniden duzenle dugmesi gorunuyor")
+	main._start_rearrange()
+	_check(main._rearrange_job == null, "taslakta degisiklik varken yeniden duzenleme basladi")
+	main._design_undo()
+	main._refresh()
+	_check(main._rearrange_button.visible, "geri alinca yeniden duzenle dugmesi donmedi")
+	# Plan baslar, durdurulur: taslak degismez.
+	main._start_rearrange()
+	_check(main._rearrange_job != null, "yeniden duzenleme baslamadi")
+	_check(main._rearrange_row.visible and not main._palette.visible and not main._rearrange_button.visible,
+		"plan cikarilirken ilerleme satiri yok ya da palet acik")
+	_check(main._accept_button.disabled, "plan cikarilirken kabul dugmesi acik")
+	main._on_cell_tapped(Vector2i(11, -1))
+	_check(main._ops.is_empty(), "plan cikarilirken dokunus taslagi degistirdi")
+	main._stop_rearrange()
+	_check(main._rearrange_job == null and main._ops.is_empty(), "durdurulan plan taslakta iz birakti")
+	_check(main._palette.visible and main._rearrange_button.visible and not main._accept_button.disabled,
+		"durdurulunca tasarim cubugu olagan haline donmedi")
+	# Plan sonuna kadar.
+	main._start_rearrange()
+	var guard := 0
+	while main._rearrange_job != null and guard < 2000:
+		main._rearrange_tick()
+		guard += 1
+	_check(main._rearrange_job == null, "yeniden duzenleme bitmedi")
+	_check(main._rearranged(), "plan taslaga girmedi: %s" % main._toast.text)
+	_check(main._ops.size() == 1, "duzenleme taslakta tek eylem degil: %d" % main._ops.size())
+	_check(main._toast.text.begins_with("⇄ Yeniden düzenlendi"), "duzenleme bildirilmedi: %s" % main._toast.text)
+	main._refresh()
+	_check(not main._palette.visible and not main._rearrange_button.visible and not main._auto_check.visible,
+		"duzenlenmis taslakta palet / dugme gorunuyor")
+	_check(main._rearrange_note.visible and main._rearrange_note.text.contains("kabul et"),
+		"duzenlenmis taslakta not yok")
+	_check(main._design_tag.text.contains("⇄"), "sayacta kayan modul yok: %s" % main._design_tag.text)
+	var diff: Array = main._draft_diff()
+	var moved: int = (diff[3] as Array).size()
+	_check(moved >= 5, "kayan modul az: %d" % moved)
+	_check((diff[1] as Array).size() >= 10, "gereksiz omurgalar sokulmuyor: %d" % (diff[1] as Array).size())
+	_check(main._design_added_bill().is_empty(), "eldeki omurgalar yeterken fatura cikti")
+	# Kayanlar sari (MOVE), yeni yerlerinde; sokulecekler kirmizi.
+	var yellow := 0
+	var red := 0
+	for e: Dictionary in main._layout_entries():
+		if int(e["look"]) == BaseView.Look.MOVE:
+			yellow += 1
+			var dm: Sim.StationModule = main._dst().get_module(int(e["id"]))
+			_check(dm != null and dm.x == int(e["x"]) and dm.y == int(e["y"]), "sari modul taslaktaki yerinde degil")
+		elif int(e["look"]) == BaseView.Look.REMOVE:
+			red += 1
+	_check(yellow == moved, "sari girdi sayisi kayan modul sayisi degil: %d / %d" % [yellow, moved])
+	_check(red == (diff[1] as Array).size(), "kirmizi girdi sayisi sokulen sayisi degil")
+	main._sync_view(true)
+	# Ekleme / cikarma yok.
+	_check(main._valid_cells().is_empty(), "duzenlenmis taslakta konabilir hucre boyaniyor")
+	var free: Vector2i = main._dst().placeable_cells("warehouse")[0]
+	main._on_cell_tapped(free)
+	_check(main._ops.size() == 1, "duzenlenmis taslaga modul eklenebildi")
+	_check(main._toast.text.begins_with("Yeniden düzenlenmiş taslak"), "ekleme reddi bildirilmedi: %s" % main._toast.text)
+	main._set_tool("remove")
+	var any: Sim.StationModule = (diff[3] as Array)[0]
+	main._on_cell_tapped(Vector2i(any.x, any.y))
+	_check(main._ops.size() == 1, "duzenlenmis taslaktan modul sokulebildi")
+	_check(not main._push_change([main._ops[0], main._at({ "type": "place", "x": free.x, "y": free.y, "module": "warehouse" })]),
+		"duzenlenmis taslaga eylem eklenebildi")
+	# Geri al = vazgec; ileri al = yine duzenli.
+	main._design_undo()
+	main._refresh()
+	_check(main._ops.is_empty() and not main._rearranged() and main._palette.visible and main._rearrange_button.visible,
+		"geri al duzenlemeyi geri almadi")
+	main._design_redo()
+	main._refresh()
+	_check(main._rearranged() and not main._palette.visible, "ileri al duzenlemeyi geri getirmedi")
+	# Kabul: gercek us taslaktaki yerlesime gecer.
+	var want := {}
+	for m: Sim.StationModule in main._dst().modules:
+		want[m.id] = [m.def_id, m.x, m.y, m.foot_dir]
+	main._accept_design_go()
+	_check(not main.design, "kabulden sonra tasarim modu acik")
+	_check(main._toast.text.contains("yeniden düzenlendi"), "kabul bildirilmedi: %s" % main._toast.text)
+	var real: Sim = main.st()
+	var got := {}
+	for m: Sim.StationModule in real.modules:
+		got[m.id] = [m.def_id, m.x, m.y, m.foot_dir]
+	_check(got == want, "kabulden sonra gercek us taslakla ayni degil")
+	_check(real.modules.size() < before, "gereksiz omurgalar gercek uste sokulmedi")
+	_check(real._stays_connected_without(null, false), "duzenlenen us bolunmus")
+	_check(real.planned_count() == 0, "kabulden sonra tasari kaldi")
+	# Duzenli us: ikinci kez bir sey degismez, taslak bos kalir.
+	main._enter_design()
+	main._start_rearrange()
+	guard = 0
+	while main._rearrange_job != null and guard < 2000:
+		main._rearrange_tick()
+		guard += 1
+	_check(main._ops.is_empty() and not main._rearranged(), "duzenli us ikinci kez duzenlendi")
+	_check(main._toast.text.begins_with("Üs zaten derli toplu"), "degisiklik olmadigi bildirilmedi: %s" % main._toast.text)
+	main._cancel_design()
+	_check(not main.design, "bos taslakla tasarimdan cikilamadi")
+	print("  yeniden duzenleme: %d modul kaydi, %d omurga sokuldu" % [moved, before - real.modules.size()])
+
+
 func _check_fillers() -> void:
 	var sim: Sim = main.st()
 	# Ussun dogu ucunda bos bir sira: omurga - ambar - ambar (hepsi kurulu).

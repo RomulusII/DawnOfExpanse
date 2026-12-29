@@ -243,6 +243,15 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   Denetim: `tests/test_filler.gd` (her modülü sökme ve her dolgu parçanın
   üstüne her tipi kurma taraması, yapı taşı korunumu), `tools/ui_smoke.gd`
   `_check_fillers`.
+- **Yeniden düzenle düğmesi (Akin, 2026-12-29):** tasarım ekranında üssü ve
+  madenleri modülleri kaydırarak derli toplu hale getirir; kayanlar sarı
+  görünür, gereksiz omurgalar sökülür, gemiler limanıyla birlikte gider.
+  Düğme yalnız boş taslakta görünür; düzenlenmiş taslak ya kabul edilir ya
+  reddedilir. Kurallar ve uygulama docs/08 §9. Seçilen varsayımlar: kök
+  yerinde kalır; taşıma bedelsiz ve anlık; yeni omurga gerekirse olağan yoldan
+  kurulur; çalışan bilim bağlantısını bozan yerleşim kabul edilmez. Bilinen
+  sınır: plan telefonda ölçülmedi (PC'de 329 modül 4,5 sn; çubuk ilerler,
+  durdurulabilir).
 - **Konabilir hücre yanıtı tip başına saklanır (2026-12-28):** menüden bir
   tipe dokunmak aracı değiştirip aynı karede yerleştirir; tek yanıt saklanınca
   her tip değişiminde hepsi baştan hesaplanıyordu. `main._valid_states` son 12

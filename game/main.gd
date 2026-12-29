@@ -366,6 +366,13 @@ var _design_bill: Label
 var _undo_button: Button
 var _redo_button: Button
 var _palette: HBoxContainer
+var _rearrange_button: Button         ## tasarim cubugunda "Yeniden düzenle"
+var _rearrange_job: Rearrange = null  ## plan cikariliyor (karelere bolunur)
+var _rearrange_row: Control           ## ilerleme satiri (plan cikarilirken)
+var _rearrange_bar: ProgressBar
+var _rearrange_label: Label
+var _rearrange_note: Label            ## duzenlenmis taslakta paletin yerindeki not
+var _rearrange_t0 := 0                ## planin basladigi an (ms; olcum)
 var _palette_buttons: Dictionary = {}     ## arac ("remove" ya da modul id) -> menu satiri
 var _group_buttons: Dictionary = {}       ## grup id -> palet dugmesi
 var _group_menus: Dictionary = {}         ## grup id -> minik menu paneli
@@ -2017,6 +2024,13 @@ func _build_design_bar() -> Control:
 	db.add_child(bill_row)
 	_design_bill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bill_row.add_child(_design_bill)
+	# Yeniden duzenle (Akin, 2026-12-29): yalniz taslakta degisiklik yokken gorunur.
+	_rearrange_button = _button("⇄ Yeniden düzenle", _start_rearrange, Vector2(270, 56))
+	_rearrange_button.add_theme_font_size_override("font_size", FONT_SMALL)
+	_rearrange_button.focus_mode = Control.FOCUS_NONE
+	_rearrange_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_rearrange_button.tooltip_text = "Modülleri kaydırarak üssü derli toplu hale getirir; gereksiz omurgalar sökülür"
+	bill_row.add_child(_rearrange_button)
 	_auto_check = CheckBox.new()
 	_auto_check.text = "Oto. yerleştir"
 	_auto_check.tooltip_text = "Seçilen modül kendiliğinden en uygun yere konur, kamera ona kayar"
@@ -2028,6 +2042,24 @@ func _build_design_bar() -> Control:
 		_save_settings())
 	_auto_check.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bill_row.add_child(_auto_check)
+	_rearrange_row = _hbox(12)
+	_rearrange_row.visible = false
+	db.add_child(_rearrange_row)
+	_rearrange_label = _label(FONT_SMALL)
+	_rearrange_row.add_child(_rearrange_label)
+	_rearrange_bar = ProgressBar.new()
+	_rearrange_bar.show_percentage = false
+	_rearrange_bar.custom_minimum_size = Vector2(0, 26)
+	_rearrange_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rearrange_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_rearrange_row.add_child(_rearrange_bar)
+	var stop := _button("Durdur", _stop_rearrange, Vector2(170, 64))
+	stop.add_theme_font_size_override("font_size", FONT_SMALL)
+	_rearrange_row.add_child(stop)
+	_rearrange_note = _label(FONT_SMALL, Color(1.0, 0.86, 0.35))
+	_rearrange_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rearrange_note.visible = false
+	db.add_child(_rearrange_note)
 	# Palet: Sok + her grup icin bir dugme. Grup dugmesi kendi minik menusunu
 	# acar; menu satirinda sembol, ad ve fatura vardir.
 	_palette = _hbox(8)
@@ -2432,6 +2464,7 @@ func _draft_diff() -> Array:
 	var added: Array = []
 	var removed: Array = []
 	var left: Array = []
+	var moved: Array = []
 	var real_by := {}
 	for m in st().modules:
 		real_by[m.id] = m
@@ -2444,11 +2477,25 @@ func _draft_diff() -> Array:
 				left.append(m)
 			else:
 				added.append(m)
+		elif _moved(real, m):
+			moved.append(m)
 	for m in st().modules:
 		var d: Sim.StationModule = draft_by.get(m.id)
 		if d == null or d.def_id != m.def_id:
 			removed.append(m)
-	return [added, removed, left]
+	return [added, removed, left, moved]
+
+
+## Taslaktaki modul gercektekinden baska yerde ya da yonde mi (yeniden duzenleme)?
+static func _moved(real: Sim.StationModule, draft: Sim.StationModule) -> bool:
+	return real.x != draft.x or real.y != draft.y or real.foot_dir != draft.foot_dir \
+		or real.zone_dir != draft.zone_dir
+
+
+## Taslak bir yeniden duzenleme mi? O taslaga modul eklenip cikarilamaz: ya
+## kabul edilir ya vazgecilir (geri al da vazgecmektir).
+func _rearranged() -> bool:
+	return design and not _ops.is_empty() and String((_ops[0] as Dictionary).get("type", "")) == "rearrange"
 
 
 func _refresh_menu_counts() -> void:
@@ -3398,6 +3445,8 @@ func _process(delta: float) -> void:
 				(_group_menus[_open_group].get_meta("scroll") as ScrollContainer).ensure_control_visible(_mark_frame)
 	if not _scroll_back.is_empty():
 		_restore_scrolls()
+	if _rearrange_job != null:
+		_rearrange_tick()
 	# Simulasyon delta ALMAZ. Gercek zaman yalnizca burada, kac tick'in
 	# isletilecegine karar vermek icin kullanilir (docs/02, §3.3).
 	var t0 := Time.get_ticks_usec()
@@ -4071,6 +4120,9 @@ func _layout_entries() -> Array:
 		var real: Sim.StationModule = real_by.get(m.id)
 		if real == null or real.def_id != m.def_id:
 			out.append(_entry(m, BaseView.Look.ADD))
+		elif _moved(real, m):
+			# Yeniden duzenlemede kayan modul yeni yerinde, sari.
+			out.append(_entry(m, BaseView.Look.MOVE))
 		else:
 			out.append(_entry(real, BaseView.Look.OK if real.is_built() else BaseView.Look.BUILD))
 	return out
@@ -4486,6 +4538,7 @@ func _enter_design() -> void:
 
 func _exit_design() -> void:
 	design = false
+	_rearrange_job = null
 	if _menu_shade != null:
 		_close_group_menu()
 	_draft = null
@@ -4514,6 +4567,7 @@ func _exit_design() -> void:
 func _cancel_design() -> void:
 	if not design:
 		return
+	_stop_rearrange()
 	if _ops.is_empty():
 		_exit_design()
 		return
@@ -4538,6 +4592,9 @@ func _change_summary() -> String:
 		parts.append("%d modül eklenecekti" % c.x)
 	if c.y > 0:
 		parts.append("%d modül sökülecekti" % c.y)
+	var moved := (_draft_diff()[3] as Array).size()
+	if moved > 0:
+		parts.append("%d modül kaydırılacaktı" % moved)
 	if parts.is_empty():
 		return "Taslakta değişiklik var."
 	return ", ".join(parts) + "."
@@ -4561,6 +4618,8 @@ func _design_added_bill() -> Dictionary:
 
 ## Kasayi zorlayacak bir taslaksa once sorar.
 func _accept_design() -> void:
+	if _rearrange_job != null:
+		return
 	var c := _change_counts()
 	_ask_if_heavy("Tasarımdaki %d modül" % c.x, _design_added_bill(), "Yine de kabul et", _accept_design_go)
 
@@ -4570,6 +4629,7 @@ func _accept_design() -> void:
 func _accept_design_go() -> void:
 	var applied := 0
 	var failed := false
+	var moved := (_draft_diff()[3] as Array).size() if _rearranged() else 0
 	for op in _ops:
 		if _do(op):
 			applied += 1
@@ -4581,6 +4641,8 @@ func _accept_design_go() -> void:
 	_exit_design()
 	if failed:
 		_toast_msg("Bazı değişiklikler uygulanamadı (üs bu arada değişti)")
+	elif moved > 0:
+		_toast_msg(SYM_OK + " Üs yeniden düzenlendi", "%d modül yeni yerine geçti. Gemiler bağlı oldukları limanla birlikte taşındı." % moved)
 	elif applied > 0:
 		_toast_msg(SYM_OK + " Tasarım kabul edildi", "Malzeme depoya gelince inşaat başlar. İnşaat sırası istasyon kutusunda (⚒).")
 
@@ -4650,6 +4712,8 @@ func _extend_draft(new_ops: Array) -> bool:
 
 
 func _push_change(new_ops: Array) -> bool:
+	if _rearranged() or _rearrange_job != null:
+		return false    # duzenlenmis taslaga ekleme / cikarma yok
 	var old := _ops.duplicate()
 	var t0 := Time.get_ticks_usec()
 	if not _extend_draft(new_ops):
@@ -4669,6 +4733,8 @@ func _push_change(new_ops: Array) -> bool:
 
 
 func _design_undo() -> void:
+	if _rearrange_job != null:
+		return
 	if not design or _undo.is_empty():
 		return
 	_redo.append(_ops.duplicate())
@@ -4678,6 +4744,8 @@ func _design_undo() -> void:
 
 
 func _design_redo() -> void:
+	if _rearrange_job != null:
+		return
 	if not design or _redo.is_empty():
 		return
 	_undo.append(_ops.duplicate())
@@ -4687,6 +4755,11 @@ func _design_redo() -> void:
 
 
 func _design_tap(cell: Vector2i) -> void:
+	if _rearrange_job != null:
+		return
+	if _rearranged():
+		_toast_msg("Yeniden düzenlenmiş taslak", "Bu taslağa modül eklenip çıkarılamaz: kabul et (✓) ya da vazgeç (✗).")
+		return
 	var here := _dst().module_at(cell.x, cell.y)
 	if _tool == "remove":
 		# Kirmizi (sokulecek) module dokunmak onu geri getirir. Yerinde dolgu
@@ -4815,7 +4888,7 @@ func _why_not(cell: Vector2i, def_id: String) -> String:
 
 func _valid_cells() -> Array:
 	var out: Array = []
-	if _draft == null or _tool == "remove":
+	if _draft == null or _tool == "remove" or _rearranged() or _rearrange_job != null:
 		return out
 	# Tek arama oturumunda sorulur (Sim.placeable_cells): hucre basina alan
 	# listeleri yeniden kurulmaz.
@@ -4981,17 +5054,97 @@ func _refresh() -> void:
 func _refresh_design_bar() -> void:
 	var c := _change_counts()
 	var bill := _design_added_bill()
-	_design_tag.text = "+%d  −%d" % [c.x, c.y]
+	var busy := _rearrange_job != null
+	var re := _rearranged()
+	var moved := (_draft_diff()[3] as Array).size() if re else 0
+	_design_tag.text = "+%d  −%d" % [c.x, c.y] + ("" if moved == 0 else "  ⇄%d" % moved)
 	_design_tag.add_theme_color_override("font_color",
-		Color(0.91, 0.93, 0.96) if c.x + c.y > 0 else C_DIM)
+		Color(0.91, 0.93, 0.96) if c.x + c.y + moved > 0 else C_DIM)
+	# Yeniden duzenle: taslakta degisiklik varsa dugme yok; plan cikarilirken
+	# ve duzenlenmis taslakta palet yok (yalniz kabul ya da vazgec).
+	_rearrange_button.visible = _ops.is_empty() and not busy and st().modules.size() > 2
+	_rearrange_row.visible = busy
+	_rearrange_note.visible = re and not busy
+	_palette.visible = not busy and not re
+	_auto_check.visible = not busy and not re
+	_accept_button.disabled = busy
+	if re:
+		_rearrange_note.text = "⇄ %d modül yeni yerine kaydı (sarı)%s%s. Bu taslağa modül eklenip çıkarılamaz: kabul et (✓) ya da vazgeç (✗)." % [
+			moved, "" if c.y == 0 else ", %d omurga / koridor sökülüyor" % c.y,
+			"" if c.x == 0 else ", %d yeni omurga kurulacak" % c.x]
 	var price := st().blocks_value(bill)
 	var short := _blocks_short(bill)
 	_design_bill.text = "Fatura " + ("—" if short == "" else short) \
 		+ ("" if price <= 0 else " · ~%s" % _money_short(price))
 	_design_bill.tooltip_text = "Eklenen modüllerin yapı taşı faturası: %s%s" % [
 		"—" if bill.is_empty() else _items_text(bill), "" if price <= 0 else " · bugünkü fiyatı ~%s ₢" % _thousands(price)]
-	_undo_button.disabled = _undo.is_empty()
-	_redo_button.disabled = _redo.is_empty()
+	_undo_button.disabled = _undo.is_empty() or busy
+	_redo_button.disabled = _redo.is_empty() or busy
+
+
+# ------------------------------------------------------- yeniden duzenleme ---
+
+## Plan karelere bolunur: kare basina en cok bu kadar ms (en az bir modul).
+## Buyuk uste tek modulun yer aramasi bundan uzun surebilir; o karede oyun
+## takilir ama cubuk ilerler.
+const REARRANGE_SLICE_MS := 24
+
+
+## "Yeniden düzenle": taslagin kopyasinda plan cikarilmaya baslar. Taslak ve
+## gercek kosu plan bitene kadar degismez.
+func _start_rearrange() -> void:
+	if not design or not _ops.is_empty() or _rearrange_job != null:
+		return
+	_close_group_menu()
+	_rearrange_t0 = Time.get_ticks_msec()
+	_rearrange_job = Rearrange.begin(_dst())
+	_rearrange_bar.value = 0.0
+	_rearrange_label.text = "Yeniden düzenleniyor… 0 / %d" % _rearrange_job.total
+	_layout_key = ""
+	_refresh_design_bar()
+
+
+func _stop_rearrange() -> void:
+	if _rearrange_job == null:
+		return
+	_rearrange_job = null
+	_layout_key = ""
+	_refresh_design_bar()
+
+
+func _rearrange_tick() -> void:
+	if not design or _draft == null:
+		_rearrange_job = null      # tasarim baska yoldan kapandi (yukleme, yeni oyun)
+		return
+	var job := _rearrange_job
+	var until := Time.get_ticks_msec() + REARRANGE_SLICE_MS
+	var more := true
+	while more and Time.get_ticks_msec() < until:
+		more = job.step()
+	_rearrange_bar.value = job.placed() * 100.0 / maxi(job.total, 1)
+	_rearrange_label.text = "Yeniden düzenleniyor… %d / %d" % [job.placed(), job.total]
+	if not more:
+		_finish_rearrange()
+
+
+## Plan bitti: bir sey degistiriyorsa taslaga TEK eylem olarak girer (kurallari
+## Sim yeniden denetler); degistirmiyorsa ya da cikmadiysa taslak oldugu gibi kalir.
+func _finish_rearrange() -> void:
+	var job := _rearrange_job
+	_rearrange_job = null
+	_layout_key = ""
+	telemetry.part("tasarim:duzenle", float(Time.get_ticks_msec() - _rearrange_t0))
+	if job.failed != "":
+		var d := content.get_module(job.failed)
+		_toast_msg("Yeniden düzenlenemedi", "%s için uygun yer bulunamadı. Üs olduğu gibi kaldı." % (
+			d.short_name if d != null else job.failed))
+	elif not job.changes():
+		_toast_msg("Üs zaten derli toplu", "Yeniden düzenleme hiçbir modülün yerini değiştirmiyor.")
+	elif not _push_change([_at({ "type": "rearrange", "steps": job.steps })]):
+		_toast_msg("Yeniden düzenlenemedi", "Yeni yerleşim kurallara uymadı. Üs olduğu gibi kaldı.")
+	else:
+		_toast_msg("⇄ Yeniden düzenlendi", "%d modül yeni yerinde (sarı). Kabul et (✓) ya da vazgeç (✗)." % job.moved)
+	_refresh_design_bar()
 
 
 func _refresh_supply() -> void:

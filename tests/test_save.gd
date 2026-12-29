@@ -70,7 +70,7 @@ func _test_coverage(db: ContentDb) -> void:
 	gte(_script_vars(sim.modules[0]).size(), 12, "StationModule degiskenleri okunamadi")
 	for name in _script_vars(sim):
 		if name == "content" or name == "_world" or name.begins_with("_effects") or name.begins_with("_kinds") or name == "maint_load" \
-				or name.begins_with("_line") or name == "_touched" or name == "_left_hash" or name.begins_with("_scan"):
+				or name.begins_with("_line") or name == "_touched" or name == "_left_hash" or name.begins_with("_scan") or name == "_owned":
 			continue    # icerik, alt istasyonun dunyasi, bilim etkisi ve arama onbellegi kayda girmez; cizelge "line" adiyla girer
 		check(state.has(name), "Sim.%s kayda (to_dict) girmiyor" % name)
 

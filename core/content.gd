@@ -1186,13 +1186,18 @@ var _fillers := {}                ## basincli mi -> dolgu parca tanimi (filler_f
 func filler_for(d: ModuleDef) -> ModuleDef:
 	if d == null:
 		return null
+	return filler_of(d.pressurized)
+
+
+## Dolgu parca: basincli (koridor) ya da basincsiz (omurga); yoksa null.
+func filler_of(pressurized: bool) -> ModuleDef:
 	if _fillers.is_empty():
 		_fillers = { true: null, false: null }
 		for mid in module_order:
 			var m: ModuleDef = modules[mid]
 			if m.filler and _fillers[m.pressurized] == null:
 				_fillers[m.pressurized] = m
-	return _fillers[d.pressurized]
+	return _fillers[pressurized]
 
 
 ## Iki modul tipi birbirine BAGLANABILIR mi? Izinsiz cift yan yana durabilir

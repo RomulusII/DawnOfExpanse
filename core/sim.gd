@@ -196,6 +196,10 @@ var _next_id: int = 1
 var _instance_count: Dictionary = {} ## def_id -> kurulu + insa halindeki sayi
 var _scan: ScanCache = null          ## acik arama oturumu (kayda girmez; bkz. scan_begin)
 var _scan_off := false               ## yalniz test: onbelleksiz ve budamasiz referans yol
+## Yeniden duzenleme plani (Rearrange) calisma kopyasinda acar: yerlestirilen
+## modul zaten ussundur; yer, adet, kilit ve on modul kosullari (quick_block)
+## yeni kurulum icindir, sorulmaz. Kayda girmez.
+var _owned := false
 
 ## Ortak stok: istasyon genelinde tek envanter.
 var store: Dictionary = {}           ## kaynak_id -> miktar
@@ -556,6 +560,8 @@ func apply_action(action: Dictionary) -> bool:
 			ok = true
 		"quick_build":
 			ok = _do_quick_build(String(action.get("module", "")))
+		"rearrange":
+			ok = _do_rearrange(action.get("steps", []))
 		"order":
 			ok = _do_order(String(action.get("supplier", "")), action.get("items", {}))
 		"return_order":
@@ -905,6 +911,8 @@ func quick_block(def_id: String) -> int:
 	var d := content.get_module(def_id)
 	if d == null or d.is_root or d.outpost_root or d.arm_only:
 		return PlaceError.UNKNOWN
+	if _owned:
+		return PlaceError.OK
 	if not d.allowed_at(site_kind()):
 		return PlaceError.SITE
 	if d.max_instances >= 0 and int(_instance_count.get(def_id, 0)) >= d.max_instances:
@@ -2972,6 +2980,158 @@ func _free_ships_at(module_id: int) -> void:
 	for sh in world().ships:
 		if sh.at == station_id and sh.berth == module_id:
 			_ship_undock(sh)
+
+
+# ------------------------------------------------------ yeniden duzenleme ---
+
+## Ussu yeniden duzenler (Akin, 2026-12-29; docs/08 §9). Kok yerinde kalir,
+## oteki butun moduller izgaradan kaldirilir ve `steps` sirasiyla yeniden
+## konur: her adim [modul id'si, x, y]; id 0 yeni bir omurgadir (TASARI gelir,
+## olagan yoldan kurulur). Plani Rearrange (core/rearrange.gd) cikarir; burasi
+## yalniz UYGULAR ve denetler: her adim, o ana kadar konmus modullere gore
+## olagan yerlesim kuralina uymali (_cell_error); dolgu parca disindaki her
+## modul yerini bulmali; ARGE'ye bagli calisan hicbir bilim modulu baglantisini
+## yitirmemeli. Biri tutmazsa hicbir sey degismez.
+##
+## Tasima bedelsiz ve anliktir: modul kimligini ve durumunu (kurulu, insaatta,
+## bekleyen) korur. Gemiler ve kapsuller limana kimlikle baglidir, liman
+## nereye giderse oraya gider. Yeni yerlesimde yeri olmayan omurgalar ve
+## koridorlar sokulur, bedelleri iade edilir.
+func _do_rearrange(steps: Array) -> bool:
+	var truss := content.filler_of(false)
+	if _root_id() == 0 or steps.is_empty():
+		return false
+	var ok0 := true
+	var before := modules.duplicate()
+	var was := {}                  # id -> [x, y, zone_dir, foot_dir, left]
+	for m in modules:
+		was[m.id] = [m.x, m.y, m.zone_dir, m.foot_dir, m.left]
+	var next0 := _next_id
+	var counts0 := _instance_count.duplicate()
+	var linked0 := _science_linked()
+	var lifted := _lift_all()
+	if not _stays_connected_without(null, false):
+		ok0 = false
+	var placed := {}
+	var ok := ok0
+	# Adimlar tek arama oturumunda (alan listeleri her adimda bastan kurulmasin).
+	scan_begin()
+	for s in steps:
+		if not ok or not (s is Array) or (s as Array).size() != 3:
+			ok = false
+			break
+		var x := int(s[1])
+		var y := int(s[2])
+		var m: StationModule = null
+		if int(s[0]) == 0:
+			if truss == null or quick_block(truss.id) != PlaceError.OK:
+				ok = false
+				break
+			m = _new_module(x, y, truss, "")
+		else:
+			m = lifted.get(int(s[0]))
+			if m == null or placed.has(m.id):
+				ok = false
+				break
+		if _cell_error(x, y, content.get_module(m.def_id)) != PlaceError.OK:
+			ok = false
+			break
+		_set_down(m, x, y)
+		placed[m.id] = true
+	scan_end()
+	if ok:
+		for id: int in lifted.keys():
+			if not placed.has(id) and not content.get_module((lifted[id] as StationModule).def_id).filler:
+				ok = false
+	# Kural geregi zaten tek parca; yine de sonuc bir butun olarak denetlenir.
+	if ok and not (_stays_connected_without(null, false) and _stays_connected_without(null, true)):
+		ok = false
+	if ok:
+		var linked := _science_linked()
+		for id: int in linked0.keys():
+			if not linked.has(id):
+				ok = false
+	if not ok:
+		for m in before:
+			var w: Array = was[m.id]
+			m.x = int(w[0])
+			m.y = int(w[1])
+			m.zone_dir = String(w[2])
+			m.foot_dir = String(w[3])
+			m.left = bool(w[4])
+		modules.assign(before)
+		_next_id = next0
+		_instance_count = counts0
+		_rebuild_grid()
+		return false
+	# Liste sirasi korunur (uretim onceligi, kapsul doku secimi listeye bakar):
+	# eski moduller eski sirasinda, yeni omurgalar sonda.
+	var fresh: Array[StationModule] = []
+	for m in modules:
+		if not was.has(m.id):
+			fresh.append(m)
+	var kept: Array[StationModule] = []
+	for m: StationModule in before:
+		if placed.has(m.id) or not lifted.has(m.id):
+			kept.append(m)
+		else:
+			# Yeri kalmayan dolgu parca: sokulur, bedeli iade edilir (sayimdan
+			# _lift_all'da dusmustu).
+			_give_back(content.get_module(m.def_id).cost.duplicate() if m.is_paid() else m.staged.duplicate())
+	kept.append_array(fresh)
+	modules.assign(kept)
+	_rebuild_grid()
+	return true
+
+
+## Yeniden duzenlemede YERINDE kalan modul: kok ve oyuncunun kuramadigi
+## (ussle birlikte gelen) moduller. Otomatik yerlestirme bunlara yer aramaz.
+func _stays_put(m: StationModule) -> bool:
+	var d := content.get_module(m.def_id)
+	return d.is_root or d.outpost_root or d.arm_only
+
+
+## Yerinde kalanlar disindaki butun modulleri listeden, izgaradan ve tip
+## sayimindan kaldirir (durumlari ve kimlikleri durur): id -> modul. Yeniden
+## duzenlemenin ilk adimi; her biri _set_down ile geri konur.
+func _lift_all() -> Dictionary:
+	var out := {}
+	var keep: Array[StationModule] = []
+	for m in modules:
+		if _stays_put(m):
+			keep.append(m)
+		else:
+			out[m.id] = m
+			_instance_count[m.def_id] = int(_instance_count.get(m.def_id, 1)) - 1
+	modules.assign(keep)
+	_rebuild_grid()
+	return out
+
+
+## Kaldirilmis (ya da yeni) modulu (x, y)'ye koyar; yonleri oradaki komsulara
+## gore yeniden belirlenir. Kurali cagiran denetler (_cell_error).
+func _set_down(m: StationModule, x: int, y: int) -> void:
+	var d := content.get_module(m.def_id)
+	m.x = x
+	m.y = y
+	m.zone_dir = slipway_dir(x, y) if d.has_zone() else ""
+	m.foot_dir = _foot_dir_for(x, y, d) if d.footprint > 0 else ""
+	m.left = false
+	modules.append(m)
+	_occupy(m)
+	_instance_count[m.def_id] = int(_instance_count.get(m.def_id, 0)) + 1
+	if _scan != null:
+		_scan_add(m)
+
+
+## ARGE cekirdegine bagli calisan bilim eklentileri (id -> true).
+func _science_linked() -> Dictionary:
+	var out := {}
+	var body := _core_body()
+	for m in modules:
+		if not content.get_module(m.def_id).rd_addon.is_empty() and _rd_working(m) and _linked_to_core(m, body):
+			out[m.id] = true
+	return out
 
 
 ## Tasarimi onaylar: butun PLANNED moduller malzeme kuyruguna girer.

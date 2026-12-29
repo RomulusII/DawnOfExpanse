@@ -201,3 +201,50 @@ alan ve kesik çerçeve olarak çizilir; ızgara ve kamera sınırları bölgeyi
       radyatörler doğu-batı) görüntüye katkı sağlar mı?
 - [ ] Yaşam modülü gelince "yaşanabilir hacim" ve mürettebat erişimi bu gövde
       kuralının üstüne kurulacak.
+
+---
+
+## 9. Yeniden düzenleme — Karar, uygulandı (Akin, 2026-12-29)
+
+Tasarım ekranındaki **⇄ Yeniden düzenle** düğmesi üssün (Şafak ya da bir
+asteroit üssü) modüllerini kaydırarak derli toplu hale getirir.
+
+**Nasıl çalışır.** Kök yerinde kalır; öteki bütün modüller boş bir üsse,
+otomatik yerleştirmenin (`Sim.quick_spot`) seçtiği yerlere sırayla yeniden
+konur (`core/rearrange.gd`). Sonuç bu yüzden elle de kurulabilecek bir üstür:
+her adım olağan yerleşim kuralına uyar. Sıra: önce kurulu modüller, sonra
+inşaatı bitmemişler; her grupta ARGE çekirdeği, basınçlı gövde, bilim
+platformları, büyükten küçüğe öteki modüller, en sonda önünde alanı olanlar
+(liman, kızak, kazıcı). Oyuncu kaydında (329 modül) beş sıra denendi; bu sıra
+101 × 117 hücrelik kutuyu 54 × 48'e, doluluğu %13'ten %59'a getirdi (kimlik
+sırası: %40).
+
+**Kurallar.**
+
+1. Düğme yalnız taslakta değişiklik yokken görünür. Düzenlenmiş taslağa modül
+   eklenip çıkarılamaz: ya kabul edilir ya vazgeçilir (geri al da vazgeçmektir).
+2. Taşıma bedelsiz ve anlıktır. Modül kimliğini ve durumunu (kurulu, inşaatta,
+   malzeme bekleyen, tasarı) korur; depodaki mal, ekip, ayarlar değişmez.
+3. Gemiler limana, kapsüller doka, inşaattaki gemi kızağa **kimlikle** bağlıdır:
+   liman nereye giderse gemi de oraya gider.
+4. Eldeki omurgalar yeniden kullanılır (önce kurulu olanlar; yerinde duran
+   yerinde kalır). Yeni yerleşimde gerekmeyen omurgalar ve bütün koridorlar
+   sökülür, bedelleri iade edilir. Yetmezse yeni omurga tasarı olarak eklenir
+   ve olağan yoldan kurulur.
+5. Kök ve oyuncunun kuramadığı (üsle birlikte gelen) modüller yerinde kalır.
+6. Çalışan bir şeyi bozan yerleşim kabul edilmez: ARGE'ye bağlı çalışan her
+   bilim modülü bağlı kalmalıdır (kurulular önce yerleştiği için kurulu gövde
+   yarım modüllere dayanmaz). Tutmuyorsa üs olduğu gibi kalır.
+7. Kilit, adet sınırı, ön modül gibi koşullar yeni kurulum içindir; zaten üste
+   olan modül taşınırken sorulmaz (hazır yerleşimle gelen kilitli modül de taşınır).
+
+**Uygulama.** Plan bir kopyada çıkarılır ve karelere bölünür (ilerleme çubuğu,
+"Durdur"); 329 modül PC'de 4,5 sn. Plan taslağa tek eylem olarak girer:
+`{ type: "rearrange", steps: [[id, x, y], ...] }` (id 0 = yeni omurga).
+`Sim._do_rearrange` adımları sırayla uygular ve her adımda `_cell_error`'u,
+sonunda üssün ve gövdenin bütünlüğünü, eksik modül kalmadığını ve bilim
+bağlantılarını denetler; biri tutmazsa hiçbir şey değişmez. Modül listesinin
+sırası korunur. Taslakta kayan modüller sarı görünür (`BaseView.Look.MOVE`,
+aynı ağ tek MultiMesh: 329 modülde 6485 yerine 428 çizim çağrısı).
+
+Denetim: `tests/test_rearrange.gd`, `tools/ui_smoke.gd` `_check_rearrange`.
