@@ -2779,7 +2779,7 @@ func _show_cell(cell: Vector2i) -> void:
 func _lock_reason(d: ContentDb.ModuleDef) -> String:
 	if d.requires_license != "" and not sim.has_license(d.requires_license):
 		var lic := content.get_license(d.requires_license)
-		return "%s: %s gerekli (%s ₢)" % [d.short_name, lic.display_name.to_lower(), _thousands(lic.credits)]
+		return "%s: %s gerekli (%s ₢)" % [d.short_name, lic.display_name.to_lower(), _short(lic.credits)]
 	if d.requires_anywhere != "" and not sim.has_built_anywhere(d.requires_anywhere):
 		return "%s %s açılır" % [d.display_name, _milestone_text(d.requires_anywhere)]
 	var miss := st().missing_research(d.id)
@@ -2835,7 +2835,7 @@ func _offer_research_for(nid: String, what: String) -> void:
 		return
 	_ask("%s araştırılsın mı?" % n.name,
 		"%s için %s araştırması gerekli (%s · %s puan). Araştırma sırasının sonuna eklensin mi?" % [
-			what, n.name, place, _thousands(sim.research_cost(nid))],
+			what, n.name, place, _short(sim.research_cost(nid))],
 		"Sıraya ekle", _queue_unlock.bind(nid), n.description)
 
 
@@ -2852,7 +2852,7 @@ func _show_research_wait(nid: String, what: String) -> void:
 	var t := "%s, [b]%s[/b] araştırması bitince açılır.\n\n" % [what, n.name]
 	if n.levels > 1:
 		t += "Seviye %d / %d · " % [sim.research_level(nid) + 1, n.levels]
-	t += "%s · ilerleme %%%d (%s / %s puan)" % [place, pts * 100 / cost, _thousands(pts), _thousands(cost)]
+	t += "%s · ilerleme %%%d (%s / %s puan)" % [place, pts * 100 / cost, _short(pts), _short(cost)]
 	var why := sim.research_blocker(nid)
 	if pos > 0:
 		t += " · şimdi araştırılıyor" if pos == 1 and why == "" else " · sırada %d." % pos
@@ -2880,7 +2880,7 @@ func _offer_license(lid: String) -> void:
 		if content.get_module(mid).requires_license == lid:
 			opens.append(content.get_module(mid).short_name)
 	_ask("%s alınsın mı?" % lic.display_name,
-		"%s ₢ · açar: %s" % [_thousands(lic.credits), ", ".join(opens)],
+		"%s ₢ · açar: %s" % [_exact(lic.credits), ", ".join(opens)],
 		"Satın al", _buy_license.bind(lid), lic.description)
 
 
@@ -3258,7 +3258,7 @@ func _blocks_short(items: Dictionary) -> String:
 	var parts: Array[String] = []
 	for rid in content.block_order:
 		if int(items.get(rid, 0)) > 0:
-			parts.append("%s%d" % [BLOCK_SYMBOLS.get(rid, _res_abbr(rid)), int(items[rid])])
+			parts.append("%s%s" % [BLOCK_SYMBOLS.get(rid, _res_abbr(rid)), _short(int(items[rid]))])
 	for rid in items.keys():
 		if not content.block_order.has(rid) and int(items[rid]) > 0:
 			parts.append("%s %s" % [_res_abbr(rid), _fmt_short(int(items[rid]), rid)])
@@ -4169,7 +4169,7 @@ func _refresh_ship_pick() -> void:
 		lines.append(_buyer_text())
 		if not sim.buyer_last.is_empty():
 			lines.append("Son satış: %s → %s ₢" % [_items_text(sim.buyer_last["items"]),
-				_thousands(int(sim.buyer_last["credits"]))])
+				_short(int(sim.buyer_last["credits"]))])
 		acts.append(["Satış ayarları ▸", _ship_pick_sales])
 	elif info.has("order"):
 		var sid := String(info.get("supplier", ""))
@@ -4415,7 +4415,7 @@ func _inspector_help(module_id: int) -> String:
 	if m.is_built() and d.crew_capacity > 0:
 		var s := content.scenario
 		t += "\nKalıcı ekip: kişi başı saatte %s O₂ + %s su · günde %s ₢. O₂/su yetmezse ekip çalışmaz." % [
-			_fmt(s.crew_o2_per_hour, "o2"), _fmt(s.crew_water_per_hour, "water"), _thousands(s.crew_daily_credits)]
+			_fmt(s.crew_o2_per_hour, "o2"), _fmt(s.crew_water_per_hour, "water"), _short(s.crew_daily_credits)]
 	if m.is_built() and (d.robot_slots > 0 or d.robots > 0):
 		t += "\nRobotlar basit inşaat ve bakım işlerine çalışır; her yuva bir robot alır."
 	return t
@@ -5107,10 +5107,10 @@ func _refresh() -> void:
 	_refresh_speed_buttons()
 	# Kredi hatti: eksi bakiye borctur; faizi gunluk odenir.
 	if sim.credits < 0:
-		_credits.text = "%s ₢ · faiz %s/gün ›" % [_money_short(sim.credits), _thousands(sim.interest_per_day())]
+		_credits.text = "%s ₢ · faiz %s/gün ›" % [_money_short(sim.credits), _short(sim.interest_per_day())]
 		_credits.add_theme_color_override("font_color", C_WARN)
 	else:
-		_credits.text = "%s ₢ ›" % _thousands(sim.credits)
+		_credits.text = "%s ₢ ›" % _short(sim.credits)
 		_credits.remove_theme_color_override("font_color")
 	_refresh_info()
 	if _ship_open != 0:
@@ -5131,7 +5131,7 @@ func _refresh() -> void:
 	# Asteroitte golge yok: yorunge ortalamasi gunes uretiminin kendisi.
 	var orbit_avg: int = cap["solar"] if here.site_kind() == "nea" 		else cap["solar"] * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
 	var power_short: bool = cap["use"] > orbit_avg
-	_power.text = "%s / %s · ▮%%%d" % [_kw(here.power_used).trim_suffix(" kW"), _kw(here.power_generated), battery_pct]
+	_power.text = "%s · ▮%%%d" % [_kw_pair(here.power_used, here.power_generated), battery_pct]
 	_power.tooltip_text = "Şimdi tüketim / üretim · ▮ batarya doluluğu. Dokun: Güç ve Isı."
 	_batt_bar.max_value = maxi(here.battery_capacity, 1)
 	_batt_bar.value = here.battery_charge
@@ -5140,7 +5140,7 @@ func _refresh() -> void:
 	var power_now_bad: bool = here.brownout or here.power_limited
 	_power.add_theme_color_override("font_color", C_WARN if power_now_bad else (C_CAUTION if power_short and not design else (C_WARN if power_short else text)))
 	var heat_ok: bool = cap["heat"] <= cap["reject"]
-	_heat.text = "%s / %s %s" % [_kw(cap["heat"]).trim_suffix(" kW"), _kw(cap["reject"]), SYM_OK if heat_ok else SYM_BAD]
+	_heat.text = "%s %s" % [_kw_pair(cap["heat"], cap["reject"]), SYM_OK if heat_ok else SYM_BAD]
 	_heat.tooltip_text = "Tam kapasitede ısı üretimi / atımı." if design else \
 		"Modüllerin tam kapasitede ısısı / radyatörlerin bugünkü atımı. Dokun: Güç ve Isı."
 	var heat_now_bad: bool = here.overheat or here.heat_limited
@@ -5236,7 +5236,7 @@ func _refresh_design_bar() -> void:
 	_design_bill.text = "Fatura " + ("—" if short == "" else short) \
 		+ ("" if price <= 0 else " · ~%s" % _money_short(price))
 	_design_bill.tooltip_text = "Eklenen modüllerin yapı taşı faturası: %s%s" % [
-		"—" if bill.is_empty() else _items_text(bill), "" if price <= 0 else " · bugünkü fiyatı ~%s ₢" % _thousands(price)]
+		"—" if bill.is_empty() else _items_text(bill), "" if price <= 0 else " · bugünkü fiyatı ~%s ₢" % _short(price)]
 	# Bos taslakta ("Fatura —") yazi gizlenir: dar ekranda "Yeniden düzenle"
 	# dugmesinin yaninda harf harf alt alta kiriliyor, cubugu uzatiyordu.
 	_design_bill.visible = not _rearrange_button.visible
@@ -5412,9 +5412,9 @@ func _refresh_supply() -> void:
 	for rid in content.block_order:
 		var r := content.get_resource(rid)
 		var missing := int(short.get(rid, 0))
-		parts.append("%s %d/%d%s" % [
-			BLOCK_SYMBOLS.get(rid, r.display_name), st().amount_of(rid), int(bill.get(rid, 0)),
-			"" if missing <= 0 else " (−%d)" % missing])
+		parts.append("%s %s/%s%s" % [
+			BLOCK_SYMBOLS.get(rid, r.display_name), _short(st().amount_of(rid)), _short(int(bill.get(rid, 0))),
+			"" if missing <= 0 else " (−%s)" % _short(missing)])
 	_bill.text = "  ·  ".join(parts)
 	_bill.tooltip_text = "Depodaki / bekleyen inşaatların istediği yapı taşı; (−n) stokta ve yolda olmayan eksik.\n" \
 		+ "▦ yapı elemanı · ❂ mekanizma · ⌁ elektronik"
@@ -5490,7 +5490,7 @@ func _refresh_supply() -> void:
 	var stuck := st().stuck_order()
 	_return_button.visible = stuck != null
 	if stuck != null:
-		_return_button.text = "Kargoyu iade et — %s ₢ geri" % _thousands(st().return_refund(stuck.id))
+		_return_button.text = "Kargoyu iade et — %s ₢ geri" % _short(st().return_refund(stuck.id))
 		_return_button.tooltip_text = "Depoda yer yok, kargo dokta bekliyor ve iskeleyi tutuyor.
 " 			+ "İade edilirse inmemiş malın yarısı geri gelir, kargo ücreti yanar."
 
@@ -5516,7 +5516,7 @@ func _on_return_pressed() -> void:
 			parts.append("%s %s" % [_fmt(int(o.items[rid]), String(rid)), _res_name(String(rid))])
 	var refund := sim.return_refund(o.id)
 	_ask("Kargo iadesi",
-		"İade edilirse %s ₢ geri gelir." % _thousands(refund),
+		"İade edilirse %s ₢ geri gelir." % _exact(refund),
 		"İade et", _return_order.bind(o.id),
 		"Dokta %s bekliyor; depoda yer olmadığı için liman kilitli.\n" % ", ".join(parts)
 			+ "İade edilirse malın yarısı geri ödenir, kargo ücreti yanar.\n"
@@ -5547,7 +5547,7 @@ func _refresh_fuel_button() -> void:
 		_fuel_button.tooltip_text = "Yakıt deposunda yer yok — önce kriyojenik tank kur."
 	else:
 		_fuel_button.text = "Hazır Yakıt %s — %s ₢" % [
-			_fmt(int(fuel["propellant"]), "propellant"), _thousands(fuel_cost)]
+			_fmt(int(fuel["propellant"]), "propellant"), _short(fuel_cost)]
 		_fuel_button.disabled = fuel_cost > sim.spendable()
 		_fuel_button.tooltip_text = "Elektrolize gerek kalmadan hazır yakıt. Kilogramı pahalı ve kargo hacmi üç kat — zincir kurmak uzun vadede ucuzdur."
 
@@ -5700,7 +5700,7 @@ func _supplier_sub(sid: String) -> String:
 		"open":
 			return "hat açık"
 		"window":
-			return "yatırım: %s ₢" % _thousands(sim.invest_cost(sid))
+			return "yatırım: %s ₢" % _short(sim.invest_cost(sid))
 		_:
 			var s := content.get_supplier(sid)
 			return "pencere %s sonra" % _span_text(s.opens_tick - sim.tick)
@@ -5874,7 +5874,7 @@ func _on_moon_contract() -> void:
 	if cost < 0:
 		return
 	_ask("Ay kontratı yapılsın mı?",
-		"Tek seferlik %s ₢ · Ay'dan ucuz su." % _thousands(cost),
+		"Tek seferlik %s ₢ · Ay'dan ucuz su." % _exact(cost),
 		"Kontrat yap", _invest.bind("moon"), "Kontrat yapılınca Ay'dan ucuz su alınır.")
 
 
@@ -5977,7 +5977,7 @@ func _refresh_map() -> void:
 	if _map_selected == "" or _map_selected == home:
 		var cost := sim.invest_cost("moon")
 		if not sim.is_supplier_open("moon") and cost >= 0:
-			acts.append({ "text": "Ay kontratı — %s ₢" % _thousands(cost), "call": _on_moon_contract,
+			acts.append({ "text": "Ay kontratı — %s ₢" % _short(cost), "call": _on_moon_contract,
 				"primary": cost <= sim.spendable() })
 		if not sim.asteroids_known() and sim.asteroid_search_blocker() != "research":
 			acts.append({ "text": "Asteroit taraması ▸", "call": _open_science_tab.bind("K"),
@@ -5988,7 +5988,7 @@ func _refresh_map() -> void:
 
 ## Secimsiz haritanin tek satiri: kredi ve ne yapilacagi.
 func _map_level_short() -> String:
-	var credits := "%s ₢" % _thousands(sim.credits)
+	var credits := "%s ₢" % _short(sim.credits)
 	match _map_level:
 		MapView.Level.EARTH:
 			var t := "%s · istasyona dokun, gir" % credits
@@ -6005,7 +6005,7 @@ func _map_level_short() -> String:
 ## Secimsiz haritanin uzun aciklamasi ("?"): seviyeye gore.
 func _map_level_text() -> String:
 	var name := content.scenario.station_name
-	var credits := "Kredi %s ₢." % _thousands(sim.credits)
+	var credits := "Kredi %s ₢." % _short(sim.credits)
 	match _map_level:
 		MapView.Level.EARTH:
 			var t := "%s alçak yörüngede Dünya'nın çevresinde döner (90 dk; gölgede 35 dk). İstasyona girmek için ona dokun. %s" % [name, credits]
@@ -6026,9 +6026,9 @@ func _map_supplier() -> void:
 	var s := content.get_supplier(_map_selected)
 	var goods: Array[String] = []
 	for rid in s.prices.keys():
-		goods.append("%s %s ₢" % [_res_name(String(rid)), _thousands(int(s.prices[rid]))])
+		goods.append("%s %s ₢" % [_res_name(String(rid)), _short(int(s.prices[rid]))])
 	var head := "Δv %s · %s %s · kargo %s ₢" % [
-		_km_s(s.delta_v), SYM_WAIT, _span_text(s.transit_ticks), _thousands(s.cargo_fee)]
+		_km_s(s.delta_v), SYM_WAIT, _span_text(s.transit_ticks), _short(s.cargo_fee)]
 	_map_title.text = s.display_name
 	var status := ""
 	var short := ""
@@ -6039,10 +6039,10 @@ func _map_supplier() -> void:
 		"window":
 			var cost := sim.invest_cost(_map_selected)
 			status = "Pencere açık. Tek seferlik yatırım: %s ₢ — her geçen gün %s ₢ artar." % [
-				_thousands(cost), _thousands(s.late_step_credits)]
-			short = "pencere açık · her gün +%s ₢" % _thousands(s.late_step_credits)
+				_short(cost), _short(s.late_step_credits)]
+			short = "pencere açık · her gün +%s ₢" % _short(s.late_step_credits)
 			_map_action.visible = true
-			_map_action.text = "Yatırım yap — %s ₢" % _thousands(cost)
+			_map_action.text = "Yatırım yap — %s ₢" % _short(cost)
 			_map_action.disabled = cost > sim.spendable()
 		_:
 			status = "Pencere %s sonra açılır (%s). Açılınca tek seferlik yatırımla hat kurulur; geç kalan daha pahalı öder." % [
@@ -6050,7 +6050,7 @@ func _map_supplier() -> void:
 			short = "%s pencere %s sonra" % [SYM_WAIT, _span_text(s.opens_tick - sim.tick)]
 	_map_text.text = "%s\n%s" % [head, short]
 	_map_help = "NPC tedarikçi · Δv %s · yol %s · kargo ücreti %s ₢\nSatış (birim başına): %s\n%s" % [
-		_km_s(s.delta_v), _span_text(s.transit_ticks), _thousands(s.cargo_fee), ", ".join(goods), status]
+		_km_s(s.delta_v), _span_text(s.transit_ticks), _short(s.cargo_fee), ", ".join(goods), status]
 
 
 ## Dunya: alinabilir lisanslar (docs/13).
@@ -6062,7 +6062,7 @@ func _map_licenses(acts: Array) -> void:
 			_map_help += "\n\n%s: alındı." % lic.display_name
 			continue
 		_map_help += "\n\n%s: %s" % [lic.display_name, lic.description]
-		acts.append({ "text": "%s — %s ₢" % [lic.display_name, _thousands(lic.credits)],
+		acts.append({ "text": "%s — %s ₢" % [lic.display_name, _short(lic.credits)],
 			"call": _offer_license.bind(lid) })
 
 
@@ -6360,7 +6360,7 @@ func _ship_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> void:
 	var dest := sim.ship_dest(sh)
 	if sh.state >= Sim.ShipState.DOCKING and sh.state != Sim.ShipState.TRANSIT and dest != -2:
 		if not sh.hurry:
-			acts.append({ "text": "Hemen kalk (%d kg, %s)" % [sim.ship_leg_fuel(sh, true) / 1000,
+			acts.append({ "text": "Hemen kalk (%s, %s)" % [_kg(sim.ship_leg_fuel(sh, true)),
 				_eta_short(sim.ship_leg_target(sh).transit_fast())], "call": _hurry.bind(sh.id), "tag": "fuel" })
 	if sh.slipway != 0:
 		acts.append({ "text": "Sök", "call": _cancel_ship.bind(sh.id), "tag": "ship" })
@@ -6378,7 +6378,7 @@ func _on_map_action() -> void:
 		return
 	var s := content.get_supplier(sid)
 	_ask("%s hattına yatırım yapılsın mı?" % s.display_name,
-		"Tek seferlik %s ₢." % _thousands(cost),
+		"Tek seferlik %s ₢." % _exact(cost),
 		"Yatırım yap", _invest.bind(sid), "Hat açılınca %s'dan sipariş verilebilir; siparişler açık hatların en ucuzundan verilir." % s.display_name)
 
 
@@ -6495,7 +6495,7 @@ func _filter_palette() -> void:
 				if sci != "":
 					cl.text = ("%s sürüyor" % SYM_WAIT) if sim.is_queued(sci) else "araştır ▸"
 				else:
-					cl.text = ("lisans %s ₢" % _thousands(content.get_license(content.get_module(mid).requires_license).credits)) \
+					cl.text = ("lisans %s ₢" % _short(content.get_license(content.get_module(mid).requires_license).credits)) \
 						if buy else _cost_text(content.get_module(mid))
 				var iw := _input_warning(mid) if open else ""
 				if iw != "":
@@ -6570,7 +6570,7 @@ func _work_actions(m: Sim.StationModule, d: ContentDb.ModuleDef) -> void:
 			_inspect_actions.add_child(_flow_button("Robot siparişi −1", _unqueue_robot))
 	if d.crew_capacity > 0:
 		var cost := content.scenario.crew_hire_credits
-		var hire := _flow_button("Ekip getir +1 (%s ₢)" % _thousands(cost), _hire_crew)
+		var hire := _flow_button("Ekip getir +1 (%s ₢)" % _short(cost), _hire_crew)
 		hire.disabled = here.crew + here.crew_on_way() >= here.crew_capacity() or sim.spendable() < cost
 		_inspect_actions.add_child(hire)
 		if here.crew > 0:
@@ -7033,7 +7033,7 @@ func _route_text(sh: Sim.Ship) -> String:
 
 func _cargo_text(sh: Sim.Ship) -> String:
 	var sd := sim.ship_def(sh)
-	return "%s (%d/%d)" % [_items_text(sh.cargo), content.order_payload(sh.cargo), sd.cargo_capacity]
+	return "%s (%s/%s)" % [_items_text(sh.cargo), _short(content.order_payload(sh.cargo)), _short(sd.cargo_capacity)]
 
 
 ## "Yapı Elemanı 30, Su 120.0 kg" — bos ise "—".
@@ -7568,8 +7568,8 @@ func _order_tooltip(items: Dictionary, cost: int, supplier_id: String) -> String
 	var lines: Array[String] = ["kaynak: " + s.display_name]
 	for rid in items.keys():
 		lines.append("%s  %s" % [_res_name(String(rid)), _fmt(int(items[rid]), String(rid))])
-	lines.append("kargo hacmi %d/%d" % [content.order_payload(items), sim.supplier_payload(supplier_id)])
-	lines.append("yol %s · toplam %s ₢" % [_span_text(s.transit_ticks), _thousands(cost)])
+	lines.append("kargo hacmi %s/%s" % [_short(content.order_payload(items)), _short(sim.supplier_payload(supplier_id))])
+	lines.append("yol %s · toplam %s ₢" % [_span_text(s.transit_ticks), _short(cost)])
 	return "\n".join(lines)
 
 
@@ -7660,19 +7660,15 @@ func _credit_line_text() -> String:
 		return ""
 	var used := maxi(-sim.credits, 0)
 	var text := "Kredi hattı: kullanılan %s / %s ₢ · faiz yıllık %%%d, günlük ödenir" % [
-		_thousands(used), _thousands(limit), content.scenario.credit_annual_permille / 10]
+		_short(used), _short(limit), content.scenario.credit_annual_permille / 10]
 	if sim.interest_total > 0:
-		text += " · dün %s ₢ · toplam %s ₢" % [_thousands(sim.interest_last), _thousands(sim.interest_total)]
+		text += " · dün %s ₢ · toplam %s ₢" % [_short(sim.interest_last), _short(sim.interest_total)]
 	return text
 
 
-## Kisa para: "8.100 ₢", "84 bin ₢", "1,2 milyon ₢".
+## Kisa para: "8100 ₢", "84k ₢", "1,2M ₢".
 func _money_short(v: int) -> String:
-	if absi(v) < 10000:
-		return "%s ₢" % _thousands(v)
-	if absi(v) < 1000000:
-		return "%d bin ₢" % roundi(v / 1000.0)
-	return ("%.1f milyon ₢" % (v / 1000000.0)).replace(".", ",")
+	return "%s ₢" % _short(v)
 
 
 ## Insaat kasayi zorlayacaksa (Sim.build_burden heavy) once sorar; degilse
@@ -7691,34 +7687,36 @@ func _ask_if_heavy(what: String, bill: Dictionary, ok_text: String, go: Callable
 		short += "%s Borç kendiliğinden kapanmaz." % SYM_WARN
 	if -after0 > sim.credit_limit():
 		short += "\n%s Kredi limiti aşılıyor." % SYM_WARN
-	var lines: Array[String] = ["%s için yaklaşık %s ₢ yapı taşı alınacak." % [what, _thousands(int(b["cash"]))]]
-	var bal := "Bakiye %s ₢" % _thousands(sim.credits)
+	var lines: Array[String] = ["%s için yaklaşık %s ₢ yapı taşı alınacak." % [what, _exact(int(b["cash"]))]]
+	var bal := "Bakiye %s ₢" % _exact(sim.credits)
 	if int(b["queued"]) > 0:
-		bal += " · sıradaki inşaatlar için %s ₢ daha alınacak" % _thousands(int(b["queued"]))
+		bal += " · sıradaki inşaatlar için %s ₢ daha alınacak" % _exact(int(b["queued"]))
 	lines.append(bal + ".")
 	var after := int(b["after"])
 	var net := int(b["net"])
 	var debt := -after
 	if net > 0:
-		lines.append("İşletme geliri günde %s ₢: borç yaklaşık %d günde kapanır." % [_thousands(net), Fixed.div_ceil(debt, net)])
+		lines.append("İşletme geliri günde %s ₢: borç yaklaşık %d günde kapanır." % [_exact(net), Fixed.div_ceil(debt, net)])
 	elif net < 0:
-		lines.append("İşletme günde %s ₢ zararda: borç kendiliğinden kapanmaz." % _thousands(-net))
+		lines.append("İşletme günde %s ₢ zararda: borç kendiliğinden kapanmaz." % _exact(-net))
 	else:
 		lines.append("Henüz düzenli işletme geliri yok: borç kendiliğinden kapanmaz.")
-	lines.append("Hepsi alınınca bakiye %s ₢, kredi faizi günde ~%s ₢." % [_thousands(after),
-		_thousands(sim.daily_interest(debt * Fixed.TICKS_PER_DAY))])
+	lines.append("Hepsi alınınca bakiye %s ₢, kredi faizi günde ~%s ₢." % [_exact(after),
+		_exact(sim.daily_interest(debt * Fixed.TICKS_PER_DAY))])
 	if debt > sim.credit_limit():
 		lines.append("Kredi limitini aşıyor: inşaat para gelene dek malzeme bekler.")
 	_ask("Büyük harcama", short, ok_text, go, "\n".join(lines))
 
 
-func _thousands(value: int) -> String:
-	var text := str(absi(value))
-	var out := ""
-	while text.length() > 3:
-		out = "." + text.substr(text.length() - 3) + out
-		text = text.substr(0, text.length() - 3)
-	return ("-" if value < 0 else "") + text + out
+## Kisa sayi (NumFmt): 9999'a dek oldugu gibi, ustunde "12,3k", "1,23M".
+## Para, adet, puan ve is boyle yazilir.
+func _short(value: int) -> String:
+	return NumFmt.short(value)
+
+
+## Tam sayi, binlik noktayla: yalniz satin alma onaylarinda.
+func _exact(value: int) -> String:
+	return NumFmt.exact(value)
 
 
 func _module_status(m: Sim.StationModule) -> String:
@@ -7732,7 +7730,7 @@ func _module_status(m: Sim.StationModule) -> String:
 		for rid in d.cost.keys():
 			var lack := int(d.cost[rid]) - st().amount_of(String(rid))
 			if lack > 0:
-				missing.append("%s %d" % [_res_name(String(rid)), lack])
+				missing.append("%s %s" % [_res_name(String(rid)), _short(lack)])
 		return "BEKLİYOR\n" + ("eksik: " + ", ".join(missing) if not missing.is_empty() else _cost_text(d))
 	if m.state == Sim.ModuleState.BUILDING:
 		return "inşa %%%d\n%s" % [_pct(m.build_progress, d.build_work),
@@ -7754,11 +7752,11 @@ func _module_status(m: Sim.StationModule) -> String:
 	if d.has_process() and _input_warning(m.def_id, m) != "":
 		lines.append(_input_warning(m.def_id, m))
 	if d.power_solar > 0:
-		lines.append("+%d Wh" % (d.power_solar if st().sunlit else 0))
+		lines.append("+%s" % _wh(d.power_solar if st().sunlit else 0))
 	if d.battery_capacity > 0 and st().battery_capacity > 0:
 		lines.append("şarj %d%%" % (st().battery_charge * 100 / st().battery_capacity))
 	if d.heat_reject > 0:
-		lines.append("-%d ısı" % d.heat_reject)
+		lines.append("-%s ısı" % _short(d.heat_reject))
 	for rid in d.storage.keys():
 		lines.append("%s %s" % [_res_name(String(rid)), _fmt(st().amount_of(String(rid)), String(rid))])
 
@@ -7780,7 +7778,7 @@ func _cost_items_text(cost: Dictionary) -> String:
 	var parts: Array[String] = []
 	for rid in content.block_order:
 		if cost.has(rid):
-			parts.append("%s%d" % [_res_name(rid).substr(0, 1), int(cost[rid])])
+			parts.append("%s%s" % [_res_name(rid).substr(0, 1), _short(int(cost[rid]))])
 	return "bedava" if parts.is_empty() else " ".join(parts)
 
 
@@ -7945,9 +7943,9 @@ func _module_tooltip(d: ContentDb.ModuleDef, warn := false) -> String:
 		for rid in p.outputs.keys():
 			lines.append("çıktı  %s %s" % [_res_name(String(rid)), _fmt(int(p.outputs[rid]), String(rid))])
 		if p.credits_per_cycle > 0:
-			lines.append("gelir  %s ₢ / çevrim" % _thousands(p.credits_per_cycle))
-		lines.append("çevrim %d tick · %d Wh · %d ısı/tick" % [
-			p.cycle_ticks, p.energy_per_cycle, p.heat_per_tick])
+			lines.append("gelir  %s ₢ / çevrim" % _short(p.credits_per_cycle))
+		lines.append("çevrim %d tick · %s · %s ısı/tick" % [
+			p.cycle_ticks, _wh(p.energy_per_cycle), _short(p.heat_per_tick)])
 		if p.fallback != null:
 			lines.append("çıktı deposu dolunca: " + _recipe_line(d, p.fallback))
 		if p.option != null:
@@ -7955,11 +7953,11 @@ func _module_tooltip(d: ContentDb.ModuleDef, warn := false) -> String:
 	if d.needs_berth:
 		lines.append("çevrim boyunca bir iskele tutar")
 	if d.power_use > 0:
-		lines.append("tüketim %d Wh/tick" % d.power_use)
+		lines.append("tüketim %s/tick" % _wh(d.power_use))
 	if d.power_solar > 0:
-		lines.append("üretim %d Wh/tick (güneşte)" % d.power_solar)
+		lines.append("üretim %s/tick (güneşte)" % _wh(d.power_solar))
 	if d.heat_reject > 0:
-		lines.append("ısı atımı %d/tick" % d.heat_reject)
+		lines.append("ısı atımı %s/tick" % _short(d.heat_reject))
 	if d.drag_area > 0:
 		lines.append("sürükleme alanı %d" % d.drag_area)
 	if not miss.is_empty():
@@ -7971,7 +7969,7 @@ func _module_tooltip(d: ContentDb.ModuleDef, warn := false) -> String:
 func _work_text(work: int, complex: bool) -> String:
 	if work <= 0:
 		return "anında"
-	return "%s iş%s" % [_thousands(work), " (karmaşık)" if complex else ""]
+	return "%s iş%s" % [_short(work), " (karmaşık)" if complex else ""]
 
 
 func _pct(done: int, total: int) -> int:
@@ -8012,7 +8010,7 @@ func _recipe_line(d: ContentDb.ModuleDef, proc: ContentDb.ProcessDef = null,
 			parts.append(_res_name(rid))
 		outs.append("/".join(parts) + " (tenöre göre)")
 	if p.credits_per_cycle > 0:
-		outs.append("%s ₢" % _thousands(p.credits_per_cycle))
+		outs.append("%s ₢" % _short(p.credits_per_cycle))
 	var line := " + ".join(ins) if not ins.is_empty() else "—"
 	line += " → " + (" + ".join(outs) if not outs.is_empty() else "—")
 	if brief:
@@ -8020,35 +8018,46 @@ func _recipe_line(d: ContentDb.ModuleDef, proc: ContentDb.ProcessDef = null,
 	var mins := p.cycle_ticks * 60 / Fixed.TICKS_PER_HOUR
 	line += " · %s" % ("%d dk" % mins if mins < 60 else "%d sa" % (mins / 60) if mins % 60 == 0 else "%d sa %d dk" % [mins / 60, mins % 60])
 	if p.energy_per_cycle > 0:
-		var kwh := p.energy_per_cycle / 1000
-		line += " · %s%s" % [SYM_POWER, "%d kWh" % kwh if kwh > 0 else "%d Wh" % p.energy_per_cycle]
+		line += " · %s%s" % [SYM_POWER, _wh(p.energy_per_cycle)]
 	return line
 
 
-## Wh/tick degerini kW olarak yazar (1 tick = 1 dakika, yani Wh/tick x 60 = W).
-## Isi da ayni birimle (kW) gosterilir: radyator karsilastirmasi icin tek olcek.
+## Wh/tick degerini guc olarak yazar (1 tick = 1 dakika, yani Wh/tick x 60 = W):
+## "950 kW", "82,2 MW". Isi da ayni birimle gosterilir: radyator karsilastirmasi
+## icin tek olcek.
 func _kw(wh_per_tick: int) -> String:
-	return "%d kW" % (wh_per_tick * 60 / 1000)
+	return NumFmt.short(wh_per_tick * 60, 1000, NumFmt.POWER)
 
 
-## Kisa gosterim: ondalik yalnizca 100'un altinda.
+## Iki guc degeri tek birimle: "82,2 / 93,2 MW".
+func _kw_pair(a_wh_per_tick: int, b_wh_per_tick: int) -> String:
+	return NumFmt.pair(a_wh_per_tick * 60, b_wh_per_tick * 60, 1000, NumFmt.POWER)
+
+
+## Geminin kW cinsinden verilmis degeri.
+func _kw_of(kw: int) -> String:
+	return NumFmt.short(kw, 1, NumFmt.POWER)
+
+
+## Kisa gosterim (eski ad; _fmt ile ayni).
 func _fmt_short(value: int, rid: String) -> String:
-	var r := content.get_resource(rid)
-	if r == null or r.scale <= 1:
-		return str(value)
-	if value / r.scale >= 100:
-		return "%d %s" % [value / r.scale, r.unit]
 	return _fmt(value, rid)
 
 
-## Ic tamsayi degeri gosterim birimine cevirir. Kayan nokta KULLANMAZ.
+## Ic tamsayi degeri gosterim birimine cevirir (NumFmt, kayan nokta yok):
+## kutle "850 kg", "12,3 t", "1,21 kt"; adet "462k".
 func _fmt(value: int, rid: String) -> String:
 	var r := content.get_resource(rid)
 	if r == null or r.scale <= 1:
-		return str(value)
-	var whole := value / r.scale
-	var frac := (value % r.scale) * 10 / r.scale
-	return "%d.%d %s" % [whole, frac, r.unit]
+		return NumFmt.short(value)
+	if r.unit == "kg":
+		return NumFmt.short(value, r.scale, NumFmt.MASS)
+	return "%s %s" % [NumFmt.short(value, r.scale), r.unit]
+
+
+## Gram cinsinden kutle: "850 kg", "12,3 t".
+func _kg(grams: int) -> String:
+	return NumFmt.short(grams, 1000, NumFmt.MASS)
 
 
 # ------------------------------------------------------------------ bilim ---
@@ -8262,8 +8271,8 @@ func _refresh_science() -> void:
 	for p in _sci_tabs.keys():
 		(_sci_tabs[p] as Button).set_pressed_no_signal(p == _sci_tab)
 	var rate := sim.research_rate
-	_sci_status.text = "%s\npuan/sa: Dünya %d · Yörünge %d · anomali %d/%d" % [_clock_text(sim.tick),
-		int(rate.get("D", 0)), int(rate.get("Y", 0)), sim.anomalies_solved.size(), content.anomaly_order.size()]
+	_sci_status.text = "%s\npuan/sa: Dünya %s · Yörünge %s · anomali %d/%d" % [_clock_text(sim.tick),
+		_short(int(rate.get("D", 0))), _short(int(rate.get("Y", 0))), sim.anomalies_solved.size(), content.anomaly_order.size()]
 	_hold_sci_tree()
 	var tree: Control = _sci_tree if same_tree and _sci_tab != "K" and is_instance_valid(_sci_tree) else null
 	if tree != null:
@@ -8722,7 +8731,7 @@ func _sci_state_text(nid: String) -> String:
 		parts.append(("%s gerekli" % content.get_module(addon).short_name) if addon != "" and sim._stage_blocker(nid) == "addon"
 			else "laboratuvar gerekli")
 	elif stg.place == _sci_tab and pts == 0:
-		parts.append("%s puan" % _thousands(sim.research_cost(nid)))
+		parts.append("%s puan" % _short(sim.research_cost(nid)))
 	return " · ".join(parts)
 
 
@@ -8753,18 +8762,18 @@ func _sci_lab_earth(text: Label, acts: HFlowContainer) -> bool:
 	if sim.institute_level <= 0:
 		text.text = "Laboratuvar yok: ARGE enstitüsü kur."
 		_sci_lab_help = "Dünya'da bir ARGE enstitüsü kurulmadı.\nEnstitü saatlik bütçeyi araştırma puanına çevirir (%d ₢ = 1 puan); kuyruk boşken harcamaz." % sc.credits_per_point
-		var b := _flow_button("Enstitü kur · %s ₢" % _thousands(sc.institute_found), _ask_found_institute)
+		var b := _flow_button("Enstitü kur · %s ₢" % _short(sc.institute_found), _ask_found_institute)
 		b.theme_type_variation = "PrimaryButton"
 		acts.add_child(b)
 		return false
 	var lines: Array[String] = ["ARGE Enstitüsü · seviye %d" % sim.institute_level,
-		"%s ₢/sa → %d puan/sa" % [_thousands(sim.institute_budget), sim.institute_budget / sc.credits_per_point]]
+		"%s ₢/sa → %s puan/sa" % [_short(sim.institute_budget), _short(sim.institute_budget / sc.credits_per_point)]]
 	if sim.institute_unpaid:
 		lines.append(SYM_WARN + " Kredi yetmedi: puan yok")
 	elif not sim.research_active("D"):
 		lines.append(SYM_WARN + " Sırada araştırılacak yok")
 	_sci_lab_help = "Enstitü saatlik bütçeyi araştırma puanına çevirir (%d ₢ = 1 puan). Bütçe en çok %s ₢/saat; yükseltince tavan artar.\n" % [
-		sc.credits_per_point, _thousands(sim.institute_max_budget())] \
+		sc.credits_per_point, _short(sim.institute_max_budget())] \
 		+ "Kredi yetmezse o saat puan yok. Sırada araştırılabilecek bir şey yoksa bütçe harcanmaz."
 	acts.add_child(_flow_button("Bütçe −", _set_budget.bind(-SCI_BUDGET_STEP)))
 	acts.add_child(_flow_button("Bütçe +", _set_budget.bind(SCI_BUDGET_STEP)))
@@ -8773,10 +8782,10 @@ func _sci_lab_earth(text: Label, acts: HFlowContainer) -> bool:
 	else:
 		var nxt := sim.institute_next()
 		if not nxt.is_empty():
-			var ub := _flow_button("Yükselt · %s ₢ · %s" % [_thousands(int(nxt["upgrade_credits"])),
+			var ub := _flow_button("Yükselt · %s ₢ · %s" % [_short(int(nxt["upgrade_credits"])),
 				_span_text(int(nxt["upgrade_ticks"]))], _upgrade_institute)
 			ub.tooltip_text = "Seviye %d: bütçe tavanı %s ₢/saat" % [sim.institute_level + 1,
-				_thousands(int(nxt["max_budget"]))]
+				_short(int(nxt["max_budget"]))]
 			acts.add_child(ub)
 	text.text = "\n".join(lines)
 	return true
@@ -8792,7 +8801,7 @@ func _sci_lab_orbit(text: Label, acts: HFlowContainer) -> bool:
 		b.theme_type_variation = "PrimaryButton"
 		acts.add_child(b)
 		return false
-	var lines: Array[String] = ["Yörünge laboratuvarı · %d puan/sa" % sim.orbit_points()]
+	var lines: Array[String] = ["Yörünge laboratuvarı · %s puan/sa" % _short(sim.orbit_points())]
 	_sci_lab_help = "Puan: ARGE çekirdeği kendi başına saatte %d + çalışan her araştırmacı %d (Büyük ve Dev çekirdekte araştırmacı başına %%10 ve %%20 fazla). Kaç kişinin çalışacağını üstteki çubuk belirler. Android robotlar araştırmasından sonra robotlar da araştırmacı olur: insanın %%50'si, seviye başına %%25 daha fazla.\n" % [sc.autonomy_per_hour, sc.crew_per_hour] \
 		+ "Laboratuvarlar (✓ çekirdeğe basınçlı gövdeyle bağlı) kendi alanına +%%%d verir. Sırada araştırılacak yoksa puan boşa gider." % (sc.addon_bonus / 10)
 	var addons: Array[String] = []
@@ -9097,8 +9106,8 @@ func _share_row(here: Sim, named: bool) -> void:
 func _share_info(here: Sim, split: Dictionary) -> String:
 	var lines: Array[String] = []
 	if int(split["labs"]) > 0:
-		lines.append("%s Bilim: %s → %d puan/sa" % [SYM_SCI, _who_text(split["sci"]),
-			here.station_points(split) if split["sci_on"] else 0])
+		lines.append("%s Bilim: %s → %s puan/sa" % [SYM_SCI, _who_text(split["sci"]),
+			_short(here.station_points(split) if split["sci_on"] else 0)])
 	if int(split["obs"]) > 0:
 		lines.append("☄ Gözlem: %s → %s birim" % [_who_text(split["look"]),
 			_people(here.station_observe(split) if split["obs_on"] else 0)])
@@ -9200,7 +9209,7 @@ func _sci_show_target(target_id: String) -> void:
 
 ## Sekmenin kuyrugu: her satir dokunulunca o dugumu secer.
 func _sci_queue_text(i: int, nid: String, active: bool, why: String) -> String:
-	var prog := "%s / %s puan" % [_thousands(_sci_points_now(nid)), _thousands(sim.research_cost(nid))]
+	var prog := "%s / %s puan" % [_short(_sci_points_now(nid)), _short(sim.research_cost(nid))]
 	var status := "sırada · " + prog
 	if active:
 		status = "▶ araştırılıyor · " + prog
@@ -9333,8 +9342,8 @@ func _sci_detail_text(n: ContentDb.ScienceNode, full := false) -> String:
 		stages.append(("▸ " if i == cur and n.stages.size() > 1 else "") + st)
 	lines.append(("Nerede: " if stages.size() == 1 else "Sırayla: ") + ", sonra ".join(stages))
 	if not sim.research_done(nid):
-		lines.append("İlerleme: %s / %s puan" % [_thousands(_sci_points_now(nid)),
-			_thousands(sim.research_cost(nid))])
+		lines.append("İlerleme: %s / %s puan" % [_short(_sci_points_now(nid)),
+			_short(sim.research_cost(nid))])
 	var req: Array[String] = []
 	for r in n.requires:
 		var ok := sim.research_level(String(r["node"])) >= int(r["level"])
@@ -9382,7 +9391,7 @@ func _sci_detail_short(n: ContentDb.ScienceNode) -> String:
 	if sim.research_done(nid):
 		lines.append(SYM_OK + " tamamlandı")
 	else:
-		lines.append("%s / %s puan" % [_thousands(_sci_points_now(nid)), _thousands(sim.research_cost(nid))])
+		lines.append("%s / %s puan" % [_short(_sci_points_now(nid)), _short(sim.research_cost(nid))])
 	var eff: Array[String] = []
 	for e in n.effects:
 		eff.append(_effect_text(e))
@@ -9544,7 +9553,7 @@ func _clear(box: Node) -> void:
 func _ask_found_institute() -> void:
 	var cost := content.science.institute_found
 	_ask("ARGE enstitüsü kurulsun mu?",
-		"Tek seferlik %s ₢." % _thousands(cost),
+		"Tek seferlik %s ₢." % _exact(cost),
 		"Kur", _found_institute, "Enstitü her saat bütçesini harcayıp Dünya araştırmalarına puan verir; sırada iş yoksa harcamaz.")
 
 
@@ -9725,16 +9734,16 @@ func _sd_part_info(p: ContentDb.ShipPart) -> void:
 	if p.thrust_mass > 0:
 		rows.append([["İtki", "%s kaldırır · %s" % [_tons(p.thrust_mass), _res_name(p.fuel)]], C_TEXT])
 	if p.fuel_capacity > 0:
-		rows.append([["Yakıt", "%d kg" % (p.fuel_capacity / 1000)], C_TEXT])
+		rows.append([["Yakıt", _kg(p.fuel_capacity)], C_TEXT])
 	for c in HOLD_ORDER:
 		if int(p.cargo.get(c, 0)) > 0:
-			rows.append([["Kargo", "%s %d" % [CARGO_NAMES[c], int(p.cargo[c])]], C_TEXT])
+			rows.append([["Kargo", "%s %s" % [CARGO_NAMES[c], _short(int(p.cargo[c]))]], C_TEXT])
 	if p.power > 0 or p.power_use > 0:
-		rows.append([["Enerji", ("%d kW üretim" % p.power) if p.power > 0 else ("%d kW tüketim" % p.power_use)], C_TEXT])
+		rows.append([["Enerji", ("%s üretim" % _kw_of(p.power)) if p.power > 0 else ("%s tüketim" % _kw_of(p.power_use))], C_TEXT])
 	if p.battery > 0:
-		rows.append([["Batarya", "%d kWh" % p.battery], C_TEXT])
+		rows.append([["Batarya", _kwh(p.battery * 1000)], C_TEXT])
 	if p.heat_reject > 0:
-		rows.append([["Isı atımı", "%d kW" % p.heat_reject], C_TEXT])
+		rows.append([["Isı atımı", _kw_of(p.heat_reject)], C_TEXT])
 	if p.crew > 0:
 		rows.append([["Kabin", "%d kişi" % p.crew], C_TEXT])
 	if p.robots > 0:
@@ -9757,16 +9766,16 @@ func _sd_refresh_info(v: ContentDb.ShipDef, why: String) -> void:
 	var per := sim.def_fuel_for(v, 1000)
 	var reach := 0.0 if per <= 0 else float(v.fuel_capacity) / per
 	var rows: Array = []
-	rows.append([["Kütle", "%.1f t · dolu %.1f t" % [v.mass / 1e6, v.full_mass() / 1e6]], C_TEXT])
-	rows.append([["İtki", "%.1f t kaldırır" % (v.thrust_mass / 1e6)], C_TEXT])
+	rows.append([["Kütle", "%s · dolu %s" % [_tons(v.mass), _tons(v.full_mass())]], C_TEXT])
+	rows.append([["İtki", "%s kaldırır" % _tons(v.thrust_mass)], C_TEXT])
 	rows.append([["Yakıt", "%s · ~%.1f km/s" % [_fmt(v.fuel_capacity, v.fuel if v.fuel != "" else "propellant"), reach]], C_TEXT])
-	rows.append([["Enerji", "%d kW üretim · %d kW tüketim" % [v.power, v.power_use]], C_TEXT])
+	rows.append([["Enerji", "%s üretim · %s tüketim" % [_kw_of(v.power), _kw_of(v.power_use)]], C_TEXT])
 	if v.battery > 0:
-		rows.append([["Batarya", "%d kWh" % v.battery], C_TEXT])
+		rows.append([["Batarya", _kwh(v.battery * 1000)], C_TEXT])
 	var cargo: Array[String] = []
 	for c in ["liquid", "gas", "cryo", "solid", "general"]:
 		if int(v.cargo_caps.get(c, 0)) > 0:
-			cargo.append("%s %d" % [CARGO_NAMES[c], int(v.cargo_caps[c])])
+			cargo.append("%s %s" % [CARGO_NAMES[c], _short(int(v.cargo_caps[c]))])
 	if not cargo.is_empty():
 		rows.append([["Kargo", " · ".join(cargo)], C_TEXT])
 	if v.crew > 0:
@@ -9782,9 +9791,9 @@ func _sd_refresh_info(v: ContentDb.ShipDef, why: String) -> void:
 
 ## Kisa ozet: kargo, yakit menzili, murettebat.
 func _ship_summary(v: ContentDb.ShipDef) -> String:
-	var bits: Array[String] = ["%.1f t" % (v.mass / 1e6)]
+	var bits: Array[String] = [_tons(v.mass)]
 	if v.cargo_capacity > 0:
-		bits.append("kargo %d" % v.cargo_capacity)
+		bits.append("kargo %s" % _short(v.cargo_capacity))
 	var per := sim.def_fuel_for(v, 1000)
 	if per > 0:
 		bits.append("~%.1f km/s" % (float(v.fuel_capacity) / per))
@@ -10617,7 +10626,7 @@ func _refresh_work_view(v: Dictionary) -> void:
 	(cb[0] as Button).disabled = here.crew <= 0
 	(cb[0] as Button).tooltip_text = "Bir kişiyi Dünya'ya gönder"
 	(cb[1] as Button).disabled = here.crew + here.crew_on_way() >= cap or sim.spendable() < cost
-	(cb[1] as Button).tooltip_text = "Ekip getir +1 (%s ₢, Dünya roketiyle gelir)" % _thousands(cost)
+	(cb[1] as Button).tooltip_text = "Ekip getir +1 (%s ₢, Dünya roketiyle gelir)" % _short(cost)
 	var cmod := _work_module("crew_capacity")
 	var ch := ""
 	if cap <= 0:
@@ -11221,7 +11230,7 @@ func _logi_note_lines(stn: Sim) -> Array[String]:
 	if stn.station_id == 0:
 		var spent := sim.auto_spent()
 		if spent > 0:
-			lines.append("Son 30 günde otomatik alımlar: %s ₢" % _thousands(spent))
+			lines.append("Son 30 günde otomatik alımlar: %s ₢" % _short(spent))
 		lines.append(_buyer_text())
 		var short := _mine_short_text()
 		if short != "":
@@ -11262,14 +11271,14 @@ func _buyer_text() -> String:
 			return "Alıcı gemi limana yanaşıyor."
 		Sim.BuyerState.LOADING:
 			return "Alıcı gemi yükleniyor: %s sonra öder ve ayrılır (şimdiki değer %s ₢)." % [
-				_span_text(sim.buyer_tick - sim.tick), _thousands(sim.plan_value(sim.buyer_plan()))]
+				_span_text(sim.buyer_tick - sim.tick), _short(sim.plan_value(sim.buyer_plan()))]
 	if not sim.has_port():
 		return "● Gemi Limanı yok: alıcı gemi yanaşamaz, katı ürün satılamaz."
 	var plan := sim.buyer_plan()
 	if plan.is_empty():
 		return "Alıcı gemi: satılacak mal yok. Bir ürüne satış eşiği koy (Sat ▸)."
 	return "Alıcı gemi: satılacak mal %s ₢ değerinde; %s ₢ olunca kendiliğinden gelir." % [
-		_thousands(sim.plan_value(plan)), _thousands(b.min_value)]
+		_short(sim.plan_value(plan)), _short(b.min_value)]
 
 
 func _call_buyer() -> void:
@@ -11933,7 +11942,12 @@ func _build_energy_page(box: VBoxContainer) -> void:
 
 
 func _kwh(wh: int) -> String:
-	return "%d kWh" % (wh / 1000)
+	return NumFmt.short(wh, 1000, NumFmt.ENERGY)
+
+
+## Wh cinsinden kucuk enerji: 1 kWh'in altinda Wh, ustunde kWh / MWh.
+func _wh(wh: int) -> String:
+	return "%d Wh" % wh if absi(wh) < 1000 else _kwh(wh)
 
 
 func _refresh_energy_page() -> void:
@@ -11984,7 +11998,7 @@ func _refresh_energy_page() -> void:
 		var use := d.power_use + (d.process.energy_per_tick() if d.has_process() else 0)
 		var heat := d.heat_out + (d.process.heat_per_tick if d.has_process() else 0)
 		if use > 0 or heat > 0:
-			users.append([[d.short_name, str(n), _kw(use * n), _kw(heat * n)], text])
+			users.append([[d.short_name, str(n), _kw(use * n), _kw(heat * n)], text, use * n])
 		if d.power_solar > 0:
 			gens.append([[d.short_name, str(n), _kw(d.power_solar * n),
 				_kw(d.power_solar * n * (1 if here.site_kind() == "nea" else Fixed.ORBIT_SUNLIT_TICKS) / (1 if here.site_kind() == "nea" else Fixed.ORBIT_TICKS))], text])
@@ -11992,7 +12006,7 @@ func _refresh_energy_page() -> void:
 			batts.append([[d.short_name, str(n), _kwh(d.battery_capacity * n), _kw(d.battery_rate * n)], text])
 		if d.heat_reject > 0:
 			rads.append([[d.short_name, str(n), "", _kw(d.heat_reject * n)], text])
-	users.sort_custom(func(a: Array, b: Array) -> bool: return _num(a[0][2]) > _num(b[0][2]))
+	users.sort_custom(func(a: Array, b: Array) -> bool: return int(a[2]) > int(b[2]))
 	rows.append([["Tüketim", "adet", "güç", "ısı"], C_ACCENT])
 	rows.append_array(users if not users.is_empty() else [[["  yok", "", "", ""], C_DIM]])
 	rows.append([["  toplam", "", _kw(cap["use"]), _kw(cap["heat"])], C_DIM])
@@ -12039,10 +12053,6 @@ func _set_energy_bar(key: String, text: String, v: int, mx: int, ok: bool, fill_
 	bg.bg_color = Color(1, 1, 1, 0.08)
 	bg.set_corner_radius_all(4)
 	pb.add_theme_stylebox_override("background", bg)
-
-
-func _num(t: String) -> int:
-	return int(t.to_int())
 
 
 # --- Yorunge sekmesi
@@ -12275,7 +12285,7 @@ func _refresh_orbit_page() -> void:
 			_fmt(here.thrust_fuel_per_day(), ContentDb.THRUST_RESOURCE)]], text],
 		[["Dünya siparişi", "%s%%%d" % ["+" if pm >= 1000 else "−", absi(pm - 1000) / 10]], text],
 		[["Güneş", "%s · %d dk sonra değişir" % ["güneşte" if here.sunlit else "GÖLGEDE", here.ticks_to_orbit_change()]], text],
-		[["Kütle · alan", "%d t · sürüklenme alanı %d" % [here.station_mass / 1000000, here.station_drag_area()]], text],
+		[["Kütle · alan", "%s · sürüklenme alanı %s" % [_tons(here.station_mass), _short(here.station_drag_area())]], text],
 		[["Eşikler", "titreme %d km · kritik %d km · düşme %d km" % [
 			s.shake_altitude / 1000, s.critical_altitude / 1000, s.deorbit_altitude / 1000]], C_DIM],
 	]
@@ -12533,7 +12543,7 @@ func _comp_wait_text(here: Sim) -> String:
 		var need := int(here.comp_wait.get(rid, 0))
 		var have := sim.amount_of(rid)
 		if need > have:
-			short.append("%s%d/%d" % [BLOCK_SYMBOLS.get(rid, _res_abbr(rid)), have, need])
+			short.append("%s%s/%s" % [BLOCK_SYMBOLS.get(rid, _res_abbr(rid)), _short(have), _short(need)])
 	return "%s Şafak'ta bileşen yok: %s ›" % [SYM_WAIT, " ".join(short)]
 
 
@@ -12586,7 +12596,7 @@ func _refresh_cash() -> void:
 	var net_week := 0
 	for v in week.values():
 		net_week += int(v)
-	_cash_balance.text = "%s ₢ · 7 gün %s ₢ %s" % [_thousands(w.credits), _signed(net_week),
+	_cash_balance.text = "%s ₢ · 7 gün %s ₢ %s" % [_short(w.credits), _signed(net_week),
 		SYM_OK if net_week >= 0 else SYM_WARN]
 	if w.credits < 0:
 		_cash_balance.add_theme_color_override("font_color", C_WARN)
@@ -12596,12 +12606,12 @@ func _refresh_cash() -> void:
 	var fixed: Array[String] = []
 	var wages := w.wages_per_day()
 	if wages > 0:
-		fixed.append("maaşlar %s ₢" % _thousands(wages))
+		fixed.append("maaşlar %s ₢" % _short(wages))
 	var interest := w.interest_per_day()
 	if interest > 0:
-		fixed.append("faiz ~%s ₢" % _thousands(interest))
+		fixed.append("faiz ~%s ₢" % _short(interest))
 	if w.institute_level > 0 and w.institute_budget > 0:
-		fixed.append("araştırma %s ₢" % _thousands(mini(w.institute_budget, w.institute_max_budget()) * 24))
+		fixed.append("araştırma %s ₢" % _short(mini(w.institute_budget, w.institute_max_budget()) * 24))
 	_cash_fixed.text = "Günlük sabit giderler: " + ("yok" if fixed.is_empty() else " · ".join(fixed))
 	for c in _cash_grid.get_children():
 		_cash_grid.remove_child(c)
@@ -12619,20 +12629,20 @@ func _refresh_cash() -> void:
 	var out_t := [0, 0]
 	_cash_row("Gelir", "", "", C_OK)
 	for k in incomes:
-		_cash_row("  " + _cash_label(k), _thousands(int(today.get(k, 0))), _thousands(int(week[k])), Color(0.91, 0.93, 0.96))
+		_cash_row("  " + _cash_label(k), _short(int(today.get(k, 0))), _short(int(week[k])), Color(0.91, 0.93, 0.96))
 		in_t[0] += int(today.get(k, 0))
 		in_t[1] += int(week[k])
 	if incomes.is_empty():
 		_cash_row("  henüz yok", "", "", C_DIM)
 	_cash_row("Gider", "", "", C_WARN)
 	for k in costs:
-		_cash_row("  " + _cash_label(k), _thousands(-int(today.get(k, 0))), _thousands(-int(week.get(k, 0))), Color(0.91, 0.93, 0.96))
+		_cash_row("  " + _cash_label(k), _short(-int(today.get(k, 0))), _short(-int(week.get(k, 0))), Color(0.91, 0.93, 0.96))
 		out_t[0] -= int(today.get(k, 0))
 		out_t[1] -= int(week.get(k, 0))
 	if costs.is_empty():
 		_cash_row("  henüz yok", "", "", C_DIM)
-	_cash_row("Toplam gelir", _thousands(in_t[0]), _thousands(in_t[1]), C_OK)
-	_cash_row("Toplam gider", _thousands(out_t[0]), _thousands(out_t[1]), C_WARN)
+	_cash_row("Toplam gelir", _short(in_t[0]), _short(in_t[1]), C_OK)
+	_cash_row("Toplam gider", _short(out_t[0]), _short(out_t[1]), C_WARN)
 	var net0: int = in_t[0] - out_t[0]
 	var net1: int = in_t[1] - out_t[1]
 	_cash_row("Net", _signed(net0), _signed(net1), C_OK if net1 >= 0 else C_WARN)
@@ -12647,7 +12657,7 @@ func _refresh_cash() -> void:
 
 ## Kasa "?" aciklamasi (o anki degerlerle).
 func _cash_help() -> String:
-	var t := "Bakiye ve son 7 günün net kazancı (gelir − gider).\n\nHarcanabilir: %s ₢ (bakiye + kullanılmamış kredi)." % _thousands(sim.spendable())
+	var t := "Bakiye ve son 7 günün net kazancı (gelir − gider).\n\nHarcanabilir: %s ₢ (bakiye + kullanılmamış kredi)." % _short(sim.spendable())
 	var line := _credit_line_text()
 	if line != "":
 		t += "\n" + line + ".\nEksi bakiye borçtur; faizi her gün ödenir."
@@ -12655,7 +12665,7 @@ func _cash_help() -> String:
 
 
 func _signed(v: int) -> String:
-	return ("+" if v > 0 else "") + _thousands(v)
+	return ("+" if v > 0 else "") + _short(v)
 
 
 func _cash_row(name: String, a: String, b: String, color: Color) -> void:
@@ -12985,7 +12995,7 @@ func _build_row(m: Sim.StationModule, i: int, total: int, needs: Dictionary) -> 
 		var left := _queue_value(m)
 		if left > 0:
 			state += " · ~%s" % _money_short(left)
-			tip += "\nAlınacak malzemenin bugünkü fiyatı ~%s ₢" % _thousands(left)
+			tip += "\nAlınacak malzemenin bugünkü fiyatı ~%s ₢" % _short(left)
 	var head := "%d. %s %s\n" % [i + 1, _module_symbol(m.def_id), d.display_name]
 	text.text = head + state
 	text.tooltip_text = tip
@@ -13048,7 +13058,7 @@ func _ask_cancel_build(module_id: int) -> void:
 		("Alana taşınmış yapı taşları (%s) depoya döner." % _items_text(m.staged) if not m.staged.is_empty() else "Henüz yapı taşı harcanmadı.")
 	var freed := st().blocks_value(st().shortfall_freed(module_id))
 	if freed > 0:
-		back += " Bunun için alınacak ~%s ₢'lik yapı taşı alınmaz." % _thousands(freed)
+		back += " Bunun için alınacak ~%s ₢'lik yapı taşı alınmaz." % _short(freed)
 	var leaves := st().remove_filler(module_id)
 	if leaves != "":
 		back += " Ona bağlı modüller var: yerine %s kurulur." % content.get_module(leaves).display_name.to_lower()
@@ -13468,13 +13478,13 @@ func _ship_part_lines(sh: Sim.Ship, p: ContentDb.ShipPart, lines: Array[String])
 	if p.mass > 0:
 		spec.append("kütle %s" % _tons(p.mass))
 	if p.power > 0:
-		spec.append("üretim %d kW" % p.power)
+		spec.append("üretim %s" % _kw_of(p.power))
 	if p.power_use > 0:
-		spec.append("tüketim %d kW" % p.power_use)
+		spec.append("tüketim %s" % _kw_of(p.power_use))
 	if p.battery > 0:
-		spec.append("%d kWh" % p.battery)
+		spec.append(_kwh(p.battery * 1000))
 	if p.heat_reject > 0:
-		spec.append("ısı atımı %d kW" % p.heat_reject)
+		spec.append("ısı atımı %s" % _kw_of(p.heat_reject))
 	if not spec.is_empty():
 		lines.append(" · ".join(spec))
 	if p.thrust_mass > 0:
@@ -13493,10 +13503,7 @@ func _ship_part_lines(sh: Sim.Ship, p: ContentDb.ShipPart, lines: Array[String])
 
 
 func _tons(grams: int) -> String:
-	var t := grams / 1000000.0
-	if t >= 10.0 or is_equal_approx(t, roundf(t)):
-		return "%d t" % roundi(t)
-	return ("%.1f t" % t).replace(".", ",")
+	return NumFmt.short(grams, 1000000, NumFmt.TONS)
 
 
 func _set_ship_actions(acts: Array) -> void:
@@ -13522,14 +13529,14 @@ func _set_ship_actions(acts: Array) -> void:
 ## Yakitsiz gemi: Dunya'dan dogrudan bir kapsul yakit (yavas gelir).
 func _ship_fuel_order_lines(sh: Sim.Ship, lines: Array[String], acts: Array) -> void:
 	if sh.fuel_order > 0:
-		lines.append("Dünya'dan %d kg yakıt geliyor · varış %s" % [sh.fuel_order / 1000,
+		lines.append("Dünya'dan %s yakıt geliyor · varış %s" % [_kg(sh.fuel_order),
 			_eta_short(sh.fuel_order_tick - sim.tick)])
 		return
 	if not sim.can_order_ship_fuel(sh):
 		return
 	var cost := sim.ship_fuel_order_cost(sh)
-	var a := { "text": "Acil yakıt ısmarla: %d kg · %s ₢ · %s" % [sim.ship_fuel_order_amount(sh) / 1000,
-		_thousands(cost), _eta_short(sim.ship_fuel_order_ticks(sh))],
+	var a := { "text": "Acil yakıt ısmarla: %s · %s ₢ · %s" % [_kg(sim.ship_fuel_order_amount(sh)),
+		_short(cost), _eta_short(sim.ship_fuel_order_ticks(sh))],
 		"call": _order_ship_fuel.bind(sh.id), "tag": "fuel" }
 	if cost > sim.spendable():
 		a["disabled"] = true
@@ -13545,7 +13552,7 @@ func _order_ship_fuel(ship_id: int) -> void:
 func _fuel_line(sh: Sim.Ship) -> String:
 	var sd := sim.ship_def(sh)
 	var kind := "" if sd.fuel == ContentDb.THRUST_RESOURCE else " (%s)" % _res_name(sd.fuel)
-	return "yakıt deposu %d/%d kg%s" % [sh.fuel / 1000, sd.fuel_capacity / 1000, kind]
+	return "yakıt deposu %s%s" % [NumFmt.pair(sh.fuel, sd.fuel_capacity, 1000, NumFmt.MASS, "/"), kind]
 
 
 const HOLD_ORDER := ["liquid", "gas", "cryo", "solid", "general"]
@@ -13573,7 +13580,7 @@ func _hold_text(sh: Sim.Ship) -> String:
 		if int(sd.cargo_caps.get(cls, 0)) <= 0:
 			continue
 		var label: String = ", ".join(names[cls]) if names.has(cls) else HOLD_NAMES[cls]
-		parts.append("%s (%d/%d)" % [label, int(used.get(cls, 0)), int(sd.cargo_caps[cls])])
+		parts.append("%s (%s/%s)" % [label, _short(int(used.get(cls, 0))), _short(int(sd.cargo_caps[cls]))])
 	return "depo: " + " · ".join(parts)
 
 
@@ -13582,7 +13589,7 @@ func _hold_text(sh: Sim.Ship) -> String:
 func _refresh_ship_info(sh: Sim.Ship) -> void:
 	var sd := sim.ship_def(sh)
 	var rows: Array = []          # [yazi, oran 0..1 ya da -1]
-	rows.append(["yakıt %d / %d kg" % [sh.fuel / 1000, sd.fuel_capacity / 1000],
+	rows.append(["yakıt %s" % NumFmt.pair(sh.fuel, sd.fuel_capacity, 1000, NumFmt.MASS),
 		float(sh.fuel) / maxf(sd.fuel_capacity, 1)])
 	var used := {}
 	var names := {}
@@ -13601,7 +13608,7 @@ func _refresh_ship_info(sh: Sim.Ship) -> void:
 		if cap <= 0:
 			continue
 		var what: String = HOLD_NAMES[cls] + ("" if not names.has(cls) else ": " + ", ".join(names[cls]))
-		rows.append(["%s %d / %d" % [what, int(used.get(cls, 0)), cap], float(used.get(cls, 0)) / cap])
+		rows.append(["%s %s / %s" % [what, _short(int(used.get(cls, 0))), _short(cap)], float(used.get(cls, 0)) / cap])
 	var job := _ship_job(sh)
 	if String(job[0]) != "":
 		rows.append(job)

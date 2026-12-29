@@ -1018,7 +1018,7 @@ func _check_science() -> void:
 	var row := _button_with(main._sci_body, "1. Yapay asteroit toprağı")
 	_check(main._sci_points_now("mal_simulant") > shown_a,
 		"bilim ilerlemesi saat icinde artmiyor")
-	_check(row != null and row.text.contains("%s / " % main._thousands(main._sci_points_now("mal_simulant"))),
+	_check(row != null and row.text.contains("%s / " % main._short(main._sci_points_now("mal_simulant"))),
 		"sira satiri canli ilerlemeyi yazmiyor")
 	# Biten arastirmadan sonra puan hemen siradakine gider.
 	var second := ""
@@ -1627,6 +1627,7 @@ func _drive() -> void:
 	_check_rearrange()
 	main._start_new_game()
 	_check_rearrange_small()
+	_check_numbers()
 	main._start_new_game()    # iade denemesi (siparis, tick) temiz kosuya sizmasin    # haritadaki deneme (tick, yatirim) temiz kosuya sizmasin
 	var sim: Sim = main.sim
 	# 1) Oyun bos baslamaz: kontrol + en az bir dok hazir gelir.
@@ -2931,6 +2932,46 @@ func _check_rearrange() -> void:
 ## kucuk modul varsa dugme once secenek satirini acar (kutu isaretli gelir;
 ## Basla / Vazgec). Kutu isaretliyken plan kucukleri hic yerlestirmez; kabulde
 ## sokulurler. Kucuk yoksa plan sorulmadan baslar.
+## Ekranda dort basamaktan uzun sayi yok (Akin, 2026-12-29; kural ve ayrinti
+## tests/test_numfmt.gd): para ve adet "k / M / Mr", kutle, guc ve enerji
+## birimin buyuguyle. Tam sayi yalniz satin alma onaylarinda.
+func _check_numbers() -> void:
+	_check(main._short(9999) == "9999" and main._short(12345) == "12,3k" and main._short(29454711372) == "29,4Mr",
+		"kisa sayi yanlis: %s %s %s" % [main._short(9999), main._short(12345), main._short(29454711372)])
+	_check(main._money_short(84000) == "84k ₢" and main._money_short(-1234567) == "-1,23M ₢", "kisa para yanlis: " + main._money_short(84000))
+	_check(main._exact(29454711372) == "29.454.711.372", "tam sayi yanlis: " + main._exact(29454711372))
+	_check(main._fmt(462096, "struct") == "462k" and main._fmt(7, "elec") == "7", "adet yanlis: " + main._fmt(462096, "struct"))
+	_check(main._fmt(1217842985, "regolith") == "1,21 kt" and main._fmt(780302072, "water") == "780 t"
+		and main._fmt(9000, "water") == "9 kg" and main._fmt(20, "pgm") == "0,02 kg" and main._fmt_short(120000, "o2") == "120 kg",
+		"kutle yanlis: %s %s %s" % [main._fmt(1217842985, "regolith"), main._fmt(9000, "water"), main._fmt(20, "pgm")])
+	_check(main._kg(12345678) == "12,3 t" and main._tons(12500000000) == "12,5 kt" and main._tons(3200000) == "3,2 t",
+		"kutle yanlis: %s %s" % [main._kg(12345678), main._tons(12500000000)])
+	# Guc: Wh / tick x 60 / 1000 = kW.
+	_check(main._kw(100) == "6 kW" and main._kw(1371183) == "82,2 MW" and main._kw_of(8) == "8 kW",
+		"guc yanlis: %s %s" % [main._kw(100), main._kw(1371183)])
+	_check(main._kw_pair(1371183, 1554000) == "82,2 / 93,2 MW" and main._kw_pair(100, 200) == "6 / 12 kW",
+		"guc cifti yanlis: " + main._kw_pair(1371183, 1554000))
+	_check(main._kwh(50000) == "50 kWh" and main._kwh(125000000) == "125 MWh" and main._wh(500) == "500 Wh" and main._wh(50000) == "50 kWh",
+		"enerji yanlis: %s %s" % [main._kwh(125000000), main._wh(500)])
+	# Ust cubuk ve depo satiri buyuk degerle de dort basamagi asmaz.
+	var credits0: int = main.sim.credits
+	var struct0: int = main.sim.amount_of("struct")
+	var cap0: Dictionary = main.sim.store_capacity.duplicate()
+	main.sim.credits = 29454711372
+	main.sim.store_capacity["struct"] = 600080
+	main.sim.store["struct"] = 600068
+	main._refresh()
+	_check(main._credits.text.contains("29,4Mr ₢") and not main._credits.text.contains("29.454"),
+		"ust cubukta kredi kisa degil: " + main._credits.text)
+	_check(main._bill.text.contains("600k/"), "ust cubukta yapi tasi kisa degil: " + main._bill.text)
+	_check(main._blocks_short({ "struct": 12345, "mech": 7 }).contains("12,3k") and main._blocks_short({ "struct": 12345, "mech": 7 }).contains("7"),
+		"yapi tasi listesi kisa degil: " + main._blocks_short({ "struct": 12345, "mech": 7 }))
+	main.sim.credits = credits0
+	main.sim.store["struct"] = struct0
+	main.sim.store_capacity = cap0
+	main._refresh()
+
+
 func _check_rearrange_small() -> void:
 	var sim: Sim = main.st()
 	for i in range(1, 9):

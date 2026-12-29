@@ -254,6 +254,22 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   elektronik) kurulamaz ve tasarım menüsünde görünmez; yakıt, su, oksijen,
   karbon ve regolit depoları her madende kurulur. Kural çekirdekte
   (`Sim.rock_useless`, `quick_block` → `SITE`); ayrıntı docs/10 §2.1.
+- **Kısa sayı: ekranda dört basamaktan uzun sayı yok (Akin, 2026-12-29):**
+  "Büyük sayılar: bunları k, M gibi birimlerle küçültelim. 4 basamaktan büyük
+  sayı olmayacak şekilde kompakt hale getirelim. 10.000 yerine 10k." Kural tek
+  yerdedir (`game/numfmt.gd`, `NumFmt`; `tests/test_numfmt.gd`): 9999'a dek sayı
+  olduğu gibi, binlik nokta olmadan yazılır; üstünde üç anlamlı basamak ve bir
+  ek (10.000 → 10k, 12.345 → 12,3k, 1.234.567 → 1,23M). Aşağı yuvarlanır:
+  ekranda eldekinden fazlası görünmez. Para, adet, puan ve iş `k / M / Mr / Tr`
+  alır. Kütle, güç ve enerji birimin büyüğüyle yazılır (kg → t → kt → Mt; kW →
+  MW → GW; kWh → MWh → GWh): "10t" on ton, "10m" on metre diye okunacağından
+  bunlarda harf eki yok. Üst çubuktaki güç ve ısı çifti tek birimle yazılır
+  ("82,2 / 93,2 MW"). Ondalık ayırıcı virgül. Tam sayı (binlik noktayla,
+  `_exact`) yalnız satın alma onaylarında kalır: büyük harcama ayrıntısı,
+  lisans, yatırım, kontrat, enstitü, kargo iadesi. İrtifa, hız, süre, yüzde ve
+  modül / kişi / robot sayıları değişmedi. `main.gd`'de sayı yazan her yer
+  `_short`, `_fmt`, `_kg`, `_tons`, `_kw`, `_kw_pair`, `_kwh`, `_wh` üzerinden
+  geçer; yeni bir sayı yazılırken de bunlar kullanılır.
 - **Madende fabrika yok; Genel Ambar kalktı (Akin, 2026-12-29):** yapı taşı
   fabrikaları (kompozit, döküm, makine, elektronik) yalnız Şafak'ta kurulur;
   maden kazar ve ayırır. Genel Ambar modülü kalktı, deposu Asteroit Kontrol
