@@ -248,6 +248,14 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   (işaretli gelir) ile Başla / Vazgeç çıkar; işaretliyken her türün en büyük
   kurulu boyu dışındaki kurulu modüller plana girmez, kabulde sökülür ve bedeli
   iade edilir. Kural, uygulama ve ölçümler: docs/08 §9 madde 8.
+- **Tasarım menüsü: "Sadece en büyük modüller" (Akin, 2026-12-29):** grup
+  menüsünün başında işaretli gelen kalıcı bir kutu; işaretliyken boy sekmeleri
+  gizlenir, her türün açık en büyük boyu (boyu yanında yazar) ve üstündeki tek
+  araştırmalık boy listelenir, küçükleri listelenmez; işaretsizken eskisi gibi
+  sekmeler. Kural: docs/15 S8. Aynı işte: boş taslakta "Fatura —" yazısı
+  gizlenir (dar ekranda "Yeniden düzenle" düğmesinin yanında harf harf alt
+  alta kırılıp çubuğu uzatıyordu) ve testler oyuncunun ayar dosyasına yazmaz
+  (`_save_settings` `persist` kapalıyken çalışmaz).
 - **Büyük boy için küçüğünü kurmak gerekmez (Akin, 2026-12-29):** boy
   basamaklarının kilidinden "bir alt basamak bir kez kurulmuş olmalı" şartı
   kalktı; basamak yalnız kendi bilim düğümüyle açılır, tabanının lisansı ve

@@ -205,6 +205,9 @@ var antialias := true
 var _aa_check: CheckBox
 ## Tasarimda secilen modul kendiliginden en iyi yere konur (ayarlarda saklanir).
 var auto_place := true
+## Tasarim menusu her turun yalniz kurulabilen en buyuk boyunu listeler (Akin,
+## 2026-12-29); kapaliyken boy sekmeleriyle butun boylar. Ayar kalicidir.
+var big_only := true
 var _auto_check: CheckBox
 ## Dusuk grafik: golge, kaynak isigi, puskurtme ve kenar yumusatma kapali.
 ## Us ekraninda kare hizi uzun sure dusuk kalirsa kendiliginden acilir.
@@ -395,6 +398,9 @@ var _menu_counts: Dictionary = {}         ## modul id -> menu satirindaki sayi e
 var _menu_costs: Dictionary = {}   ## modul id -> menu satirinin fatura etiketi
 var _menu_names: Dictionary = {}   ## modul id -> menu satirinin ad etiketi
 var _menu_flasks: Dictionary = {}  ## modul id -> "arastirmayla acilir" simgesi
+var _menu_sizes: Dictionary = {}   ## modul id -> boy etiketi ("Büyük"); yalniz boy ailesi olan modullerde
+var _group_big_checks: Dictionary = {}    ## grup id -> "Sadece en büyük modüller" kutusu
+var _big_top: Dictionary = {}      ## aile (kucuk boyun id'si) -> menude acik en buyuk boy (_filter_palette)
 var _event_usec := 3000.0            ## bir olayin olculen suresi (kayan ortalama)
 var _skip_until := 0                 ## "siradaki olay" kosusunun son dakikasi; 0 = kapali
 var _news_mark: Dictionary = {}      ## olay izleme: son bakistaki kurulu modul, bilim, gemi
@@ -1042,9 +1048,12 @@ func _load_settings() -> void:
 	warn_open = bool(cfg.get_value("arayuz", "uyari_kutusu", true))
 	_tut_auto_taught = bool(cfg.get_value("egitim", "oto_siparis", false))
 	auto_place = bool(cfg.get_value("tasarim", "oto_yerlestir", true))
+	big_only = bool(cfg.get_value("tasarim", "en_buyukler", true))
 
 
 func _save_settings() -> void:
+	if not persist:
+		return    # testler ve ekran goruntuleri oyuncunun ayarlarini ezmez
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
 	cfg.set_value("arayuz", "olcek", ui_scale)
@@ -1055,6 +1064,7 @@ func _save_settings() -> void:
 	cfg.set_value("arayuz", "bilgi_kutusu", ib_open)
 	cfg.set_value("arayuz", "uyari_kutusu", warn_open)
 	cfg.set_value("tasarim", "oto_yerlestir", auto_place)
+	cfg.set_value("tasarim", "en_buyukler", big_only)
 	cfg.set_value("egitim", "oto_siparis", _tutorial.auto_taught if _tutorial != null else _tut_auto_taught)
 	cfg.save(SETTINGS_PATH)
 
@@ -2200,6 +2210,16 @@ func _build_group_menus() -> void:
 		_group_tier[gid] = 1
 		_group_tier_tabs[gid] = {}
 		if tiers.size() > 1:
+			var only := CheckBox.new()
+			only.name = "BigOnly"
+			only.text = "Sadece en büyük modüller"
+			only.tooltip_text = "Her türün yalnız kurulabilen en büyük boyu listelenir; kapalıyken bütün boylar sekmelerle"
+			only.add_theme_font_size_override("font_size", FONT_SMALL)
+			only.focus_mode = Control.FOCUS_NONE
+			only.button_pressed = big_only
+			only.toggled.connect(_set_big_only)
+			box.add_child(only)
+			_group_big_checks[gid] = only
 			var tabs := _hbox(6)
 			tabs.name = "TierTabs"
 			box.add_child(tabs)
@@ -2370,6 +2390,14 @@ func _menu_item(mid: String) -> Button:
 	name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name.size_flags_vertical = Control.SIZE_FILL
 	row.add_child(name)
+	if _family(d.base_id()).size() > 1:
+		var size := _label(FONT_SMALL, C_DIM if d.tier == 1 else C_ACCENT)
+		size.text = TIER_TABS[d.tier - 1]
+		size.visible = false
+		size.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		size.size_flags_vertical = Control.SIZE_FILL
+		row.add_child(size)
+		_menu_sizes[mid] = size
 	var count := _label(FONT_SMALL)
 	count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	count.size_flags_vertical = Control.SIZE_FILL
@@ -2395,9 +2423,49 @@ func _set_group_tier(gid: String, tier: int) -> void:
 		_place_menu(_group_menus[gid], _group_buttons[gid])
 
 
+## "Sadece en büyük modüller" kutusu (grup menulerinin ustunde, hepsi ayni ayar).
+func _set_big_only(on: bool) -> void:
+	if big_only == on:
+		return
+	big_only = on
+	_save_settings()
+	if not on:
+		# Sekmeler geri gelir: her grup secili modulunun boyunda acilir.
+		for gid in _group_choice.keys():
+			_group_tier[gid] = content.get_module(_group_choice[gid]).tier
+	_filter_palette()
+	_set_tool(_tool)
+	_place_mark()
+	_menu_settle = 3    # liste kisalir / uzar: menu yeniden yerlesir
+
+
+## Modul menuden secilebilir mi: menude var (_menu_ok) ve "en buyukler" kipinde
+## ailesinin acik en buyuk boyundan kucuk degil. Acik en buyuk boyun ustundeki
+## boylar (tek arastirmayla acilanlar) listede kalir; daha kucukleri cikmaz.
+func _listed(mid: String) -> bool:
+	if not bool(_palette_ok.get(mid, false)):
+		return false
+	var d := content.get_module(mid)
+	return not big_only or d.tier >= int(_big_top.get(d.base_id(), 0))
+
+
+## Ailenin menude acik en buyuk boyu (yoksa modulun kendisi).
+func _big_of(mid: String) -> String:
+	var base := content.base_of(mid)
+	var top := int(_big_top.get(base, 0))
+	for v in _family(base):
+		if content.get_module(String(v)).tier == top:
+			return String(v)
+	return mid
+
+
 ## Grubun menusunde secili boydaki gosterilebilir moduller gorunur. Bir boyun
 ## gosterilecek modulu yoksa sekmesi gizlenir; tek boy kaldiysa sekmeler hic
 ## gorunmez. Secili boy bosaldiysa en kucuk dolu boya donulur.
+## "En buyukler" kipinde (big_only) sekmeler gizlenir, her ailenin acik en buyuk
+## boyu ile onun ustundeki tek arastirmalik boylar tek listede durur; adin
+## yaninda boyu yazar (grupta birden cok boy gorunuyorsa: sekmelerin gorunecegi
+## durum). Kutu da yalniz o durumda gorunur.
 func _apply_group_tier(gid: String) -> void:
 	var tabs: Dictionary = _group_tier_tabs.get(gid, {})
 	var filled := {}
@@ -2412,15 +2480,27 @@ func _apply_group_tier(gid: String) -> void:
 				tier = t
 				break
 		_group_tier[gid] = tier
+	var many := filled.size() > 1
 	for t in tabs.keys():
 		var tb := tabs[t] as Button
 		tb.visible = filled.has(t)
 		tb.set_pressed_no_signal(t == tier)
 	if not tabs.is_empty():
-		((tabs.values()[0] as Control).get_parent() as Control).visible = filled.size() > 1
+		((tabs.values()[0] as Control).get_parent() as Control).visible = many and not big_only
+	var only: CheckBox = _group_big_checks.get(gid)
+	if only != null:
+		only.visible = many
+		only.set_pressed_no_signal(big_only)
 	for mid in _group_members[gid]:
-		(_palette_buttons[mid] as Button).visible = bool(_palette_ok.get(mid, false)) \
-			and content.get_module(mid).tier == tier
+		var d := content.get_module(mid)
+		(_palette_buttons[mid] as Button).visible = _listed(mid) if big_only \
+			else bool(_palette_ok.get(mid, false)) and d.tier == tier
+		var tag: Label = _menu_sizes.get(mid)
+		var tagged := tag != null and big_only and many
+		if tag != null:
+			tag.visible = tagged
+		# Boy ayri yazildiginda ad yalin kalir: "Ambar  Büyük" ("Büyük Ambar  Büyük" degil).
+		(_menu_names[mid] as Label).text = content.get_module(d.base_id()).short_name if tagged else d.short_name
 
 
 func _module_symbol(mid: String) -> String:
@@ -2447,7 +2527,9 @@ func _update_group_button(gid: String) -> void:
 	var mid: String = _group_choice[gid]
 	var b: Button = _group_buttons[gid]
 	# Dar dugmede sembol yer yer: yalniz kisa ad (grup sembolu zaten ustte).
-	(b.get_meta("sub") as Label).text = content.get_module(mid).short_name
+	# "En buyukler" kipinde boy onekisiz ad: dar dugmede "Devasa Ambar"in yalniz
+	# "Devasa"si sigiyordu.
+	(b.get_meta("sub") as Label).text = content.get_module(content.base_of(mid) if big_only else mid).short_name
 	b.set_pressed_no_signal(_open_group == gid if _open_group != "" else _tool == mid)
 
 
@@ -5144,6 +5226,9 @@ func _refresh_design_bar() -> void:
 		+ ("" if price <= 0 else " · ~%s" % _money_short(price))
 	_design_bill.tooltip_text = "Eklenen modüllerin yapı taşı faturası: %s%s" % [
 		"—" if bill.is_empty() else _items_text(bill), "" if price <= 0 else " · bugünkü fiyatı ~%s ₢" % _thousands(price)]
+	# Bos taslakta ("Fatura —") yazi gizlenir: dar ekranda "Yeniden düzenle"
+	# dugmesinin yaninda harf harf alt alta kiriliyor, cubugu uzatiyordu.
+	_design_bill.visible = not _rearrange_button.visible
 	_undo_button.disabled = _undo.is_empty() or busy or asking
 	_redo_button.disabled = _redo.is_empty() or busy or asking
 
@@ -6356,9 +6441,10 @@ func _menu_ok(mid: String, here: Sim) -> bool:
 func _filter_palette() -> void:
 	var kind := st().site_kind()
 	var fallback := ""
+	_big_top = {}
 	for gid in _group_members.keys():
-		var first := ""     ## gruptaki ilk ACIK modul
-		var shown := ""     ## gruptaki ilk gorunen (soluk olabilir)
+		var first := ""     ## gruptaki ilk ACIK ve listelenen modul
+		var shown := ""     ## gruptaki ilk listelenen (soluk olabilir)
 		for mid in _group_members[gid]:
 			var open := st().module_unlocked(mid)
 			# Tek arastirmayla acilan modul (buyuk boy dahil) bilim renginde ve
@@ -6366,6 +6452,9 @@ func _filter_palette() -> void:
 			var sci := "" if open else st().research_unlock(mid)
 			var ok := _menu_ok(mid, st())
 			_palette_ok[mid] = ok
+			if ok and open:
+				var md := content.get_module(mid)
+				_big_top[md.base_id()] = maxi(int(_big_top.get(md.base_id(), 0)), md.tier)
 			var b := _palette_buttons[mid] as Button
 			b.visible = ok
 			# Tek adim uzaktaki kilitli modul soluk gorunur (docs/13); yalniz
@@ -6374,7 +6463,6 @@ func _filter_palette() -> void:
 			b.modulate = Color.WHITE if open or buy or sci != "" else Color(1, 1, 1, 0.42)
 			if _menu_names.has(mid):
 				var nl: Label = _menu_names[mid]
-				nl.text = content.get_module(mid).short_name
 				if _menu_flasks.has(mid):
 					(_menu_flasks[mid] as Control).visible = sci != ""
 					(_menu_flasks[mid] as Control).modulate = _sci_col(sci)
@@ -6396,22 +6484,30 @@ func _filter_palette() -> void:
 				cl.tooltip_text = content.get_science(sci).name if sci != "" else ""
 			b.tooltip_text = _module_tooltip(content.get_module(mid), true) if open else \
 				_lock_reason(content.get_module(mid)) + "\n\n" + _module_tooltip(content.get_module(mid))
-			if ok and open and first == "":
-				first = mid
-			if ok and shown == "":
-				shown = mid
 		_apply_group_tier(gid)
+		for mid in _group_members[gid]:
+			if not _listed(mid):
+				continue
+			if shown == "":
+				shown = mid
+			if first == "" and st().module_unlocked(mid):
+				first = mid
 		if _group_buttons.has(gid):
 			# Yalnizca soluk uyeleri olan grup da gorunur: oyuncu sonraki adimi gorsun.
 			(_group_buttons[gid] as Control).visible = shown != ""
 			var choice: String = _group_choice[gid]
 			if not (content.get_module(choice).allowed_at(kind) and st().module_unlocked(choice)):
 				_group_choice[gid] = first if first != "" else (shown if shown != "" else choice)
+			elif not _listed(choice):
+				# Listeden cikan kucuk boy: secim ailesinin listelenen boyuna gecer.
+				_group_choice[gid] = _big_of(choice)
 			_update_group_button(gid)
 		if fallback == "":
 			fallback = first
 	if _tool != "remove" and not (content.get_module(_tool).allowed_at(kind) and st().module_unlocked(_tool)):
 		_tool = fallback
+	elif _tool != "remove" and not _listed(_tool):
+		_tool = _big_of(_tool)
 
 
 ## Denetcinin dugmeleri bu anahtar degisince yeniden kurulur: kizaktaki gemi,

@@ -639,20 +639,30 @@ func _check_unlocks() -> void:
 	var gid: String = main._group_of("warehouse")
 	_check(int(main._group_tier[gid]) == 1, "depo menusu kucuk boyda acilmiyor")
 	_check(not (main._group_tier_tabs[gid][2] as Control).visible, "bos buyuk boy sekmesi gorunuyor")
+	# Tek boy gorunurken "en buyukler" kutusu da boy etiketi de yok: menu eskisi gibi.
+	_check(main.big_only and not (main._group_big_checks[gid] as Control).visible, "tek boy gorunurken 'en buyukler' kutusu gorunuyor")
+	_check(not (main._menu_sizes["warehouse"] as Control).visible, "tek boy gorunurken boy etiketi yaziyor")
+	var tool0: String = main._tool
+	var research0: Dictionary = sim.world().research.duplicate()
 	sim.world().research["rob_truss"] = 1
-	var had_built: bool = sim.world().ever_built.has("warehouse")
-	sim.world().ever_built["warehouse"] = true
+	sim.world().research["rob_autonomy"] = 2
 	main._filter_palette()
+	_check_big_only(gid)
+	# Kutu kapali: bugunku gibi boy sekmeleri.
+	main._set_big_only(false)
+	main._set_group_tier(gid, 1)
 	_check((main._group_tier_tabs[gid][2] as Control).visible, "acilan buyuk boy sekmesi gorunmuyor")
 	_check(not (main._palette_buttons["warehouse_2"] as Control).visible, "kucuk sekmede buyuk ambar gorunuyor")
+	_check((main._palette_buttons["warehouse"] as Control).visible, "kucuk sekmede kucuk ambar yok")
 	main._set_group_tier(gid, 2)
 	_check((main._palette_buttons["warehouse_2"] as Control).visible, "buyuk sekmede buyuk ambar yok")
 	_check(not (main._palette_buttons["warehouse"] as Control).visible, "buyuk sekmede kucuk ambar gorunuyor")
-	sim.world().research.erase("rob_truss")
-	if not had_built:
-		sim.world().ever_built.erase("warehouse")
+	sim.world().research = research0
 	main._set_group_tier(gid, 1)
+	main._set_big_only(true)
+	main._set_tool(tool0)
 	main._filter_palette()
+	_check(main._tool == tool0, "deneme: secili arac geri gelmedi: %s" % main._tool)
 	# Tek arastirmayla acilan modul bilim renginde ve isaretiyle gorunur;
 	# dokununca arastirmayi siraya almayi sorar.
 	# Buyuk radyator: radyator kurulu, Iki fazli sogutma (on kosulsuz) eksik.
@@ -664,6 +674,13 @@ func _check_unlocks() -> void:
 		var nid: String = sim.world().research_unlock(near)
 		_check(bool(main._palette_ok.get(near, false)) and (main._menu_flasks[near] as Control).visible,
 			"arastirmayla acilan modul bilim isaretiyle gorunmuyor: %s" % near)
+		# "En buyukler" kipi: kurulabilen kucuk radyator ile tek arastirmalik
+		# buyugu ayni listede, boylari yaninda.
+		_check(main.big_only and (main._palette_buttons["radiator"] as Control).visible
+			and (main._palette_buttons[near] as Control).visible, "kucuk radyator ile arastirmalik buyugu birlikte listelenmiyor")
+		_check((main._menu_sizes["radiator"] as Label).visible and (main._menu_sizes["radiator"] as Label).text == "Küçük"
+			and (main._menu_sizes[near] as Label).visible and (main._menu_sizes[near] as Label).text == "Büyük",
+			"radyator satirlarinda boy yazmiyor")
 		main._pick_module(near)
 		if sim.world().queue_blocker(nid) == "":
 			_check(main._tool != near and main._confirm.visible and main._confirm_title.text.contains("araştırılsın"),
@@ -2619,6 +2636,90 @@ func _check_draft_extend() -> void:
 	_check(str(fresh.to_dict()) == str(main._draft.to_dict()), "geri aldiktan sonra taslak bastan kurulandan farkli")
 
 
+## "Sadece en büyük modüller" (Akin, 2026-12-29; varsayilan acik): boy sekmeleri
+## yok, her turun acik en buyuk boyu listelenir ve boyu yaninda yazar; daha
+## kucugu listelenmez; ustundeki tek arastirmalik boy bilim isaretiyle kalir.
+## Cagrildiginda: Buyuk ambar acik (rob_truss), Dev ambar tek arastirma uzakta
+## (rob_swarm; on kosullari tamam).
+func _check_big_only(gid: String) -> void:
+	var here: Sim = main.st()
+	var only := main._group_big_checks[gid] as CheckBox
+	var tabs := (main._group_tier_tabs[gid][2] as Control).get_parent() as Control
+	_check(here.module_unlocked("warehouse_2") and here.research_unlock("warehouse_3") == "rob_swarm",
+		"deneme: buyuk ambar acik, dev ambar tek arastirma uzakta olmali")
+	_check(only.visible and only.button_pressed and only.text == "Sadece en büyük modüller", "'en buyukler' kutusu gorunmuyor ya da isaretsiz")
+	_check(not tabs.visible, "'en buyukler' kipinde boy sekmeleri gorunuyor")
+	_check((main._palette_buttons["warehouse_2"] as Control).visible, "kurulabilen en buyuk ambar listede yok")
+	_check(not (main._palette_buttons["warehouse"] as Control).visible, "buyugu listelenen kucuk ambar listede")
+	_check((main._palette_buttons["warehouse_3"] as Control).visible and (main._menu_flasks["warehouse_3"] as Control).visible,
+		"tek arastirmalik dev ambar bilim isaretiyle listede degil")
+	_check(not (main._palette_buttons["warehouse_4"] as Control).visible, "iki arastirma uzaktaki devasa ambar listede")
+	var base_name: String = main.content.get_module("warehouse").short_name
+	for pair: Array in [["warehouse_2", "Büyük"], ["warehouse_3", "Dev"]]:
+		var tag := main._menu_sizes[pair[0]] as Label
+		_check(tag.visible and tag.text == String(pair[1]), "%s satirinda boy yazmiyor: %s" % [pair[0], tag.text])
+		_check((main._menu_names[pair[0]] as Label).text == base_name, "%s satirinda ad yalin degil: %s" % [pair[0], (main._menu_names[pair[0]] as Label).text])
+	# Kural butun gruplarda: menude olan (ok) ve ailesinin acik en buyuk
+	# boyundan kucuk olmayan her modul listede, otekiler degil.
+	var top := {}
+	for mid: String in main._palette_buttons.keys():
+		if mid != "remove" and main._menu_ok(mid, here) and here.module_unlocked(mid):
+			var d: ContentDb.ModuleDef = main.content.get_module(mid)
+			top[d.base_id()] = maxi(int(top.get(d.base_id(), 0)), d.tier)
+	var small_tagged := 0
+	for mid: String in main._palette_buttons.keys():
+		if mid == "remove":
+			continue
+		var d: ContentDb.ModuleDef = main.content.get_module(mid)
+		var want: bool = main._menu_ok(mid, here) and d.tier >= int(top.get(d.base_id(), 0))
+		_check((main._palette_buttons[mid] as Control).visible == want, "'en buyukler' listesi kurala uymuyor: %s" % mid)
+		if want and main._group_of(mid) == gid and d.tier == 1 and main._menu_sizes.has(mid):
+			small_tagged += 1
+			_check((main._menu_sizes[mid] as Label).visible and (main._menu_sizes[mid] as Label).text == "Küçük",
+				"buyugu acilmamis turde 'Küçük' yazmiyor: %s" % mid)
+	_check(small_tagged > 0, "deneme: grupta kucuk boyda kalan tur yok")
+	# Dev ambara dokunmak arastirmayi sorar (secilmez); buyuk ambar secilir.
+	main._pick_module("warehouse_3")
+	_check(main._tool != "warehouse_3", "arastirmalik dev ambar secilebildi")
+	main._close_confirm()
+	main._close_help()
+	# Listeden cikan kucuk boy seciliyse secim listelenen boya gecer.
+	main._set_tool("warehouse")
+	main._filter_palette()
+	_check(main._tool == "warehouse_2" and String(main._group_choice[gid]) == "warehouse_2",
+		"secili kucuk ambar listelenen boya gecmedi: %s" % main._tool)
+	var sub := (main._group_buttons[gid] as Button).get_meta("sub") as Label
+	_check(sub.text == base_name, "grup dugmesinde boy onekisiz ad yazmiyor: %s" % sub.text)
+	# "+" (bilgi sayfasi) ailenin listelenen satirini isaretler.
+	main._close_group_menu()
+	main._mark_base = "warehouse"
+	main._open_group_menu(gid)
+	_check(main._mark_frame.get_parent() == main._palette_buttons["warehouse_2"], "'+' isareti listelenen boyda degil")
+	main._close_group_menu()
+	# Kutu: kapaninca sekmeler secili modulun boyunda gelir, adlar eskisi gibi;
+	# butun gruplarin kutusu ayni ayari gosterir. Deneme oyuncunun ayar
+	# dosyasina yazmaz (persist kapali).
+	var cfg_was := FileAccess.file_exists(main.SETTINGS_PATH)
+	var cfg_time := FileAccess.get_modified_time(main.SETTINGS_PATH) if cfg_was else 0
+	only.button_pressed = false
+	_check(FileAccess.file_exists(main.SETTINGS_PATH) == cfg_was
+		and (not cfg_was or FileAccess.get_modified_time(main.SETTINGS_PATH) == cfg_time), "deneme ayar dosyasina yazdi")
+	_check(not main.big_only and tabs.visible and int(main._group_tier[gid]) == 2, "kutu kapaninca sekmeler secili boyda gelmedi")
+	_check((main._palette_buttons["warehouse_2"] as Control).visible and not (main._palette_buttons["warehouse_3"] as Control).visible
+		and not (main._palette_buttons["warehouse"] as Control).visible, "kutu kapaliyken buyuk sekmesi yanlis")
+	_check(not (main._menu_sizes["warehouse_2"] as Control).visible
+		and (main._menu_names["warehouse_2"] as Label).text == main.content.get_module("warehouse_2").short_name,
+		"kutu kapaliyken boy etiketi kaldi ya da ad degisti")
+	_check(sub.text == main.content.get_module("warehouse_2").short_name, "kutu kapaliyken grup dugmesinin adi: %s" % sub.text)
+	for g: String in main._group_big_checks.keys():
+		_check(not (main._group_big_checks[g] as CheckBox).button_pressed, "kutu oteki grupta isaretli kaldi: %s" % g)
+	only.button_pressed = true
+	_check(main.big_only and not tabs.visible and (main._palette_buttons["warehouse_3"] as Control).visible
+		and not (main._palette_buttons["warehouse"] as Control).visible, "kutu yeniden isaretlenince liste donmedi")
+	for g: String in main._group_big_checks.keys():
+		_check((main._group_big_checks[g] as CheckBox).button_pressed, "kutu oteki grupta isaretlenmedi: %s" % g)
+
+
 ## Dolgu parca (tests/test_filler.gd kurallari) tasarim ekraninda: ussu tutan
 ## modul sokulunce yerinde omurga kalir (sayilara ve faturaya girmez), kalan
 ## omurgaya dokunmak sokuleni geri getirir, omurganin ustune modul kurulur,
@@ -2782,6 +2883,8 @@ func _check_rearrange_small() -> void:
 	var before := sim.modules.size()
 	main._enter_design()
 	main._refresh()
+	# Bos taslakta dugme gorunur, "Fatura —" yazisi yer tutmaz.
+	_check(main._rearrange_button.visible and not main._design_bill.visible, "bos taslakta fatura yazisi dugmenin yaninda")
 	# Dugme secenek satirini acar; plan baslamaz.
 	main._rearrange_button.pressed.emit()
 	main._refresh()
@@ -2805,6 +2908,8 @@ func _check_rearrange_small() -> void:
 		and not main._rearrange_opts.visible and not main._accept_button.disabled, "vazgec olagan cubugu getirmedi")
 	main._on_cell_tapped(Vector2i(9, 0))
 	_check(main._ops.size() == 1, "deneme: vazgecten sonra modul konamadi")
+	main._refresh()
+	_check(main._design_bill.visible and not main._rearrange_button.visible, "dolu taslakta fatura yazisi yok")
 	main._design_undo()
 	main._refresh()
 	# ✗ secenegi de kapatir (taslak bos: tasarimdan cikar).
@@ -2839,6 +2944,8 @@ func _check_rearrange_small() -> void:
 	_check(main._rearrange_asking and main._rearrange_drop.button_pressed, "kutu yeniden isaretli gelmedi")
 	# Secenek acikken ileri al (Ctrl+Y) geri alinan duzenlemeyi getirmez.
 	_check(not main._redo.is_empty(), "deneme: ileri alinacak bir sey yok")
+	main._refresh()
+	_check(main._redo_button.disabled, "secenek acikken ileri al dugmesi acik")
 	main._design_redo()
 	_check(main._ops.is_empty() and main._rearrange_asking, "secenek acikken ileri al calisti")
 	main._begin_rearrange()
@@ -3376,7 +3483,13 @@ func _check_plus() -> void:
 	main._build_open("warehouse")
 	var gid: String = main._group_of("warehouse")
 	_check(main.design and main._open_group == gid, "+ depo menusunu acmadi")
-	_check(main._mark_frame.get_parent() == main._palette_buttons["warehouse"], "ambar satiri isaretli degil")
+	# "En buyukler" kipinde isaret ailenin listelenen boyundadir; sekmelerle
+	# (kutu kapali) secili boydakinde.
+	_check(main.big_only and main._mark_frame.get_parent() == main._palette_buttons[main._big_of("warehouse")],
+		"ambar satiri isaretli degil")
+	main._set_big_only(false)
+	main._set_group_tier(gid, 1)
+	_check(main._mark_frame.get_parent() == main._palette_buttons["warehouse"], "kucuk sekmede ambar satiri isaretli degil")
 	main._set_group_tier(gid, 2)
 	_check(main._mark_frame.get_parent() == main._palette_buttons["warehouse_2"], "buyuk boya gecince isaret gecmedi")
 	main._set_group_tier(gid, 1)
@@ -3387,6 +3500,9 @@ func _check_plus() -> void:
 	(main._palette_buttons["warehouse"] as Button).pressed.emit()
 	_check(main._change_counts().x >= 2, "ayni modul art arda konmadi")
 	main.auto_place = auto
+	main._set_big_only(true)
+	_check(main._open_group == gid, "kutu degisince menu kapandi")
+	_check(main._mark_frame.get_parent() == main._palette_buttons[main._big_of("warehouse")], "kutu isaretlenince isaret listelenen boya gecmedi")
 	var n: int = sim.modules.size()
 	main._accept_design()
 	if main._confirm.visible:

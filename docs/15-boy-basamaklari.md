@@ -36,6 +36,27 @@ büyük boyları bilimle açılır.
   Bütün türlerin küçükleri bir kerede, "Yeniden düzenle"deki kutuyla da
   sökülebilir (docs/08 §9 madde 8); orada dolgu parça kalmaz, çünkü üs zaten
   baştan dizilir.
+- **S8** Tasarım menüsü (Akin, 2026-12-29): "bir checkbox olsun: sadece en
+  büyük modüller. Bu seçili ise (default seçili) üstte modül buttonları
+  görünmesin, kurulabilen en büyük modül listelensin, yanında büyüklüğü de
+  yazılsın. Büyük versiyonu olan modülün daha küçüğü listelenmesin, tek bilim
+  ile kilitli olan modül listelenmeye devam etsin, bu büyük versiyonlar için
+  de geçerli."
+  - Kutu **"Sadece en büyük modüller"** grup menüsünün başındadır, işaretli
+    gelir, bütün gruplarda aynı ayardır ve kalıcıdır (`ayarlar.cfg`,
+    `tasarim/en_buyukler`). Yalnız grupta birden çok boy göründüğünde çıkar
+    (boy sekmelerinin göründüğü durum); oyunun başında menü eskisi gibidir.
+  - İşaretliyken boy sekmeleri yoktur. Her türün kilidi açık **en büyük**
+    boyu listelenir, adının yanında boyu yazar ("Ambar  Büyük"); daha küçük
+    boyları listelenmez. Onun üstündeki, tek araştırmayla açılan boy bilim
+    renginde ve şişe işaretiyle listede kalır; dokununca bugünkü gibi
+    araştırmayı sıraya almayı sorar (Ambar Büyük açık, Dev tek bilim uzakta:
+    ikisi de listede). Büyük boyu açılmamış türün yanında "Küçük" yazar.
+  - Listeden çıkan bir küçük boy seçiliyse seçim türün listelenen boyuna geçer
+    (menüde olmayan bir modül elde kalmaz). Bilgi sayfalarındaki "+" türün
+    listelenen satırını işaretler.
+  - İşaretsizken eskisi gibi: boy sekmeleri, her sekmede o boyun modülleri.
+    Küçük boy kurmak isteyen kutuyu kaldırır.
 - **S7** Basamak sayıları:
 
   | Tür | Basamak |
