@@ -738,6 +738,7 @@ func _ready() -> void:
 
 func _new_run(start_id := "") -> void:
 	_boot_cancel()
+	_map_warm_end(false)
 	_return_to = {}
 	if design:
 		_exit_design()
@@ -3551,11 +3552,13 @@ func _process(delta: float) -> void:
 		_trace_tick()
 	if _boot != BOOT_NONE:
 		_boot_tick()
+	if _mw_on:
+		_map_warm_tick()
 	_pace_frames(delta)
 	# Ana menude yer istasyonu ekrani kaplar: 3B sahne cizilmez (acilistaki on
 	# cizim haric: _boot_tick). Bilim ekrani da tam ekran opaktir; buyuk
 	# pencereler telefonda oyle.
-	var no3d := (_main_menu != null and _main_menu.visible and _boot != BOOT_DRAW) or (_sci != null and _sci.visible) \
+	var no3d := (_main_menu != null and _main_menu.visible and _boot != BOOT_DRAW and not _mw_on) or (_sci != null and _sci.visible) \
 		or _scene_covered()
 	if get_viewport().disable_3d != no3d:
 		get_viewport().disable_3d = no3d
@@ -5657,11 +5660,13 @@ func _open_map() -> void:
 	_refresh_map()
 	telemetry.stage("harita", "yenile")
 	_trace_frames("harita", 5)
+	_map_warm_begin()
 
 
 func _close_map() -> void:
 	if not map_open:
 		return
+	_map_warm_end(false)
 	map_open = false
 	_map.visible = false
 	_map_zoom_bar.visible = false
@@ -7150,6 +7155,9 @@ func _open_main_menu() -> void:
 	else:
 		_continue_info.remove_theme_color_override("font_color")
 	_main_menu.visible = true
+	# Menuye sonradan donuldu ve harita henuz isinmadi: bu bekleyis de kullanilir.
+	if _has_run and _boot == BOOT_NONE:
+		_map_warm_begin()
 
 
 ## Tam ekrana gecer ya da cikar. Tarayici tam ekrani yalniz bir kullanici
@@ -7181,6 +7189,7 @@ func _on_main_menu_pressed() -> void:
 ## Kosu zaten yuklu ve duraklatilmis; menuyu kapatmak yeter. Acilistaki on
 ## yukleme surerken basildiysa menu kalir, cubuk ilerler; bitince kapanir.
 func _on_continue_pressed() -> void:
+	_map_warm_end(false)    # us hazir: harita isinmasi beklenmez, ilk acilista surer
 	telemetry.stage_begin("devam", { "hazir": _boot == BOOT_NONE })
 	if _boot != BOOT_NONE:
 		_boot_wait = true
@@ -7395,6 +7404,93 @@ func _boot_end() -> void:
 	if waited:
 		telemetry.stage("devam", "yukleme")
 		_finish_continue()
+	elif _main_menu.visible:
+		_map_warm_begin()
+
+
+# ------------------------------------------------------- harita isinmasi ---
+#
+# Haritanin golgelendiricileri ilk cizildikleri karede derlenir (MapView
+# "Isinma"): eski telefonda acilista ~2,5 sn, Ay'a yaklasirken ~0,7 sn, kusaga
+# uzaklasirken ~2,5 sn donma. Adimlar birer kare arayla, harita gercekten
+# gorunurken cizdirilir. Iki yerde: us hazir olduktan sonra menunun arkasinda
+# (oyuncu beklemez; "Devam et" isinmayi keser), kalani haritanin ilk
+# acilisinda ilerleme cubuklu bir ortunun altinda.
+
+var _mw_on := false
+var _mw_i := 0                   ## siradaki adim
+var _mw_mark := ""               ## cizimi suren adimin adi (olcum)
+var _mw_cover: Control
+var _mw_bar: ProgressBar
+
+
+func _map_warm_begin() -> void:
+	if _mw_on or _map.warmed or design:
+		return
+	_mw_on = true
+	_mw_mark = ""
+	telemetry.stage_begin("harita_isit", { "menude": not map_open, "adim": _mw_i })
+	if map_open:
+		if _mw_cover == null:
+			_build_map_cover()
+		_mw_cover.visible = true
+	else:
+		_map.epoch_jd = Ephem.jd_of(_start_date())
+		_map.visible = true
+		view.visible = false
+
+
+func _map_warm_tick() -> void:
+	_idle_t = 0.0
+	if _mw_mark != "":
+		telemetry.stage("harita_isit", _mw_mark)
+	if _mw_i >= MapView.WARM_NAMES.size():
+		_map_warm_end(true)
+		return
+	_mw_mark = _map.warm_step(_mw_i)
+	_mw_i += 1
+	if _mw_bar != null:
+		_mw_bar.value = float(_mw_i) / MapView.WARM_NAMES.size()
+
+
+## done degilse yarida kesildi: son adim cizilmemis olabilir, yeniden denenir.
+func _map_warm_end(done: bool) -> void:
+	if not _mw_on:
+		return
+	_mw_on = false
+	if not done:
+		_mw_i = maxi(_mw_i - 1, 0)
+	_map.warm_end(done)
+	telemetry.stage_end("harita_isit")
+	if _mw_cover != null:
+		_mw_cover.visible = false
+	if not map_open:
+		_map.visible = false
+		view.visible = true
+
+
+func _build_map_cover() -> void:
+	var cover := ColorRect.new()
+	cover.color = Color(0.0, 0.01, 0.03)
+	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cover.mouse_filter = Control.MOUSE_FILTER_STOP
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cover.add_child(center)
+	var vb := _vbox(12)
+	center.add_child(vb)
+	var l := _label(FONT_BASE)
+	l.text = "Harita hazırlanıyor…"
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(l)
+	_mw_bar = ProgressBar.new()
+	_mw_bar.min_value = 0.0
+	_mw_bar.max_value = 1.0
+	_mw_bar.show_percentage = false
+	_mw_bar.custom_minimum_size = Vector2(420, 14)
+	vb.add_child(_mw_bar)
+	_map.add_child(cover)
+	_mw_cover = cover
 
 
 ## Yeni kosu (yeni oyun, baska kayit): hazirlanan sahne artik gecersiz.

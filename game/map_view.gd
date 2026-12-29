@@ -397,6 +397,8 @@ func _process(delta: float) -> void:
 	if _dirty3d:
 		_dirty3d = false
 		_place_3d()
+		if _warm >= 0:
+			_warm_show()
 		_layout_moon_cap()
 		_layout_buttons()
 		queue_redraw()
@@ -853,6 +855,55 @@ func _build_3d() -> void:
 	_rock_mesh = _make_rock()
 
 
+# Isinma. Haritanin her golgelendiricisi ilk cizildigi karede derlenir; eski
+# telefonda biri ~0,7 sn. Eskiden bu, harita acilirken (gok, kure, cizgi, Ay),
+# Ay'a yaklasirken (Ay dokulari) ve kusaga uzaklasirken (kusak, Gunes, halka)
+# donma olarak cikiyordu. Isinma her birini ayri karede, gercek harita
+# durumunda (ayni kamera ve ortam) bir kez cizdirir; main bunu menunun
+# arkasinda ya da ilk acilista bir ortunun altinda yurutur.
+const WARM_NAMES := ["gok", "kure", "cizgi", "ay", "ay_renk", "ay_kabartma", "kusak", "gunes", "halka"]
+var _warm := -1                 ## suren isinma adimi (-1: yok)
+var warmed := false             ## butun adimlar cizildi
+
+
+## i. adimi bu karede cizdirir (harita gorunur olmali); adimin adini dondurur.
+func warm_step(i: int) -> String:
+	_warm = i
+	var mm := (_balls["moon"] as MeshInstance3D).material_override as ShaderMaterial
+	if i == 4 and mm.get_shader_parameter("color_tex") == null:
+		mm.set_shader_parameter("color_tex", load(TEX + "moon_color.png"))
+	elif i == 5 and mm.get_shader_parameter("height_tex") == null:
+		mm.set_shader_parameter("height_tex", load(TEX + "moon_height.png"))
+	if i >= 5:
+		mm.set_shader_parameter("use_tex", true)
+	_dirty3d = true
+	return WARM_NAMES[i]
+
+
+func warm_end(done: bool) -> void:
+	_warm = -1
+	warmed = warmed or done
+	_sig = []
+	_dirty3d = true
+
+
+## Isinma karesi: adimi gelenler gorunur (yerleri onemsiz, cizilmeleri yeter:
+## _add genis budama payi verir), gerisi gizli.
+func _warm_show() -> void:
+	_place_helio(1.0, 1.0)
+	var sets := [[_sky], [_balls["earth"]], [_station_ring, _moon_ring], [_balls["moon"]], [], [],
+		[_helio], [_glow], [_balls["saturn"]]]
+	var on := {}
+	for i in sets.size():
+		for n: Node3D in sets[i]:
+			on[n] = i <= _warm
+	for n: Node3D in on:
+		n.visible = on[n]
+	for id in _balls:
+		if not on.has(_balls[id]):
+			(_balls[id] as MeshInstance3D).visible = false
+
+
 ## Cozulen kareyi sahneye yazar.
 func _place_3d() -> void:
 	if _root == null:
@@ -979,7 +1030,7 @@ func _place_moon(px: float) -> void:
 	else:
 		ball.transform = Transform3D(bas.scaled_local(Vector3.ONE * (float(r[1]) * z / _focal)), _unproject(r[0], z))
 	var m := ball.material_override as ShaderMaterial
-	if float(r[1]) > 14.0 and m.get_shader_parameter("color_tex") == null:
+	if float(r[1]) > 14.0 and not bool(m.get_shader_parameter("use_tex")):
 		m.set_shader_parameter("color_tex", load(TEX + "moon_color.png"))
 		m.set_shader_parameter("height_tex", load(TEX + "moon_height.png"))
 		m.set_shader_parameter("use_tex", true)
