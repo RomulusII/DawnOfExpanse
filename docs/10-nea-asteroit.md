@@ -52,6 +52,24 @@ edilir, inşaat boyunca üssün kütlesine ve sürüklemesine eklenir. Tasarımc
   rafinerisi, Elektronik (bütün boyları); M-tipinde hepsi kurulur. Önceden kurulu olan modül
   durur ve yeniden düzenlemede taşınır; hazır yerleşim sorulmaz. Aynı kural Maden ve Depo
   sayfalarındaki satırları da gizler (kurulu ya da stokta maddesi varsa satır kalır).
+- **Madende fabrika yok, yalnız rafineri (Akin, 2026-12-29):** "Madenlerde fabrika da olmasın
+  sadece rafineri olsun. Kayıtlı oyunda kurulu varsa kaldır, yerine omurga yerleştir." Yapı taşı
+  üreten dört aile (Kompozit Atölyesi, Dökümhane, Makine Atölyesi, Elektronik Fabrikası; bütün
+  boyları) yalnız Şafak'ta kurulur (`modules.json` → `"sites": ["leo"]`; madende
+  `PlaceError.SITE`, menüde yok). Maden kazar ve ayırır; su, karbon, Fe-Ni, saf metal, PGM ve
+  nadir toprak gemiyle Şafak'a gider, yapı taşı orada üretilir ve madene gemiyle döner. Madende
+  kalanlar: kazıcı, bütün rafineriler (Karbonil dahil), yakıt üretimi (Yakıt Ünitesi, Metan),
+  depolar. Kayıt yüklenirken madendeki fabrikanın yerine kurulu bir omurga konur
+  (`Sim.retired_fill`; basınçlı olanın yerine, oyundaki sökmede olduğu gibi, basınçlı koridor).
+  Bedeli iade edilmez.
+- **Genel Ambar kalktı (Akin, 2026-12-29):** "Genel ambarı tamamen kaldıralım. Onun yerine
+  kontrol modülü genel ambarın verdiği depo kapasitesini versin. Ekstra modüle gerek yok."
+  Asteroit Kontrol Modülü artık yeni madenin ilk deposudur: kendi deposuna Genel Ambar'ınki
+  eklendi (su, karbon, regolit, Fe-Ni, PGM, nadir toprak ve yapı taşları). Kol yalnız Kontrol ve
+  Gemi Limanı'nı kurar. Kayıtta duran Genel Ambar aynı boydaki Ambar'a döner
+  (`Sim.retired_twin`): yeri ve alanı aynı kalır, içindeki yapı taşları kaybolmaz. Genel
+  Ambar'ın tuttuğu su, karbon ve regolit payı özel depolara sığmazsa gider (büyük boy Genel
+  Ambar kurmuş madende stokun yüzde birkaçı).
 - **B5 — "X kurulunca Y kurulabilir":** `requires_anywhere`, dünyadaki herhangi bir
   istasyonda kurulu modülü arar (`requires_module` istasyon içidir).
 

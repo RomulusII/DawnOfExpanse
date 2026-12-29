@@ -1947,7 +1947,7 @@ func _check_rock_pages(main: Node, o: Sim) -> void:
 	_check(main._rock_none.visible and main._rock_none.text.contains(main._res_name("pgm")), "cikmayanlar yazilmadi")
 	for base in ["mag_separator", "carbonyl_refinery", "pgm_refinery", "ree_refinery", "metal_silo"]:
 		_check(main._rock_hides(base, o), "ise yaramayan modul gizlenmedi: " + base)
-	for base in ["refinery", "general_store", "carbon_silo"]:
+	for base in ["refinery", "regolith_silo", "carbon_silo"]:
 		_check(not main._rock_hides(base, o), "gereken modul gizlendi: " + base)
 	var shown := func() -> Array:
 		var out: Array = []
@@ -1967,11 +1967,14 @@ func _check_rock_pages(main: Node, o: Sim) -> void:
 	var choice0: String = main._group_choice[store_gid]
 	# Kilitler acilir ki engel yalniz kaya kurali olsun: madde cikan asteroitte
 	# hepsi menudedir, cikmayanda hicbiri.
-	var metal_bases := ["mag_separator", "carbonyl_refinery", "pgm_refinery", "ree_refinery", "metal_silo", "foundry", "machine_shop", "electronics_fab"]
+	var metal_bases := ["mag_separator", "carbonyl_refinery", "pgm_refinery", "ree_refinery", "metal_silo"]
+	# Fabrikalar madende hic kurulmaz (Akin, 2026-12-29: "madenlerde fabrika da
+	# olmasin, sadece rafineri olsun"); kilitleri onlarin da acilir.
+	var factory_bases := ["composite_shop", "foundry", "machine_shop", "electronics_fab"]
 	var w: Sim = o.world()
 	var research0: Dictionary = w.research.duplicate()
 	var built0: Dictionary = w.ever_built.duplicate()
-	for base in metal_bases:
+	for base in metal_bases + factory_bases:
 		for mid in main._family(base):
 			var md: ContentDb.ModuleDef = main.content.get_module(String(mid))
 			for nid: String in [md.requires_research, md.nea_research]:
@@ -1988,6 +1991,13 @@ func _check_rock_pages(main: Node, o: Sim) -> void:
 		for mid in main._family(base):
 			_check(o.module_unlocked(String(mid)) and main._menu_ok(String(mid), o) and bool(main._palette_ok.get(String(mid), false)),
 				"madde cikan asteroitte modul menude degil: %s" % mid)
+	for base in factory_bases:
+		for mid in main._family(base):
+			_check(o.module_unlocked(String(mid)) and not main._menu_ok(String(mid), o) and not bool(main._palette_ok.get(String(mid), false))
+				and not (main._palette_buttons[String(mid)] as Control).visible, "fabrika maden menusunde: %s" % mid)
+			_check(o.quick_block(String(mid)) == Sim.PlaceError.SITE, "fabrika madende kurulabiliyor: %s" % mid)
+			_check(main._menu_ok(String(mid), main.sim), "fabrika Safak'in menusunde degil: %s" % mid)
+		_check(not main._family_in_menu(base), "madende fabrikaya '+' cikiyor: %s" % base)
 	t.metal_permille = 0
 	t.pgm_permille = 0
 	t.ree_permille = 0
@@ -2000,7 +2010,7 @@ func _check_rock_pages(main: Node, o: Sim) -> void:
 				and not (main._palette_buttons[String(mid)] as Control).visible, "cikmayan maddenin modulu menude: %s" % mid)
 			_check(o.quick_block(String(mid)) == Sim.PlaceError.SITE, "cikmayan maddenin modulu kurulabiliyor: %s" % mid)
 		_check(not main._family_in_menu(base), "cikmayan maddenin modulune '+' cikiyor: %s" % base)
-	for mid in ["tank_cryo", "tank_water", "regolith_silo", "carbon_silo", "general_store", "warehouse", "refinery"]:
+	for mid in ["tank_cryo", "tank_water", "regolith_silo", "carbon_silo", "warehouse", "refinery"]:
 		_check(o.quick_block(mid) != Sim.PlaceError.SITE and not o.rock_useless(mid), "gereken modul madende kurulamiyor: %s" % mid)
 	_check(bool(main._palette_ok.get("tank_cryo", false)) == main._menu_ok("tank_cryo", o), "yakit deposunun menu kurali ayrisiyor")
 	_check(main._tool != "metal_silo" and String(main._group_choice[store_gid]) != "metal_silo",
@@ -2823,6 +2833,7 @@ func _check_rearrange() -> void:
 	# Plan baslar, durdurulur: taslak degismez.
 	main._start_rearrange()
 	_check(main._rearrange_job != null, "yeniden duzenleme baslamadi")
+	_check(main._working(), "plan surerken oyun bosta sayiliyor (kare tavani 10'a iner)")
 	_check(main._rearrange_row.visible and not main._palette.visible and not main._rearrange_button.visible,
 		"plan cikarilirken ilerleme satiri yok ya da palet acik")
 	_check(main._accept_button.disabled, "plan cikarilirken kabul dugmesi acik")

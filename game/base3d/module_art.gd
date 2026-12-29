@@ -473,7 +473,6 @@ static func mesh_for(art_id: String) -> ArrayMesh:
 			# Asteroit hatti (docs/10): kendi agi gelene kadar yakin akrabasinin agi.
 			"anchor": _anchor(k)
 			"outpost_control": _control(k)
-			"general_store": _warehouse(k)
 			"regolith_silo", "carbon_silo", "metal_silo": _warehouse(k)
 			"refinery": _electrolyzer(k)
 			"regolith_digger": _digger(k)

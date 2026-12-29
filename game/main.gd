@@ -127,7 +127,6 @@ const MODULE_SYMBOLS := {
 	"tug": "☄",
 	"anchor": "◈",
 	"outpost_control": "⌂",
-	"general_store": "▧",
 	"regolith_digger": "⇣",
 	"refinery": "⊛",
 	"regolith_silo": "▤",
@@ -1281,6 +1280,8 @@ func _pace_frames(delta: float) -> void:
 	if not OS.has_feature("web"):
 		return
 	_idle_t += delta
+	if _working():
+		_idle_t = 0.0    # oyuncu bekliyor: tavan 10'a inerse plan dort kat yavaslar
 	var covered := (_info != null and _info.visible) or (_stalled_popup != null and _stalled_popup.visible) \
 		or (_sci != null and _sci.visible) or (_logi != null and _logi.visible) or (_builds != null and _builds.visible)
 	var cap := MOBILE_FPS if _mobile_web else 0
@@ -1290,6 +1291,14 @@ func _pace_frames(delta: float) -> void:
 		cap = IDLE_FPS
 	if Engine.max_fps != cap:
 		Engine.max_fps = cap
+
+
+## Oyuncunun bitmesini bekledigi kareye bolunmus bir is suruyor: yeniden
+## duzenleme plani ya da ardindan sahnenin sessiz yenilenmesi. Ekrana
+## dokunulmasa da "bosta" sayilmaz (telefon gunlugu b277: plan 14,8 sn surdu,
+## cunku oyun durmusken kare tavani 10'a inip plana karede 24 ms birakiyordu).
+func _working() -> bool:
+	return _rearrange_job != null or (view != null and view.rebuilding())
 
 
 ## Kare hizi uzun sure dusukse dusuk grafigi oturumda bir kez kendiliginden
@@ -5264,8 +5273,10 @@ func _removed_split() -> Array:
 
 ## Plan karelere bolunur: kare basina en cok bu kadar ms (en az bir modul).
 ## Buyuk uste tek modulun yer aramasi bundan uzun surebilir; o karede oyun
-## takilir ama cubuk ilerler.
-const REARRANGE_SLICE_MS := 24
+## takilir ama cubuk ilerler. Plan surerken ekranda yalniz ilerleme cubugu
+## oynar: kare hizi 12-15'e inse de surenin cogu plana gitsin (24 iken telefonda
+## karenin ucte ikisi cizime gidiyordu).
+const REARRANGE_SLICE_MS := 60
 
 
 ## "Yeniden düzenle" dugmesi (Akin, 2026-12-29): sokulebilecek kucuk modul
@@ -12413,7 +12424,7 @@ func _refresh_store_view(v: Dictionary, here: Sim) -> void:
 				b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 				btns.add_child(b)
 				if mods.size() > 1:
-					# Iki depo tipi (Ambar, Genel Ambar): hangi "+" hangisi belli
+					# Grupta iki depo tipi varsa hangi "+" hangisi belli
 					# olsun; ad dugme genisliginde satira sarilir.
 					var cap := _wrap_label(content.get_module(String(base)).short_name, FONT_SMALL - 4, C_DIM)
 					cap.custom_minimum_size.x = b.custom_minimum_size.x
@@ -12467,7 +12478,7 @@ func _refresh_counts(counts: Dictionary, here: Sim) -> void:
 ## Depo sayfasinin gruplari: [{ "rids": [kaynak...], "mods": [taban depo...] }].
 ## Her kaynak, onu tutan en dar (en az cesit tutan) depoya baglanir; ayni
 ## depoya baglananlar bir grup olur. Bilesenler en ustte. Hicbir kaynagin en
-## dar deposu olmayan depo (Genel Ambar) ilk kaynaginin grubuna eklenir.
+## dar deposu olmayan depo ilk kaynaginin grubuna eklenir.
 func _store_groups(here: Sim) -> Array:
 	var kind := here.site_kind()
 	var stores: Array = []

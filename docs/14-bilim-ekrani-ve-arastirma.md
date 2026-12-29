@@ -380,7 +380,7 @@ Spektroskopi III olmadan haritada yalnızca "Spektroskopi III gerekir" yazar.
 | `kim_ree` Nadir toprak ayrıştırma | III | Y proses lab. | Spek. III + Manyetik ayırma | Nadir Toprak Ayrıştırıcı (ayırıcı kurulmuşsa): 20 kg regolit + 0,5 kg su → nadir toprak |
 | `enj_circuits` Devre ve yarı iletken üretimi | IV | Y güç lab. | PGM + nadir toprak ayrıştırma | Elektronik Fabrikası (PGM ayrıştırıcı kurulmuşsa): 1 kg metal + 20 g PGM + 100 g nadir toprak → 1 elektronik / 60 dk |
 
-Metal Silosu ve Genel Ambar PGM ve nadir toprak da depolar. Tanker
+Metal Silosu ve Asteroit Kontrol Modülü PGM ve nadir toprak da depolar. Tanker
 "Getir: PGM / Nadir Toprak" seçeneklerini Spektroskopi III ile gösterir.
 Böylece üç yapı taşının üçü de yerinde üretilebilir: yapı elemanı (kompozit
 ya da döküm), mekanizma (makine atölyesi), elektronik (fabrika).

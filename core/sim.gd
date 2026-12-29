@@ -8425,6 +8425,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.tick = int(d.get("tick", s.tick))
 	s.start_date = String(d.get("start_date", ""))
 	var migrated := false
+	var retired: Array = []     ## [kalkan modul, yerine konan dolgu] ciftleri
 	if d.has("modules"):
 		s.modules = []
 		for e in d["modules"]:
@@ -8432,6 +8433,14 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			if def_id == "mining_core" and content_db.get_module("anchor") != null:
 				def_id = "anchor"
 				migrated = true
+			var twin := retired_twin(content_db, def_id)
+			if twin != "":
+				retired.append([def_id, twin])
+				def_id = twin
+			var fill := retired_fill(content_db, def_id, site_id)
+			if fill != "":
+				retired.append([def_id, fill])
+				def_id = fill
 			if content_db.get_module(def_id) == null:
 				return null
 			var m := StationModule.new()
@@ -8439,6 +8448,12 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			m.def_id = def_id
 			m.x = int(e.get("x", 0))
 			m.y = int(e.get("y", 0))
+			if fill != "":
+				# Kalkan modulun yerinde kurulu, yalin bir dolgu parca durur:
+				# insaat durumu, alan yonu, tasinmis malzeme onunla gider.
+				m.state = ModuleState.IDLE
+				s.modules.append(m)
+				continue
 			m.state = int(e.get("state", ModuleState.PLANNED))
 			m.stall_reason = int(e.get("stall_reason", StallReason.NONE))
 			m.build_progress = int(e.get("build_progress", 0))
@@ -8461,6 +8476,14 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		s._instance_count = _int_map(d["_instance_count"])
 	if migrated:
 		s._migrate_mining_core()
+	for pair: Array in retired:
+		var old := String(pair[0])
+		var left_n := int(s._instance_count.get(old, 1)) - 1
+		if left_n > 0:
+			s._instance_count[old] = left_n
+		else:
+			s._instance_count.erase(old)
+		s._instance_count[pair[1]] = int(s._instance_count.get(pair[1], 0)) + 1
 	s._drop_small_footprints()
 	s._ensure_capsule_dock()
 	if d.has("store"):
@@ -8731,26 +8754,40 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 
 
 ## Eski kayit (docs/11 G12 oncesi): Madencilik Cekirdegi Capa'ya donustu.
-## Cekirdegin buyuk deposu Genel Ambar'a gectiginden, stok kirpilmasin diye
-## Capa'nin yanina kurulu bir Genel Ambar konur (yer varsa).
 func _migrate_mining_core() -> void:
 	_instance_count["anchor"] = int(_instance_count.get("anchor", 0)) + int(_instance_count.get("mining_core", 0))
 	_instance_count.erase("mining_core")
-	if content.get_module("general_store") == null:
-		return
-	for root: StationModule in modules:
-		if not content.get_module(root.def_id).outpost_root:
-			continue
-		for dir in Fixed.DIRS:
-			var x: int = root.x + Fixed.dir_delta_x(dir)
-			var y: int = root.y + Fixed.dir_delta_y(dir)
-			if _grid.has(_key(x, y)) or zone_owner_at(x, y) != 0 or foot_owner_at(x, y) != 0:
-				continue
-			if linked_neighbors(x, y, "general_store").is_empty():
-				continue
-			_spawn_built("general_store", x, y)
-			return
-		return
+
+
+## Kalkan modulun kayittaki esi ("" = esi yok): Genel Ambar (Akin,
+## 2026-12-29: "tamamen kaldiralim", deposu Asteroit Kontrol'de) ayni boydaki
+## Ambar olur. Ayni aile, ayni alan: yeri, yonu ve insaat durumu aynen kalir,
+## icindeki yapi taslari da kaybolmaz (Ambar daha cok tutar). Su, karbon ve
+## regolitten Genel Ambar'in tuttugu pay ise ozel depolara sigmazsa gider.
+const RETIRED_TWINS := { "general_store": "warehouse" }
+
+
+static func retired_twin(content_db: ContentDb, def_id: String) -> String:
+	if content_db.get_module(def_id) != null:
+		return ""
+	for old: String in RETIRED_TWINS.keys():
+		if def_id == old or def_id.begins_with(old + "_"):
+			var twin := String(RETIRED_TWINS[old]) + def_id.substr(old.length())
+			return twin if content_db.get_module(twin) != null else ""
+	return ""
+
+
+## Kayitta duran ama artik o yerde kurulamayan modulun yerine konacak dolgu
+## parcanin kimligi ("" = modul yerinde kalir). Akin, 2026-12-29: fabrikalar
+## yalniz Safak'ta kurulur, "kayitli oyunda kurulu varsa kaldir, yerine omurga
+## yerlestir". Basinclinin yerinde, oyundaki sokmede oldugu gibi, basincli
+## koridor kalir.
+static func retired_fill(content_db: ContentDb, def_id: String, site_id: String) -> String:
+	var d := content_db.get_module(def_id)
+	if d == null or d.allowed_at("leo" if site_id == "" else "nea"):
+		return ""
+	var f := content_db.filler_for(d)
+	return "" if f == null else f.id
 
 
 ## Sozluk anahtarlari sirali dizi olarak: kayit ve parmak izi deterministik kalsin.

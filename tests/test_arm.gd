@@ -137,7 +137,12 @@ func _test_recall(db: ContentDb, sim: Sim, sh: Sim.Ship, o: Sim) -> void:
 ## Yukseltme kurallari (G14): asteroitte kizak yok, yoldaki ve gorevdeki
 ## gemi yukseltilmez, tek surumlu cekirdek gemisinin gidecegi surum yok.
 func _test_refit_rules(db: ContentDb, sim: Sim, sh: Sim.Ship) -> void:
-	check(sim.refit_blocker(sh, "mk1").contains("zaten"), "ayni surume yukseltme serbest")
+	# Kural bosta gemiyle denenir: kol isini bitirince gemi kendiliginden donuse
+	# gecer (Genel Ambar kalkali beri kurulum daha erken biter).
+	var recall0 := sh.recall
+	sh.recall = false
+	check(sim.refit_blocker(sh, "mk1").contains("zaten"), "ayni surume yukseltme serbest: " + sim.refit_blocker(sh, "mk1"))
+	sh.recall = recall0
 	var ws := _ship(sim, "tanker")
 	ws.at = sh.at
 	sim.research["mal_composite"] = 1
@@ -171,7 +176,7 @@ func _test_option_refit(db: ContentDb) -> void:
 	stage_done("secenek_yukseltme")
 
 
-## Eski kayit: Madencilik Cekirdegi Capa olur, yanina kurulu Genel Ambar gelir.
+## Eski kayit: Madencilik Cekirdegi Capa olur.
 func _test_old_save(db: ContentDb) -> void:
 	var sim := Sim.new(db)
 	var t: ContentDb.NeaTarget = db.nea_targets()[0]
@@ -187,7 +192,6 @@ func _test_old_save(db: ContentDb) -> void:
 	var ic: Dictionary = od["_instance_count"]
 	ic["mining_core"] = ic["anchor"]
 	ic.erase("anchor")
-	(od["store"] as Dictionary)["water"] = 20000
 	var loaded := Sim.from_dict(db, d)
 	check(loaded != null, "cekirdekli eski kayit yuklenemedi")
 	if loaded == null:
@@ -196,7 +200,5 @@ func _test_old_save(db: ContentDb) -> void:
 	eq(lo.modules[0].def_id, "anchor", "Madencilik Cekirdegi Capa olmadi")
 	eq(lo.instance_count("anchor"), 1, "Capa sayilmadi")
 	eq(lo.instance_count("mining_core"), 0, "eski modul sayimi kaldi")
-	check(lo.has_module_type("general_store"), "eski istasyona Genel Ambar konmadi")
 	loaded.step()
-	eq(lo.amount_of("water"), 20000, "eski istasyonun suyu kirpildi")
 	stage_done("eski_kayit")

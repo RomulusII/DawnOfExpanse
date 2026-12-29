@@ -461,7 +461,7 @@
       "display_name": "Asteroit Kontrol Modülü",
       "short_name": "Kontrol",
       "category": "core",
-      "description": "Asteroit istasyonunun beyni: iki yerleşik robotu ve küçük bir tankı vardır. Yalnız robotik kol kurar, Çapa'nın yanına.",
+      "description": "Asteroit istasyonunun beyni: iki yerleşik robotu ve ilk deposu vardır; asteroidin her ürününden ve yapı taşlarından bir miktar saklar. Yalnız robotik kol kurar, Çapa'nın yanına.",
       "arm_only": true,
       "max_instances": 1,
       "build_work": 6000,
@@ -473,25 +473,7 @@
       "heat_out": 100,
       "drag_area": 0,
       "cost": { "struct": 8, "mech": 4, "elec": 6 },
-      "storage": { "water": 5000, "o2": 5000, "struct": 40, "mech": 20, "elec": 20 }
-    },
-    {
-      "id": "general_store",
-      "sizes": "depo",
-      "requires_anywhere": "anchor",
-      "class": "agir",
-      "sites": ["nea"],
-      "display_name": "Genel Ambar",
-      "short_name": "Genel Ambar",
-      "category": "storage",
-      "description": "Asteroidin her ürününü ve yapı taşlarını saklar: su, karbon, regolit, Fe-Ni, PGM, nadir toprak. Robotik kol ilkini Çapa'nın yanına kurar; gerisini oyuncu ekler.",
-      "build_work": 2400,
-      "maint_interval": 14400,
-      "maint_work": 300,
-      "mass": 5000000,
-      "drag_area": 0,
-      "cost": { "struct": 8, "mech": 2 },
-      "storage": { "water": 30000, "carbon": 30000, "regolith": 60000, "feni": 30000, "pgm": 5000, "ree": 10000, "struct": 40, "mech": 20, "elec": 20 }
+      "storage": { "water": 35000, "o2": 5000, "carbon": 30000, "regolith": 60000, "feni": 30000, "pgm": 5000, "ree": 10000, "struct": 80, "mech": 40, "elec": 40 }
     },
     {
       "id": "regolith_digger",
@@ -618,6 +600,7 @@
     },
     {
       "id": "composite_shop",
+      "sites": ["leo"],
       "sizes": "uretim",
       "requires_research": "mal_composite",
       "class": "agir",
@@ -719,6 +702,7 @@
     },
     {
       "id": "foundry",
+      "sites": ["leo"],
       "sizes": "uretim",
       "requires_research": "mal_casting",
       "requires_anywhere": "carbonyl_refinery",
@@ -747,6 +731,7 @@
     },
     {
       "id": "machine_shop",
+      "sites": ["leo"],
       "sizes": "uretim",
       "requires_research": "rob_machining",
       "requires_anywhere": "carbonyl_refinery",
@@ -835,6 +820,7 @@
     },
     {
       "id": "electronics_fab",
+      "sites": ["leo"],
       "sizes": "temiz_oda",
       "requires_research": "enj_circuits",
       "requires_anywhere": "pgm_refinery",

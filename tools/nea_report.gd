@@ -85,10 +85,9 @@ static func run(db: ContentDb, target_id: String, fast: bool, pairs: int) -> Dic
 	sim._next_station_id = 2
 	o.tick = sim.tick
 	sim.outposts.append(o)
-	# Kolun kurdugu Kontrol ve Genel Ambar (docs/11 G12): ambar regolitin
-	# deposudur, yoksa kazici hic calismaz.
+	# Kolun kurdugu Kontrol (docs/11 G12): ilk depo ondadir, regoliti de
+	# tutar; yoksa kazici hic calismaz.
 	o._spawn_built("outpost_control", -1, 1)
-	o._spawn_built("general_store", -1, -1)
 	# Hazir istasyon: kilometre taslari (docs/13) gecilmis sayilir.
 	for mid in ["regolith_digger", "refinery"]:
 		sim.ever_built[mid] = true

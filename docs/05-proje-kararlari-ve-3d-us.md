@@ -254,6 +254,16 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   elektronik) kurulamaz ve tasarım menüsünde görünmez; yakıt, su, oksijen,
   karbon ve regolit depoları her madende kurulur. Kural çekirdekte
   (`Sim.rock_useless`, `quick_block` → `SITE`); ayrıntı docs/10 §2.1.
+- **Madende fabrika yok; Genel Ambar kalktı (Akin, 2026-12-29):** yapı taşı
+  fabrikaları (kompozit, döküm, makine, elektronik) yalnız Şafak'ta kurulur;
+  maden kazar ve ayırır. Genel Ambar modülü kalktı, deposu Asteroit Kontrol
+  Modülü'ne geçti. Kayıtta madendeki fabrikanın yerine omurga konur, Genel Ambar
+  aynı boydaki Ambar'a döner. Ayrıntı: docs/10 §2.1.
+- **Plan sürerken oyun boşta sayılmaz (Akin'in onayı, 2026-12-29):** telefon
+  günlüğünde (b277) 222 modüllük Şafak'ın planı 14,8 sn sürdü; oyun durmuşken
+  2 sn dokunulmayınca kare tavanı 10'a iniyor, plana karede 24 ms kalıyordu
+  (sürenin dörtte biri). Yeniden düzenleme planı ya da sahnenin sessiz
+  yenilenmesi sürerken tavan inmez (`main._working`), planın kare payı 24 → 60 ms.
 - **Tasarım menüsü: "Sadece en büyük modüller" (Akin, 2026-12-29):** grup
   menüsünün başında işaretli gelen kalıcı bir kutu; işaretliyken boy sekmeleri
   gizlenir, her türün açık en büyük boyu (boyu yanında yazar) ve üstündeki tek

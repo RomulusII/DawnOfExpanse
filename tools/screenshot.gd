@@ -764,7 +764,7 @@ func _nea_world() -> void:
 		sim.step()
 	var o: Sim = sim.outposts[0]
 	# Rafineri bir kazici kurulunca acilir (docs/13).
-	# (1,0) Kontrol, (-1,0) Genel Ambar, (0,-1) Gemi Limani: kolun yerlesimi.
+	# (1,0) Kontrol, (0,-1) Gemi Limani: kolun yerlesimi.
 	for a in [{ "type": "place", "station": 1, "x": 0, "y": 1, "module": "regolith_digger" },
 			{ "type": "commit", "station": 1 },
 			{ "type": "quick_build", "station": 1, "module": "regolith_silo" }]:

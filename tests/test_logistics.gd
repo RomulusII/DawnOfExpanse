@@ -283,7 +283,7 @@ func _world(db: ContentDb, count := 1) -> Sim:
 		o.station_id = sim._next_station_id
 		sim._next_station_id += 1
 		sim.outposts.append(o)
-		o._spawn_built("general_store", -1, 0)
+		o._spawn_built("outpost_control", -1, 0)
 		o._ensure_capsule_dock()
 		o._recalc_station()
 	return sim

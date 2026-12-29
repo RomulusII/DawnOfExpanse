@@ -95,7 +95,7 @@ Katalog `data/ships.json` → `parts`; sayılar ölçümle ayarlanır.
 | Radyatör | 2×1 | 8 kW ısı atar (2026-12-12) |
 
 **Robotik kol** (parça, Spektroskopi I ister): varınca kol asteroit istasyonunu kurar
-(Çapa, sonra Kontrol, Gemi Limanı, Genel Ambar zamanla; G12); gemi istasyonun
+(Çapa, sonra Kontrol ve Gemi Limanı zamanla; G12. Genel Ambar 2026-12-29'da kalktı, deposu Kontrol'de: docs/10 §2.1); gemi istasyonun
 limanında kalır ve kolu orada 4 robot gibi çalışır (G11). Kurulum bitince gemi
 Şafak'a döner.
 

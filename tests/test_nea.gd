@@ -30,6 +30,7 @@ func run() -> void:
 			_test_targets(db)
 			_test_rules(db)
 			_test_rock_rule(db)
+			_test_factory_rule(db)
 			return
 		"tanker":
 			_test_tanker(db, _tanker_world(db))
@@ -94,7 +95,7 @@ func _test_rock_rule(db: ContentDb) -> void:
 	gte(seen, metal.size() * 2, "metal modullerinin buyuk boylari denenmedi")
 	# Adi gecenler: yakit deposu her madende kurulur.
 	for mid: String in ["tank_cryo", "tank_cryo_4", "tank_water", "tank_gas", "carbon_silo", "regolith_silo",
-			"general_store", "warehouse", "refinery", "electrolyzer", "methane_plant", "composite_shop"]:
+			"warehouse", "refinery", "electrolyzer", "methane_plant"]:
 		check(cs.quick_block(mid) != Sim.PlaceError.SITE and ms.quick_block(mid) != Sim.PlaceError.SITE,
 			"%s madende kurulamiyor" % mid)
 	# Hucre denetimi ve eylem de ayni kurala bakar.
@@ -121,6 +122,122 @@ func _test_rock_rule(db: ContentDb) -> void:
 		and not ms.rock_useless("ree_refinery"), "PGM'siz asteroitte oteki metal modulleri ise yaramaz sayildi")
 	m.pgm_permille = pgm
 	stage_done("kaya_kurali")
+
+
+## Madende fabrika yok, yalniz rafineri (Akin, 2026-12-29): yapi tasi ureten
+## dort aile yalniz Safak'ta kurulur. Genel Ambar kalkti, deposu Asteroit
+## Kontrol'de. Kayitta duranlarin yerine dolgu parca konur.
+func _test_factory_rule(db: ContentDb) -> void:
+	var m: ContentDb.NeaTarget = null
+	for t: ContentDb.NeaTarget in db.nea_targets():
+		if t.kind == "M":
+			m = t
+			break
+	check(m != null, "deneme: M tipi aday yok")
+	if m == null:
+		return
+	var leo := Sim.new(db)
+	var ms := Sim.new(db)
+	ms.site = m.id
+	var seen := 0
+	for mid: String in db.module_order:
+		var d := db.get_module(mid)
+		if d.category == "manufacture":
+			seen += 1
+			check(d.allowed_at("leo") and not d.allowed_at("nea"), "fabrika madende kurulabilir sayiliyor: %s" % mid)
+			eq(ms.quick_block(mid), Sim.PlaceError.SITE, "M-tipi madende fabrika kurulabiliyor: %s" % mid)
+			check(leo.quick_block(mid) != Sim.PlaceError.SITE, "Safak'ta fabrika kurulamiyor: %s" % mid)
+		elif d.category == "refining" or d.category == "mining" or d.category == "process":
+			check(d.allowed_at("nea"), "rafineri / yakit unitesi madende kurulamiyor: %s" % mid)
+			check(ms.quick_block(mid) != Sim.PlaceError.SITE, "M-tipi madende %s kurulamiyor" % mid)
+	gte(seen, 4 * 3, "fabrikalarin buyuk boylari denenmedi")
+	for base: String in ["composite_shop", "foundry", "machine_shop", "electronics_fab"]:
+		eq(db.get_module(base).category, "manufacture", "deneme: %s fabrika degil" % base)
+	check(not ms.apply_action({ "type": "quick_build", "module": "composite_shop" }), "madende kompozit atolyesi kuruldu")
+	check(db.get_module("general_store") == null and db.get_module("general_store_2") == null, "Genel Ambar hala var")
+
+	# Kayit: madende kurulu (ya da kurulmakta) fabrika ve Genel Ambar.
+	var sim := Sim.new(db)
+	sim._spawn_built("truss", 1, 0)
+	sim._spawn_built("foundry", 2, 0)
+	var o := Sim.new(db, m.id, sim)
+	o.station_id = 1
+	sim._next_station_id = 2
+	sim.outposts.append(o)
+	o._spawn_built("outpost_control", 1, 0)
+	for x in [-1, -2, -3, -4]:
+		o._spawn_built("truss", x, 0)
+	o._spawn_built("foundry", -1, -1)
+	o._spawn_built("electronics_fab", -2, -1)
+	o._spawn_built("warehouse", -3, -1)      # kayitta Genel Ambar olacak
+	o._spawn_built("warehouse_2", -4, -2)    # kayitta Buyuk Genel Ambar olacak
+	o._spawn_built("truss", -4, -1)
+	o._spawn_built("composite_shop_2", -5, 0)
+	o._spawn_built("refinery", -1, 1)
+	o._spawn_built("machine_shop", -2, 1)
+	var planned := o.module_at(-2, 1)
+	planned.state = Sim.ModuleState.AWAITING
+	planned.staged = { "struct": 2 }
+	check(o.module_at(-5, 0).foot_dir != "", "deneme: buyuk atolyenin alani yok")
+	o._ensure_capsule_dock()
+	var ids: Array = o.modules.map(func(x: Sim.StationModule) -> int: return x.id)
+	var truss0 := o.instance_count("truss")
+	var d: Dictionary = JSON.parse_string(JSON.stringify(sim.to_dict()))
+	var od: Dictionary = d["outposts"][0]
+	var ic: Dictionary = od["_instance_count"]
+	for e: Dictionary in od["modules"]:
+		if String(e["def_id"]) == "warehouse":
+			e["def_id"] = "general_store"
+		elif String(e["def_id"]) == "warehouse_2":
+			e["def_id"] = "general_store_2"
+	check(o.module_at(-4, -2).foot_dir != "", "deneme: buyuk ambarin alani yok")
+	ic.erase("warehouse")
+	ic.erase("warehouse_2")
+	ic["general_store"] = 1
+	ic["general_store_2"] = 1
+	(od["store"] as Dictionary)["struct"] = 999999999
+	var loaded := Sim.from_dict(db, d)
+	check(loaded != null, "fabrikali maden kaydi yuklenemedi")
+	if loaded == null:
+		return
+	var lo: Sim = loaded.outposts[0]
+	var truss := db.filler_of(false).id
+	var corridor := db.filler_of(true).id
+	# Genel Ambar ayni boydaki Ambar olur: yeri, alani ve kimligi aynen.
+	eq(lo.module_at(-3, -1).def_id, "warehouse", "Genel Ambar Ambar olmadi")
+	var big := lo.module_at(-4, -2)
+	check(big != null and big.def_id == "warehouse_2" and big.is_built() and big.foot_dir == o.module_at(-4, -2).foot_dir,
+		"Buyuk Genel Ambar Buyuk Ambar olmadi")
+	eq(lo.instance_count("warehouse"), 1, "Ambar sayimi tutmuyor")
+	eq(lo.instance_count("warehouse_2"), 1, "Buyuk Ambar sayimi tutmuyor")
+	for cell: Vector2i in [Vector2i(-1, -1), Vector2i(-5, 0), Vector2i(-2, 1)]:
+		var lm := lo.module_at(cell.x, cell.y)
+		check(lm != null and lm.def_id == truss and lm.is_built() and lm.foot_dir == "" and lm.staged.is_empty() and not lm.left,
+			"kalkan modulun yerinde kurulu omurga yok: %s" % cell)
+	var lc := lo.module_at(-2, -1)
+	check(lc != null and lc.def_id == corridor and lc.is_built(), "basincli fabrikanin yerinde koridor yok")
+	eq(lo.module_at(-1, 1).def_id, "refinery", "rafineri de kalkti")
+	eq(lo.module_at(1, 0).def_id, "outpost_control", "Kontrol kalkti")
+	eq(loaded.module_at(2, 0).def_id, "foundry", "Safak'taki dokumhane kalkti")
+	eq(lo.foot_owner_at(-6, 0), 0, "kalkan buyuk atolyenin alani dolu kaldi")
+	eq(lo.modules.map(func(x: Sim.StationModule) -> int: return x.id), ids, "modul kimlikleri degisti")
+	for old: String in ["foundry", "electronics_fab", "composite_shop_2", "machine_shop", "general_store", "general_store_2"]:
+		eq(lo.instance_count(old), 0, "kalkan modul hala sayiliyor: %s" % old)
+	eq(lo.instance_count(truss), truss0 + 3, "omurga sayimi tutmuyor")
+	eq(lo.instance_count(corridor), 1, "koridor sayimi tutmuyor")
+	eq(lo.instance_count("refinery"), 1, "rafineri sayimi bozuldu")
+	lo.store["carbon"] = 999999999
+	loaded.step()
+	eq(lo.capacity_of("carbon"), int(db.get_module("outpost_control").storage["carbon"]), "karbon deposu Kontrol'unki degil")
+	eq(lo.amount_of("carbon"), lo.capacity_of("carbon"), "stok depoya kirpilmadi")
+	eq(lo.amount_of("struct"), lo.capacity_of("struct"), "deneme: yapi elemani depoyu doldurmadi")
+	gte(lo.capacity_of("struct"), int(db.get_module("warehouse").storage["struct"]) + int(db.get_module("warehouse_2").storage["struct"]),
+		"Ambar'a donen Genel Ambar yapi tasi tutmuyor")
+	for lm2 in lo.modules:
+		check(db.get_module(lm2.def_id).allowed_at("nea"), "madende kurulamayan modul kaldi: %s" % lm2.def_id)
+	var again := Sim.from_dict(db, JSON.parse_string(JSON.stringify(loaded.to_dict())))
+	check(again != null and again.outposts[0].modules.size() == lo.modules.size(), "donusmus kayit yeniden yuklenemedi")
+	stage_done("fabrika_kurali")
 
 
 ## Tanker parcasi icin kisa yoldan dunya: kizak ve liman hazir kurulu,
@@ -726,7 +843,7 @@ func _test_core_flight(db: ContentDb, sim: Sim) -> void:
 	var placed: Array = []
 	for m in o.modules:
 		placed.append(m.def_id)
-	eq(placed, ["anchor", "outpost_control", "ship_port", "general_store", "docking"], "kol ilk modulleri koymadi")
+	eq(placed, ["anchor", "outpost_control", "ship_port", "docking"], "kol ilk modulleri koymadi")
 	# Kapsul iskelesi kurulu gelir; Capa'nin agzi kapsul almaz.
 	var dock := o.get_module(o.capsule_dock_id())
 	check(dock != null and dock.is_built() and dock.def_id == "docking", "kapsul iskelesi kurulu gelmedi")
@@ -745,7 +862,7 @@ func _test_core_flight(db: ContentDb, sim: Sim) -> void:
 	for m in o.modules:
 		check(m.is_built(), "%s kurulmadi" % m.def_id)
 	var bill := {}
-	for mid in ["outpost_control", "ship_port", "general_store"]:
+	for mid in ["outpost_control", "ship_port"]:
 		var c: Dictionary = db.get_module(mid).cost
 		for rid in c.keys():
 			bill[rid] = int(bill.get(rid, 0)) + int(c[rid])
@@ -755,7 +872,11 @@ func _test_core_flight(db: ContentDb, sim: Sim) -> void:
 	check(sim.ship_in_port(sh), "gemi bitince limana yanasmadi")
 	eq(o.robot_count(), db.get_ship("core_ship").robots + db.get_module("outpost_control").robots,
 		"Kontrol robotlari is gucune katilmadi")
-	gte(o.capacity_of("water"), 1, "Genel Ambar su deposu vermedi")
+	for rid: String in ["water", "carbon", "regolith", "feni", "pgm", "ree", "struct", "mech", "elec"]:
+		eq(o.capacity_of(rid), int(db.get_module("outpost_control").storage.get(rid, 0)) + int(db.get_module("anchor").storage.get(rid, 0))
+			+ int(db.get_module("ship_port").storage.get(rid, 0)) + int(db.get_module("docking").storage.get(rid, 0)),
+			"yeni madenin ilk deposu Kontrol'den gelmiyor: %s" % rid)
+		gte(int(db.get_module("outpost_control").storage.get(rid, 0)), 1, "Kontrol %s tutmuyor" % rid)
 	check(not sim.apply_action({ "type": "launch", "ship": 99, "target": target.id }), "olmayan gemi fÄ±rlatildi")
 	stage_done("cekirdek")
 
@@ -869,6 +990,9 @@ func _test_tanker(db: ContentDb, sim: Sim) -> void:
 
 
 func _test_save(db: ContentDb, sim: Sim) -> void:
+	# Onceki asama arastirmayi elle degistirdi: kayit, cizelgenin gordugu bir
+	# durumdan alinsin (elle degisiklik ilk adimda islenir, oyunda boyle bir an yok).
+	sim.run_ticks(3)
 	var data: Variant = JSON.parse_string(JSON.stringify(sim.to_dict()))
 	var loaded := Sim.from_dict(db, data)
 	check(loaded != null, "asteroitli kayit yuklenemedi")
@@ -896,8 +1020,7 @@ func _test_rules(db: ContentDb) -> void:
 	o.station_id = 1
 	sim._next_station_id = 2
 	sim.outposts.append(o)
-	o._spawn_built("general_store", -1, 0)    # su ve karbon deposu (docs/11 G12)
-	o._spawn_built("outpost_control", 0, 1)   # robotlar
+	o._spawn_built("outpost_control", 0, 1)   # robotlar; su ve karbon deposu da onda
 	var sh := Sim.Ship.new()
 	sh.id = 1
 	sim._next_ship_id = 2

@@ -230,7 +230,7 @@ func _fleet(count: int, k: int) -> Sim:
 		o.station_id = sim._next_station_id
 		sim._next_station_id += 1
 		sim.outposts.append(o)
-		_put(o, ["general_store", "solar", "solar", "solar", "solar", "radiator", "radiator", "tank_water",
+		_put(o, ["outpost_control", "solar", "solar", "solar", "solar", "radiator", "radiator", "tank_water",
 			"tank_gas", "tank_cryo", "regolith_digger", "refinery", "regolith_silo", "carbon_silo", "electrolyzer",
 			"habitat", "ship_port"])
 		o._ensure_capsule_dock()
