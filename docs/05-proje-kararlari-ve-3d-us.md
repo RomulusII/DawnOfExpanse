@@ -248,6 +248,12 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   (işaretli gelir) ile Başla / Vazgeç çıkar; işaretliyken her türün en büyük
   kurulu boyu dışındaki kurulu modüller plana girmez, kabulde sökülür ve bedeli
   iade edilir. Kural, uygulama ve ölçümler: docs/08 §9 madde 8.
+- **Asteroitten çıkmayan maddenin modülü o madende kurulmaz (Akin,
+  2026-12-29):** C-tipi madende Fe-Ni, PGM ve nadir toprak modülleri (ayırıcı,
+  karbonil, metal silosu, döküm, makine, PGM / nadir toprak rafinerisi,
+  elektronik) kurulamaz ve tasarım menüsünde görünmez; yakıt, su, oksijen,
+  karbon ve regolit depoları her madende kurulur. Kural çekirdekte
+  (`Sim.rock_useless`, `quick_block` → `SITE`); ayrıntı docs/10 §2.1.
 - **Tasarım menüsü: "Sadece en büyük modüller" (Akin, 2026-12-29):** grup
   menüsünün başında işaretli gelen kalıcı bir kutu; işaretliyken boy sekmeleri
   gizlenir, her türün açık en büyük boyu (boyu yanında yazar) ve üstündeki tek

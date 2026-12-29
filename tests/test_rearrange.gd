@@ -854,6 +854,18 @@ func _test_outpost(db: ContentDb) -> void:
 		if w.apply_action({ "type": "quick_build", "module": mid, "station": o.station_id }):
 			n += 1
 	gte(n, 10, "asteroit ussunde kurulan modul az")
+	# Asteroitten cikmayan maddenin modulu (C-tipinde metal silosu) yeni
+	# kurulamaz; onceden kurulu olan durur ve duzenlemede tasinir.
+	check(not w.apply_action({ "type": "quick_build", "module": "metal_silo", "station": o.station_id }),
+		"C-tipi asteroitte metal silosu kurulabildi")
+	var silo_at := Vector2i(99, 99)
+	for cell in o._frontier():
+		if o._cell_error(cell.x, cell.y, db.get_module("metal_silo")) == Sim.PlaceError.OK:
+			silo_at = cell
+			break
+	check(silo_at.x != 99, "deneme: metal silosuna hucre yok")
+	o._spawn_built("metal_silo", silo_at.x, silo_at.y)
+	var silo_id := o.module_at(silo_at.x, silo_at.y).id
 	var fixed := {}
 	for m in o.modules:
 		if o._stays_put(m):
@@ -872,6 +884,8 @@ func _test_outpost(db: ContentDb) -> void:
 		var m := o.get_module(id)
 		eq(Vector2i(m.x, m.y), fixed[id], "%s yerinden oynadi" % m.def_id)
 	eq(_roster(o), roster, "asteroit: modul kimligi / durumu degisti")
+	check(o.get_module(silo_id) != null and o.get_module(silo_id).def_id == "metal_silo",
+		"kurulu metal silosu duzenlemede kayboldu")
 	check(o.hull_reserve().is_empty() and not o._zoned(), "asteroit ussunde bolge var (kok basincli degil)")
 	eq(_sound(o), "", "asteroit: yapi")
 	check(_grid_ok(o), "asteroit: izgara")

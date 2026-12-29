@@ -40,6 +40,18 @@ edilir, inşaat boyunca üssün kütlesine ve sürüklemesine eklenir. Tasarımc
   sipariş yok — malzeme ancak gemiyle gelir.
 - Modüllerin `sites` alanı nerede kurulabileceklerini söyler (`leo`, `nea`). Kazıcı yalnızca
   asteroitte; itici, ikmal kolu, O₂ transfer, römorkör yalnızca LEO'da.
+- **Asteroitten çıkmayan maddenin modülü o madende kurulmaz (Akin, 2026-12-29):** "Madenlerde o
+  madenden çıkmayan hammaddelerle ilgili binalar kurulmasın, rafineriler, depolar vs. Yakıt
+  depoları kurulmalı tabii ki." Kural (`Sim.rock_useless`): modül çıkmayan bir maddeyi işliyorsa
+  (girdisi), yalnız çıkmayanları ayırıyorsa ya da yalnız çıkmayanları depoluyorsa o asteroitte
+  `PlaceError.SITE` alır ve tasarım menüsünde görünmez. "Çıkmayan" yalnız bazı asteroitlerde
+  bulunan maddeler için sorulur: Fe-Ni (ve ondan çıkan metal), PGM, nadir toprak; tenörü 0 ise
+  çıkmıyordur. Su ve karbon her asteroitte vardır ya da gemiyle gelir; yakıt, oksijen ve yapı
+  taşları gemiyle gelir: onların depoları ve üretimi her madende kurulur. Bugünkü veriyle
+  C-tipinde kurulamayanlar: Ayırıcı, Karbonil, Metal Silo, Döküm, Makine, PGM ve Nadir Toprak
+  rafinerisi, Elektronik (bütün boyları); M-tipinde hepsi kurulur. Önceden kurulu olan modül
+  durur ve yeniden düzenlemede taşınır; hazır yerleşim sorulmaz. Aynı kural Maden ve Depo
+  sayfalarındaki satırları da gizler (kurulu ya da stokta maddesi varsa satır kalır).
 - **B5 — "X kurulunca Y kurulabilir":** `requires_anywhere`, dünyadaki herhangi bir
   istasyonda kurulu modülü arar (`requires_module` istasyon içidir).
 

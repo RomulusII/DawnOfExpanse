@@ -913,7 +913,7 @@ func quick_block(def_id: String) -> int:
 		return PlaceError.UNKNOWN
 	if _owned:
 		return PlaceError.OK
-	if not d.allowed_at(site_kind()):
+	if not d.allowed_at(site_kind()) or rock_useless(def_id):
 		return PlaceError.SITE
 	if d.max_instances >= 0 and int(_instance_count.get(def_id, 0)) >= d.max_instances:
 		return PlaceError.MAX_INSTANCES
@@ -7875,6 +7875,56 @@ func world() -> Sim:
 ## Istasyonun bulundugu yer turu: "leo" (Safak) ya da "nea" (asteroit).
 func site_kind() -> String:
 	return "leo" if site == "" else "nea"
+
+
+## Istasyonun asteroidinden bu madde cikmaz (Safak'ta hep false). Yalniz bazi
+## asteroitlerde bulunan maddeler sorulur: Fe-Ni (ve ondan cikan metal), PGM,
+## nadir toprak. Su ve karbon her asteroitte vardir ya da gemiyle gelir; yakit,
+## oksijen ve yapi taslari gemiyle gelir.
+func rock_lacks(rid: String) -> bool:
+	if site == "":
+		return false
+	var t := content.get_target(site)
+	if t == null:
+		return false
+	match rid:
+		"feni", "metal":
+			return t.metal_permille <= 0
+		"pgm":
+			return t.pgm_permille <= 0
+		"ree":
+			return t.ree_permille <= 0
+	return false
+
+
+## Bu asteroitte ise yaramayan modul (Akin, 2026-12-29: "Madenlerde o madenden
+## cikmayan hammaddelerle ilgili binalar kurulmasin, rafineriler, depolar vs.
+## Yakit depolari kurulmali tabii ki."): cikmayan maddeyi isler (girdisi), yalniz
+## cikmayanlari ayirir ya da yalniz cikmayanlari depolar. Boyle modul burada
+## KURULAMAZ (quick_block: SITE) ve tasarim menusunde gorunmez; zaten kurulu
+## olan durur ve yeniden duzenlemede tasinir.
+func rock_useless(def_id: String) -> bool:
+	if site == "":
+		return false
+	var d := content.get_module(def_id)
+	if d == null:
+		return false
+	if d.process != null:
+		for rid in d.process.inputs.keys():
+			if rock_lacks(String(rid)):
+				return true
+		if d.process.refines == "":
+			return false
+		for rid in d.process.refined():
+			if not rock_lacks(rid):
+				return false
+		return true
+	if d.category != "storage" or d.storage.is_empty():
+		return false
+	for rid in d.storage.keys():
+		if not rock_lacks(String(rid)):
+			return false
+	return true
 
 
 ## Istasyon id'sinden istasyon: 0 = Safak.

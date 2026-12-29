@@ -29,6 +29,7 @@ func run() -> void:
 		"hedef":
 			_test_targets(db)
 			_test_rules(db)
+			_test_rock_rule(db)
 			return
 		"tanker":
 			_test_tanker(db, _tanker_world(db))
@@ -42,6 +43,84 @@ func run() -> void:
 	_test_outpost(db, sim)
 	_test_b5(db, sim)
 	_test_save(db, sim)
+
+
+## Asteroitten cikmayan maddenin modulleri o madende kurulamaz (Akin,
+## 2026-12-29): C-tipinde Fe-Ni, PGM, nadir toprak yok; ayirici, karbonil,
+## metal silosu, dokum, makine, PGM / nadir toprak rafinerisi, elektronik
+## kurulamaz. Yakit, su, oksijen, karbon, regolit depolari ve otekiler her
+## madende kurulur. Safak'ta kural yok.
+func _test_rock_rule(db: ContentDb) -> void:
+	var c: ContentDb.NeaTarget = null
+	var m: ContentDb.NeaTarget = null
+	for t: ContentDb.NeaTarget in db.nea_targets():
+		if t.kind == "C" and c == null:
+			c = t
+		if t.kind == "M" and m == null:
+			m = t
+	check(c != null and m != null, "deneme: C ve M tipi aday yok")
+	if c == null or m == null:
+		return
+	var leo := Sim.new(db)
+	var cs := Sim.new(db)
+	cs.site = c.id
+	var ms := Sim.new(db)
+	ms.site = m.id
+	for rid: String in ["feni", "metal", "pgm", "ree"]:
+		check(cs.rock_lacks(rid), "C-tipinden %s cikiyor sayildi" % rid)
+		check(not ms.rock_lacks(rid), "M-tipinden %s cikmiyor sayildi" % rid)
+		check(not leo.rock_lacks(rid), "Safak'ta %s cikmaz sayildi" % rid)
+	for rid: String in ["water", "carbon", "regolith", "propellant", "o2", "struct", "mech", "elec"]:
+		check(not cs.rock_lacks(rid) and not ms.rock_lacks(rid), "%s bir madende cikmaz sayildi" % rid)
+	var metal: Array[String] = ["mag_separator", "carbonyl_refinery", "metal_silo", "foundry", "machine_shop",
+		"pgm_refinery", "ree_refinery", "electronics_fab"]
+	var seen := 0
+	for mid: String in db.module_order:
+		var d := db.get_module(mid)
+		if d.is_root or d.outpost_root or d.arm_only:
+			continue
+		check(not leo.rock_useless(mid), "Safak'ta %s ise yaramaz sayildi" % mid)
+		check(not ms.rock_useless(mid), "M-tipinde %s ise yaramaz sayildi" % mid)
+		if d.allowed_at("nea"):
+			check(ms.quick_block(mid) != Sim.PlaceError.SITE, "M-tipinde %s kurulamiyor" % mid)
+		if metal.has(d.base_id()):
+			seen += 1
+			check(cs.rock_useless(mid), "C-tipinde %s ise yarar sayildi" % mid)
+			eq(cs.quick_block(mid), Sim.PlaceError.SITE, "C-tipinde %s kurulabiliyor" % mid)
+		else:
+			check(not cs.rock_useless(mid), "C-tipinde %s ise yaramaz sayildi" % mid)
+			if d.allowed_at("nea"):
+				check(cs.quick_block(mid) != Sim.PlaceError.SITE, "C-tipinde %s kurulamiyor" % mid)
+	gte(seen, metal.size() * 2, "metal modullerinin buyuk boylari denenmedi")
+	# Adi gecenler: yakit deposu her madende kurulur.
+	for mid: String in ["tank_cryo", "tank_cryo_4", "tank_water", "tank_gas", "carbon_silo", "regolith_silo",
+			"general_store", "warehouse", "refinery", "electrolyzer", "methane_plant", "composite_shop"]:
+		check(cs.quick_block(mid) != Sim.PlaceError.SITE and ms.quick_block(mid) != Sim.PlaceError.SITE,
+			"%s madende kurulamiyor" % mid)
+	# Hucre denetimi ve eylem de ayni kurala bakar.
+	# Hucre uygun (omurganin ucu; ayni hucreye Safak'ta konur), engel kuraldir.
+	for s: Sim in [cs, leo]:
+		s._spawn_built("truss", 1, 0)
+	var spot := Vector2i(2, 0)
+	eq(cs._cell_error(spot.x, spot.y, db.get_module("metal_silo")), Sim.PlaceError.OK, "deneme: metal silosunun hucresi uygun degil")
+	eq(cs.place_error(spot.x, spot.y, "metal_silo"), Sim.PlaceError.SITE, "C-tipinde metal silosu hucreye konabiliyor")
+	check(leo.place_error(spot.x, spot.y, "metal_silo") != Sim.PlaceError.SITE, "Safak'ta metal silosuna kaya kurali soruldu")
+	check(not cs.apply_action({ "type": "place", "x": spot.x, "y": spot.y, "module": "metal_silo" }),
+		"C-tipinde metal silosu yerlestirildi")
+	check(not cs.apply_action({ "type": "quick_build", "module": "foundry" }), "C-tipinde dokumhane kuruldu")
+	# Hazir yerlesim (kosu baslangici) sorulmaz.
+	cs._owned = true
+	eq(cs.quick_block("metal_silo"), Sim.PlaceError.OK, "hazir yerlesimde kaya kurali soruldu")
+	cs._owned = false
+	# Izi olmayan madde: PGM'siz M-tipinde PGM rafinerisi ve elektronik
+	# kurulamaz; ayirici, metal silosu (Fe-Ni tutar) ve dokum kurulur.
+	var pgm := m.pgm_permille
+	m.pgm_permille = 0
+	check(ms.rock_useless("pgm_refinery") and ms.rock_useless("electronics_fab"), "PGM'siz asteroitte PGM modulleri ise yarar sayildi")
+	check(not ms.rock_useless("mag_separator") and not ms.rock_useless("metal_silo") and not ms.rock_useless("foundry")
+		and not ms.rock_useless("ree_refinery"), "PGM'siz asteroitte oteki metal modulleri ise yaramaz sayildi")
+	m.pgm_permille = pgm
+	stage_done("kaya_kurali")
 
 
 ## Tanker parcasi icin kisa yoldan dunya: kizak ve liman hazir kurulu,

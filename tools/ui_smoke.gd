@@ -1959,12 +1959,45 @@ func _check_rock_pages(main: Node, o: Sim) -> void:
 	_check((shown.call() as Array).has("pgm") and not main._rock_hides("pgm_refinery", o), "stoktaki madde gizlendi")
 	o.store["pgm"] = 0
 	_check(not main._rock_hides("metal_silo", main.sim), "Safak'ta modul gizlendi")
+	# Tasarim menusu (Akin, 2026-12-29): cikmayan maddenin modulleri (buyuk
+	# boylari dahil) menude yok ve kurulamaz; yakit deposu ve otekiler durur.
+	_check(main.st() == o, "deneme: asteroit odakta degil")
+	var tool0: String = main._tool
+	var store_gid: String = main._group_of("metal_silo")
+	var choice0: String = main._group_choice[store_gid]
+	main._tool = "metal_silo"
+	main._group_choice[store_gid] = "metal_silo"
+	main._filter_palette()
+	for base in ["mag_separator", "carbonyl_refinery", "pgm_refinery", "ree_refinery", "metal_silo", "foundry", "machine_shop", "electronics_fab"]:
+		for mid in main._family(base):
+			_check(not main._menu_ok(String(mid), o) and not bool(main._palette_ok.get(String(mid), false))
+				and not (main._palette_buttons[String(mid)] as Control).visible, "cikmayan maddenin modulu menude: %s" % mid)
+			_check(o.quick_block(String(mid)) == Sim.PlaceError.SITE, "cikmayan maddenin modulu kurulabiliyor: %s" % mid)
+		_check(not main._family_in_menu(base), "cikmayan maddenin modulune '+' cikiyor: %s" % base)
+	for mid in ["tank_cryo", "tank_water", "regolith_silo", "carbon_silo", "general_store", "warehouse", "refinery"]:
+		_check(o.quick_block(mid) != Sim.PlaceError.SITE and not o.rock_useless(mid), "gereken modul madende kurulamiyor: %s" % mid)
+	_check(bool(main._palette_ok.get("tank_cryo", false)) == main._menu_ok("tank_cryo", o), "yakit deposunun menu kurali ayrisiyor")
+	_check(main._tool != "metal_silo" and String(main._group_choice[store_gid]) != "metal_silo",
+		"menude olmayan metal silosu secili kaldi: %s / %s" % [main._tool, main._group_choice[store_gid]])
 	t.metal_permille = 300
 	_check(not main._rock_hides("mag_separator", o) and not main._rock_hides("metal_silo", o), "metalli asteroitte modul gizlendi")
+	# Fe-Ni cikan asteroitte kural engel degil (kilit ayri bir konu).
+	_check(o.quick_block("metal_silo") != Sim.PlaceError.SITE and o.quick_block("mag_separator") != Sim.PlaceError.SITE
+		and o.quick_block("pgm_refinery") == Sim.PlaceError.SITE, "metalli (PGM'siz) asteroitte kaya kurali yanlis")
+	main._tool = tool0
+	main._group_choice[store_gid] = choice0
+	main._close_info()
+	# Neden kurulamadigi (taslakta) cikmayan maddenin adiyla yazar.
+	t.metal_permille = 0
+	main._enter_design()
+	var why: String = main._why_not(Vector2i(50, 50), "metal_silo")
+	_check(why.contains("çıkmıyor") and why.contains(main._res_name("feni")), "neden kurulamadigi yazmiyor: %s" % why)
+	main._cancel_design()
+	_check(not main.design, "deneme: tasarimdan cikilamadi")
 	t.metal_permille = metal
 	t.pgm_permille = pgm
 	t.ree_permille = ree
-	main._close_info()
+	main._filter_palette()
 
 
 func _check_logistics(main: Node, sim: Sim) -> void:

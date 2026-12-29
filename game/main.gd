@@ -4981,6 +4981,8 @@ func _why_not(cell: Vector2i, def_id: String) -> String:
 	if not d.allowed_at(_dst().site_kind()):
 		return "%s burada kurulamaz: yalnızca %s" % [d.display_name,
 			"asteroitte" if d.allowed_at("nea") else "alçak yörüngede"]
+	if _dst().rock_useless(def_id):
+		return "%s burada işe yaramaz: bu asteroitten %s çıkmıyor" % [d.display_name, _rock_missing(def_id, _dst())]
 	if not _dst().module_unlocked(def_id):
 		return _lock_reason(d)
 	var err := _dst().place_error(cell.x, cell.y, def_id)
@@ -6429,15 +6431,22 @@ func _check_windows() -> void:
 ## da buna bakar: menude olmayan modulun "+"si olmaz.
 func _menu_ok(mid: String, here: Sim) -> bool:
 	var d := content.get_module(mid)
-	if not d.allowed_at(here.site_kind()):
-		return false
+	if not d.allowed_at(here.site_kind()) or here.rock_useless(mid):
+		return false    # bu istasyonun isi degil; asteroitten cikmayan maddenin modulu de oyle
 	if here.module_unlocked(mid) or here.research_unlock(mid) != "":
 		return true
 	return d.tier == 1 and here.unlock_near(mid)
 
 
+## Modul bu istasyonun isi mi: sites (leo / nea) tutuyor ve asteroitten cikmayan
+## bir maddenin modulu degil.
+func _fits_here(mid: String) -> bool:
+	return content.get_module(mid).allowed_at(st().site_kind()) and not st().rock_useless(mid)
+
+
 ## Tasarim paleti yalnizca bu istasyonda kurulabilen modulleri gosterir
-## (sites: leo / nea). Grubu bosalan dugme gizlenir.
+## (sites: leo / nea; asteroitten cikmayan maddenin modulleri de yok). Grubu
+## bosalan dugme gizlenir.
 func _filter_palette() -> void:
 	var kind := st().site_kind()
 	var fallback := ""
@@ -6496,7 +6505,7 @@ func _filter_palette() -> void:
 			# Yalnizca soluk uyeleri olan grup da gorunur: oyuncu sonraki adimi gorsun.
 			(_group_buttons[gid] as Control).visible = shown != ""
 			var choice: String = _group_choice[gid]
-			if not (content.get_module(choice).allowed_at(kind) and st().module_unlocked(choice)):
+			if not (_fits_here(choice) and st().module_unlocked(choice)):
 				_group_choice[gid] = first if first != "" else (shown if shown != "" else choice)
 			elif not _listed(choice):
 				# Listeden cikan kucuk boy: secim ailesinin listelenen boyuna gecer.
@@ -6504,7 +6513,7 @@ func _filter_palette() -> void:
 			_update_group_button(gid)
 		if fallback == "":
 			fallback = first
-	if _tool != "remove" and not (content.get_module(_tool).allowed_at(kind) and st().module_unlocked(_tool)):
+	if _tool != "remove" and not (_fits_here(_tool) and st().module_unlocked(_tool)):
 		_tool = fallback
 	elif _tool != "remove" and not _listed(_tool):
 		_tool = _big_of(_tool)
@@ -7880,7 +7889,7 @@ func _input_warning(mid: String, m: Sim.StationModule = null) -> String:
 func _maker_of(rid: String) -> String:
 	for mid in content.modules.keys():
 		var d := content.get_module(String(mid))
-		if d.tier == 1 and d.allowed_at(st().site_kind()) and st().module_unlocked(d.id) \
+		if d.tier == 1 and _fits_here(d.id) and st().module_unlocked(d.id) \
 				and Sim.proc_makes(d.process, rid):
 			return d.id
 	return ""
@@ -12119,28 +12128,31 @@ func _refresh_rock_card(here: Sim) -> void:
 const ROCK_ORES: Array[String] = ["feni", "metal", "pgm", "ree"]
 
 
-## Istasyonun asteroidinden bu kaynak cikmaz (Safak'ta hep false).
+## Istasyonun asteroidinden bu kaynak cikmaz (Safak'ta hep false). Kural
+## cekirdekte: Sim.rock_lacks.
 func _rock_lacks(rid: String, here: Sim) -> bool:
-	var t := content.get_target(here.site) if here.site != "" else null
-	if t == null:
-		return false
-	match rid:
-		"feni", "metal": return t.metal_permille <= 0
-		"pgm": return t.pgm_permille <= 0
-		"ree": return t.ree_permille <= 0
-	return false
+	return here.rock_lacks(rid)
 
 
 ## Bu asteroitte ise yaramayan modul: cikmayan maddeyi isler, uretir ya da
-## yalniz cikmayanlari depolar.
+## yalniz cikmayanlari depolar. Burada kurulamaz, tasarim menusunde gorunmez
+## (Sim.rock_useless, quick_block).
 func _rock_useless(base: String, here: Sim) -> bool:
-	if here.site == "":
-		return false
-	var d := content.get_module(base)
-	var lacks := func(rid: Variant) -> bool: return _rock_lacks(String(rid), here)
+	return here.rock_useless(base)
+
+
+## Modulun ilgilendigi (isledigi, ayirdigi, depoladigi) maddelerden bu
+## asteroitten cikmayanlar: "Fe-Ni, PGM".
+func _rock_missing(def_id: String, here: Sim) -> String:
+	var d := content.get_module(def_id)
+	var rids: Array = d.storage.keys()
 	if d.process != null:
-		return d.process.inputs.keys().any(lacks) or (d.process.refines != "" and d.process.refined().all(lacks))
-	return d.category == "storage" and not d.storage.is_empty() and d.storage.keys().all(lacks)
+		rids = d.process.inputs.keys() + d.process.refined() + rids
+	var names: Array[String] = []
+	for rid in rids:
+		if here.rock_lacks(String(rid)) and not names.has(_res_name(String(rid))):
+			names.append(_res_name(String(rid)))
+	return ", ".join(names)
 
 
 ## Maden ve Depo sayfalarinda gizlenen modul: ise yaramaz, kurulmamis ve
