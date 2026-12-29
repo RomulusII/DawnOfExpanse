@@ -1030,7 +1030,8 @@ func _place_moon(px: float) -> void:
 	else:
 		ball.transform = Transform3D(bas.scaled_local(Vector3.ONE * (float(r[1]) * z / _focal)), _unproject(r[0], z))
 	var m := ball.material_override as ShaderMaterial
-	if float(r[1]) > 14.0 and not bool(m.get_shader_parameter("use_tex")):
+	# Hic yazilmamis parametre null doner (bool(null) hata verir): yoksa da yukle.
+	if float(r[1]) > 14.0 and m.get_shader_parameter("use_tex") != true:
 		m.set_shader_parameter("color_tex", load(TEX + "moon_color.png"))
 		m.set_shader_parameter("height_tex", load(TEX + "moon_height.png"))
 		m.set_shader_parameter("use_tex", true)
