@@ -137,7 +137,8 @@ func _test_start(db: ContentDb) -> void:
 		check(not sim.module_unlocked(mid), "%s baslangicta acik" % mid)
 	sim.apply_action({ "type": "place", "x": 1, "y": 0, "module": "truss" })
 	eq(sim.place_error(2, 0, "slipway"), Sim.PlaceError.LOCKED, "kilitli kizak konabildi")
-	eq(sim.place_error(1, 1, "refinery"), Sim.PlaceError.LOCKED, "kilitli rafineri konabildi")
+	eq(sim.place_error(1, 1, "carbon_silo"), Sim.PlaceError.LOCKED, "kilitli karbon silosu konabildi")
+	eq(sim.place_error(1, 1, "refinery"), Sim.PlaceError.SITE, "Safak'a rafineri konabildi")
 	eq(sim.place_error(1, 1, "electrolyzer"), Sim.PlaceError.OK, "elektrolizor konamadi")
 	stage_done("baslangic")
 

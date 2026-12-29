@@ -508,16 +508,34 @@ func _test_advisor(db: ContentDb) -> void:
 	o._recalc_station()
 	var flow := o.nominal_flow()
 	gte(int(flow.get("regolith", 0)), 1, "kazicinin uretimi olculmedi")
+	# Regolit yerel kaynaktir (gemi tasimaz): danisman onu ne toplatir ne de
+	# kuralsiz depo diye uyarir; tasima kurali da konamaz.
 	var a := sim.advice(1)
-	check((a["unruled"] as Array).size() > 0 and String(a["unruled"][0][0]) == "regolith",
-		"kuralsiz dolacak depo uyarisi yok: %s" % str(a["unruled"]))
+	eq(a["unruled"], [], "tasinmayan regolit icin kuralsiz depo uyarisi")
 	o.rules["regolith"] = [0, 0]
 	a = sim.advice(1)
-	eq(int(a["back"].get("regolith", 0)), int(flow["regolith"]), "toplanacak gunluk regolit yanlis")
+	check((a["back"] as Dictionary).is_empty() and a["need_back"] == 0 and a["extra"] == 0 and a["full_rid"] == "",
+		"danisman regolit tasitiyor: %s" % str(a["back"]))
+	o.rules.erase("regolith")
+	check(not sim.apply_action({ "type": "set_rule", "station": 1, "resource": "regolith", "min": 0, "max": 0 }),
+		"regolite tasima kurali konabildi")
+	# Tasinan urun: rafinerinin regolitten ayirdigi karbon.
+	o._spawn_built("refinery", -1, 1)
+	o.grade_carbon = 50
+	o._recalc_station()
+	flow = o.nominal_flow()
+	gte(int(flow.get("carbon", 0)), 1, "rafinerinin uretimi olculmedi")
+	a = sim.advice(1)
+	check((a["unruled"] as Array).size() > 0 and String(a["unruled"][0][0]) == "carbon",
+		"kuralsiz dolacak depo uyarisi yok: %s" % str(a["unruled"]))
+	o.rules["carbon"] = [0, 0]
+	a = sim.advice(1)
+	eq(int(a["back"].get("carbon", 0)), int(flow["carbon"]), "toplanacak gunluk karbon yanlis")
+	check(not (a["back"] as Dictionary).has("regolith"), "danisman regolit de toplatiyor")
 	gte(a["need_back"], 1, "gereken tasima yok")
 	eq(a["cap_back"], 0, "tahsissiz hatta kapasite var")
 	gte(a["full_ticks"], 0, "depo dolma suresi yok")
-	eq(a["full_rid"], "regolith", "dolan depo regolit degil")
+	eq(a["full_rid"], "carbon", "dolan depo karbon degil")
 	eq(a["apply"], [], "bosta gemi yokken oneri var")
 	gte(a["extra"], 1, "gereken tanker sayisi yok")
 	eq(a["classes"], ["solid"], "kargo sinifi yanlis")

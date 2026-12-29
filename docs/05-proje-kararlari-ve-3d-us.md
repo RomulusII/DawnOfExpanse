@@ -275,6 +275,13 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   maden kazar ve ayırır. Genel Ambar modülü kalktı, deposu Asteroit Kontrol
   Modülü'ne geçti. Kayıtta madendeki fabrikanın yerine omurga konur, Genel Ambar
   aynı boydaki Ambar'a döner. Ayrıntı: docs/10 §2.1.
+- **Regolit madende kalır (Akin, 2026-12-29):** "Rafine etmeden regolit üsse
+  gelemez gibi bir durum olur." Regolit yerel kaynaktır (`"local": true`): gemi
+  taşımaz. Regolit Rafinerisi, Manyetik Ayırıcı, PGM ve Nadir Toprak
+  Ayrıştırıcı ile Regolit Silosu yalnız madende kurulur; Karbonil ve ürün
+  depoları iki yerde de kalır. Böylece iş bölümü tamamlandı: maden kazar ve
+  ayırır, Şafak üretir ve satar. Kayıtta Şafak'taki regolit modülünün yerine
+  omurga konur. Ayrıntı: docs/10 §2.1.
 - **Plan sürerken oyun boşta sayılmaz (Akin'in onayı, 2026-12-29):** telefon
   günlüğünde (b277) 222 modüllük Şafak'ın planı 14,8 sn sürdü; oyun durmuşken
   2 sn dokunulmayınca kare tavanı 10'a iniyor, plana karede 24 ms kalıyordu

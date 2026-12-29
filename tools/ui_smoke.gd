@@ -930,6 +930,10 @@ func _check_nea() -> void:
 	_check(main._focus == 0 and not main.view._rock.visible, "Safak'a donulmedi")
 	main._enter_design()
 	_check(not (main._palette_buttons["regolith_digger"] as Control).visible, "Safak'ta kazici palette")
+	# Regolit madende kalir: onu isleyen ve depolayan modul Safak'in menusunde yok.
+	for mid in ["refinery", "regolith_silo", "mag_separator", "pgm_refinery", "ree_refinery"]:
+		_check(not (main._palette_buttons[mid] as Control).visible and not main._fits_here(mid), "Safak'ta %s palette" % mid)
+	_check(main._fits_here("carbonyl_refinery") and main._fits_here("carbon_silo"), "Safak'ta Karbonil / karbon silosu menuden cikti")
 	# Otomatik yerlestir: secilen modul taslakta en iyi yere konur, kamera kayar.
 	var auto0: bool = main.auto_place
 	main._auto_check.button_pressed = true
@@ -1972,10 +1976,13 @@ func _check_rock_pages(main: Node, o: Sim) -> void:
 	# Fabrikalar madende hic kurulmaz (Akin, 2026-12-29: "madenlerde fabrika da
 	# olmasin, sadece rafineri olsun"); kilitleri onlarin da acilir.
 	var factory_bases := ["composite_shop", "foundry", "machine_shop", "electronics_fab"]
+	# Regolit madende kalir (Akin, 2026-12-29: "Rafine etmeden regolit usse
+	# gelemez"): onu isleyen aileler ve Regolit Silosu yalniz maden menusunde.
+	var regolith_bases := ["refinery", "mag_separator", "pgm_refinery", "ree_refinery", "regolith_silo"]
 	var w: Sim = o.world()
 	var research0: Dictionary = w.research.duplicate()
 	var built0: Dictionary = w.ever_built.duplicate()
-	for base in metal_bases + factory_bases:
+	for base in metal_bases + factory_bases + regolith_bases:
 		for mid in main._family(base):
 			var md: ContentDb.ModuleDef = main.content.get_module(String(mid))
 			for nid: String in [md.requires_research, md.nea_research]:
@@ -1999,6 +2006,17 @@ func _check_rock_pages(main: Node, o: Sim) -> void:
 			_check(o.quick_block(String(mid)) == Sim.PlaceError.SITE, "fabrika madende kurulabiliyor: %s" % mid)
 			_check(main._menu_ok(String(mid), main.sim), "fabrika Safak'in menusunde degil: %s" % mid)
 		_check(not main._family_in_menu(base), "madende fabrikaya '+' cikiyor: %s" % base)
+	for base in regolith_bases:
+		for mid in main._family(base):
+			_check(o.module_unlocked(String(mid)) and main._menu_ok(String(mid), o) and bool(main._palette_ok.get(String(mid), false)),
+				"regolit modulu maden menusunde degil: %s" % mid)
+			_check(main.sim.module_unlocked(String(mid)) and not main._menu_ok(String(mid), main.sim)
+				and main.sim.quick_block(String(mid)) == Sim.PlaceError.SITE, "regolit modulu Safak'in menusunde: %s" % mid)
+	for mid in main._family("carbonyl_refinery"):
+		_check(main._menu_ok(String(mid), main.sim) and main._menu_ok(String(mid), o), "Karbonil bir menude yok: %s" % mid)
+	_check(not main.BRING_CHOICES.has("regolith") and main.BRING_CHOICES.has("carbon") and main.BRING_CHOICES.has("feni"),
+		"manifestoda regolit secenegi var")
+	_check(not String(main.LOGI_GROUP_NAMES["raw"]).to_lower().contains("regolit"), "lojistikte Regolit grubu kaldi")
 	t.metal_permille = 0
 	t.pgm_permille = 0
 	t.ree_permille = 0

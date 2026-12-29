@@ -37,6 +37,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		r.scale = int(entry.get("scale", 1))
 		r.payload = int(entry.get("payload", 0))
 		r.cargo = String(entry.get("cargo", "solid"))
+		r.local = bool(entry.get("local", false))
 		if not ["liquid", "gas", "cryo", "solid"].has(r.cargo):
 			errors.append("resources.json: %s tanimsiz kargo sinifi '%s'" % [r.id, r.cargo])
 		if r.id == "":

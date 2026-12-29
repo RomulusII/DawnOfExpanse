@@ -160,7 +160,7 @@ const CORE_KIT := { "struct": 30, "mech": 16, "elec": 8 }
 ## Tankerin "yapi tasi gotur" secenegi: her sefer en fazla bu kadar.
 const TANKER_DELIVER := { "struct": 30, "mech": 15, "elec": 10 }
 ## Tankerin getirebilecegi kaynaklar (sirali).
-const BRING_CHOICES := ["water", "carbon", "regolith", "feni", "metal", "pgm", "ree"]
+const BRING_CHOICES := ["water", "carbon", "feni", "metal", "pgm", "ree"]
 const MENU_WIDTH := 560
 
 var content: ContentDb
@@ -11003,7 +11003,7 @@ func _logi_rids(stn: Sim, g: String) -> Array[String]:
 	return out
 
 
-const LOGI_GROUP_NAMES := { "water": "Su", "comp": "Bileşenler", "raw": "Regolit", "fuel": "Yakıtlar ve gazlar",
+const LOGI_GROUP_NAMES := { "water": "Su", "comp": "Bileşenler", "raw": "Fe-Ni tanesi", "fuel": "Yakıtlar ve gazlar",
 	"made": "İşlenmiş malzemeler" }
 
 

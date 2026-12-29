@@ -159,10 +159,10 @@ const SEQ_A := ["truss", "warehouse", "solar", "radiator", "habitat", "battery",
 	"lab_bio", "lab_fluids", "electrolyzer", "tank_gas", "thruster", "docking", "robot_station", "ship_port"]
 const SEQ_B := ["warehouse_2", "habitat_2", "radiator_2", "solar_2", "slipway", "tank_cryo", "o2_transfer",
 	"lab_materials", "observatory", "exposure_platform", "truss", "warehouse", "radiator", "battery_2",
-	"tank_water_2", "refinery", "fuel_depot"]
+	"tank_water_2", "carbonyl_refinery", "fuel_depot"]
 const SEQ_C := ["warehouse_3", "radiator_3", "observatory_2", "rd_core_2", "tank_gas_3", "warehouse_4",
 	"robot_station_2", "electrolyzer_2", "habitat", "solar", "radiator", "ship_port", "truss", "carbon_silo",
-	"composite_shop", "mag_separator", "thruster_2", "lab_power", "lab_propulsion", "tank_cryo_4"]
+	"composite_shop", "foundry", "thruster_2", "lab_power", "lab_propulsion", "tank_cryo_4"]
 
 
 ## Izgara sorgulari (komsular, bos yanlar, alan cevresi, sinir hucreleri) tam
@@ -825,7 +825,8 @@ func _test_batch(db: ContentDb) -> void:
 ## omurgali yerlestirme) ve asteroit (kok basincsiz: ilk basincli modul kurali
 ## her yerde degistirir; kazi sahasi).
 func _test_next(db: ContentDb) -> void:
-	var counts := [0, 0, 0, 0]   # karsilastirma, artimli yoldan gelen, degisen yanit, araya adim girmis donus
+	# karsilastirma, artimli yoldan gelen, degisen yanit, araya adim girmis donus, kurulabilir tipte karsilastirma
+	var counts := [0, 0, 0, 0, 0]
 	var sim := Sim.new(db)
 	_next_run(db, sim, SEQ_A + SEQ_B + SEQ_C, "Safak", counts)
 	var w := Sim.new(db)
@@ -843,7 +844,10 @@ func _test_next(db: ContentDb) -> void:
 			"warehouse", "habitat", "regolith_digger", "warehouse_2", "battery", "refinery", "tank_water_3"], "asteroit", counts)
 	_next_far(db)
 	gte(counts[0], 600, "artimli hucre karsilastirmasi az")
-	gte(counts[1] * 10, counts[0] * 8, "artimli yol cogu adimda kullanilmadi (%d / %d)" % [counts[1], counts[0]])
+	# Burada kurulamayan tipin (Safak'ta rafineri, madende fabrika) hucresi hic
+	# yoktur: artimli yol ona sorulmaz, oran kurulabilir tipler uzerindendir.
+	gte(counts[4], 500, "kurulabilir tipte artimli karsilastirma az")
+	gte(counts[1] * 10, counts[4] * 9, "artimli yol cogu adimda kullanilmadi (%d / %d)" % [counts[1], counts[4]])
 	gte(counts[2], 200, "yerlestirmeler konabilir hucreleri degistirmedi: deneme bir sey olcmuyor")
 	gte(counts[3], 150, "tipe donus (arada birkac modul eklenmis) az denendi")
 	stage_done("artimli_hucreler")
@@ -894,6 +898,8 @@ func _next_run(db: ContentDb, st: Sim, seq: Array, where: String, counts: Array)
 			if _cell_set(grown["cells"]) != _cell_set(full):
 				check(false, "%s adim %d (%s kuruldu): %s icin artimli hucreler farkli\n   artimli: %s\n   bastan:  %s" % [
 					where, step, mid, t, _cell_set(grown["cells"]), _cell_set(full)])
+			if bool(grown["ok"]):
+				counts[4] += 1
 			if bool(before["ok"]) and bool(grown["ok"]):
 				counts[1] += 1
 			if _cell_set(before["cells"]) != _cell_set(full):

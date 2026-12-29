@@ -370,7 +370,8 @@ ayrı işler, kalan cüruftur).
 
 **C aşaması (yapıldı).** M-tipi adaylar binde 1–4 PGM ve 3–10 nadir toprak izi
 taşır (oyun için abartılı; ayrı RNG akışı, `nea.pgm_permille` / `ree_permille`).
-Regolit iki tenör daha taşır (`grade_pgm`, `grade_ree`; gemi kargosunda da).
+Regolit iki tenör daha taşır (`grade_pgm`, `grade_ree`; 2026-12-29'dan beri yalnız
+istasyonda: regolit gemiyle taşınmaz, docs/10 §2.1).
 Spektroskopi III olmadan haritada yalnızca "Spektroskopi III gerekir" yazar.
 
 | Düğüm | Kad. | Yer | İster | Açtığı modül (ayrıca kilometre taşı) |

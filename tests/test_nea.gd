@@ -15,7 +15,7 @@ func part() -> String:
 func expected_stages() -> Array[String]:
 	match part():
 		"hedef":
-			return ["adaylar", "feni", "pgm", "gemi_tasarimi", "kurallar"]
+			return ["adaylar", "feni", "pgm", "gemi_tasarimi", "kurallar", "kaya_kurali", "fabrika_kurali", "regolit_kurali"]
 		"tanker":
 			return ["tanker"]
 	return ["yer_kurallari", "gemi_insasi", "cekirdek", "asteroit_uretim", "b5_kilidi", "kayit"]
@@ -31,6 +31,7 @@ func run() -> void:
 			_test_rules(db)
 			_test_rock_rule(db)
 			_test_factory_rule(db)
+			_test_regolith_rule(db)
 			return
 		"tanker":
 			_test_tanker(db, _tanker_world(db))
@@ -95,7 +96,7 @@ func _test_rock_rule(db: ContentDb) -> void:
 	gte(seen, metal.size() * 2, "metal modullerinin buyuk boylari denenmedi")
 	# Adi gecenler: yakit deposu her madende kurulur.
 	for mid: String in ["tank_cryo", "tank_cryo_4", "tank_water", "tank_gas", "carbon_silo", "regolith_silo",
-			"warehouse", "refinery", "electrolyzer", "methane_plant"]:
+			"regolith_silo_3", "warehouse", "refinery", "refinery_2", "electrolyzer", "methane_plant"]:
 		check(cs.quick_block(mid) != Sim.PlaceError.SITE and ms.quick_block(mid) != Sim.PlaceError.SITE,
 			"%s madende kurulamiyor" % mid)
 	# Hucre denetimi ve eylem de ayni kurala bakar.
@@ -238,6 +239,187 @@ func _test_factory_rule(db: ContentDb) -> void:
 	var again := Sim.from_dict(db, JSON.parse_string(JSON.stringify(loaded.to_dict())))
 	check(again != null and again.outposts[0].modules.size() == lo.modules.size(), "donusmus kayit yeniden yuklenemedi")
 	stage_done("fabrika_kurali")
+
+
+## Regolit madende kalir (Akin, 2026-12-29: "Rafine etmeden regolit usse
+## gelemez"): regolit isleyen dort aile ve Regolit Silosu yalniz madende
+## kurulur, gemi regolit tasimaz. Kayitta Safak'ta kurulu olanin yerine
+## omurga konur; gemideki regolit ve regolit emirleri duser.
+func _test_regolith_rule(db: ContentDb) -> void:
+	check(db.is_local("regolith"), "regolit yerel kaynak degil")
+	for rid: String in db.resource_order:
+		check(rid == "regolith" or not db.is_local(rid), "%s yerel kaynak sayildi" % rid)
+	eq(Array(db.local_sites("regolith")), ["nea"], "regolit yalniz madende cikmiyor")
+	check(db.validate().is_empty(), "icerik dogrulamasi hatali: %s" % str(db.validate()))
+	var leo := Sim.new(db)
+	check(leo.module_at(1, 0) == null and leo.module_at(2, 0) == null, "deneme: Safak'in dogusu dolu")
+	leo._spawn_built("truss", 1, 0)
+	var seen := 0
+	for mid: String in db.module_order:
+		var d := db.get_module(mid)
+		if not d.storage.has("regolith") and not (d.has_process() and d.process.inputs.has("regolith")):
+			continue
+		seen += 1
+		check(not d.allowed_at("leo") and d.allowed_at("nea"), "regolit modulu Safak'ta kurulabilir sayiliyor: %s" % mid)
+		if d.outpost_root or d.arm_only:
+			check(leo.quick_block(mid) != Sim.PlaceError.OK, "Safak'ta %s kurulabiliyor" % mid)
+			continue    # yalniz robotik kol kurar: engeli baska
+		eq(leo.quick_block(mid), Sim.PlaceError.SITE, "Safak'ta %s kurulabiliyor" % mid)
+		eq(leo.place_error(2, 0, mid), Sim.PlaceError.SITE, "Safak'ta %s hucreye konabiliyor" % mid)
+	# Dort uretim ailesi (uc boy) + silo (dort boy) + Asteroit Kontrol Modulu.
+	gte(seen, 4 * 3 + 4 + 1, "regolit modullerinin buyuk boylari denenmedi")
+	for base: String in ["refinery", "mag_separator", "pgm_refinery", "ree_refinery", "regolith_silo"]:
+		eq(Array(db.get_module(base).sites), ["nea"], "%s yalniz madende degil" % base)
+	# Urunu isleyen ve depolayan Safak'ta da kalir.
+	for mid: String in ["carbonyl_refinery", "carbonyl_refinery_3", "carbon_silo", "metal_silo", "electrolyzer",
+			"methane_plant", "tank_water"]:
+		check(db.get_module(mid).allowed_at("leo") and db.get_module(mid).allowed_at("nea"), "%s bir yerde kurulamiyor" % mid)
+		check(leo.quick_block(mid) != Sim.PlaceError.SITE, "Safak'ta %s kurulamiyor" % mid)
+	check(not leo.apply_action({ "type": "quick_build", "module": "refinery" }), "Safak'ta rafineri kuruldu")
+	check(not leo.apply_action({ "type": "place", "x": 2, "y": 0, "module": "regolith_silo" }), "Safak'ta regolit silosu yerlestirildi")
+	# Dogrulama: regoliti isleyen modul Safak'ta kurulabilir yapilirsa icerik hatalidir.
+	var rf := db.get_module("refinery")
+	var keep: Array[String] = rf.sites
+	rf.sites = ["leo", "nea"] as Array[String]
+	check(not db.validate().is_empty(), "dogrulama Safak'ta kurulabilen rafineriyi yakalamadi")
+	rf.sites = keep
+	check(db.validate().is_empty(), "deneme: icerik eski haline donmedi")
+
+	# Gemi regolit tasimaz: plan, manifesto, yukleme.
+	var sim := Sim.new(db)
+	var o := Sim.new(db, String(db.nea_targets()[0].id), sim)
+	o.station_id = 1
+	sim._next_station_id = 2
+	sim.outposts.append(o)
+	o._spawn_built("outpost_control", 1, 0)
+	o._ensure_capsule_dock()
+	o._recalc_station()
+	sim._recalc_station()
+	for rid: String in ["regolith", "carbon"]:
+		o.store[rid] = o.capacity_of(rid)
+		o.rules[rid] = [0, 0]                  # hepsini gonder (regolite elle yazilmis eski kural)
+		sim.store_capacity[rid] = 500000000    # Safak'ta yer olsa bile
+	gte(o.amount_of("regolith"), 1, "deneme: madende regolit yok")
+	var plan := sim.transfer_plan(o, sim)
+	gte(int(plan.get("carbon", 0)), 1, "deneme: karbon plana girmedi")
+	check(not plan.has("regolith"), "regolit tasima planina girdi: %s" % str(plan))
+	var sh := Sim.Ship.new()
+	sh.id = sim._next_ship_id
+	sim._next_ship_id += 1
+	sh.design = db.get_ship("tanker").design.duplicate(true)
+	sh.def_id = sim.ship_def(sh).id
+	sh.state = Sim.ShipState.WAITING
+	sh.phase = Sim.ShipPhase.LOAD
+	sim.ships.append(sh)
+	check(sim.apply_action({ "type": "set_manifest", "ship": sh.id, "on": true, "bring": ["regolith", "carbon"],
+		"deliver": { "regolith": 5, "struct": 3 } }), "manifesto acilamadi")
+	eq(sh.bring, ["carbon"], "manifestoya regolit yazildi")
+	eq(sh.deliver, { "struct": 3 }, "goturulecekler listesine regolit yazildi")
+	sh.bring = ["carbon", "regolith"]          # elle yazilsa bile yuklenmez
+	sim._ship_load(sh, o, 0)
+	gte(int(sh.cargo.get("carbon", 0)), 1, "deneme: gemi karbon yuklemedi")
+	check(not sh.cargo.has("regolith"), "gemi regolit yukledi: %s" % str(sh.cargo))
+	eq(o.amount_of("regolith"), o.capacity_of("regolith"), "madenin regoliti eksildi")
+	check(Sim.limit_group("regolith") == "" and Sim.limit_group("feni") == "raw", "regolit hala bir sinir grubunda")
+	check(not sim.apply_action({ "type": "set_limit", "station": 1, "key": "r:regolith", "min": 0, "max": 50 })
+		and not o.has_lim("regolith"), "regolite sinir konabildi")
+	check(sim.apply_action({ "type": "set_limit", "station": 1, "key": "r:feni", "min": 0, "max": 50 }), "deneme: Fe-Ni'ye sinir konamadi")
+
+	# Kayit: Safak'ta kurulu regolit modulleri, gemide regolit, regolit emirleri.
+	var w := Sim.new(db)
+	var m: ContentDb.NeaTarget = null
+	for t: ContentDb.NeaTarget in db.nea_targets():
+		if t.kind == "M":
+			m = t
+			break
+	check(m != null, "deneme: M tipi aday yok")
+	if m == null:
+		return
+	var wo := Sim.new(db, m.id, w)
+	wo.station_id = 1
+	w._next_station_id = 2
+	w.outposts.append(wo)
+	wo._spawn_built("outpost_control", 1, 0)
+	wo._spawn_built("truss", 2, 0)
+	wo._spawn_built("refinery", 2, 1)
+	wo._spawn_built("regolith_silo", 2, -1)
+	wo._ensure_capsule_dock()
+	var free := true
+	for x in range(1, 9):
+		free = free and w.module_at(x, 0) == null and w.module_at(x, 1) == null
+	check(free, "deneme: Safak'in dogusu dolu")
+	for x in range(1, 8):
+		w._spawn_built("truss", x, 0)
+	var gone := { 1: "refinery", 2: "mag_separator", 3: "pgm_refinery", 4: "ree_refinery", 5: "regolith_silo" }
+	for x: int in gone.keys():
+		w._spawn_built(String(gone[x]), x, 1)
+	w._spawn_built("carbonyl_refinery", 6, 1)
+	w._spawn_built("mag_separator", 7, 1)
+	var planned := w.module_at(7, 1)
+	planned.state = Sim.ModuleState.AWAITING
+	planned.staged = { "struct": 2 }
+	w._spawn_built("regolith_silo_2", 8, 0)
+	check(w.module_at(8, 0).foot_dir != "", "deneme: buyuk silonun alani yok")
+	w._recalc_station()
+	gte(w.capacity_of("regolith"), 1, "deneme: eski Safak'ta regolit deposu yok")
+	w.store["regolith"] = w.capacity_of("regolith")
+	w.rules = { "regolith": [0, 0], "water": [800, -1] }
+	w.limits = { "r:regolith": [0, 50], "raw": [0, 60], "r:feni": [10, 70] }
+	var ws := Sim.Ship.new()
+	ws.id = w._next_ship_id
+	w._next_ship_id += 1
+	ws.design = db.get_ship("tanker").design.duplicate(true)
+	ws.def_id = w.ship_def(ws).id
+	ws.state = Sim.ShipState.WAITING
+	ws.phase = Sim.ShipPhase.LOAD
+	ws.manifest = true
+	ws.routes = [1]
+	ws.cargo = { "regolith": 4000, "carbon": 300 }
+	ws.bring = ["carbon", "regolith"]
+	ws.deliver = { "regolith": 5, "struct": 3 }
+	w.ships.append(ws)
+	var ids: Array = w.modules.map(func(x: Sim.StationModule) -> int: return x.id)
+	var truss := db.filler_of(false).id
+	var truss0 := w.instance_count(truss)
+	var d: Dictionary = JSON.parse_string(JSON.stringify(w.to_dict()))
+	(d["ships"][0] as Dictionary)["grade_water"] = 80    # eski kaydin tenor alanlari
+	(d["ships"][0] as Dictionary)["grade_metal"] = 300
+	var loaded := Sim.from_dict(db, d)
+	check(loaded != null, "Safak'ta rafinerili kayit yuklenemedi")
+	if loaded == null:
+		return
+	for x: int in gone.keys():
+		var lm := loaded.module_at(x, 1)
+		check(lm != null and lm.def_id == truss and lm.is_built() and lm.foot_dir == "" and not lm.left,
+			"kalkan %s yerinde kurulu omurga yok" % gone[x])
+	var lp := loaded.module_at(7, 1)
+	check(lp != null and lp.def_id == truss and lp.is_built() and lp.staged.is_empty(), "kurulmakta olan ayiricinin yerinde omurga yok")
+	var lb := loaded.module_at(8, 0)
+	check(lb != null and lb.def_id == truss and lb.foot_dir == "", "buyuk silonun yerinde omurga yok")
+	eq(loaded.module_at(6, 1).def_id, "carbonyl_refinery", "Karbonil de kalkti")
+	eq(loaded.modules.map(func(x: Sim.StationModule) -> int: return x.id), ids, "modul kimlikleri degisti")
+	for old: String in ["refinery", "mag_separator", "pgm_refinery", "ree_refinery", "regolith_silo", "regolith_silo_2"]:
+		eq(loaded.instance_count(old), 0, "kalkan modul hala sayiliyor: %s" % old)
+	eq(loaded.instance_count(truss), truss0 + 7, "omurga sayimi tutmuyor")
+	eq(loaded.instance_count("carbonyl_refinery"), 1, "Karbonil sayimi bozuldu")
+	for lm2 in loaded.modules:
+		check(db.get_module(lm2.def_id).allowed_at("leo"), "Safak'ta kurulamayan modul kaldi: %s" % lm2.def_id)
+	var lo: Sim = loaded.outposts[0]
+	check(lo.module_at(2, 1).def_id == "refinery" and lo.module_at(2, -1).def_id == "regolith_silo", "madendeki rafineri / silo kalkti")
+	var ls: Sim.Ship = loaded.ships[0]
+	eq(ls.cargo, { "carbon": 300 }, "gemideki regolit kalkmadi")
+	eq(ls.bring, ["carbon"], "getirilecekler listesinde regolit kaldi")
+	eq(ls.deliver, { "struct": 3 }, "goturulecekler listesinde regolit kaldi")
+	eq(loaded.rules, { "water": [800, -1] }, "regolit kurali kalkmadi")
+	eq(loaded.limits, { "raw": [0, 60], "r:feni": [10, 70] }, "regolit siniri kalkmadi")
+	loaded.step()
+	eq(loaded.capacity_of("regolith"), 0, "Safak'ta regolit deposu kaldi")
+	eq(loaded.amount_of("regolith"), 0, "Safak'ta regolit stoku kaldi")
+	gte(lo.capacity_of("regolith"), 1, "madenin regolit deposu kalkti")
+	var again := Sim.from_dict(db, JSON.parse_string(JSON.stringify(loaded.to_dict())))
+	check(again != null and again.modules.size() == loaded.modules.size() and again.fingerprint() == loaded.fingerprint(),
+		"donusmus kayit yeniden yuklenince degisti")
+	stage_done("regolit_kurali")
 
 
 ## Tanker parcasi icin kisa yoldan dunya: kizak ve liman hazir kurulu,
@@ -409,10 +591,6 @@ func _test_feni(db: ContentDb) -> void:
 	eq(sep, { "feni": 8000 }, "ayirici Fe-Ni tenorunu ayirmadi")
 	var ref := sim._outputs_of(db.get_module("refinery").process, "refinery")
 	eq(ref, { "water": 400, "carbon": 200 }, "rafineri ciktisi degisti")
-	# Kargoyla gelen regolit metal tenorunu tasir.
-	sim.store["regolith"] = 20000
-	sim._mix_grade(20000, 0, 0, 0)
-	eq(sim.grade_metal, 200, "metal tenoru karismadi")
 	stage_done("feni")
 	_test_pgm(db)
 
@@ -449,10 +627,9 @@ func _test_pgm(db: ContentDb) -> void:
 	sim.research["enj_circuits"] = 1
 	check(sim.module_unlocked("electronics_fab"), "elektronik fabrikasi acilmadi")
 
-	# Tenor: PGM ve nadir toprak regolitle karisir, ayristiricilar ayirir.
-	sim.store["regolith"] = 0
-	sim._mix_grade(20000, 10, 10, 400, 3, 8)
-	eq([sim.grade_pgm, sim.grade_ree], [3, 8], "PGM/nadir toprak tenoru karismadi")
+	# Tenor: ayristiricilar regolitin PGM ve nadir toprak payini ayirir.
+	sim.grade_pgm = 3
+	sim.grade_ree = 8
 	eq(sim._outputs_of(db.get_module("pgm_refinery").process, "pgm_refinery"), { "pgm": 60 },
 		"PGM ayristirici tenoru ayirmadi")
 	eq(sim._outputs_of(db.get_module("ree_refinery").process, "ree_refinery"), { "ree": 160 },

@@ -15,7 +15,7 @@
 | N3 | Tanker | **Otomatik, pencereye göre:** oyuncu rotayı ve yükü bir kez ayarlar; tanker bir sonraki ucuz pencerede kalkar. Oyuncu tek seferlik "hemen kalk" (pahalı, hızlı) diyebilir. |
 | N4 | Seed | Seed **2–3 C-tipi aday** üretir: bileşim (su, karbon), Δv, pencere periyodu, yolculuk süresi farklı. Oyuncu seçer (D7). |
 | N5 | Takvim | **Tam takvim şeridi** (docs/06 §7): ucuz dönemler yeşil, pahalı kırmızı. Kalkışta ekonomik-yavaş ya da pahalı-hızlı. |
-| N6 | Regolit | Kazıcı **regolit** çıkarır; **rafineri** onu **su** ve **karbona** ayırır (kalan cüruf atılır). Su ve karbon ayrı depolarda durur. Rafineri **iki istasyona da** kurulabilir (ham regolit de taşınabilir). |
+| N6 | Regolit | Kazıcı **regolit** çıkarır; **rafineri** onu **su** ve **karbona** ayırır (kalan cüruf atılır). Su ve karbon ayrı depolarda durur. ~~Rafineri **iki istasyona da** kurulabilir (ham regolit de taşınabilir).~~ 2026-12-29: regolit madende kalır, rafineri yalnız madende kurulur (§2.1). |
 | N7 | Karbon | **Metan yakıtı** (karbon + H₂ + bol O₂ → metan/sıvı oksijen) ve **kompozit yapı elemanı**. Ayrıca **ucuza satılabilir**. |
 | N8 | Kompozit | Yalnızca **Yapı Elemanı** üretir (mekanizma ve elektronik metal/PGM ister: sonraki halkalar). Atölye ancak bir **rafineri kurulduktan sonra** kurulabilir (B5 kuralı; bilim ağacı gelince araya araştırma girer). |
 | N9 | Teslim | Blok **tek seferde** yayınlanır. |
@@ -70,6 +70,24 @@ edilir, inşaat boyunca üssün kütlesine ve sürüklemesine eklenir. Tasarımc
   (`Sim.retired_twin`): yeri ve alanı aynı kalır, içindeki yapı taşları kaybolmaz. Genel
   Ambar'ın tuttuğu su, karbon ve regolit payı özel depolara sığmazsa gider (büyük boy Genel
   Ambar kurmuş madende stokun yüzde birkaçı).
+- **Regolit madende kalır (Akin, 2026-12-29):** "Şafakta regolit ile ilgili her şeyi kaldırsak
+  mı? Rafine etmeden regolit üsse gelemez gibi bir durum olur." Regolit **yerel kaynaktır**
+  (`resources.json` → `"local": true`): çıkarıldığı istasyonda kalır, gemi taşımaz. Onu işleyen
+  dört aile (Regolit Rafinerisi, Manyetik Ayırıcı, PGM ve Nadir Toprak Ayrıştırıcı; bütün
+  boyları) ve Regolit Silosu yalnız madende kurulur (`"sites": ["nea"]`; Şafak'ta
+  `PlaceError.SITE`, menüde yok). Şafak'a yalnız ürün gelir: su, karbon, Fe-Ni, saf metal,
+  PGM, nadir toprak. Fe-Ni regolit sayılmaz (ayrılmış üründür); Karbonil Rafinerisi, karbon
+  ve metal siloları iki yerde de kalır. Gerekçe: ham regolitin çoğu cüruftur (C-tipinde
+  %80–90, M-tipinde %55–75), taşımak tuzak bir seçenekti. İçerik doğrulaması kuralı korur:
+  yerel kaynağı işleyen ya da depolayan modül, o kaynağın üretilmediği yerde kurulabilir
+  tanımlanırsa hata verir (`ContentDb.validate`).
+  Gemide: taşıma planı, manifesto ("Getir" listesinde regolit yok), yükleme ve danışman
+  regoliti atlar; regolite taşıma kuralı ya da sınır konamaz. Lojistikteki "Regolit" grubu
+  "Fe-Ni tanesi" oldu (anahtarı `raw` kaldı, kayıttaki sınır Fe-Ni için geçerli). Gemi
+  kargosundaki tenör alanları ve `_mix_grade` kalktı: regolit karışmaz, tenör hep adayın
+  bileşimidir. Kayıt yüklenirken Şafak'ta kurulu regolit modülünün yerine omurga konur
+  (`Sim.retired_fill`, bedeli iade edilmez); gemideki regolit, regolit emirleri, kuralları ve
+  sınırları düşer; Şafak'ta deposu kalmayan regolit stoku ilk adımda silinir.
 - **B5 — "X kurulunca Y kurulabilir":** `requires_anywhere`, dünyadaki herhangi bir
   istasyonda kurulu modülü arar (`requires_module` istasyon içidir).
 
@@ -94,8 +112,8 @@ edilir, inşaat boyunca üssün kütlesine ve sürüklemesine eklenir. Tasarımc
 ### 2.3 Regolit ve rafineri
 
 - Kazıcı, istasyonun bulunduğu adayın bileşimiyle regolit üretir. Depodaki regolitin
-  **tenörü** (su ve karbon, binde) ağırlıklı ortalamayla izlenir; gemiyle taşınan regolit
-  tenörünü yanında götürür.
+  **tenörü** (binde) adayın bileşimidir. 2026-12-29'a kadar regolit gemiyle taşınır, tenörü
+  ağırlıklı ortalamayla karışırdı; artık regolit madende kalır (§2.1), karışma yoktur.
 - Rafineri çevrimi: regolit girer, tenörüne göre su ve karbon çıkar, kalanı cüruftur.
   Deposu dolan çıktı **cürufla atılır**; rafineri ancak hiçbir çıktısına yer kalmayınca durur.
   (Yoksa dolu karbon silosu suyu da keserdi: ölçümde üretimin yarısı böyle kayboluyordu.)
@@ -109,7 +127,7 @@ istasyonda (iskele bekliyor / yanaşık / pencere bekliyor) → yolda.
 - **Çekirdek gemisi:** hedef aday seçilir; Şafak'ta yanaşıp yakıt ve başlangıç kiti alır,
   pencerede kalkar, varınca o adayda yeni istasyon kurar ve kendisi kök modül olur.
 - **Tanker:** rota = bir asteroit istasyonu + "götür" (Şafak'tan: yapı taşları vb.) +
-  "getir" (asteroitten: su, karbon, regolit). Her uçta yanaşır, boşaltır, yükler, yakıt
+  "getir" (asteroitten: su, karbon; regolit 2026-12-29'dan beri taşınmaz). Her uçta yanaşır, boşaltır, yükler, yakıt
   alır (yakıt yetmezse bekler), sonra pencereyi bekler. Şafak'ta yükleme bitince
   iskeleyi bırakıp yörüngede bekler; asteroitte pencereye kadar yanaşık kalıp yüklemeyi
   sürdürür.

@@ -14,7 +14,10 @@
     "alirsin. Gobek bagi zorlamadan, dogru yerde, dogru sirada kopar.",
     "",
     "payload = bir birimin kaplayacagi kargo hacmi. Roketin tasima kapasitesi",
-    "sinirlidir; bu yuzden buyuk tedarik tek seferde gelmez, parti gerektirir."
+    "sinirlidir; bu yuzden buyuk tedarik tek seferde gelmez, parti gerektirir.",
+    "",
+    "local = cikarildigi istasyonda kalir: gemi tasimaz. Regolit boyledir;",
+    "madende ayristirilir, Safak'a yalniz urunu gelir (docs/10 §2.1)."
   ],
   "resources": [
     {
@@ -39,7 +42,7 @@
       "payload": 3
     },
     {
-      "id": "regolith", "cargo": "solid",
+      "id": "regolith", "cargo": "solid", "local": true,
       "display_name": "Regolit",
       "unit": "kg",
       "scale": 1000,

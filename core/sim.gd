@@ -161,11 +161,6 @@ class Ship extends RefCounted:
 	var depart_tick: int = 0
 	var arrive_tick: int = 0
 	var cargo: Dictionary = {}
-	var grade_water: int = 0      ## kargodaki regolitin tenoru (binde)
-	var grade_carbon: int = 0
-	var grade_metal: int = 0
-	var grade_pgm: int = 0
-	var grade_ree: int = 0
 	var fuel: int = 0
 	var berth: int = 0            ## yanastigi iskele modulu
 	## Gemi tasarimi (docs/11 §2): kanonik parca listesi [{p, x, y}]; turun bir
@@ -326,8 +321,9 @@ var outposts: Array = []             ## Sim, station_id sirasinda
 var _next_station_id: int = 1
 var ships: Array = []                ## Ship, id sirasinda
 var _next_ship_id: int = 1
-## Depodaki regolitin tenoru, binde (docs/10 §2.3). Gelen regolit agirlikli
-## ortalamayla karisir; rafineri cikisini buna gore verir.
+## Depodaki regolitin tenoru, binde (docs/10 §2.3): asteroit kendi regolitini
+## kazar, tenor adayin bilesimidir (post.gd). Regolit tasinmaz, karismaz;
+## rafineri cikisini buna gore verir.
 var grade_water: int = 0
 var grade_carbon: int = 0
 var grade_metal: int = 0
@@ -4782,7 +4778,8 @@ func _clean_list(raw: Variant) -> Array:
 	var out: Array = []
 	if raw is Array:
 		for rid in raw:
-			if content.get_resource(String(rid)) != null and not out.has(String(rid)):
+			if content.get_resource(String(rid)) != null and not content.is_local(String(rid)) \
+					and not out.has(String(rid)):
 				out.append(String(rid))
 	out.sort()
 	return out
@@ -4800,7 +4797,7 @@ func is_hauler(sh: Ship) -> bool:
 
 ## Kural: en az (0 = yok), en cok (-1 = yok). Ikisi de yoksa kural silinir.
 func _do_set_rule(rid: String, lo: int, hi: int) -> bool:
-	if content.get_resource(rid) == null or lo < 0 or hi < -1 or (hi >= 0 and hi < lo):
+	if content.get_resource(rid) == null or content.is_local(rid) or lo < 0 or hi < -1 or (hi >= 0 and hi < lo):
 		return false
 	if lo == 0 and hi == -1:
 		rules.erase(rid)
@@ -4920,7 +4917,7 @@ func _do_set_manifest(ship_id: int, on: bool, raw_deliver: Variant, raw_bring: V
 const LIMIT_GROUPS := {
 	"water": ["water"],
 	"comp": ["struct", "mech", "elec"],
-	"raw": ["regolith", "feni"],
+	"raw": ["feni"],
 	"fuel": ["propellant", "o2"],
 	"made": ["carbon", "metal", "pgm", "ree"],
 }
@@ -5267,6 +5264,9 @@ func transfer_plan(from: Sim, to: Sim, except: Ship = null) -> Dictionary:
 	keys.sort()
 	var plan := {}
 	for rid in keys:
+		# Yerel kaynak (regolit) cikarildigi yerde kalir.
+		if content.is_local(rid):
+			continue
 		# Verilecek mal ya da yer yoksa plan zaten sifirdir: kurallara bakilmaz.
 		var cap := to.capacity_of(rid)
 		if cap <= 0 or from.amount_of(rid) <= 0 or to.amount_of(rid) >= cap:
@@ -5415,6 +5415,8 @@ func advice(sid: int) -> Dictionary:
 	var out := {}
 	var unruled: Array = []
 	for rid in keys:
+		if content.is_local(rid):
+			continue    # tasinmaz: danismanin isi degil
 		var f := int(flow[rid])
 		if f > 0 and st.rule_max(rid) >= 0:
 			back[rid] = f
@@ -5651,7 +5653,7 @@ func _clean_items(raw: Variant) -> Dictionary:
 	keys.sort()
 	for k in keys:
 		var amount := int((raw as Dictionary)[k])
-		if amount > 0 and content.get_resource(String(k)) != null:
+		if amount > 0 and content.get_resource(String(k)) != null and not content.is_local(String(k)):
 			out[String(k)] = amount
 	return out
 
@@ -6005,8 +6007,6 @@ func _ship_unload(sh: Ship, st: Sim) -> bool:
 		var n := mini(amount, maxi(st.capacity_of(rid) - st.amount_of(rid), 0))
 		if n <= 0:
 			continue
-		if rid == "regolith":
-			st._mix_grade(n, sh.grade_water, sh.grade_carbon, sh.grade_metal, sh.grade_pgm, sh.grade_ree)
 		st.store[rid] = st.amount_of(rid) + n
 		sh.cargo[rid] = amount - n
 		if rid == "water" and st._world == null and is_hauler(sh):
@@ -6039,7 +6039,7 @@ func _ship_load(sh: Ship, st: Sim, dest: int) -> bool:
 	list.sort()
 	for rid in list:
 		var r := content.get_resource(String(rid))
-		if r == null:
+		if r == null or r.local:
 			continue
 		var free := cargo_room(sh, r.cargo)
 		if free <= 0:
@@ -6055,13 +6055,6 @@ func _ship_load(sh: Ship, st: Sim, dest: int) -> bool:
 			done = false
 		if n <= 0:
 			continue
-		if rid == "regolith":
-			var have := int(sh.cargo.get("regolith", 0))
-			sh.grade_water = (have * sh.grade_water + n * st.grade_water) / (have + n)
-			sh.grade_carbon = (have * sh.grade_carbon + n * st.grade_carbon) / (have + n)
-			sh.grade_metal = (have * sh.grade_metal + n * st.grade_metal) / (have + n)
-			sh.grade_pgm = (have * sh.grade_pgm + n * st.grade_pgm) / (have + n)
-			sh.grade_ree = (have * sh.grade_ree + n * st.grade_ree) / (have + n)
 		st.store[rid] = st.amount_of(rid) - n
 		sh.cargo[rid] = int(sh.cargo.get(rid, 0)) + n
 	return done
@@ -7745,19 +7738,6 @@ func _outputs_of(p: ContentDb.ProcessDef, def_id: String = "") -> Dictionary:
 	return out
 
 
-## Depoya gelen regolit tenoru agirlikli ortalamayla karistirir.
-func _mix_grade(amount: int, water: int, carbon: int, metal: int = 0, pgm: int = 0,
-		ree: int = 0) -> void:
-	if amount <= 0:
-		return
-	var have := maxi(amount_of("regolith"), 0)
-	grade_water = (have * grade_water + amount * water) / (have + amount)
-	grade_carbon = (have * grade_carbon + amount * carbon) / (have + amount)
-	grade_metal = (have * grade_metal + amount * metal) / (have + amount)
-	grade_pgm = (have * grade_pgm + amount * pgm) / (have + amount)
-	grade_ree = (have * grade_ree + amount * ree) / (have + amount)
-
-
 ## Referans kutle icin yazilmis bir irtifa degisimini gercek kutleye olcekler
 ## (yuvarlayarak). Kutle iki yonde de ayni oranda etki ettigi icin irtifayi
 ## korumanin yakit bedeli kutleden bagimsiz kalir; fizikte de boyledir.
@@ -8291,11 +8271,6 @@ func to_dict() -> Dictionary:
 			"depart_tick": sh.depart_tick,
 			"arrive_tick": sh.arrive_tick,
 			"cargo": sh.cargo.duplicate(),
-			"grade_water": sh.grade_water,
-			"grade_carbon": sh.grade_carbon,
-			"grade_metal": sh.grade_metal,
-			"grade_pgm": sh.grade_pgm,
-			"grade_ree": sh.grade_ree,
 			"fuel": sh.fuel,
 			"berth": sh.berth,
 			"design": sh.design.duplicate(true),
@@ -8537,7 +8512,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	var raw_rules: Dictionary = d.get("rules", {})
 	for rid in raw_rules.keys():
 		var r: Array = raw_rules[rid]
-		if content_db.get_resource(String(rid)) != null and r.size() == 2:
+		if content_db.get_resource(String(rid)) != null and not content_db.is_local(String(rid)) and r.size() == 2:
 			s.rules[String(rid)] = [int(r[0]), int(r[1])]
 	var raw_sell: Dictionary = d.get("sell_rules", {})
 	for rid in raw_sell.keys():
@@ -8636,6 +8611,9 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		var dst: Dictionary = pair[1]
 		for k in raw_lim.keys():
 			var v: Array = raw_lim[k]
+			# Grubu kalmayan kaynagin siniri (regolit) dusurulur.
+			if String(k).begins_with("r:") and limit_group(String(k).substr(2)) == "":
+				continue
 			if v is Array and v.size() >= 2:
 				var lo := clampi(int(v[0]), 0, 100)
 				var hi := clampi(int(v[1]), lo, 100)
@@ -8710,9 +8688,11 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		sh.next_route = int(e.get("next_route", 0))
 		sh.leg = int(e.get("leg", 0))
 		sh.manifest = bool(e.get("manifest", false))
+		# Yerel kaynak (regolit) artik tasinmaz: eski kayittaki yuk ve emir duser.
 		sh.deliver = _int_map(e.get("deliver", {}))
 		for rid in e.get("bring", []):
-			sh.bring.append(String(rid))
+			if not content_db.is_local(String(rid)):
+				sh.bring.append(String(rid))
 		sh.fast = bool(e.get("fast", false))
 		sh.auto = bool(e.get("auto", false))
 		sh.hurry = bool(e.get("hurry", false))
@@ -8720,11 +8700,10 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		sh.depart_tick = int(e.get("depart_tick", 0))
 		sh.arrive_tick = int(e.get("arrive_tick", 0))
 		sh.cargo = _int_map(e.get("cargo", {}))
-		sh.grade_water = int(e.get("grade_water", 0))
-		sh.grade_carbon = int(e.get("grade_carbon", 0))
-		sh.grade_metal = int(e.get("grade_metal", 0))
-		sh.grade_pgm = int(e.get("grade_pgm", 0))
-		sh.grade_ree = int(e.get("grade_ree", 0))
+		for rid in content_db.resource_order:
+			if content_db.is_local(rid):
+				sh.cargo.erase(rid)
+				sh.deliver.erase(rid)
 		sh.fuel = int(e.get("fuel", 0))
 		sh.berth = int(e.get("berth", 0))
 		sh.recall = bool(e.get("recall", false))

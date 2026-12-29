@@ -13,6 +13,9 @@ class ResourceDef extends RefCounted:
 	## Bir birimin kapladigi kargo hacmi (roket tasima kapasitesi icin).
 	var payload: int = 0
 	var cargo: String = "solid"  ## gemi kargo sinifi (docs/11 §2.1)
+	## Cikarildigi istasyonda kalir: gemi tasimaz (regolit). Onu isleyen ve
+	## depolayan modul yalniz uretildigi yerde kurulur (validate denetler).
+	var local: bool = false
 
 ## Bir modulun icindeki donusum sureci (varsa).
 class ProcessDef extends RefCounted:
@@ -1226,6 +1229,24 @@ func get_resource(id: String) -> ResourceDef:
 	return resources.get(id, null)
 
 
+## Cikarildigi istasyonda kalan kaynak mi (gemi tasimaz)?
+func is_local(id: String) -> bool:
+	var r: ResourceDef = resources.get(id, null)
+	return r != null and r.local
+
+
+## Kaynagi ureten modullerin kurulabildigi yerler ("leo" / "nea").
+func local_sites(id: String) -> Array[String]:
+	var out: Array[String] = []
+	for mid in module_order:
+		var m: ModuleDef = modules[mid]
+		if m.has_process() and int(m.process.outputs.get(id, 0)) > 0:
+			for site in m.sites:
+				if not out.has(site):
+					out.append(site)
+	return out
+
+
 func root_module_id() -> String:
 	for mid in module_order:
 		if modules[mid].is_root:
@@ -1306,6 +1327,19 @@ func validate() -> Array[String]:
 						errors.append("%s: tenorle ayrilamayan cikti '%s'" % [mid, rid])
 	if roots != 1:
 		errors.append("tam olarak bir kok modul gerekir, %d bulundu" % roots)
+	# Yerel kaynak (regolit) tasinmaz: onu isleyen ya da depolayan modul,
+	# uretilmedigi yerde kurulabilirse hic calismayan bir tuzak olur.
+	for rid in resource_order:
+		if not resources[rid].local:
+			continue
+		var made := local_sites(rid)
+		for mid in module_order:
+			var m: ModuleDef = modules[mid]
+			if not m.storage.has(rid) and not (m.has_process() and m.process.inputs.has(rid)):
+				continue
+			for site in m.sites:
+				if not made.has(site):
+					errors.append("%s: yerel kaynak '%s' %s'de uretilmez" % [mid, rid, site])
 	if scenario.reference_mass <= 0:
 		errors.append("senaryo: reference_mass pozitif olmali")
 	for rid in scenario.buyer.order:
