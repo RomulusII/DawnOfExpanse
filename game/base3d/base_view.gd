@@ -263,9 +263,10 @@ func _build_world() -> void:
 	var ground := PlaneMesh.new()
 	ground.size = Vector2(900, 900)
 	_rock.mesh = ground
+	# Gurultu dokusu ilk asteroit ziyaretinde uretilir (_show_rock): web'de
+	# uretim ana is parcaciginda, eski telefonda acilisa ~0.8 sn ekliyordu.
 	var rock_mat := StandardMaterial3D.new()
 	rock_mat.albedo_color = Color(0.2, 0.18, 0.16)
-	rock_mat.albedo_texture = _noise_tex(41, 9.0, 6)
 	rock_mat.uv1_scale = Vector3(6, 6, 6)
 	rock_mat.roughness = 0.95
 	_rock.material_override = rock_mat
@@ -1035,16 +1036,18 @@ func merge_progress() -> float:
 	return 0.8 + 0.2 * (out.get_surface_count() if out != null else 0) / maxf(order.size(), 1.0)
 
 
-## Acilis on cizimi: once yalniz gok ve Dunya cizilir, sonra us (shader
-## derlemeleri iki kareye yayilir).
-func set_content_visible(on: bool) -> void:
-	if not _held.is_empty():
-		# Sessiz yenileme: gorunen eski sahnedir, yenisi hazir olana dek gizli.
-		(_held[0] as Node3D).visible = on
-		(_held[1] as Node3D).visible = on
-		return
-	_modules_root.visible = on
-	_links_root.visible = on
+## Acilis on cizimi (ana menunun arkasinda, us ekrani): sahne kat kat
+## gorunur olur ki shader derleme ve GPU yuklemesi tek kareye yigilmasin.
+## 0: yalniz ortam (gok, yansima haritasi) · 1: + Dunya ve yildizlar ·
+## 2: + us · 3: hepsi (gemiler, isciler, bolgeler).
+func warm_stage(stage: int) -> void:
+	_backdrop.visible = stage >= 1
+	# Sessiz yenilemede gorunen eski sahnedir; yenisi hazir olana dek gizli kalir.
+	var shown: Array = _held if not _held.is_empty() else [_modules_root, _links_root, _marks_root]
+	for n: Node3D in shown:
+		n.visible = stage >= 2
+	for n: Node3D in [_zones_root, _ships_root, _traffic, _workers]:
+		n.visible = stage >= 3
 
 
 var _merged_station := -1
@@ -2175,12 +2178,19 @@ static func world_to_cell(p: Vector3) -> Vector2i:
 
 ## Istasyonun bulundugu yer: "leo" altta Dunya, "nea" asteroit yuzeyi.
 ## Asteroitte golge yok, Dunya isigi da yok.
+func _show_rock(on: bool) -> void:
+	_rock.visible = on
+	var m := _rock.material_override as StandardMaterial3D
+	if on and m.albedo_texture == null:
+		m.albedo_texture = _noise_tex(41, 9.0, 6)
+
+
 func set_site(kind: String) -> void:
 	_site = kind
 	var nea := kind == "nea"
 	# Asteroitte de yildizlar: Dunya uzakta bir nokta.
 	_earth_mat.set_shader_parameter("altitude", 1.5e6 if nea or in_space() else 400.0)
-	_rock.visible = nea
+	_show_rock(nea)
 	_earthshine.visible = not nea
 
 
@@ -2819,7 +2829,7 @@ func _set_space(on: bool) -> void:
 			(n as Node3D).visible = station
 		for n in [_modules_root, _links_root, _marks_root]:
 			n.visible = false
-	_rock.visible = station and _site == "nea"
+	_show_rock(station and _site == "nea")
 	# Bos uzayda yildizlar kalir; Dunya cok uzakta, kucuk bir nokta.
 	_earth_mat.set_shader_parameter("altitude", 1.5e6 if on or _site == "nea" else 400.0)
 	_earthshine.visible = station and _site != "nea"

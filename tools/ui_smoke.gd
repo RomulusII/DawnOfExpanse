@@ -3152,9 +3152,9 @@ func _check_rebuild() -> void:
 	v._set_space(false)
 	_check((v._held[0] as Node3D).visible and not v._modules_root.visible, "bos uzaydan donunce gizli sahne one cikti")
 	# Acilisin gizle/goster'i de gorunen (eski) sahneye uygulanir.
-	v.set_content_visible(false)
+	v.warm_stage(0)
 	_check(not (v._held[0] as Node3D).visible and not v._modules_root.visible, "icerik gizlenince eski sahne gorunuyor")
-	v.set_content_visible(true)
+	v.warm_stage(3)
 	_check((v._held[0] as Node3D).visible and not v._modules_root.visible, "icerik gosterilince gizli sahne one cikti")
 	var held: Node3D = v._held[0]
 	var guard := 0

@@ -7311,8 +7311,8 @@ const BOOT_MESH := 1      ## modul aglari uretilir (kare basina butce kadar)
 const BOOT_BUILD := 2     ## sahne kurulur (tek kare)
 const BOOT_MERGE := 3     ## tek aga birlestirme (BaseView, kare basina butce)
 const BOOT_DRAW := 4      ## menunun arkasinda ilk cizim: shader ve GPU yuklemesi
-const BOOT_BUDGET_MS := 20        ## oyuncu menudeyken kare basina
-const BOOT_BUDGET_WAIT_MS := 60   ## "Devam et" basildi, bekliyor
+const BOOT_BUDGET_MS := 45        ## oyuncu menudeyken kare basina
+const BOOT_BUDGET_WAIT_MS := 80   ## "Devam et" basildi, bekliyor
 var _boot := BOOT_NONE
 var _boot_arts: Array = []
 var _boot_i := 0
@@ -7362,20 +7362,26 @@ func _boot_tick() -> void:
 			done = 0.45 + 0.35 * m
 			if m >= 1.0:
 				telemetry.stage("onyukleme", "birlestir")
-				# Ilk cizim iki kareye: once gok ve Dunya, sonra us.
-				view.set_content_visible(false)
+				# Ilk cizim kat kat: ortam, Dunya, us, gemiler (BaseView.warm_stage).
+				view.warm_stage(0)
 				_boot_frames = 0
 				_boot = BOOT_DRAW
 		BOOT_DRAW:
 			# Bu karelerde 3B acik (_process): menu ustunu orter.
 			_boot_frames += 1
-			done = 0.8 + 0.04 * _boot_frames
+			done = 0.8 + 0.03 * _boot_frames
 			if _boot_frames == 2:
-				telemetry.stage("onyukleme", "cizim_gok")
-				view.set_content_visible(true)
+				telemetry.stage("onyukleme", "cizim_ortam")
+				view.warm_stage(1)
 			elif _boot_frames == 3:
+				telemetry.stage("onyukleme", "cizim_dunya")
+				view.warm_stage(2)
+			elif _boot_frames == 4:
 				telemetry.stage("onyukleme", "cizim_us")
-			elif _boot_frames >= 5:
+				view.warm_stage(3)
+			elif _boot_frames == 5:
+				telemetry.stage("onyukleme", "cizim_gemi")
+			elif _boot_frames >= 7:
 				telemetry.stage("onyukleme", "cizim_son")
 				_boot_end()
 				return
@@ -7407,7 +7413,7 @@ func _boot_reset() -> void:
 	_boot_arts = []
 	view.defer_merge = false
 	view.merge_budget_ms = BaseView.MERGE_BUDGET_MS
-	view.set_content_visible(true)
+	view.warm_stage(3)
 	if _continue_button != null:
 		_continue_button.disabled = false
 		_continue_button.text = "Devam et"
