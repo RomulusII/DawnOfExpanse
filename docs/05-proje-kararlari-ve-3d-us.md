@@ -243,6 +243,11 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   Denetim: `tests/test_filler.gd` (her modülü sökme ve her dolgu parçanın
   üstüne her tipi kurma taraması, yapı taşı korunumu), `tools/ui_smoke.gd`
   `_check_fillers`.
+- **Büyük boy için küçüğünü kurmak gerekmez (Akin, 2026-12-29):** boy
+  basamaklarının kilidinden "bir alt basamak bir kez kurulmuş olmalı" şartı
+  kalktı; basamak yalnız kendi bilim düğümüyle açılır, tabanının lisansı ve
+  kilometre taşı (örn. Kazıcı için Çapa) büyük boyda da aranır (docs/15 S4,
+  `meta/content_loader.gd` `_add_size_tiers`).
 - **Toplu değişiklikten sonra kare hızı (2026-12-29):** yeniden düzenleme
   kabul edilince telefonda üs dakikalarca 2–3 kare/sn kalıyor, oyunu yeniden
   yükleyince düzeliyordu. Günlük (b271, 347 modül): kabulden sonra birleşik ağ
@@ -250,7 +255,7 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   düğüm 2465 → 5858); yeni ağ kare başına 4 ms ile hazırlanıyor, iş telefonda
   2,5 sn olduğundan ~630 kare, yani 4–5 dakika sürüyor (günlük 145 sn sonra
   bitmeden kapanmış). İki değişiklik (`game/base3d/base_view.gd`):
-  1. **Sessiz yenileme** (`quiet_merge`, yalnız yeniden düzenleme kabulünde):
+  1. **Sessiz yenileme** (b273'te yalnız yeniden düzenleme kabulünde):
      ayrı çizilecek parça `LOOSE_MANY`'yi (200) geçiyorsa hiçbiri ayrı çizilmez;
      ekrandaki sahne (sarı önizleme) kalır, yenisi gizli kurulur, birleşik ağı
      kare başına 80 ms ile hazırlanır ve bitince tek seferde yerine geçer. O
@@ -260,9 +265,26 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
      parça 200'ü geçtiğinde birleştirme son karenin yarısı kadar pay alır
      (4–200 ms); kare zaten yavaşken sabit 4 ms işi karelere değil dakikalara
      yayıyordu. PC'de eski yol 95 kare / 1,4 sn, yenisi 14–18 kare / 1,0 sn.
-  Açılışta payı `main` yönetmeye devam eder. Telefonda henüz ölçülmedi
-  (beklenen: kabulden sonra birkaç saniye). Açık kalan: büyük üste tek modül
-  sökümü yine bütün üssü birkaç saniye ayrı çizer; kalıcı çözüm ağı parçalara
+  Açılışta payı `main` yönetmeye devam eder.
+  **Telefon ölçümü (b273 günlüğü, 2026-12-29):** kabulden sonra çizim çağrısı
+  300'ü geçmedi, yeni görüntü iki düzenlemede de ~2–2,5 sn'de hazır, sonra
+  15–18 kare/sn. Plan 345 modülde 32 sn (eski kuralla 347 modülde 52 sn), 239
+  modülde 18,5 sn. Aynı günlükte denetçiden "Küçükleri sök" (tasarım dışı)
+  hâlâ pahalıydı: 43 modüllük söküm 7 sn boyunca 4053 çizim çağrısı ve
+  ~1,5 kare/sn; on basış ~2,5 dakika.
+  **Sessiz yenileme her toplu değişiklikte (Akin'in onayı, 2026-12-29):**
+  `quiet_merge` işareti kalktı; tasarım dışında ayrı çizilecek parça 200'ü
+  geçen her yerleşim değişikliğinde (söküm, "Küçükleri sök", yeniden düzenleme
+  kabulü) eski sahne ekranda kalır, yenisi hazır olunca yerine geçer. Bedeli:
+  sökülen modül o ~2 sn boyunca görünmeye devam eder; bu yüzden bildirimin
+  üstünde ayrı bir satır "⇄ Üs yeniden kuruluyor… %N" yazar (bildirimi ezmez).
+  Yerleşim eski ağa geri dönerse (aynı modül aynı yere) eski ağ hemen gösterilir.
+  Arada gelen yeni değişiklik işi baştan başlatır; sahne 6 sn'den uzun
+  tutulduysa (`HOLD_MAX_MS`) sonraki değişiklikte bırakılır ve parçalar eskisi
+  gibi ayrı çizilir (birleştirme hiç bitmezse eski görüntü sonsuza dek
+  kalmasın). PC'de 342 modüllü kayıtta 43 modüllük söküm: çizim çağrısı en çok
+  523, ayrı parça 0, 0,8 sn. Telefonda henüz ölçülmedi. Açık kalan: küçük
+  eklemelerde ağın tamamı yine baştan birleşir; kalıcı çözüm ağı parçalara
   bölmek (yalnız değişen parça yeniden birleşir).
 - **Üs iki bölgedir (Akin, 2026-12-29):** kontrol modülünün solu (sütunu ve
   batısı) basınçlı gövdeye, sağı (doğusu) basınçsız modüllere ayrılır; istisna

@@ -1630,6 +1630,9 @@ func _drive() -> void:
 	_check(not sim.auto_comp_buy and main._hud_order_row.visible, "oto bilesen kapaninca siparis dugmeleri gorunmedi")
 	main._toggle_auto_comp()
 	_check(sim.auto_comp_buy and not main._hud_order_row.visible, "oto bilesen geri acilmadi")
+	# Onceki denemenin ussunden farkli yerlesim: birlestirme oyunda sonraki
+	# karede biter (testte kare islenmez).
+	_finish_merge()
 	_check(_station_surfaces() > 0, "3D sahnede baslangic modulleri yok")
 	# Ayni dokun iki agzinda iki siparis kapsulu: teslim eden kalkar, bosaltan
 	# kalir (agiz sirasi degil, siparis belirler).
@@ -1820,6 +1823,14 @@ func _drive() -> void:
 
 
 ## Birlestirilmis istasyon aginin yuzey sayisi (malzeme basina bir yuzey).
+## Bekleyen birlestirmeyi bitirir (testte kare islenmez; oyunda _process yapar).
+func _finish_merge() -> void:
+	var guard := 0
+	while not main.view._merge_job.is_empty() and guard < 5000:
+		main.view._step_merge()
+		guard += 1
+
+
 func _station_surfaces() -> int:
 	for c in main.view._modules_root.get_children():
 		if c.name == "Istasyon" and c is MeshInstance3D and c.mesh != null:
@@ -2740,19 +2751,18 @@ func _check_rearrange() -> void:
 	print("  yeniden duzenleme: %d modul kaydi, %d omurga sokuldu" % [moved, before - real.modules.size()])
 
 
-## Yeniden duzenleme kabul edildi (sahne henuz esitlenmedi): parcalar tek tek
-## cizilmez, eski sahne ekranda kalir, yenisi hazir olunca yerine gecer; o
-## sirada bildirim ilerlemeyi gosterir (2026-12-29: telefonda kabulden sonra
-## 3339 parca ayri cizilip us dakikalarca 2-3 kare/sn kaliyordu).
+## Sessiz yenileme (BaseView): buyuk uste kalici parcalar degisince (yeniden
+## duzenleme kabulu, sokum) parcalar tek tek cizilmez; eski sahne ekranda kalir,
+## yenisi hazir olunca yerine gecer; o sirada "Us yeniden kuruluyor" yazar
+## (2026-12-29: telefonda kabulden sonra 3339 parca ayri cizilip us dakikalarca
+## 2-3 kare/sn kaliyordu; 43 modulluk sokum 7 sn 1,5 kare/sn idi).
+## Cagrildiginda yeniden duzenleme kabul edilmis, sahne henuz esitlenmemistir.
 func _check_rebuild() -> void:
 	var v: BaseView = main.view
-	_check(v.quiet_merge and main._rebuild_moved > 0, "kabul sessiz yenileme istemedi")
+	var real: Sim = main.st()
 	v.loose_many = 5               # deneme ussu kucuk: esik yine de asilsin
-	main._rebuild_tick()
-	_check(main._rebuild_moved > 0 and main._toast.text.contains("yeniden düzenlendi"),
-		"sahne esitlenmeden yenileme bitti sayildi: %s" % main._toast.text)
+	_check(not v.rebuilding(), "sahne esitlenmeden sessiz yenileme basladi")
 	main._sync_view(true)
-	_check(not v.quiet_merge, "sessiz yenileme istegi tek kullanimlik degil")
 	_check(v.rebuilding(), "kabulden sonra sessiz yenileme baslamadi")
 	_check(v._loose_nodes.is_empty(), "sessiz yenilemede %d parca ayri cizildi" % v._loose_nodes.size())
 	_check(not v._merge_job.is_empty(), "sessiz yenilemede birlestirme isi yok")
@@ -2761,13 +2771,21 @@ func _check_rebuild() -> void:
 	_check(not v._modules_root.visible and not v._links_root.visible and not v._held.has(v._modules_root),
 		"yeni sahne hazir olmadan gorunuyor")
 	_check(v.merge_budget() == BaseView.QUIET_BUDGET_MS, "sessiz yenilemede butce %d ms" % v.merge_budget())
+	_check(not main._rebuild_note.visible, "deneme: ilerleme yazisi erken gorunuyor")
 	main._rebuild_tick()
-	_check(main._toast.visible and main._toast.text.contains("yeniden kuruluyor"), "yenileme ilerlemesi bildirilmedi: %s" % main._toast.text)
+	_check(main._rebuild_note.visible and main._rebuild_note.text.contains("yeniden kuruluyor"),
+		"yenileme ilerlemesi yazilmadi: %s" % main._rebuild_note.text)
+	_check(main._toast.text.contains("yeniden düzenlendi"), "ilerleme yazisi bildirimi ezdi: %s" % main._toast.text)
 	# Bos uzay gorunumune gecip donmek gizli sahneyi one cikarmaz.
 	v._set_space(true)
 	_check(not (v._held[0] as Node3D).visible and not v._modules_root.visible, "bos uzayda us sahnesi gorunuyor")
 	v._set_space(false)
 	_check((v._held[0] as Node3D).visible and not v._modules_root.visible, "bos uzaydan donunce gizli sahne one cikti")
+	# Acilisin gizle/goster'i de gorunen (eski) sahneye uygulanir.
+	v.set_content_visible(false)
+	_check(not (v._held[0] as Node3D).visible and not v._modules_root.visible, "icerik gizlenince eski sahne gorunuyor")
+	v.set_content_visible(true)
+	_check((v._held[0] as Node3D).visible and not v._modules_root.visible, "icerik gosterilince gizli sahne one cikti")
 	var held: Node3D = v._held[0]
 	var guard := 0
 	while v.rebuilding() and guard < 2000:
@@ -2780,19 +2798,119 @@ func _check_rebuild() -> void:
 		and v._merged_mesh.get_surface_count() > 0, "yeni birlesik ag sahnede degil")
 	_check(v._loose_nodes.is_empty(), "yenilemeden sonra ayri parca kaldi")
 	main._rebuild_tick()
-	_check(main._rebuild_moved == 0 and main._toast.text.contains("yeniden düzenlendi"),
-		"yenileme bitince bildirim donmedi: %s" % main._toast.text)
-	# Degisiklik yokken istek asili kalmaz.
-	v.quiet_merge = true
+	_check(not main._rebuild_note.visible, "yenileme bitince ilerleme yazisi kalkmadi")
+	# Degisiklik yokken sahne tutulmaz.
 	main._sync_view(true)
-	_check(not v.quiet_merge and not v.rebuilding() and v._modules_root.visible, "degisiklik yokken sessiz yenileme asili kaldi")
+	_check(not v.rebuilding() and v._modules_root.visible, "degisiklik yokken sahne tutuldu")
+	# Yalniz ekleme (yeni kurulan modul): eski ag + eklenenler hemen cizilir.
+	var spot := Vector2i(0, 0)
+	for y in range(-30, 30):
+		for x in range(1, 30):
+			if spot == Vector2i(0, 0) and real.place_error(x, y, "warehouse") == Sim.PlaceError.OK:
+				spot = Vector2i(x, y)
+	_check(spot != Vector2i(0, 0), "deneme: ambar yeri yok")
+	real._spawn_built("warehouse", spot.x, spot.y)
+	var extra: Sim.StationModule = real.module_at(spot.x, spot.y)
+	real._recalc_station()
+	main._layout_key = ""
+	main._sync_view(true)
+	_check(not v.rebuilding() and v._modules_root.visible and not v._loose_nodes.is_empty(),
+		"ekleme sessiz yenilemeye girdi (ayri %d)" % v._loose_nodes.size())
+	_finish_merge()
+	# Sokum (tasarim disinda): hepsi "yeni" parca; ayri cizilmez, eski sahne kalir.
+	_check(real.apply_action({ "type": "remove", "module": extra.id }), "deneme: ambar sokulemedi")
+	main._layout_key = ""
+	main._sync_view(true)
+	_check(v.rebuilding() and v._loose_nodes.is_empty(), "sokumde sessiz yenileme baslamadi (ayri %d)" % v._loose_nodes.size())
+	main._rebuild_tick()
+	_check(main._rebuild_note.visible, "sokumde ilerleme yazilmadi")
+	# Degisiklik geri alindi (ayni yere ayni modul): eski ag aynen gecerli, hemen gosterilir.
+	real._spawn_built("warehouse", spot.x, spot.y)
+	var again: Sim.StationModule = real.module_at(spot.x, spot.y)
+	real._recalc_station()
+	main._layout_key = ""
+	main._sync_view(true)
+	_check(not v.rebuilding() and v._merge_job.is_empty() and v._loose_nodes.is_empty() and _station_surfaces() > 0,
+		"eski aga donen yerlesim hemen gosterilmedi")
+	# Yine sokum; arada BASKA bir degisiklik gelir: is bastan baslar, eski sahne yine ekranda.
+	_check(real.apply_action({ "type": "remove", "module": again.id }), "deneme: ambar ikinci kez sokulemedi")
+	main._layout_key = ""
+	main._sync_view(true)
+	_check(v.rebuilding(), "deneme: ikinci sokumde sahne tutulmadi")
+	held = v._held[0]
+	var job_key := String(v._merge_job.get("key", ""))
+	var spot2 := Vector2i(0, 0)
+	for y in range(-30, 30):
+		for x in range(1, 30):
+			if spot2 == Vector2i(0, 0) and Vector2i(x, y) != spot and real.place_error(x, y, "warehouse") == Sim.PlaceError.OK:
+				spot2 = Vector2i(x, y)
+	_check(spot2 != Vector2i(0, 0), "deneme: ikinci ambar yeri yok")
+	real._spawn_built("warehouse", spot2.x, spot2.y)
+	var other: Sim.StationModule = real.module_at(spot2.x, spot2.y)
+	real._recalc_station()
+	main._layout_key = ""
+	main._sync_view(true)
+	_check(v.rebuilding() and v._held[0] == held and v._loose_nodes.is_empty() and String(v._merge_job.get("key", "")) != job_key,
+		"arada gelen degisiklik sessiz yenilemeyi bozdu")
+	# Cok uzun tutulduysa sonraki degisiklikte birakilir: parcalar ayri cizilir.
+	v._held_at -= BaseView.HOLD_MAX_MS + 1000
+	_check(real.apply_action({ "type": "remove", "module": other.id }), "deneme: ambar ucuncu kez sokulemedi")
+	main._layout_key = ""
+	main._sync_view(true)
+	_check(not v.rebuilding() and v._modules_root.visible and not v._loose_nodes.is_empty(),
+		"suresi dolan sessiz yenileme birakilmadi")
+	_check(held.is_queued_for_deletion(), "suresi dolan eski sahne kaldirilmadi")
+	_finish_merge()
+	_check(v._loose_nodes.is_empty() and _station_surfaces() > 0, "birlestirme bitmedi")
+	# Tasarim moduna girince tutulan sahne hemen birakilir (taslak gorunmeli).
+	real._spawn_built("warehouse", spot.x, spot.y)
+	var third: Sim.StationModule = real.module_at(spot.x, spot.y)
+	real._recalc_station()
+	main._layout_key = ""
+	main._sync_view(true)
+	_finish_merge()
+	_check(real.apply_action({ "type": "remove", "module": third.id }), "deneme: ambar dorduncu kez sokulemedi")
+	main._layout_key = ""
+	main._sync_view(true)
+	_check(v.rebuilding(), "deneme: sokumde sahne tutulmadi")
+	main._enter_design()
+	main._sync_view(true)
+	_check(not v.rebuilding() and v._modules_root.visible, "tasarimda sahne tutulmaya devam etti")
+	main._cancel_design()
+	main._sync_view(true)
+	_finish_merge()
 	# Vazgecme (yeni oyun, yukleme): eski sahne hemen kalkar.
 	v._hold_layout()
 	_check(v.rebuilding(), "deneme: sahne tutulamadi")
-	v.quiet_merge = true
 	v.cancel_rebuild()
-	_check(not v.rebuilding() and not v.quiet_merge and v._modules_root.visible, "vazgecince eski sahne kalkmadi")
+	_check(not v.rebuilding() and v._modules_root.visible, "vazgecince eski sahne kalkmadi")
+	# Baska istasyona gecilince de birakilir (eski us yeni istasyonun ustunde kalmasin).
+	v._hold_layout()
+	held = v._held[0]
+	v._use_station(77)
+	_check(not v.rebuilding() and held.is_queued_for_deletion(), "istasyon degisince eski sahne kalkmadi")
+	v._use_station(0)
+	# Kucuk uste (ayri cizilecek parca az) sokum sahneyi tutmaz: parcalar hemen cizilir.
+	main._layout_key = ""
 	main._sync_view(true)
+	_finish_merge()
+	v.loose_many = BaseView.LOOSE_MANY
+	real._spawn_built("warehouse", spot.x, spot.y)
+	var last: Sim.StationModule = real.module_at(spot.x, spot.y)
+	real._recalc_station()
+	main._layout_key = ""
+	main._sync_view(true)
+	_finish_merge()
+	_check(real.apply_action({ "type": "remove", "module": last.id }), "deneme: ambar son kez sokulemedi")
+	main._layout_key = ""
+	main._sync_view(true)
+	_check(not v.rebuilding() and v._modules_root.visible and not v._loose_nodes.is_empty(),
+		"kucuk uste sokum sahneyi tuttu")
+	v.loose_many = 5
+	main._layout_key = ""
+	main._sync_view(true)
+	_finish_merge()
+	main._rebuild_tick()
 	# Birlestirme payi: acilista main'in verdigi; ayri parca cokken son karenin
 	# yarisi (4..200 ms); yoksa 4 ms.
 	v.loose_many = 0

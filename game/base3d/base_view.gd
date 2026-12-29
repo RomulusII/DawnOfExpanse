@@ -373,9 +373,12 @@ func show_layout(entries: Array, station := 0, key := "") -> void:
 	layout_builds += 1
 	if design:
 		_release_held()                  # tasarimda taslak hemen gorunmeli
-	elif quiet_merge and _held.is_empty() and _merged_node != null and is_instance_valid(_merged_node):
-		_hold_layout()
-	quiet_merge = false
+	elif _held.is_empty():
+		# Simdilik tut; ayri cizilecek parca azsa asagida hemen birakilir.
+		if _merged_node != null and is_instance_valid(_merged_node):
+			_hold_layout()
+	elif Time.get_ticks_msec() - _held_at > HOLD_MAX_MS:
+		_release_held()
 	for c in _modules_root.get_children():
 		c.queue_free()
 	_solar_wings.clear()
@@ -511,10 +514,10 @@ func show_layout(entries: Array, station := 0, key := "") -> void:
 				left[keys[i]] = n - 1
 			else:
 				loose.append(i)
-		# Sessiz yenileme yalniz ayri cizilecek parca cokken surer (tasarim
-		# onizlemesinin agi yalniz yerinde duran modulleri tasir: kabulde
-		# kayanlarin hepsi "yeni" parcadir). O zaman hicbiri ayri cizilmez,
-		# eski sahne ekranda kalir.
+		# Sessiz yenileme yalniz ayri cizilecek parca cokken surer (sokumde
+		# hepsi; tasarim onizlemesinin agi yalniz yerinde duran modulleri
+		# tasir, yeniden duzenleme kabulunde kayanlarin hepsi "yeni" parcadir).
+		# O zaman hicbiri ayri cizilmez, eski sahne ekranda kalir.
 		if loose.size() < loose_many:
 			_release_held()
 		for i in (loose if _held.is_empty() else []):
@@ -849,6 +852,8 @@ func set_shake(strength: float) -> void:
 ## dustukce genligi ve sikligi artar. Birkac sinusun toplami gurultu gibi okunur.
 func _apply_shake(delta: float) -> void:
 	var roots: Array[Node3D] = [_modules_root, _links_root, _marks_root, _traffic]
+	for n in _held:
+		roots.append(n as Node3D)       # ekrandaki eski sahne de birlikte sarsilir
 	if _shake <= 0.0:
 		if _shake_t != 0.0:
 			_shake_t = 0.0
@@ -995,15 +1000,22 @@ var merge_budget_ms := MERGE_BUDGET_MS
 const LOOSE_MANY := 200
 var loose_many := LOOSE_MANY           ## (test kucuk uste dusurur)
 const MERGE_BUDGET_MAX_MS := 200
-## Sessiz yenileme (quiet_merge) sirasinda kare basina butce.
+## Sessiz yenileme sirasinda kare basina butce.
 const QUIET_BUDGET_MS := 80
-## Acik: siradaki show_layout'ta ayri cizilecek parca LOOSE_MANY'yi geciyorsa
-## (yeniden duzenleme: hepsi kaydi) parcalar ayri ayri CIZILMEZ. Eski sahne
-## (kabulden hemen sonra: sari onizleme) ekranda kalir, yenisi gizli kurulur ve
-## birlesik agi hazir olunca tek seferde yerine gecer (_held). Tek kullanimlik:
-## show_layout sifirlar.
-var quiet_merge := false
+## Sessiz yenileme: tasarim disinda, ayri cizilecek parca LOOSE_MANY'yi
+## geciyorsa (bir modul sokuldu, us yeniden duzenlendi: eski agin parcasi
+## kalkti, hepsi "yeni") parcalar ayri ayri CIZILMEZ. Ekrandaki sahne (_held)
+## kalir, yenisi gizli kurulur ve birlesik agi hazir olunca tek seferde yerine
+## gecer. Telefonda 43 modulluk sokum 7 sn boyunca 4053 cizim cagrisi ve
+## 1,5 kare/sn idi (2026-12-29 gunlugu, b273); sessiz yenileme ~2 sn surer ve
+## o arada kare hizi dusmez. Bedeli: sokulen modul o sure ekranda kalir (main
+## "Us yeniden kuruluyor" yazar).
 var _held: Array = []                  ## sessiz yenilemede ekranda tutulan eski kokler
+var _held_at := 0                      ## tutmaya baslanan an (ms)
+## Yerlesim surekli degisip birlestirme hic bitmiyorsa (her degisiklik isi
+## bastan baslatir) eski sahne sonsuza dek ekranda kalmasin: bu kadar tutulduktan
+## sonraki degisiklikte birakilir, parcalar eskisi gibi ayri cizilir.
+const HOLD_MAX_MS := 6000
 var _frame_ms := 16
 var _frame_at := 0
 ## Acik: hic birlesik ag yokken de (ilk kurulus) birlestirme karelere bolunur.
@@ -1026,6 +1038,11 @@ func merge_progress() -> float:
 ## Acilis on cizimi: once yalniz gok ve Dunya cizilir, sonra us (shader
 ## derlemeleri iki kareye yayilir).
 func set_content_visible(on: bool) -> void:
+	if not _held.is_empty():
+		# Sessiz yenileme: gorunen eski sahnedir, yenisi hazir olana dek gizli.
+		(_held[0] as Node3D).visible = on
+		(_held[1] as Node3D).visible = on
+		return
 	_modules_root.visible = on
 	_links_root.visible = on
 
@@ -1194,13 +1211,13 @@ func rebuilding() -> bool:
 
 ## Sessiz yenilemeden vazgecer (yeni oyun, yukleme): eski sahne hemen kalkar.
 func cancel_rebuild() -> void:
-	quiet_merge = false
 	_release_held()
 
 
 ## Ekrandaki kokleri oldugu gibi tutar; yeni yerlesim gizli koklere kurulur.
 func _hold_layout() -> void:
 	_held = [_modules_root, _links_root, _marks_root]
+	_held_at = Time.get_ticks_msec()
 	_modules_root = Node3D.new()
 	_links_root = Node3D.new()
 	_marks_root = Node3D.new()

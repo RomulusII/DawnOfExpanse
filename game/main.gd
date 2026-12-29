@@ -437,8 +437,7 @@ var _inspect_actions: HFlowContainer
 
 var _toast: Label
 var _toast_left := 0.0
-var _rebuild_moved := 0               ## > 0: yeniden duzenleme kabul edildi, goruntu hazirlaniyor
-var _rebuild_seen := false
+var _rebuild_note: Label               ## "Us yeniden kuruluyor… %N" (sessiz yenileme surerken)
 ## Ust ortadaki duyuru: arastirma bitti, asteroit bulundu/analiz edildi.
 var _news: PanelContainer
 var _news_label: Label
@@ -750,8 +749,6 @@ func _new_run(start_id := "") -> void:
 	_last_tick_usec = 0
 	_held_fraction = 0.0
 	_layout_key = ""
-	_rebuild_moved = 0
-	_rebuild_seen = false
 	view.cancel_rebuild()            # onceki kosunun sahnesi ekranda kalmasin
 	_announced.clear()
 	_unlocks_seeded = false
@@ -858,6 +855,13 @@ func _build_ui() -> void:
 	bottom_margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_ui.add_child(bottom_margin)
 
+	_rebuild_note = _label(FONT_SMALL)
+	_rebuild_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rebuild_note.add_theme_color_override("font_outline_color", Color.BLACK)
+	_rebuild_note.add_theme_constant_override("outline_size", 10)
+	_rebuild_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rebuild_note.visible = false
+	bottom.add_child(_rebuild_note)
 	_toast = _label(FONT_BASE)
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -3452,8 +3456,7 @@ func _process(delta: float) -> void:
 		_restore_scrolls()
 	if _rearrange_job != null:
 		_rearrange_tick()
-	if _rebuild_moved > 0:
-		_rebuild_tick()
+	_rebuild_tick()
 	# Simulasyon delta ALMAZ. Gercek zaman yalnizca burada, kac tick'in
 	# isletilecegine karar vermek icin kullanilir (docs/02, §3.3).
 	var t0 := Time.get_ticks_usec()
@@ -4666,15 +4669,10 @@ func _accept_design_go() -> void:
 			break
 	if st().planned_count() > 0:
 		_do(_at({ "type": "commit" }))
-	# Butun moduller kaydi: sahne parcalari tek tek cizmek yerine eskisini
-	# ekranda tutar, yenisini arkada hazirlar (BaseView.quiet_merge).
-	if moved > 0 and not failed:
-		view.quiet_merge = true
 	_exit_design()
 	if failed:
 		_toast_msg("Bazı değişiklikler uygulanamadı (üs bu arada değişti)")
 	elif moved > 0:
-		_rebuild_moved = moved
 		_toast_msg(SYM_OK + " Üs yeniden düzenlendi", "%d modül yeni yerine geçti. Gemiler bağlı oldukları limanla birlikte taşındı." % moved)
 	elif applied > 0:
 		_toast_msg(SYM_OK + " Tasarım kabul edildi", "Malzeme depoya gelince inşaat başlar. İnşaat sırası istasyon kutusunda (⚒).")
@@ -5145,23 +5143,16 @@ func _stop_rearrange() -> void:
 	_refresh_design_bar()
 
 
-## Yeniden duzenleme kabul edildi; yeni goruntu hazirlanirken (eski sahne
-## ekranda) ilerleme bildirimde gorunur, bitince olagan bildirim doner.
+## Buyuk uste bir sey sokuldu ya da us yeniden duzenlendi: sahne yenisini
+## arkada hazirlarken (eski goruntu ekranda, BaseView sessiz yenileme) bildirimin
+## ustunde ilerleme yazar. Sokulen modulun bir iki saniye daha gorunmesinin
+## nedeni budur.
 func _rebuild_tick() -> void:
-	var moved := _rebuild_moved
-	if view.quiet_merge:
-		return                       # sahne henuz esitlenmedi
-	if view.rebuilding():
-		_toast.text = "⇄ Üs yeniden kuruluyor… %%%d" % int(view.merge_progress() * 100.0)
-		_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_toast.visible = true
-		_toast_left = maxf(_toast_left, 1.0)
-		_rebuild_seen = true
-		return
-	_rebuild_moved = 0
-	if _rebuild_seen:
-		_rebuild_seen = false
-		_toast_msg(SYM_OK + " Üs yeniden düzenlendi", "%d modül yeni yerine geçti. Gemiler bağlı oldukları limanla birlikte taşındı." % moved)
+	var on := view.rebuilding()
+	if on:
+		_rebuild_note.text = "⇄ Üs yeniden kuruluyor… %%%d" % int(view.merge_progress() * 100.0)
+	if _rebuild_note.visible != on:
+		_rebuild_note.visible = on
 
 
 func _rearrange_tick() -> void:
