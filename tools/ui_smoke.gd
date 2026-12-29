@@ -1965,10 +1965,36 @@ func _check_rock_pages(main: Node, o: Sim) -> void:
 	var tool0: String = main._tool
 	var store_gid: String = main._group_of("metal_silo")
 	var choice0: String = main._group_choice[store_gid]
+	# Kilitler acilir ki engel yalniz kaya kurali olsun: madde cikan asteroitte
+	# hepsi menudedir, cikmayanda hicbiri.
+	var metal_bases := ["mag_separator", "carbonyl_refinery", "pgm_refinery", "ree_refinery", "metal_silo", "foundry", "machine_shop", "electronics_fab"]
+	var w: Sim = o.world()
+	var research0: Dictionary = w.research.duplicate()
+	var built0: Dictionary = w.ever_built.duplicate()
+	for base in metal_bases:
+		for mid in main._family(base):
+			var md: ContentDb.ModuleDef = main.content.get_module(String(mid))
+			for nid: String in [md.requires_research, md.nea_research]:
+				if nid != "":
+					w.research[nid] = maxi(int(w.research.get(nid, 0)), 1)
+			if md.requires_anywhere != "":
+				w.ever_built[md.requires_anywhere] = true
+	w._effects_valid = false
+	t.metal_permille = 300
+	t.pgm_permille = 2
+	t.ree_permille = 5
+	main._filter_palette()
+	for base in metal_bases:
+		for mid in main._family(base):
+			_check(o.module_unlocked(String(mid)) and main._menu_ok(String(mid), o) and bool(main._palette_ok.get(String(mid), false)),
+				"madde cikan asteroitte modul menude degil: %s" % mid)
+	t.metal_permille = 0
+	t.pgm_permille = 0
+	t.ree_permille = 0
 	main._tool = "metal_silo"
 	main._group_choice[store_gid] = "metal_silo"
 	main._filter_palette()
-	for base in ["mag_separator", "carbonyl_refinery", "pgm_refinery", "ree_refinery", "metal_silo", "foundry", "machine_shop", "electronics_fab"]:
+	for base in metal_bases:
 		for mid in main._family(base):
 			_check(not main._menu_ok(String(mid), o) and not bool(main._palette_ok.get(String(mid), false))
 				and not (main._palette_buttons[String(mid)] as Control).visible, "cikmayan maddenin modulu menude: %s" % mid)
@@ -1986,6 +2012,9 @@ func _check_rock_pages(main: Node, o: Sim) -> void:
 		and o.quick_block("pgm_refinery") == Sim.PlaceError.SITE, "metalli (PGM'siz) asteroitte kaya kurali yanlis")
 	main._tool = tool0
 	main._group_choice[store_gid] = choice0
+	w.research = research0
+	w.ever_built = built0
+	w._effects_valid = false
 	main._close_info()
 	# Neden kurulamadigi (taslakta) cikmayan maddenin adiyla yazar.
 	t.metal_permille = 0
