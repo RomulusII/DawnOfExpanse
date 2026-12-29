@@ -437,7 +437,10 @@ const SEQS := [
 ]
 
 
-## Otomatik yerlestirmeyle kurulmus uc us (derli toplu: cogu modul ortada).
+## Otomatik yerlestirmeyle kurulmus uc us (derli toplu: cogu modul ortada) ve
+## elle, hep en uzak hucreye kurulmus iki daginik us (uzun zincirler: cogu modul
+## ussu tutar). Daginik usler otomatik yerlestirmenin puanlamasina bagli degil:
+## yerlesim kurali degisince de sokumde parca kalan durumlar eksilmez.
 func _worlds(db: ContentDb) -> Array:
 	var out: Array = []
 	for seq: Array in SEQS:
@@ -449,7 +452,34 @@ func _worlds(db: ContentDb) -> Array:
 		gte(n, 25, "deneme ussunde kurulan modul az")
 		eq(_sound(sim), "", "deneme ussu basta saglam degil")
 		out.append(sim)
+	for seq: Array in [SEQS[0], SEQS[2]]:
+		var sim := Sim.new(db)
+		var n := 0
+		for mid: String in seq:
+			if _place_far(sim, mid):
+				n += 1
+		gte(n, 25, "daginik deneme ussunde kurulan modul az")
+		eq(_sound(sim), "", "daginik deneme ussu basta saglam degil")
+		out.append(sim)
 	return out
+
+
+## Modulu konabildigi hucrelerden koke EN UZAK olana elle koyar; hic yeri yoksa
+## once en uzak hucreye bir omurga ekleyip yeniden dener.
+func _place_far(sim: Sim, mid: String) -> bool:
+	for attempt in 2:
+		var best := Vector2i.ZERO
+		var far := -1
+		for c: Vector2i in sim.placeable_cells(mid):
+			var dist := absi(c.x) + absi(c.y)
+			if dist > far:
+				far = dist
+				best = c
+		if far >= 0:
+			return sim.apply_action({ "type": "place", "x": best.x, "y": best.y, "module": mid })
+		if attempt == 0 and not _place_far(sim, "truss"):
+			return false
+	return false
 
 
 ## Her modul tek tek sokulur: yapi saglam kalmali, kalan parcalar gerekli ve
@@ -661,6 +691,7 @@ func _test_random_over(db: ContentDb, worlds: Array) -> void:
 	var no := 0
 	var multi := 0
 	var whys := {}
+	var filler_total := 0
 	for base0: Sim in worlds:
 		# Once ussu tutan bazi modulleri sok: yerlerinde dolgu parcalar olussun.
 		var base := _copy(base0)
@@ -676,7 +707,9 @@ func _test_random_over(db: ContentDb, worlds: Array) -> void:
 		for m: Sim.StationModule in base.modules:
 			if db.get_module(m.def_id).filler:
 				fillers.append(m)
-		gte(fillers.size(), 8, "deneme ussunde dolgu parca az")
+		# Derli toplu (otomatik) uste ussu tutan modul az; daginiklarda cok.
+		gte(fillers.size(), 4, "deneme ussunde dolgu parca az")
+		filler_total += fillers.size()
 		for f: Sim.StationModule in fillers:
 			for tool: String in TOOLS:
 				var e := base.place_over_error(f.x, f.y, tool)
@@ -702,6 +735,7 @@ func _test_random_over(db: ContentDb, worlds: Array) -> void:
 				lte(sim.modules.size(), count, "%s -> (%d,%d): modul sayisi artti" % [tool, f.x, f.y])
 				if db.get_module(tool).multicell:
 					multi += 1
+	gte(filler_total, 40, "deneme uslerinde toplam dolgu parca az")
 	gte(yes, 60, "kabul edilen ustune kurma az")
 	gte(no, 60, "reddedilen ustune kurma az")
 	gte(multi, 6, "kabul edilen cok hucreli ustune kurma az")

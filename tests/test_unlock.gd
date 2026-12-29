@@ -363,7 +363,13 @@ func _test_hull_room() -> void:
 	for mid in plan:
 		check(a.apply_action({ "type": "quick_build", "module": mid }), "%s hizli kurulamadi" % mid)
 	gte(a.pressure_growth(), Sim.GROWTH_MIN, "basincli govdenin cevresi kapandi")
-	# Govde alani (Buyuk/Dev basincli moduller icin): basincsiz modul girmedi.
+	# Iki bolgeli uste buyume payi olculmez (govdeyi bolge korur).
+	a.scan_begin()
+	a._quick_spot("warehouse")
+	a._quick_spot("habitat")
+	eq(a._scan.growth_calls, 0, "iki bolgeli uste buyume payi olculdu")
+	a.scan_end()
+	# Govde tarafi (docs/08 §10): basincsiz modul girmedi.
 	var res := a.hull_reserve()
 	check(not res.is_empty(), "govde alani yok")
 	for m in a.modules:
@@ -381,4 +387,10 @@ func _test_hull_room() -> void:
 		if m.def_id == "habitat" and Sim._rect_has(res, m.x, m.y):
 			in_res += 1
 	eq(in_res, 4, "yasam birimleri govde alanina kurulmadi")
+	# Basincli modul ote tarafa (kokun dogusu) gecmedi.
+	var root_x := a._root_cell().x
+	for m in a.modules:
+		if db.get_module(m.def_id).pressurized:
+			for c in a.module_cells(m):
+				check(c.x <= root_x, "%s basincsiz tarafa kuruldu (%d,%d)" % [m.def_id, c.x, c.y])
 	stage_done("govde_payi")

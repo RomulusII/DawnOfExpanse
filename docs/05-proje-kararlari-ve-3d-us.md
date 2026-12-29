@@ -243,6 +243,14 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   Denetim: `tests/test_filler.gd` (her modülü sökme ve her dolgu parçanın
   üstüne her tipi kurma taraması, yapı taşı korunumu), `tools/ui_smoke.gd`
   `_check_fillers`.
+- **Üs iki bölgedir (Akin, 2026-12-29):** kontrol modülünün solu (sütunu ve
+  batısı) basınçlı gövdeye, sağı (doğusu) basınçsız modüllere ayrılır; istisna
+  gövdeye bağlanması gereken bilim platformları. Otomatik yerleştirme ve
+  "Yeniden düzenle" buna göre dizer, elle yerleştirme serbest. Eski sabit
+  7 × 10 gövde alanının yerini aldı: oyuncunun gövdesi onu doldurunca çevresi
+  kapanıyordu. Asteroit üslerinde (kök basınçlı değil) bölge yok. Kurallar ve
+  ölçüm docs/08 §10. Aynı işte bulunan eski hata: çok hücreli çekirdeğin öte
+  hücresinden uzanan gövdedeki bilim modülü bağlı sayılmıyordu, düzeltildi.
 - **Yeniden düzenle düğmesi (Akin, 2026-12-29):** tasarım ekranında üssü ve
   madenleri modülleri kaydırarak derli toplu hale getirir; kayanlar sarı
   görünür, gereksiz omurgalar sökülür, gemiler limanıyla birlikte gider.

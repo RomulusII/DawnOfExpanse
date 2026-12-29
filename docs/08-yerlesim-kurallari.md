@@ -217,7 +217,8 @@ inşaatı bitmemişler; her grupta ARGE çekirdeği, basınçlı gövde, bilim
 platformları, büyükten küçüğe öteki modüller, en sonda önünde alanı olanlar
 (liman, kızak, kazıcı). Oyuncu kaydında (329 modül) beş sıra denendi; bu sıra
 101 × 117 hücrelik kutuyu 54 × 48'e, doluluğu %13'ten %59'a getirdi (kimlik
-sırası: %40).
+sırası: %40). Bu ölçüm iki bölge kuralından (§10) öncedir; yerleşim artık
+basınçlı gövde batıda, öteki modüller doğuda olacak biçimde çıkar.
 
 **Kurallar.**
 
@@ -248,3 +249,59 @@ sırası korunur. Taslakta kayan modüller sarı görünür (`BaseView.Look.MOVE
 aynı ağ tek MultiMesh: 329 modülde 6485 yerine 428 çizim çağrısı).
 
 Denetim: `tests/test_rearrange.gd`, `tools/ui_smoke.gd` `_check_rearrange`.
+
+---
+
+## 10. İki bölge — Karar, uygulandı (Akin, 2026-12-29)
+
+> "Oyun üssün gelişim planını iki bölge olarak kursun. Kontrol modülünün sağ
+> tarafı basınçsız, sol tarafı basınçlı modüllere ayrılsın. Böylece üs daha çok
+> bir yöne doğru büyür ama basınçlı modüller de hep birbirine yakın olur. Bir
+> istisna basınçlı modüllere bağlanması gereken bilim modülleri olur."
+
+**Neden.** Eski kural gövdeye kökün arkasında sabit 7 × 10 hücre ayırıyordu.
+Oyuncunun 70 hücrelik gövdesi bunu doldurdu; ötesinde hiçbir kural gövdeyi
+korumadığı ve her modül köke yakın durmaya çalıştığı için yeniden düzenlemeden
+sonra gövde üç kola ayrıldı, üçünün de ucu basınçsız modüllerle kapandı (gövdenin
+üs içinde ulaşabildiği boş hücre 6524'ten 494'e indi).
+
+**Kural.** Kuzey yukarıdayken:
+
+- Kökün (kontrol modülü) **sütunu ve batısı ("sol")** basınçlı gövdenindir.
+- Kökün **doğusu ("sağ")** basınçsız modüllerindir.
+- Bölgelerin ucu açıktır: gövdenin batısı, kuzeyi ve güneyi hiç kapanmaz.
+- **İstisna:** basınçlı gövdeye bitişmek zorunda olan bilim platformları
+  (basınçsız `rd_addon`: gözlemevi, maruziyet platformu) iki yana da konur.
+- Modülün alanı da (liman gemi alanı, kızak bölgesi, büyük modül alanı) kendi
+  tarafından taşmaz.
+- Kural **otomatik yerleştirme** ve **yeniden düzenleme** içindir ve cezadır
+  (`HULL_RESERVE_PENALTY`): başka hiç yer yoksa modül yine de konur. **Elle
+  yerleştirme serbesttir.**
+- Kökü basınçlı olmayan üste (asteroit) bölge yoktur; orada eski büyüme payı
+  kuralı (`pressure_growth`, `GROWTH_MIN`) sürer.
+
+**Uygulama.** `Sim.hull_reserve()` gövde tarafını, `Sim.work_side()` öteki tarafı
+verir (dikdörtgen, açık kenarı `ZONE_FAR`). `_cell_static` yanlış taraftaki adayı
+cezalandırır; iki bölgeli üste büyüme payı ölçülmez (`_cell_growth` 0 döner,
+`_quick_spot` `pressure_growth` çağırmaz), o yüzden yer araması da ucuzlar:
+342 modüllü kayıtta yeniden düzenleme planı PC'de 3,5 sn'den 2,6 sn'ye indi.
+Eldeki en iyi yer yanlış taraftaysa (`QUICK_BAD_SCORE` altı) iki omurgalı yollar
+da denenir: liman gemi alanı yakın çevreyi büyük modüllere kapatmış olabilir.
+Tasarım ekranında gövde tarafı zeminde yeşil görünür (üssün çevresi kadarı).
+
+**Ölçüm (oyuncu kaydı, 342 modül, yeniden düzenleme).** Gövde 26 modül / 70
+hücre, 7 × 15'lik kutuda, batısı tümüyle açık; hiçbir modül yanlış tarafta
+değil; üs kutusu 45 × 72 (eski kuralla 63 × 58).
+
+**Yan düzeltme.** Bilim bağlantısı (`_core_body`, `_linked_to_core`) çok hücreli
+modülün yalnız çıkış hücresinin komşularına bakıyordu: Büyük ARGE çekirdeğinin
+öte hücresinden uzanan gövdedeki laboratuvar ve gövdeye öte hücresiyle değen
+Büyük gözlemevi bağlı sayılmıyordu. Artık bütün hücrelerin komşuları sayılır.
+
+**Bilinen sınır.** Elle ya da eski kuralla kurulmuş üs kendiliğinden taşınmaz;
+"Yeniden düzenle" iki bölgeye göre dizer. İlk liman üs küçükken kurulursa gemi
+alanı (9 × 9) basınçsız tarafın köke yakın kısmını kaplar; küçük modüller oraya
+cezayla yine konur, büyük modüller iki omurgayla dışına taşınır.
+
+Denetim: `tests/test_rearrange.gd` ("bolge", `_zone_bad`), `tests/test_unlock.gd`
+("govde_payi"), `tests/test_science.gd` (çok hücreli bağlantı).

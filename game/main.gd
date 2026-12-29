@@ -3797,6 +3797,26 @@ func _do(action: Dictionary) -> bool:
 
 # ---------------------------------------------------------------- gorunum ---
 
+## Basincli govde tarafinin ekranda cizilen kismi: ussun kutusu + HULL_SHOW_PAD
+## hucre, batida kokten en az HULL_SHOW_MIN hucre. Bolge yoksa (asteroit) {}.
+const HULL_SHOW_PAD := 6
+const HULL_SHOW_MIN := 14
+
+static func _hull_side_shown(stn: Sim) -> Dictionary:
+	var hr := stn.hull_reserve()
+	if hr.is_empty():
+		return {}
+	var east := int(hr["x1"])
+	var x0 := east - HULL_SHOW_MIN + HULL_SHOW_PAD
+	var y0 := 1 << 30
+	var y1 := -(1 << 30)
+	for m in stn.modules:
+		x0 = mini(x0, m.x)
+		y0 = mini(y0, m.y)
+		y1 = maxi(y1, m.y)
+	return { "x0": x0 - HULL_SHOW_PAD, "x1": east, "y0": y0 - HULL_SHOW_PAD, "y1": y1 + HULL_SHOW_PAD, "hull": true }
+
+
 ## 3D yerlesimi yalnizca bir sey degistiyse yeniden kurar (modul eklendi,
 ## sokuldu, insaat bitti...). Her kare kurmak gereksiz is olurdu.
 func _sync_view(force := false) -> void:
@@ -3807,8 +3827,9 @@ func _sync_view(force := false) -> void:
 		var zs: Array = (_dst() if design else st()).build_zones()
 		if design:
 			zs.append_array(_dst().port_areas())    # liman alanlari yalniz tasarimda (docs/11 G9)
-			# Basincli govdeye ayrilan alan: otomatik yerlestirme buraya basincsiz koymaz.
-			var hr := _dst().hull_reserve()
+			# Basincli govdenin tarafi (docs/08 §10): otomatik yerlestirme buraya
+			# basincsiz modul koymaz. Bolgenin ucu acik; ussun cevresi kadari cizilir.
+			var hr := _hull_side_shown(_dst())
 			if not hr.is_empty():
 				zs.append(hr)
 		view.set_zones(zs)

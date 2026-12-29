@@ -321,6 +321,49 @@ func _test_orbit(db: ContentDb) -> void:
 	var obs := _place_away(sim, "observatory", core)
 	check(obs != null, "cekirdekten uzak gozlemevi konamadi")
 	check(sim.rd_addon_ready("observatory"), "govdeye degen platform eklenti sayilmadi")
+	# Cok hucreli (Buyuk) cekirdek: cikis hucresi disindaki hucresine bitisen
+	# laboratuvar da baglidir (govde butun hucrelerin komsulariyla gezilir).
+	var big := Sim.new(sim.content)
+	big._spawn_built("rd_core_2", -1, 0)
+	var core2: Sim.StationModule = big.modules[big.modules.size() - 1]
+	eq(big.module_cells(core2).size(), 4, "deneme: Buyuk cekirdek dort hucre degil")
+	var side := Vector2i(1 << 20, 0)
+	for c: Vector2i in big.module_cells(core2):
+		for dir in Fixed.DIRS:
+			var q := Vector2i(c.x + Fixed.dir_delta_x(dir), c.y + Fixed.dir_delta_y(dir))
+			if big.module_at(q.x, q.y) == null and absi(q.x - core2.x) + absi(q.y - core2.y) > 1 \
+					and big.neighbors_of(q.x, q.y).size() == 1:
+				side = q
+	check(side.x != 1 << 20, "deneme: cekirdegin ote hucresine bitisik bos yer yok")
+	# Zincir: cekirdegin ote hucresi - yasam birimi - laboratuvar. Laboratuvar
+	# cekirdege degmez; govdeye yalniz o hucre uzerinden ulasir.
+	var beyond := Vector2i(1 << 20, 0)
+	for dir in Fixed.DIRS:
+		var q := Vector2i(side.x + Fixed.dir_delta_x(dir), side.y + Fixed.dir_delta_y(dir))
+		if big.module_at(q.x, q.y) == null and big.neighbors_of(q.x, q.y).is_empty():
+			beyond = q
+	check(beyond.x != 1 << 20, "deneme: zincirin ucuna bos yer yok")
+	big._spawn_built("habitat", side.x, side.y)
+	big._spawn_built("lab_bio", beyond.x, beyond.y)
+	var lab2: Sim.StationModule = big.modules[big.modules.size() - 1]
+	eq(big.neighbors_of(lab2.x, lab2.y).size(), 1, "deneme: laboratuvar yalniz yasam birimine degmeli")
+	check(big._science_linked().has(lab2.id), "Buyuk cekirdegin ote hucresinden uzanan govdedeki laboratuvar bagli sayilmadi")
+	check(big.rd_addon_ready("lab_bio"), "Buyuk cekirdegin ote hucresinden uzanan govdedeki eklenti sayilmadi")
+	# Cok hucreli platform (Buyuk gozlemevi): govdeye cikis hucresi DISINDAKI
+	# hucresiyle degiyorsa da baglidir.
+	var wide := Sim.new(sim.content)
+	wide._spawn_built("rd_core", -1, 0)
+	wide._spawn_built("truss", 1, 0)
+	wide._spawn_built("observatory_2", 2, 0)
+	var obs2: Sim.StationModule = wide.modules[wide.modules.size() - 1]
+	check(wide.module_cells(obs2).has(Vector2i(2, -1)) and wide.module_at(1, -1) == null,
+		"deneme: Buyuk gozlemevi beklenen hucrelerde degil")
+	check(not wide._science_linked().has(obs2.id), "deneme: govdeye degmeyen gozlemevi bagli sayildi")
+	wide._spawn_built("habitat", 1, -1)
+	for nid in wide.neighbors_of(obs2.x, obs2.y):
+		check(not wide.content.get_module(wide.get_module(nid).def_id).pressurized,
+			"deneme: gozlemevinin cikis hucresi govdeye degiyor")
+	check(wide._science_linked().has(obs2.id), "ote hucresiyle govdeye degen Buyuk gozlemevi bagli sayilmadi")
 	# Basincsiz bilim modulu yalniz basincli govdeye bitisik konur.
 	var lone := Vector2i(999, 999)
 	for c in sim._frontier():

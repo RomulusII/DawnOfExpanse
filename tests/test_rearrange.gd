@@ -8,7 +8,7 @@ extends TestCase
 
 
 func expected_stages() -> Array[String]:
-	return ["plan", "ikinci_kez", "daginik", "durum", "gemi", "bilim", "gecersiz", "asteroit", "kilitli", "cikmayan"]
+	return ["plan", "ikinci_kez", "daginik", "bolge", "durum", "gemi", "bilim", "gecersiz", "asteroit", "kilitli", "cikmayan"]
 
 
 func run() -> void:
@@ -17,6 +17,7 @@ func run() -> void:
 	_test_plan(open)
 	_test_again(open)
 	_test_sprawl(open)
+	_test_zones(open)
 	_test_states(open)
 	_test_ship(open)
 	_test_science(open)
@@ -169,9 +170,26 @@ func _sig(sim: Sim) -> int:
 	return [d, cells].hash()
 
 
+## Iki bolgeye (docs/08 §10) uymayan moduller: kokun sutunu ve batisi basincli
+## govdenin, dogusu basincsiz modullerin; bilim platformlari iki yanda da olur.
+func _zone_bad(sim: Sim) -> Array:
+	var out: Array = []
+	var rx := sim._root_cell().x
+	for m in sim.modules:
+		var d := sim.content.get_module(m.def_id)
+		if d.is_root or (not d.pressurized and not d.rd_addon.is_empty()):
+			continue
+		for c in sim.module_cells(m):
+			if d.pressurized != (c.x <= rx):
+				out.append("%s (%d,%d)" % [m.def_id, m.x, m.y])
+				break
+	return out
+
+
 func _test_plan(db: ContentDb) -> void:
 	for seq: Array in SEQS:
 		var sim := _world(db, seq)
+		eq(_zone_bad(sim), [], "otomatik kurulan us iki bolgeye uymuyor")
 		sim.store["struct"] = 0            # iade depoya sigsin, sayim tam olsun
 		var sig := _sig(sim)
 		var roster := _roster(sim)
@@ -199,6 +217,7 @@ func _test_plan(db: ContentDb) -> void:
 				fresh += 1
 		check(_apply(sim, r.steps), "plan uygulanamadi")
 		eq(_sound(sim), "", "yeniden duzenlenen us saglam degil")
+		eq(_zone_bad(sim), [], "yeniden duzenlenen us iki bolgeye uymuyor")
 		check(_grid_ok(sim), "izgara modullerle tutarsiz")
 		eq(_roster(sim), roster, "modullerin kimligi / durumu degisti")
 		eq(_worth(sim), worth, "yapi tasi korunmadi")
@@ -255,7 +274,7 @@ func _test_again(db: ContentDb) -> void:
 		eq(_sig(sim) != sig, true, "deneme: iade depoya yansimali")
 	# Omurgalarin kimligi bosuna yer degistirmez: duzenli uste iki omurganin
 	# yeri takas edilirse (yerlesim ayni) plan hicbir sey kaydirmaz.
-	var sw := _sprawl(db)
+	var sw := _world(db, SEQS[0])
 	check(_apply(sw, _plan(sw).steps), "takas denemesi: ilk duzenleme uygulanamadi")
 	var trusses: Array = sw.modules.filter(func(m: Sim.StationModule) -> bool: return m.def_id == "truss")
 	gte(trusses.size(), 2, "takas denemesi: duzenli uste en az iki omurga olmali")
@@ -309,6 +328,7 @@ func _test_sprawl(db: ContentDb) -> void:
 	var worth := _worth(sim)
 	var truss0: int = sim.instance_count("truss") - draft
 	var struct0: int = sim.amount_of("struct")
+	gte(_zone_bad(sim).size(), 10, "deneme: daginik uste bolge disi modul az")
 	var r := _plan(sim)
 	eq(r.failed, "", "daginik us icin plan cikmadi")
 	check(r.changes(), "daginik us icin plan 'degisiklik yok' diyor")
@@ -322,7 +342,72 @@ func _test_sprawl(db: ContentDb) -> void:
 	gte(sim.amount_of("struct"), struct0 + (truss0 - sim.instance_count("truss")) * int(db.get_module("truss").cost["struct"]),
 		"sokulen omurgalarin bedeli iade edilmedi")
 	eq(_worth(sim), worth, "daginik us: yapi tasi korunmadi")
+	eq(_zone_bad(sim), [], "daginik us: duzenlenince iki bolgeye uymuyor")
 	stage_done("daginik")
+
+
+## Iki bolge (docs/08 §10): govde dogu yanda, sanayi bati yanda kurulmus TERS
+## bir us duzenlenince yer degistirirler; govdenin bati yani acik kalir.
+func _test_zones(db: ContentDb) -> void:
+	var sim := Sim.new(db)
+	# Bolgelerin bicimi: kokun sutunu govde tarafinda, ucu acik.
+	var res := sim.hull_reserve()
+	var root := sim._root_cell()
+	check(Sim._rect_has(res, root.x, root.y - 500) and Sim._rect_has(res, root.x - 500, root.y + 500),
+		"govde tarafi kokun sutununu ve batisini kapsamiyor")
+	check(not Sim._rect_has(res, root.x + 1, root.y), "govde tarafi kokun dogusuna tasiyor")
+	var work := Sim.work_side(res)
+	check(Sim._rect_has(work, root.x + 1, root.y - 500) and Sim._rect_has(work, root.x + 500, root.y + 500),
+		"basincsiz taraf kokun dogusunu kapsamiyor")
+	check(not Sim._rect_has(work, root.x, root.y + 3), "basincsiz taraf kokun sutununa tasiyor")
+	check(Sim.work_side({}).is_empty(), "bolgesiz uste basincsiz taraf uretildi")
+	# Istisna: bilim platformu basincsizdir ama govde tarafina, cekirdegin
+	# yanina kurulur.
+	var lab := Sim.new(db)
+	_built(lab, "habitat", -1, 0)
+	var core := _built(lab, "rd_core", -2, 0)
+	lab._recalc_station()
+	check(lab.apply_action({ "type": "quick_build", "module": "exposure_platform" }), "bilim platformu kurulamadi")
+	var plat: Sim.StationModule = lab.modules[lab.modules.size() - 1]
+	eq(plat.def_id, "exposure_platform", "deneme: son modul platform degil")
+	check(lab.neighbors_of(plat.x, plat.y).has(core.id) and plat.x <= 0,
+		"bilim platformu cekirdegin yanina (govde tarafina) kurulmadi: (%d,%d)" % [plat.x, plat.y])
+	# Ters us: basincli moduller doguda, basincsizlar batida.
+	for x in range(1, 6):
+		_built(sim, "habitat", x, 0)
+	_built(sim, "rd_core", 3, 1)
+	_built(sim, "lab_bio", 4, 1)
+	_built(sim, "exposure_platform", 3, 2)
+	_built(sim, "truss", -1, 0)
+	for x in range(2, 7):
+		_built(sim, "warehouse", -x, 0)
+	_built(sim, "truss", -3, 1)
+	_built(sim, "solar", -3, 2)
+	_built(sim, "radiator", -4, 1)
+	_built(sim, "ship_port", -7, 0)
+	sim._recalc_station()
+	eq(_sound(sim), "", "deneme: ters us basta saglam degil")
+	gte(_zone_bad(sim).size(), 15, "deneme: ters uste bolge disi modul az")
+	var linked := sim._science_linked().size()
+	gte(linked, 2, "deneme: ters uste bagli bilim modulu az")
+	var r := _plan(sim)
+	eq(r.failed, "", "ters us icin plan cikmadi")
+	check(_apply(sim, r.steps), "ters us duzenlenemedi")
+	eq(_sound(sim), "", "ters us: yapi")
+	eq(_zone_bad(sim), [], "ters us duzenlenince iki bolgeye uymuyor")
+	eq(sim._science_linked().size(), linked, "ters us: bilim baglantisi")
+	# Govdenin onu acik: en batidaki basincli modulun batisi bos, oraya yenisi
+	# konabilir; otomatik yerlestirme de yeni yasam birimini govde tarafina koyar.
+	var west: Sim.StationModule = null
+	for m in sim.modules:
+		if db.get_module(m.def_id).pressurized and (west == null or m.x < west.x):
+			west = m
+	check(sim.can_place(west.x - 1, west.y, "habitat"), "govdenin bati ucu kapali")
+	for i in 6:
+		check(sim.apply_action({ "type": "quick_build", "module": "habitat" }), "yasam birimi kurulamadi")
+		check(sim.apply_action({ "type": "quick_build", "module": "warehouse" }), "ambar kurulamadi")
+	eq(_zone_bad(sim), [], "duzenli uste otomatik kurulum iki bolgeye uymuyor")
+	stage_done("bolge")
 
 
 ## Insaati bitmemis moduller de tasinir, durumlari kalir; kurulular once
@@ -475,12 +560,17 @@ func _test_invalid(db: ContentDb) -> void:
 	# Ayni modul iki kez: ikincisi baska, kurala uygun bir hucrede.
 	var done := Sim.from_dict(db, sim.to_dict())
 	check(_apply(done, steps), "deneme: plan kopyada uygulanamadi")
-	var last := done.get_module(int(steps[steps.size() - 1][0]))
+	# Sondan basa, ikinci bir yeri olan ilk modul (kizagin, limanin olmayabilir).
+	var last: Sim.StationModule = null
 	var spare := Vector2i.ZERO
 	done._owned = true
-	for c: Vector2i in done.placeable_cells(last.def_id):
-		spare = c
-		break
+	for i in range(steps.size() - 1, -1, -1):
+		last = done.get_module(int(steps[i][0]))
+		for c: Vector2i in done.placeable_cells(last.def_id):
+			spare = c
+			break
+		if spare != Vector2i.ZERO:
+			break
 	check(spare != Vector2i.ZERO, "deneme: ikinci yer bulunamadi")
 	var twice: Array = steps.duplicate(true)
 	twice.append([last.id, spare.x, spare.y])
@@ -578,6 +668,7 @@ func _test_outpost(db: ContentDb) -> void:
 		var m := o.get_module(id)
 		eq(Vector2i(m.x, m.y), fixed[id], "%s yerinden oynadi" % m.def_id)
 	eq(_roster(o), roster, "asteroit: modul kimligi / durumu degisti")
+	check(o.hull_reserve().is_empty() and not o._zoned(), "asteroit ussunde bolge var (kok basincli degil)")
 	eq(_sound(o), "", "asteroit: yapi")
 	check(_grid_ok(o), "asteroit: izgara")
 	# Safak'a dokunulmadi.

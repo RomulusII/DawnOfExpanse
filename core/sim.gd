@@ -933,16 +933,25 @@ const GROWTH_DEPTH := 3               ## buyume payi govdeden bu kadar adim olcu
 const GROWTH_MIN := 12                ## govdenin bundan az buyume hucresi kalmasin
 const GROWTH_SQUEEZE_PENALTY := 1000  ## payi alt sinirin altina indiren yer
 const GROWTH_GAIN_BONUS := 40         ## basincli modulun govdeye kattigi her buyume hucresi
-const HULL_RESERVE_HALF := 3          ## govde alaninin yari genisligi (genislik 7)
-const HULL_RESERVE_LEN := 10          ## govde alaninin kokten uzunlugu
-const HULL_RESERVE_PENALTY := 1500    ## basincsiz modul (ya da alani) govde alanina girerse
-const HULL_RESERVE_BONUS := 150       ## basincli modul govde alanindaysa
+const HULL_RESERVE_PENALTY := 1500    ## modul (ya da alani) kendi bolgesinin disina tasarsa
+const QUICK_BAD_SCORE := -750         ## bundan kotu secim (bolge disi) varken iki omurgali yol da denenir
+const ZONE_FAR := 1 << 20             ## bolgelerin "sonsuz" kenari (hucre)
 
 
-## Basincli govdeye ayrilan alan (ileride Buyuk ve Dev basincli moduller icin):
-## kokten, limanin tersi yonunde 7 genis, 10 uzun dikdortgen. Otomatik
-## yerlestirme basincsiz modulu buraya koymaz (agir ceza), basincliyi buraya
-## ceker. Kok basincli degilse (asteroit) {}.
+## Ussun iki bolgesi (docs/08 §10; Akin, 2026-12-29). Kokun (kontrol modulu)
+## sutunu ve BATISI ("sol", kuzey yukaridayken) basincli govdenindir; DOGUSU
+## ("sag") basincsiz modullerin. Boylece govdenin onu hic kapanmaz ve basincli
+## moduller birbirine yakin kalir; us dogu-bati ekseninde buyur.
+##
+## Otomatik yerlestirme ve yeniden duzenleme basincsiz modulu (kizak bolgesi,
+## liman alani, buyuk modul alani dahil) govde tarafina, basincli modulu ote
+## tarafa KOYMAZ: agir ceza, yani baska hic yer yoksa yine de koyar. Istisna:
+## basincli govdeye baglanmasi gereken bilim platformlari (rd_addon) iki
+## tarafa da konur. Elle yerlestirme serbesttir. Bolgelerin ucu aciktir
+## (ZONE_FAR); eski sabit 7 x 10 "govde alani" 70 hucrelik govdede doluyor,
+## otesinde govdenin cevresi kapaniyordu.
+##
+## hull_reserve(): govde tarafi. Kok basincli degilse (asteroit) bolge yok: {}.
 func hull_reserve() -> Dictionary:
 	var rid := _root_id()
 	if rid == 0:
@@ -950,22 +959,20 @@ func hull_reserve() -> Dictionary:
 	var rm := get_module(rid)
 	if not content.get_module(rm.def_id).pressurized:
 		return {}
-	var dir := Vector2i(0, 1)
-	for nid in neighbors_of(rm.x, rm.y):
-		var n := get_module(nid)
-		if content.get_module(n.def_id).port_area > 0:
-			dir = Vector2i(signi(rm.x - n.x), signi(rm.y - n.y))
-			break
-	var a := Vector2i(rm.x, rm.y) + dir
-	var b := Vector2i(rm.x, rm.y) + dir * HULL_RESERVE_LEN
-	var px := HULL_RESERVE_HALF if dir.x == 0 else 0
-	var py := HULL_RESERVE_HALF if dir.y == 0 else 0
-	return { "x0": mini(a.x, b.x) - px, "x1": maxi(a.x, b.x) + px,
-		"y0": mini(a.y, b.y) - py, "y1": maxi(a.y, b.y) + py, "hull": true }
+	return { "x0": rm.x - ZONE_FAR, "x1": rm.x, "y0": rm.y - ZONE_FAR, "y1": rm.y + ZONE_FAR, "hull": true }
 
 
-## Basincsiz modul c'ye konursa govde alanina girer mi (hucreleri, kizak
-## bolgesi, buyuk modul alani ya da liman alani).
+## Basincsiz modullerin tarafi (govde tarafinin dogusu); bolge yoksa {}.
+static func work_side(hull: Dictionary) -> Dictionary:
+	if hull.is_empty():
+		return {}
+	var x := int(hull["x1"])
+	return { "x0": x + 1, "x1": x + ZONE_FAR, "y0": int(hull["y0"]), "y1": int(hull["y1"]) }
+
+
+## Modul c'ye konursa res alanina girer mi (hucreleri, kizak bolgesi, buyuk
+## modul alani ya da liman alani). res: basincsiz modul icin govde tarafi,
+## basincli modul icin ote taraf.
 func _in_hull_reserve(c: Vector2i, d: ContentDb.ModuleDef, res: Dictionary) -> bool:
 	if res.is_empty():
 		return false
@@ -1083,7 +1090,10 @@ func quick_spot(def_id: String) -> Dictionary:
 
 func _quick_spot(def_id: String) -> Dictionary:
 	# Buyume payi bir kez, omurgasiz olculur; gecici omurgalarin yedigi de kayba yazilir.
-	var base := pressure_growth() if _has_pressurized() else -1
+	# Iki bolgeli uste govdenin onu hep acik: pay olculmez (_cell_growth 0 doner).
+	var base := -1
+	if _has_pressurized():
+		base = 0 if _zoned() else pressure_growth()
 	# Sinir hucreleri bir kez: asagidaki donguler de ayni (gecici eklemeler
 	# geri alinmis) durumdan baslar.
 	var edge := _frontier()
@@ -1114,7 +1124,9 @@ func _quick_spot(def_id: String) -> Dictionary:
 			pick = { "at": b["at"], "truss": [t1] }
 			pick_score = int(b["score"]) - p1
 		_temp_pop()
-	if not pick.is_empty():
+	# Eldeki secim bolgesinin disindaysa (agir cezali) yetinilmez: liman alani
+	# yakin cevreyi buyuk modullere kapatmis olabilir, iki omurga otesi aciktir.
+	if not pick.is_empty() and pick_score > QUICK_BAD_SCORE:
 		return pick
 	for t1 in edge:
 		if not _truss_fits(t1, truss, truss_ok):
@@ -1214,7 +1226,9 @@ const NO_FLOOR := -(1 << 60)
 
 func _best_cell(def_id: String, cells: Array[Vector2i], base := -1, beat := NO_FLOOR) -> Dictionary:
 	var d := content.get_module(def_id)
-	if _scan_off or d == null or base < 0 or d.pressurized:
+	# Basincli modulde buyume terimi puani ARTIRABILIR (budama gecersiz); iki
+	# bolgeli uste terim hep 0 oldugundan o da budamali yoldan gecer.
+	if _scan_off or d == null or base < 0 or (d.pressurized and not _zoned()):
 		return _best_cell_full(def_id, cells, base)
 	# Hucreden bagimsiz on kosul (quick_block) aday basina degil bir kez sorulur.
 	if quick_block(def_id) != PlaceError.OK:
@@ -1303,12 +1317,15 @@ func _cell_static(c: Vector2i, d: ContentDb.ModuleDef, base: int) -> int:
 		var nd := content.get_module(get_module(nid).def_id)
 		if nd.rd_core and d.rd_addon.is_empty():
 			s -= 250
-	# Govde alani: basincli modul buraya, basincsiz (ARGE eklentisi disinda) disari.
+	# Iki bolge: basincli modul govde tarafina, basincsiz (bilim platformu
+	# disinda) ote tarafa. Alanlari da (liman, kizak, buyuk modul) tasmasin.
 	if base >= 0:
 		var res := _reserve()
-		if d.pressurized:
-			if _rect_has_safe(res, c):
-				s += HULL_RESERVE_BONUS
+		if res.is_empty():
+			pass
+		elif d.pressurized:
+			if _in_hull_reserve(c, d, _work()):
+				s -= HULL_RESERVE_PENALTY
 		elif d.rd_addon.is_empty() and _in_hull_reserve(c, d, res):
 			s -= HULL_RESERVE_PENALTY
 	var free := Fixed.DIRS.size() - near.size()
@@ -1342,6 +1359,8 @@ func _cell_static(c: Vector2i, d: ContentDb.ModuleDef, base: int) -> int:
 ## hucreleri yemesin; gecici omurgalar modullerde oldugundan onlarin yedigi de
 ## sayilir. Basincsiz modulde sonuc <= 0'dir (_best_cell buna dayanir).
 func _cell_growth(c: Vector2i, d: ContentDb.ModuleDef, base: int) -> int:
+	if base < 0 or _zoned():
+		return 0       # iki bolgeli uste govdeyi bolge korur, pay olculmez
 	var s := 0
 	if base >= 0 and d.pressurized:
 		# Basincli modul govdeyi disari dogru buyutsun: payi artiran yer iyi.
@@ -1502,6 +1521,7 @@ class ScanCache extends RefCounted:
 	var by_id := {}                ## modul id -> StationModule
 	var press: Array = []          ## basincli moduller, modul sirasinda
 	var reserve := {}              ## hull_reserve()
+	var work := {}                 ## work_side(reserve)
 	var reserve_ok := false
 	var growth_calls := 0          ## bu oturumda kac buyume payi olcumu yapildi (test)
 	var probes := {}               ## "tip|x:y" -> _multicell_probe sonucu
@@ -1602,8 +1622,22 @@ func _reserve() -> Dictionary:
 		return hull_reserve()
 	if not _scan.reserve_ok:
 		_scan.reserve = hull_reserve()
+		_scan.work = work_side(_scan.reserve)
 		_scan.reserve_ok = true
 	return _scan.reserve
+
+
+## Basincsiz modullerin tarafi (oturumda saklanir).
+func _work() -> Dictionary:
+	if _scan == null:
+		return work_side(hull_reserve())
+	_reserve()
+	return _scan.work
+
+
+## Us iki bolgeli mi (kok basincli)?
+func _zoned() -> bool:
+	return not _reserve().is_empty()
 
 
 ## Usse bitisik bos hucrelerden bu tipin konabilecekleri (tasarim ekrani
@@ -3387,7 +3421,10 @@ func _core_body() -> Dictionary:
 			todo.append(m)
 	while not todo.is_empty():
 		var cur: StationModule = todo.pop_back()
-		for nid in neighbors_of(cur.x, cur.y):
+		# Cok hucreli modulun (Buyuk cekirdek, Buyuk yasam birimi) BUTUN
+		# hucrelerinin komsulari: yalniz cikis hucresine bakmak ote yanina
+		# bitisen laboratuvari govdeden kopuk sayiyordu.
+		for nid in module_neighbors(cur):
 			var n := get_module(nid)
 			if body.has(nid) or not n.is_built() or not content.get_module(n.def_id).pressurized:
 				continue
@@ -3401,7 +3438,7 @@ func _core_body() -> Dictionary:
 func _linked_to_core(m: StationModule, body: Dictionary) -> bool:
 	if body.has(m.id):
 		return true
-	for nid in neighbors_of(m.x, m.y):
+	for nid in module_neighbors(m):
 		if body.has(nid):
 			return true
 	return false
