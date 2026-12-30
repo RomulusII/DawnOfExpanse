@@ -279,6 +279,12 @@ var _details_button: Button
 var _stats_panel: Control
 var _ib_body: Control                  ## bilgi kutusunun basliktan sonraki kismi
 var _ib_toggle: Button                 ## bilgi kutusunu tek satira indirir / acar
+## Kapali bilgi kutusu: basliktaki kredi ve altinda yalniz soyleyecegi olan
+## satirlar (suren insaat, duran moduller). Acik kutudaki karsiliklarini izler.
+var _head_credits: Label
+var _ib_mini: Control
+var _mini_build: Button
+var _mini_stalled: Label
 var ib_open := true
 var _badges: Dictionary = {}           ## dugme -> sag ustteki ● (yeni bir sey var)
 ## Kasa penceresi (Kredi satirina dokununca): bakiye, kredi hatti, sabit
@@ -1357,6 +1363,23 @@ func _build_stats() -> Control:
 	head.add_child(_ib_toggle)
 	_ib_body = _vbox(4)
 	box.add_child(_ib_body)
+	_ib_mini = _vbox(4)
+	_ib_mini.visible = false
+	box.add_child(_ib_mini)
+	_mini_build = _button("", _open_builds, Vector2(0, TOUCH_HEIGHT - 16))
+	_mini_build.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_mini_build.add_theme_font_size_override("font_size", FONT_SMALL)
+	_mini_build.tooltip_text = "İnşaat sırası: süren inşaat · +sıradaki · ● eksik malzeme. Dokun: sırayı ve eksikleri gör."
+	_mini_build.visible = false
+	_ib_mini.add_child(_mini_build)
+	_mini_stalled = _label(FONT_SMALL, C_WARN)
+	_mini_stalled.visible = false
+	_mini_stalled.mouse_filter = Control.MOUSE_FILTER_STOP
+	_mini_stalled.set_meta("uzun_bas", true)
+	_on_tap(_mini_stalled, func() -> void:
+		if _mini_stalled.visible:
+			_open_stalled())
+	_ib_mini.add_child(_mini_stalled)
 	_ship_line = _label(FONT_SMALL, C_DIM)
 	_ship_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_ship_line.visible = false
@@ -1387,6 +1410,19 @@ func _build_stats() -> Control:
 	_title.tooltip_text = "İstasyonlar ve gemiler: dokun, birine geç"
 	_title.pressed.connect(_toggle_pick_menu)
 	head.add_child(_title)
+	# Kapali kutuda kredi adin yaninda durur: dokununca kasa.
+	_head_credits = _label(FONT_SMALL, Color(0.91, 0.93, 0.96))
+	# Addan ayrik dursun.
+	var credit_pad := StyleBoxEmpty.new()
+	credit_pad.content_margin_left = 6
+	_head_credits.add_theme_stylebox_override("normal", credit_pad)
+	_head_credits.visible = false
+	_head_credits.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_head_credits.mouse_filter = Control.MOUSE_FILTER_STOP
+	_head_credits.tooltip_text = "Kasa: kredi hattı, giderler, son 7 günün geliri"
+	_head_credits.set_meta("uzun_bas", true)
+	_on_tap(_head_credits, _open_info.bind("kasa"))
+	head.add_child(_head_credits)
 	_mode_tag = Label.new()
 	_mode_tag.text = "TASARIM"
 	_mode_tag.add_theme_font_size_override("font_size", FONT_SMALL)
@@ -1706,7 +1742,8 @@ func _toggle_details() -> void:
 	_details_button.text = "▴" if _details.visible else "▾"
 
 
-## Bilgi kutusu: acik (tum satirlar) ya da tek satir (ac/kapa + ad).
+## Bilgi kutusu: acik (tum satirlar) ya da kapali (ac/kapa + ad + kredi; altinda
+## yalniz suren insaat ve duran moduller, varsa).
 func _toggle_ib() -> void:
 	_set_ib_open(not ib_open)
 	_save_settings()
@@ -1724,8 +1761,30 @@ func _set_ib_open(on: bool) -> void:
 	# Tek satirda ad sarilmaz: kutu adin genisligine iner.
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if on else TextServer.AUTOWRAP_OFF
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_SHRINK_BEGIN
+	_sync_ib_mini()
 	_stats_panel.reset_size()
 	_fit_widths()
+
+
+## Kapali kutunun satirlari: acik kutudaki insaat kutucugunu ve "durdu" satirini
+## izler; gemi ekraninda ve acik kutuda gorunmez.
+func _sync_ib_mini() -> void:
+	if _ib_mini == null:
+		return
+	var on := not ib_open and _ship_open == 0
+	_head_credits.visible = on
+	_mini_build.visible = on and _build_box.visible
+	_mini_build.text = _build_box.text
+	if _build_box.has_theme_color_override("font_color"):
+		_mini_build.add_theme_color_override("font_color", _build_box.get_theme_color("font_color"))
+	var stalled := _stalled_line.text.strip_edges()
+	_mini_stalled.visible = on and stalled != ""
+	_mini_stalled.text = stalled
+	_mini_stalled.tooltip_text = _stalled_line.tooltip_text
+	var show := _mini_build.visible or _mini_stalled.visible
+	if show != _ib_mini.visible:
+		_ib_mini.visible = show
+		_stats_panel.reset_size()
 
 
 ## Yalniz simgeli dugme; px: simgenin ekrandaki kenari.
@@ -5110,11 +5169,15 @@ func _refresh() -> void:
 	_refresh_speed_buttons()
 	# Kredi hatti: eksi bakiye borctur; faizi gunluk odenir.
 	if sim.credits < 0:
-		_credits.text = "%s ₢ · faiz %s/gün ›" % [_money_short(sim.credits), _short(sim.interest_per_day())]
+		_credits.text = "%s · faiz %s/gün ›" % [_money_short(sim.credits), _short(sim.interest_per_day())]
 		_credits.add_theme_color_override("font_color", C_WARN)
+		_head_credits.add_theme_color_override("font_color", C_WARN)
 	else:
 		_credits.text = "%s ₢ ›" % _short(sim.credits)
 		_credits.remove_theme_color_override("font_color")
+		_head_credits.add_theme_color_override("font_color", Color(0.91, 0.93, 0.96))
+	# Sondaki › dokunulur oldugunu soyler; ₢ satir sonunda kalirsa kirpilir.
+	_head_credits.text = "%s ›" % _money_short(sim.credits)
 	_refresh_info()
 	if _ship_open != 0:
 		# Istasyon kutusu gizli; gemi ekrani kapaninca yenilenir (_close_ship).
@@ -5175,6 +5238,7 @@ func _refresh() -> void:
 		if m.state == Sim.ModuleState.STALLED:
 			stalled += 1
 	_refresh_stalled_line(here)
+	_sync_ib_mini()
 	if here.maint_need_pm() > Sim.MAINT_SHARE_MAX:
 		flags.append([SYM_FIX + " Bakım yetişmiyor", true, "İş gücünün neredeyse tamamı bakımda: inşaat ve bilim çok yavaş. Robot ya da ekip ekle.", _open_maint])
 	if here.crew > 0 and not here.crew_supplied:
@@ -13390,6 +13454,7 @@ func _open_ship(ship_id: int) -> void:
 	_details_button.visible = false
 	_ship_line.visible = true
 	_ship_info.visible = true
+	_sync_ib_mini()
 	_ship_info_sig = ""
 	view.enter_ship_mode()
 	_refresh_title()
@@ -13409,6 +13474,7 @@ func _close_ship() -> void:
 	_details_button.visible = true
 	_ship_line.visible = false
 	_ship_info.visible = false
+	_sync_ib_mini()
 	view.exit_ship_mode()
 	_refresh_title()
 	_ship_back.text = "◂ İstasyon"

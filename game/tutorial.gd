@@ -248,7 +248,7 @@ func _after_step() -> Array:
 	var head := "%s %s inşaat sırasında." % [K.SYM_OK, d.display_name]
 	var next := _advance.bind("auto" if not auto_taught else "")
 	# Insaat kutusu istasyon kutusunda; bilgi penceresi acikken onun altinda kalir.
-	var queue_box: Control = null if main._info.visible else main._build_box
+	var queue_box: Control = null if main._info.visible else (main._build_box if main.ib_open else main._mini_build)
 	if short.is_empty():
 		if here.orders.is_empty():
 			return [head + " Gerekli yapı taşları depodan inşaat alanına taşınıyor.",
