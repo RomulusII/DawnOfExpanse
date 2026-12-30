@@ -282,15 +282,14 @@ game/base3d/env_sky.gdshader  yansıma/ortam ışığı için sade gök
   depoları iki yerde de kalır. Böylece iş bölümü tamamlandı: maden kazar ve
   ayırır, Şafak üretir ve satar. Kayıtta Şafak'taki regolit modülünün yerine
   omurga konur. Ayrıntı: docs/10 §2.1.
-- **Kapalı bilgi kutusu yalnız söyleyeceği olanı gösterir (Akin, 2026-12-30):**
-  "Oyun fazla karmaşık oldu… UI kolay anlaşılır hale gelmeli." İlk adım: kutu
-  kapalıyken (⊞) adın yanında kredi durur (dokununca Kasa); altında yalnız
-  varsa süren inşaat kutucuğu ve "n modül durdu" satırı. Güç, ısı, işgücü ve
-  irtifa satırları kapalıyken görünmez; sorunları uyarı rozetleri söyler. Yeni
-  oyun kutu açık başlar: öğretici Kredi ve Güç satırlarına dokundurarak
-  ilerliyor ve bu değerler oyunun başında önemli. Aynı işte borç satırındaki
-  çift ₢ işareti düzeldi. Üretimde işgücü kuralı (docs/12) sadeleştirme
-  bitene kadar ertelendi.
+- **Kapalı bilgi kutusunda kredi görünür (Akin, 2026-12-30):** kutu kapalıyken
+  (⊞) adın yanında kredi durur, dokununca Kasa açılır. Başka satır yoktur:
+  inşaat kutucuğu ve "n modül durdu" satırı ilk denemede eklenmişti, Akin
+  istemedi ("o kadar önemli değil onlar"). Sorunları uyarı rozetleri söyler.
+  Yeni oyun kutu açık başlar: öğretici Kredi ve Güç satırlarına dokundurarak
+  ilerliyor. Aynı işte borç satırındaki çift ₢ işareti düzeldi. Üretimde işgücü
+  kuralı (docs/12) ertelendi: "oyun fazla karmaşık oldu… UI kolay anlaşılır
+  hale gelmeli"; önce oyunun özü ve sadeleştirme.
 - **Plan sürerken oyun boşta sayılmaz (Akin'in onayı, 2026-12-29):** telefon
   günlüğünde (b277) 222 modüllük Şafak'ın planı 14,8 sn sürdü; oyun durmuşken
   2 sn dokunulmayınca kare tavanı 10'a iniyor, plana karede 24 ms kalıyordu

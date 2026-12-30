@@ -131,8 +131,10 @@ func _check_info_box() -> void:
 		"bilgi kutusu kapanmadi")
 	_check(main._stats_panel.custom_minimum_size.x == 0.0, "kapali bilgi kutusu daralmadi")
 	_check(main._title.text.begins_with("Şafak ") and main._title.icon != null, "baslik ya da simge yok: " + main._title.text)
-	# Kapali kutuda kredi adin yaninda; dokununca kasa.
+	# Kapali kutuda kredi adin yaninda; dokununca kasa. Baska satir yok.
 	main._refresh()
+	_check(not main._stalled_line.is_visible_in_tree() and not main._build_box.is_visible_in_tree()
+		and not main._power.is_visible_in_tree(), "kapali kutuda kredi disinda satir gorunuyor")
 	_check(main._head_credits.is_visible_in_tree() and main._head_credits.text == main._credits.text
 		and main._credits.text.ends_with("₢ ›"), "kapali kutuda kredi yok: '%s' / '%s'" % [main._head_credits.text, main._credits.text])
 	# Borcta: tek ₢ isareti, kapali kutuda faizsiz kisa yazi.
@@ -150,7 +152,7 @@ func _check_info_box() -> void:
 	main._ib_toggle.pressed.emit()
 	_check(main.ib_open and main._ib_body.visible and main._details_button.is_visible_in_tree()
 		and main._stats_panel.custom_minimum_size.x > 0.0, "bilgi kutusu acilmadi")
-	_check(not main._head_credits.visible and not main._ib_mini.visible, "acik kutuda kapali kutunun satirlari gorunuyor")
+	_check(not main._head_credits.visible, "acik kutuda basliktaki kredi gorunuyor")
 	_check(main._map_button.icon != null and main._map_button.text == "", "alt cubuk simgesiz")
 	# Uyari kutusu: yeni oyunda kirmizi uyari var; -/+ ile kuculur.
 	main._refresh()
@@ -1412,20 +1414,8 @@ func _check_auto_water() -> void:
 		row.pressed.emit()
 	_check(not main._stalled_popup.visible and main._inspector.visible, "satira dokununca inceleme acilmadi")
 	main._close_inspector()
-	# Kapali bilgi kutusunda da duran moduller gorunur ve dokunulur.
-	_check(not main._ib_mini.visible, "acik kutuda kapali kutunun satiri gorunuyor")
-	main._set_ib_open(false)
-	main._refresh()
-	_check(main._mini_stalled.is_visible_in_tree() and main._mini_stalled.text.begins_with("1 modül durdu"),
-		"kapali kutuda durdu satiri yok: '%s'" % main._mini_stalled.text)
-	_tap(main._mini_stalled)
-	_check(main._stalled_popup.visible, "kapali kutuda durdu satirina dokununca pencere acilmadi")
-	main._close_stalled()
 	stop_m.state = keep_state
 	stop_m.stall_reason = keep_reason
-	main._refresh()
-	_check(not main._mini_stalled.visible, "duran modul kalmadi, kapali kutuda satir duruyor")
-	main._set_ib_open(true)
 	main._refresh()
 	var ctl: Sim.StationModule = null
 	for m in sim.modules:
@@ -1524,17 +1514,6 @@ func _check_builds() -> void:
 	main._refresh()
 	_check(main._build_box.visible and main._build_box.text.contains("Omurga") or main._build_box.text.contains(
 		main.content.get_module("truss").short_name), "kutucuk suren insaati gostermiyor: %s" % main._build_box.text)
-	# Kapali bilgi kutusunda insaat kutucugu ayni yaziyla durur; dokununca sira.
-	main._set_ib_open(false)
-	main._refresh()
-	_check(main._mini_build.is_visible_in_tree() and main._mini_build.text == main._build_box.text
-		and not main._build_box.is_visible_in_tree(), "kapali kutuda insaat kutucugu yok: '%s'" % main._mini_build.text)
-	main._mini_build.pressed.emit()
-	_check(main._builds.visible, "kapali kutudaki insaat kutucugu sirayi acmadi")
-	main._close_builds()
-	main._set_ib_open(true)
-	main._refresh()
-	_check(not main._mini_build.visible and main._build_box.is_visible_in_tree(), "kutu acilinca insaat kutucugu donmedi")
 	main._open_builds()
 	_check(main._builds.visible, "insaat listesi acilmadi")
 	_check(main._builds_summary.text.begins_with("Eksik") and (main._builds_summary.text.contains("sipariş ver")
