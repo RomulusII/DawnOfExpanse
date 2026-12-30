@@ -450,3 +450,102 @@ kullanır. Sorgu her yenilemede baştan yapılır, sonucu saklanmaz: kilidi aç�
 modül aynı karede görünür. Bu ucuzdur, çünkü kilit sorguları yalnız lisans,
 araştırma ve kilometre taşı listesine bakar; modül listesi taranmaz (docs/13,
 2026-12-28).
+
+## Oyunun amacı, kazanma ölçütü ve ekonomi (Akin, 2026-12-31)
+
+Bu bölüm karar kaydıdır; **hiçbiri henüz kodda değil.** Çeliştiği yerde
+`05-yol-haritasi.md` D5b'nin ("tam otonom 3. seviye operasyon") ve bu belgenin
+§1 "Gelir dalları" satırının önüne geçer. D6 (tek skor = süre) aynen kalır.
+
+**Amaç (Akin):** *"Oyunun amacı bağımsızlık değil. Dünyanın enerji ve hammadde
+ihtiyaçlarını çok büyük ölçekte, insana ihtiyaç duymadan sağlamak, çok büyük bir
+endüstriyel imparatorluk kurmak."* Kazanma belli üretim sayılarına ulaşmaktır,
+skor süredir: *"Beklersen elbette her şey daha kolay ama o zaman kötü skor elde
+edersin."* Kaybetmek zordur; üssün irtifa kaybedip düşmesi gerekir. Oynanmış
+oyunların ortalaması ve en iyi skorla, bulunulan yıla göre karşılaştırma
+gösterilebilir. Kayıtlardaki para ve bilim fazlası tasarım kusuru değil denge
+işidir; denge testlerle kurulacak.
+
+### Kararlar
+
+1. **Kazanma ölçütü üç hedeftir: PGM, nikel, enerji.** Demir, alüminyum ve
+   nadir toprak hedef değildir. Gerekçe: Dünya'ya yalnız kilosu pahalı olan
+   iner, bir de enerji. Demir ve alüminyum Dünya'da bol (demir kaynağı 260
+   milyar ton; alüminyumun darboğazı cevher değil elektrik), nadir toprak
+   asteroitte fakir. Dökme malzeme uzayda kalır ve yapıya dönüşür.
+2. **Enerji GEO'daki güneş uydularıyla başlar.** Uydu mevcut üç mamulden
+   (Yapı Elemanı, Mekanizma, Elektronik) yapılır; yeni hammadde yok. Yerdeki
+   alıcılar ve aktarma uyduları mekanik değildir: bir istatistik satırı ya da
+   statik görsel. Merkür üssü ve kızakla fırlatılan Dyson sürüsü sonraki
+   aşamadır (kazanma sonrasının açık uçlu hedefi olabilir; docs/07'deki
+   `enj_sps` → `enj_swarm` → `enj_giga` sırasıyla uyumlu). L1 gölgeliği kapsam
+   dışı: enerji değil iklim hedefi.
+3. **Şafak alçak yörüngede kalır; taşıma mekaniği yok.** Yakıt, komponent,
+   bilim ve insanlar orada; insanın en rahat yaşadığı yer (ISS'te yıllık doz
+   110–230 mSv, derin uzayda kalkansız 400–1.100 mSv). Gölgedeki güç ihtiyacını
+   ilk GEO güneş uyduları karşılar. Pil erken oyunun kısıtıdır, uydular geldikçe
+   önemini yitirir; dev pil eklenmez. Madenler zaten sürekli güneştedir.
+4. **Metaller: Demir ve Nikel.** Fe-Ni Tanesi ve Saf Metal kalkar. Manyetik
+   Ayırıcı ile Karbonil Rafinerisi tek **Metal Rafinerisi** olur: regoliti alır,
+   asteroidin metal tenörüne göre demir ve nikel verir (kabaca %90 / %10; sayı
+   testten). Kobalt yok. Akin: *"Önce regolit rafine edilsin, demir nikel kobalt
+   ayrılsın (kobalt hiç olmasa da olur) sonra kim ne kullanıyorsa onu
+   kullansın."* Yapı Elemanı ve Mekanizma demirden yapılır; Elektronik nikel,
+   PGM ve nadir toprak kullanır (nadir toprak bu yüzden oyunda kalır). Dünya'ya
+   nikel satılır; demir de satılabilir ama ucuzdur, fazlasını tutmaya gerek
+   yoktur. Ham karışımı tüketiciye girdi yapan tarif reddedildi ("çok kafa
+   karıştırıcı").
+5. **Gelir rolleri.**
+   - *Yakıt:* günlük satışı sınırlı; sınırın üstünde fiyat düşer, toplam kazanç
+     pek değişmez. Erken oyunda anlamlı gelir; üs büyüdükçe kendi ihtiyacımıza
+     gider.
+   - *Nikel ve enerji:* kalıcı gelir; ikisi de büyük organizasyon ister. Başta
+     çok kârlı, toplam satış arttıkça fiyat düşer ama hep kârlı kalır.
+   - *Demir:* büyük modüllerin komponentlerine girer; ölçek ekonomisinin yapı
+     taşı.
+   - *Komponent satışı kârlı olmaz.* Ama kendi komponentini üretmeden büyük
+     ekonomi kurmak çok zor olmalı.
+   - *Kaldıraç:* Dünya'dan sipariş pahalı, satış ucuz; çünkü uzaya ağırlık
+     çıkarmak pahalı.
+6. **Ağırlık ve sipariş gösterimi.** Yapı elemanı ağır, mekanizma orta,
+   elektronik hafif olur; kapsüle az yapı elemanı, çok elektronik sığar. Böylece
+   ilk zorlanan yapı elemanı üretimidir. Bunu oyuncuya metin değil sayı söyler:
+   sipariş içeriği **yeni popup açmadan** İnşaat sırasında ve Kasa'da kilo,
+   kapsül sayısı ve taşıma bedeliyle görünür (otomatik sipariş kullanan oyuncu
+   Kasa'daki gider satırından görür). Bugünkü veri ayırt etmiyor: kargo hacmi
+   3 / 5 / 2, kapsül 300 hacim + 5.000 ₢. Örnek (yapı 100 kg, mekanizma 20 kg,
+   elektronik 5 kg ile):
+
+   ```
+   Sipariş · 5 kapsül · 39.000 ₢
+   Yapı Elemanı  10 adet · 1.000 kg · mal 1.000 · taşıma 20.000
+   Mekanizma     10 adet ·   200 kg · mal 4.000 · taşıma  4.000
+   Elektronik    10 adet ·    50 kg · mal 9.000 · taşıma  1.000
+   ```
+
+### Açık kalanlar
+
+- **Hedef ekranı ve üç perde sırası** (önerildi, onay bekliyor): bitiş sırası
+  PGM (teknoloji) → nikel (ölçek) → enerji (dev proje). Tek "Hedef" ekranında
+  üç satır; ölçüm metallerde son 12 ayda Dünya'ya satılan miktar, enerjide o an
+  aktarılan güç. Her hedef dolunca ara başarı penceresi (yıl, ortalama, en iyi);
+  üçü dolunca zafer ekranı ve "Devam et". Bugün yalnız kredi kaydediliyor;
+  teslim edilen kütle tutulmuyor.
+- **Hedef sayıları** (öneri; testlerle kesinleşecek): 2050 tüketiminde sabit,
+  PGM %100 ≈ 400 t/yıl, nikel %50 ≈ 3 milyon t/yıl, enerji %10 ≈ 570 GW.
+  Dayanak: PGM maden üretimi ~400 t/yıl; nikel 2024'te 3,7 milyon t; elektrik
+  2024'te ~28.000 TWh, 2050'de ~50.000 TWh. Bugünkü PGM tenörü (binde 1–4)
+  gerçeğin ~100 katı; bu tenörle PGM hedefi üç Dev modülle biter.
+- **Güneş uydusunun tarifi:** kaç yapı elemanı, mekanizma ve elektronik ister,
+  kaç GW verir. Dayanak: ESA'ya göre uydu başına ~2 GW ve binlerce ton.
+- **Satış fiyatı sayıları:** yakıtın günlük sınırı, nikel ve enerjinin taban
+  fiyatı. Bugünkü kural birkaç ton satınca fiyatı yarıya indiriyor; milyon
+  tonluk hedefte çöker.
+
+### Önerilen uygulama sırası
+
+1. Ağırlıklar ve sipariş gösterimi.
+2. Demir, Nikel ve Metal Rafinerisi.
+3. Dünya'ya teslimat sayacı ve hedef ekranı.
+4. Güneş uydusu.
+5. Denge testleri.
