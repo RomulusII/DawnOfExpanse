@@ -1046,6 +1046,7 @@ func _load_settings() -> void:
 	ui_scale = v if UI_SCALES.has(v) else UI_SCALE_DEFAULT
 	antialias = bool(cfg.get_value("grafik", "kenar_yumusatma", true))
 	low_gfx = bool(cfg.get_value("grafik", "dusuk", false))
+	hd_on = bool(cfg.get_value("grafik", "hd", true))
 	_fold_open = cfg.get_value("arayuz", "acik_bolumler", {})
 	tutorial = bool(cfg.get_value("egitim", "acik", true))
 	ib_open = bool(cfg.get_value("arayuz", "bilgi_kutusu", true))
@@ -1063,6 +1064,7 @@ func _save_settings() -> void:
 	cfg.set_value("arayuz", "olcek", ui_scale)
 	cfg.set_value("grafik", "kenar_yumusatma", antialias)
 	cfg.set_value("grafik", "dusuk", low_gfx)
+	cfg.set_value("grafik", "hd", hd_on)
 	cfg.set_value("arayuz", "acik_bolumler", _fold_open)
 	cfg.set_value("egitim", "acik", tutorial)
 	cfg.set_value("arayuz", "bilgi_kutusu", ib_open)
@@ -1083,12 +1085,15 @@ func _apply_antialias() -> void:
 	if _low_check != null:
 		_low_check.set_pressed_no_signal(low_gfx)
 	view.set_low_gfx(low_gfx)
+	_hd_refresh()
 
 
 func _set_low_gfx(on: bool) -> void:
 	low_gfx = on
 	_aa_slow = 0.0
 	_apply_antialias()
+	if not on and hd_on:
+		_hd_begin(0.0)
 	if persist:
 		_save_settings()
 
@@ -1915,6 +1920,19 @@ func _build_main_menu() -> void:
 	_low_check.button_pressed = low_gfx
 	_low_check.toggled.connect(_set_low_gfx)
 	low_row.add_child(_low_check)
+	var hd_row := _hbox(0)
+	hd_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(hd_row)
+	_hd_check = CheckBox.new()
+	_hd_check.text = "HD görüntüler"
+	_hd_check.tooltip_text = "Gökyüzü (16K) ve Dünya (4K) dokuları sunucudan iner (55 MB, bir kez). Kapalıyken paketteki dokular kullanılır."
+	_hd_check.set_meta("uzun_bas", true)
+	_hd_check.add_theme_font_size_override("font_size", FONT_BASE)
+	_hd_check.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)
+	_hd_check.button_pressed = hd_on
+	_hd_check.visible = false
+	_hd_check.toggled.connect(_set_hd)
+	hd_row.add_child(_hd_check)
 	box.add_child(_tutorial_check())
 	if telemetry != null and telemetry.enabled:
 		# Test kaydi icin cihaz adi: kayitlar rastgele bir kimlikle gelir;
@@ -7449,31 +7467,100 @@ const HD_DELAY := 4.0            ## acilis yukunun ustune binmesin
 
 
 ## Guclu cihazda gok (16K) ve Dunya (4K) dokulari sunucudan iner (HdTex).
-## DOE_HD: deneme icin yerel klasor ya da baska adres.
-func _hd_start() -> void:
+## Ana menudeki "HD görüntüler" ile acilip kapanir (varsayilan acik); dusuk
+## grafikte indirilmez. DOE_HD: deneme icin yerel klasor ya da baska adres.
+var hd_on := true
+var _hd_check: CheckBox
+var _hd_job: HdTex
+var _hd_state := ""              ## "", "bekliyor", "indiriliyor", "yuklendi", "indirilemedi"
+var _hd_count := 0
+
+
+## Dokularin kaynagi; bos: bu calistirmada indirilmez (editor, testler).
+func _hd_source() -> String:
 	var src := OS.get_environment("DOE_HD")
-	if src == "":
-		# Editorde ve testlerde indirilmez.
-		if not persist or not (OS.has_feature("web") or OS.has_feature("template")):
-			return
-		src = HD_URL
-		if OS.has_feature("web"):
-			src = String(JavaScriptBridge.eval("location.origin", true)) + "/dawn-hd/"
-	if not HdTex.device_ok(low_gfx):
+	if src != "":
+		return src
+	if not persist or not (OS.has_feature("web") or OS.has_feature("template")):
+		return ""
+	if OS.has_feature("web"):
+		return String(JavaScriptBridge.eval("location.origin", true)) + "/dawn-hd/"
+	return HD_URL
+
+
+func _hd_start() -> void:
+	_hd_refresh()
+	if hd_on:
+		_hd_begin(HD_DELAY)
+
+
+func _hd_begin(delay: float) -> void:
+	var src := _hd_source()
+	if src == "" or _hd_job != null or _hd_state == "yuklendi" or not HdTex.device_ok(low_gfx):
 		return
 	var hd := HdTex.new()
+	_hd_job = hd
+	_hd_state = "bekliyor"
+	_hd_count = 0
 	add_child(hd)
 	hd.loaded.connect(func(name: String, tex: Texture2D) -> void:
 		view.set_hd_tex(name, tex)
 		_map.set_hd_tex(name, tex)
+		_hd_count += 1
+		_hd_refresh()
 		telemetry.stage("hd", name))
 	hd.finished.connect(func(ok: bool) -> void:
+		_hd_state = "yuklendi" if ok else "indirilemedi"
+		_hd_job = null
+		_hd_refresh()
 		telemetry.stage("hd", "bitti" if ok else "yarida")
 		telemetry.stage_end("hd")
 		hd.queue_free())
-	get_tree().create_timer(HD_DELAY).timeout.connect(func() -> void:
+	get_tree().create_timer(delay).timeout.connect(func() -> void:
+		if not is_instance_valid(hd) or hd != _hd_job:
+			return    # bu arada kapatildi
+		_hd_state = "indiriliyor"
+		_hd_refresh()
 		telemetry.stage_begin("hd", {})
 		hd.start(src))
+	_hd_refresh()
+
+
+func _set_hd(on: bool) -> void:
+	hd_on = on
+	if persist:
+		_save_settings()
+	if on:
+		_hd_begin(0.0)
+	else:
+		if _hd_job != null:
+			_hd_job.queue_free()
+			_hd_job = null
+			telemetry.stage("hd", "kapatildi")
+			telemetry.stage_end("hd")
+		_hd_state = ""
+		for name: String in HdTex.NAMES:
+			view.set_hd_tex(name, null)
+			_map.set_hd_tex(name, null)
+	_hd_refresh()
+
+
+## Menudeki kutu: yalniz dokulari tasiyabilen cihazda gorunur, durumu yazar.
+func _hd_refresh() -> void:
+	if _hd_check == null:
+		return
+	_hd_check.visible = _hd_source() != "" and HdTex.device_ok(false)
+	_hd_check.disabled = low_gfx
+	_hd_check.set_pressed_no_signal(hd_on and not low_gfx)
+	var note := ""
+	match _hd_state if hd_on else "":
+		"bekliyor", "indiriliyor":
+			note = " · iniyor %d/%d" % [_hd_count, HdTex.NAMES.size()]
+		"yuklendi":
+			note = " · yüklendi"
+		"indirilemedi":
+			note = " · indirilemedi"
+	_hd_check.text = "HD görüntüler" + note
 
 
 # ------------------------------------------------------- harita isinmasi ---

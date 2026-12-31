@@ -803,7 +803,11 @@ var _hd := {}                   ## ad -> sunucudan inen yuksek cozunurluklu doku
 
 ## Yuksek cozunurluklu doku hazir (main, HdTex.loaded): yerindekinin yerine gecer.
 func set_hd_tex(name: String, tex: Texture2D) -> void:
-	_hd[name] = tex
+	if tex == null:
+		_hd.erase(name)
+		tex = load(TEX + name + ".png")
+	else:
+		_hd[name] = tex
 	if _root == null:
 		return
 	if name == "stars":

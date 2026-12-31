@@ -979,9 +979,14 @@ func _space_tex(name: String) -> Texture2D:
 	return _hd[name] if _hd.has(name) else load(SPACE_DIR + name + ".png")
 
 
-## Yuksek cozunurluklu doku hazir (main, HdTex.loaded): yerindekinin yerine gecer.
+## Yuksek cozunurluklu doku hazir (main, HdTex.loaded): yerindekinin yerine
+## gecer. tex null: paketteki dokuya doner (ayar kapatildi).
 func set_hd_tex(name: String, tex: Texture2D) -> void:
-	_hd[name] = tex
+	if tex == null:
+		_hd.erase(name)
+		tex = _space_tex(name)
+	else:
+		_hd[name] = tex
 	if _earth_mat == null:
 		return
 	match name:
@@ -2339,9 +2344,12 @@ func _process(delta: float) -> void:
 		_daylight = move_toward(_daylight, _daylight_goal, delta * 0.6)
 	_apply_daylight()
 	_earth_mat.set_shader_parameter("daylight", _daylight)
-	_earth_mat.set_shader_parameter("spin", _spin)
+	# Aci sarilir: oyun saatiyle sinirsiz buyur, golgelendiriciye 32 bit gider.
+	# 33 oyun yilinda 1e5 radyani asip yarim derecelik basamaklara
+	# yuvarlaniyor, Dunya sicraya sicraya kayiyordu.
+	_earth_mat.set_shader_parameter("spin", fposmod(_spin, TAU))
 	_turn_sky(delta)
-	_earth_mat.set_shader_parameter("cloud_drift", _spin * 0.01)
+	_earth_mat.set_shader_parameter("cloud_drift", fposmod(_spin * 0.01, 1.0))
 	# Yansima goku yalnizca belirgin degisimde guncellenir (kup harita pahali).
 	if absf(_sky_daylight - _daylight) > 0.2 or (_daylight != _sky_daylight and (_daylight == 0.0 or _daylight == 1.0)):
 		_sky_daylight = _daylight
