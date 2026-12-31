@@ -287,11 +287,11 @@ var ever_built: Dictionary = {}
 ## --- Bilim (docs/14) --- yalnizca dunyada tutulur.
 ## Tamamlanan seviye, dugum -> seviye.
 var research: Dictionary = {}
-## Suren seviyenin asamasi (0'dan) ve o asamadaki puan.
-var research_stage: Dictionary = {}
+## Suren seviyede biriken puan, dugum -> puan.
 var research_progress: Dictionary = {}
-## Yer basina arastirma kuyrugu: "D" / "Y" -> [dugum id].
-var research_queue: Dictionary = { "D": [], "Y": [] }
+## Arastirma sirasi: [dugum id]. Tek siradir: enstitunun ve yorunge
+## cekirdeklerinin puani ilk arastirilabilir dugume gider (docs/05 "Tek bilim").
+var research_queue: Array = []
 ## Anomaliler (docs/14 §2.3): cozulenler ve cozum ilerlemesi (saat).
 var anomalies_solved: Dictionary = {}
 var anomaly_progress: Dictionary = {}
@@ -301,8 +301,8 @@ var institute_budget: int = 0
 var institute_upgrade_at: int = 0
 ## Son saatte enstitu butcesi odenemedi mi (gosterim + uyari).
 var institute_unpaid: bool = false
-## Son saatin puanlari, yer -> puan (gosterim).
-var research_rate: Dictionary = {}
+## Suren arastirmanin saatlik puani, bonus icinde (gosterim).
+var research_rate: int = 0
 ## Etki onbellegi: turetilmis veridir, kayda girmez; arastirma degisince bosalir.
 var _effects: Dictionary = {}
 var _effects_valid: bool = false
@@ -3317,31 +3317,18 @@ func research_prereqs_met(node_id: String) -> bool:
 	return true
 
 
-## Suren seviyenin asamasi (bitmis dugumde null).
-func research_stage_of(node_id: String) -> ContentDb.ScienceStage:
-	var n := content.get_science(node_id)
-	if n == null or research_done(node_id):
-		return null
-	var i := clampi(int(world().research_stage.get(node_id, 0)), 0, n.stages.size() - 1)
-	return n.stages[i]
-
-
-func research_stage_index(node_id: String) -> int:
-	return int(world().research_stage.get(node_id, 0))
-
-
 func research_points(node_id: String) -> int:
 	return int(world().research_progress.get(node_id, 0))
 
 
-## Suren asamanin bedeli (puan).
+## Suren seviyenin bedeli (puan).
 func research_cost(node_id: String) -> int:
 	var n := content.get_science(node_id)
-	return 0 if n == null else content.stage_cost(n, research_level(node_id) + 1)
+	return 0 if n == null else content.level_cost(n, research_level(node_id) + 1)
 
 
-## Dugumun suren asamasi SIMDI puan alabilir mi? Bos dize = evet; degilse
-## engelin kodu: done, anomaly, prereq, no_lab, addon.
+## Dugum SIMDI puan alabilir mi? Bos dize = evet; degilse engelin kodu:
+## done, anomaly, prereq, no_lab, addon.
 func research_blocker(node_id: String) -> String:
 	if research_done(node_id):
 		return "done"
@@ -3350,23 +3337,23 @@ func research_blocker(node_id: String) -> String:
 		return "anomaly"
 	if not research_prereqs_met(node_id):
 		return "prereq"
-	return _stage_blocker(node_id)
+	return _lab_blocker(node_id)
 
 
-## Suren asamanin yeri hazir mi: Dunya'da enstitu, yorungede calisan ARGE
-## cekirdegi ve gerekiyorsa ona bagli eklenti.
-func _stage_blocker(node_id: String) -> String:
-	var st := research_stage_of(node_id)
-	match st.place:
-		"D":
-			if world().institute_level <= 0:
-				return "no_lab"
-		"Y":
-			if not has_rd_core():
-				return "no_lab"
-			if st.addon != "" and not rd_addon_ready(st.addon):
-				return "addon"
+## Puan verecek bir yer var mi? Enstitu de calisan ARGE cekirdegi de yoksa
+## no_lab; dugumun istedigi laboratuvar bir cekirdege bagli degilse addon.
+func _lab_blocker(node_id: String) -> String:
+	if not has_research_source():
+		return "no_lab"
+	var n := content.get_science(node_id)
+	if n != null and n.addon != "" and not rd_addon_ready(n.addon):
+		return "addon"
 	return ""
+
+
+## Arastirma puani uretebilecek bir yer: Dunya enstitusu ya da calisan cekirdek.
+func has_research_source() -> bool:
+	return world().institute_level > 0 or has_rd_core()
 
 
 ## Dugum kuyruga alinabilir mi? Bos dize = evet; degilse research_blocker
@@ -3384,7 +3371,7 @@ func queue_blocker(node_id: String) -> String:
 		var rid := String(r["node"])
 		if research_level(rid) < int(r["level"]) and not is_queued(rid):
 			return "prereq"
-	return _stage_blocker(node_id)
+	return _lab_blocker(node_id)
 
 
 ## On kosullardan henuz bitmemis olanlar (sirayla).
@@ -3586,83 +3573,56 @@ func _do_upgrade_institute() -> bool:
 	return true
 
 
-## Dugumu suren asamasinin yerinin kuyruguna koyar (index -1 = sona). Zaten
-## kuyruktaysa yeri degisir. On kosulu eksik dugum ancak on kosulu kuyruktaysa
-## girer (queue_blocker); on kosul bitene kadar atlanir.
+## Dugumu siraya koyar (index -1 = sona). Zaten siradaysa yeri degisir.
+## On kosulu eksik dugum ancak on kosulu siradaysa girer (queue_blocker); on
+## kosul bitene kadar atlanir.
 func _do_queue_research(node_id: String, index: int) -> bool:
 	if _world != null or content.get_science(node_id) == null or research_done(node_id):
 		return false
 	# Kuyruktaki dugum her zaman yer degistirir; yenisi ancak alinabilirse girer.
 	if not is_queued(node_id) and queue_blocker(node_id) != "":
 		return false
-	var place := research_stage_of(node_id).place
-	for p in research_queue.keys():
-		if p != place:
-			(research_queue[p] as Array).erase(node_id)
-	var q: Array = research_queue[place]
-	q.erase(node_id)
-	if index < 0 or index >= q.size():
-		q.append(node_id)
+	research_queue.erase(node_id)
+	if index < 0 or index >= research_queue.size():
+		research_queue.append(node_id)
 	else:
-		q.insert(index, node_id)
+		research_queue.insert(index, node_id)
 	return true
 
 
 func _do_unqueue_research(node_id: String) -> bool:
-	if _world != null:
+	if _world != null or not research_queue.has(node_id):
 		return false
-	for p in research_queue.keys():
-		if (research_queue[p] as Array).has(node_id):
-			(research_queue[p] as Array).erase(node_id)
-			return true
-	return false
+	research_queue.erase(node_id)
+	return true
 
 
-## Bu yerin kuyrugunda simdi puan alabilecek bir dugum var mi?
-func research_active(place: String) -> bool:
-	return world()._first_researchable(place) != ""
+## Sirada simdi puan alabilecek bir dugum var mi?
+func research_active() -> bool:
+	return world()._first_researchable() != ""
 
 
 func is_queued(node_id: String) -> bool:
-	for p in world().research_queue.keys():
-		if (world().research_queue[p] as Array).has(node_id):
-			return true
-	return false
+	return world().research_queue.has(node_id)
 
 
-## Kuyruktaki ilk arastirilabilir dugum ("" = yok).
-func _first_researchable(place: String) -> String:
-	for nid in research_queue.get(place, []):
-		var id := String(nid)
-		if research_blocker(id) != "":
-			continue
-		if research_stage_of(id).place != place:
-			continue
-		return id
+## Siradaki ilk arastirilabilir dugum ("" = yok).
+func _first_researchable() -> String:
+	for nid in research_queue:
+		if research_blocker(String(nid)) == "":
+			return String(nid)
 	return ""
 
 
-## Suren asama bitti: sonraki asamaya (gerekirse baska yerin kuyruguna) ya da
-## sonraki seviyeye gecer.
+## Suren seviye bitti. Bitmis dugum siradan cikar; T her seviyeden sonra cikar
+## (sonsuz dugum sirayi tutmasin); A sonraki seviyesi icin sirada kalir.
 func _advance_research(node_id: String) -> void:
 	var n := content.get_science(node_id)
 	research_progress.erase(node_id)
-	var place := research_stage_of(node_id).place
-	var stage := research_stage_index(node_id) + 1
-	if stage < n.stages.size():
-		research_stage[node_id] = stage
-	else:
-		research_stage.erase(node_id)
-		research[node_id] = research_level(node_id) + 1
-		_effects_valid = false
-		# T her seviyeden sonra kuyruktan cikar (sonsuz dugum kuyrugu tutmasin).
-		if research_done(node_id) or n.repeatable():
-			_do_unqueue_research(node_id)
-			return
-	var next_place := research_stage_of(node_id).place
-	if next_place != place:
-		(research_queue[place] as Array).erase(node_id)
-		(research_queue[next_place] as Array).append(node_id)
+	research[node_id] = research_level(node_id) + 1
+	_effects_valid = false
+	if research_done(node_id) or n.repeatable():
+		_do_unqueue_research(node_id)
 
 
 # ------------------------------------------------------------- bilim etkisi ---
@@ -3881,9 +3841,9 @@ func has_work() -> bool:
 ## Yalniz olaylarda degisir (is basladi/bitti, modul, ekip): hiz carpani degil.
 ## { busy, labs, obs, sci_on, obs_on, sci: [insan, robot], look: [insan, robot],
 ##   build: [insan, robot], maint: [insan, robot], sci_short, obs_short, alloc: { modul: [insan, robot] } }
-## y_open: yorungede arastirilacak dugum var mi; -1 = kuyruga bakilir.
+## sci_open: sirada arastirilacak dugum var mi; -1 = siraya bakilir.
 ## busy: has_work() biliniyorsa 0/1.
-func staff_split(force_busy := false, y_open := -1, busy := -1) -> Dictionary:
+func staff_split(force_busy := false, sci_open := -1, busy := -1) -> Dictionary:
 	var labs: Array = []
 	var obs: Array = []
 	var lab_seats := 0
@@ -3899,7 +3859,7 @@ func staff_split(force_busy := false, y_open := -1, busy := -1) -> Dictionary:
 			obs.append(m)
 			obs_seats += d.observers * 1000
 	var out := { "busy": force_busy or (busy > 0 if busy >= 0 else has_work()), "labs": labs.size(), "obs": obs.size(),
-		"sci_on": not labs.is_empty() and (y_open > 0 if y_open >= 0 else research_active("Y")),
+		"sci_on": not labs.is_empty() and (sci_open > 0 if sci_open >= 0 else research_active()),
 		"obs_on": not obs.is_empty() and asteroid_search_blocker() == "",
 		"sci": [0, 0], "look": [0, 0], "sci_short": 0, "obs_short": 0, "alloc": {} }
 	var held := mini(maint_need_pm(), MAINT_SHARE_MAX)
@@ -8485,14 +8445,13 @@ func to_dict() -> Dictionary:
 		"licenses": _sorted_keys(licenses),
 		"ever_built": _sorted_keys(ever_built),
 		"research": research.duplicate(),
-		"research_stage": research_stage.duplicate(),
 		"research_progress": research_progress.duplicate(),
-		"research_queue": research_queue.duplicate(true),
+		"research_queue": research_queue.duplicate(),
 		"institute_level": institute_level,
 		"institute_budget": institute_budget,
 		"institute_upgrade_at": institute_upgrade_at,
 		"institute_unpaid": institute_unpaid,
-		"research_rate": research_rate.duplicate(),
+		"research_rate": research_rate,
 		"anomalies_solved": _sorted_keys(anomalies_solved),
 		"anomaly_progress": anomaly_progress.duplicate(),
 		"station_id": station_id,
@@ -8702,7 +8661,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			built = retired_twin(content_db, built)    # kalkan modulun esi kurulmus sayilir
 		if content_db.get_module(built) != null:
 			s.ever_built[built] = true
-	for key in ["research", "research_stage", "research_progress"]:
+	for key in ["research", "research_progress"]:
 		var src: Dictionary = d.get(key, {})
 		var dst: Dictionary = s.get(key)
 		for nid in src.keys():
@@ -8715,16 +8674,28 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		if old_research.has(nid) and content_db.get_science(nid) == null and content_db.get_science(twin) != null:
 			s.research[twin] = maxi(int(s.research.get(twin, 0)), int(old_research[nid]))
 	s._effects_valid = false    # kurulurken arastirmasiz hesaplanmisti
-	var rq: Dictionary = d.get("research_queue", {})
-	for p in s.research_queue.keys():
-		for nid in rq.get(p, []):
-			if content_db.get_science(String(nid)) != null:
-				(s.research_queue[p] as Array).append(String(nid))
+	# Eski kayit: yer basina iki sira (D, Y) tek siraya eklenir; asama sayaci
+	# (research_stage) okunmaz, suren seviyenin puani kalir.
+	var rq: Variant = d.get("research_queue", [])
+	var queued: Array = []
+	if rq is Dictionary:
+		for p in ["D", "Y"]:
+			queued.append_array((rq as Dictionary).get(p, []))
+	elif rq is Array:
+		queued = rq
+	for nid in queued:
+		if content_db.get_science(String(nid)) != null and not s.research_queue.has(String(nid)):
+			s.research_queue.append(String(nid))
 	s.institute_level = int(d.get("institute_level", 0))
 	s.institute_budget = int(d.get("institute_budget", 0))
 	s.institute_upgrade_at = int(d.get("institute_upgrade_at", 0))
 	s.institute_unpaid = bool(d.get("institute_unpaid", false))
-	s.research_rate = _int_map(d.get("research_rate", {}))
+	var rate: Variant = d.get("research_rate", 0)
+	if rate is Dictionary:
+		for p in (rate as Dictionary).keys():
+			s.research_rate += int((rate as Dictionary)[p])
+	else:
+		s.research_rate = int(rate)
 	for aid in d.get("anomalies_solved", []):
 		if content_db.get_anomaly(String(aid)) != null:
 			s.anomalies_solved[String(aid)] = true

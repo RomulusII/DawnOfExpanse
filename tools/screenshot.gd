@@ -22,7 +22,7 @@ extends SceneTree
 ## surum, "kapali" ile govde kapaklari kapali.
 ## "lojistik" ile (nea) Lojistik ekrani: sinirlar, otomatik tanker.
 ## "asteroit": ayni dunyada asteroit istasyonuna gecer (kazici, rafineri, silo).
-## "bilim" / "bilim=Y" / "bilim=K": bilim ekranini o sekmede acar ("kaydir=<px>"
+## "bilim" / "bilim=A" / "bilim=K": bilim ekranini o sekmede acar ("kaydir=<px>"
 ## listeyi kaydirir). "lab" ile
 ## enstitu kurulur, bir cekirdek ve eklenti eklenir, birkac dugum ilerletilir.
 ## "insaat": birkac modul insaat sirasina girer; "insaat=liste" listeyi acar
@@ -73,7 +73,7 @@ func _initialize() -> void:
 	builds_list = args.has("insaat=liste")
 	for a in args:
 		if a == "bilim":
-			science = "D"
+			science = "A"
 		elif a.begins_with("bilim="):
 			science = a.substr(6)
 
@@ -119,7 +119,7 @@ func _process(_delta: float) -> bool:
 			if frame == 5 and parts.size() > 1 and parts[1] == "robot":
 				main._tutorial.phase = "find"
 				main._tutorial.goal = "robot_station"
-				main._open_science_tab("Y")
+				main._open_science_tab("A")
 			if frame == 5 and parts.size() > 1 and parts[1] == "kur":
 				main._open_info("yorunge")
 				main._do({ "type": "quick_build", "module": "thruster" })
@@ -514,15 +514,15 @@ func _process(_delta: float) -> bool:
 		ks.nea_search_pts = ks.nea_search_need() * 37 / 100
 		if lab:
 			_science_world()
-		main._sci_tab = science
+		main._sci_tab = science if science != "" else "K"
 		main._open_science()
-		# "roket=<sn>": Dunya sekmesinin arka planinda kalkis o saniyede.
+		# "roket=<sn>": Arastirma sekmesinin arka planinda kalkis o saniyede.
 		for a in OS.get_cmdline_user_args():
 			if String(a).begins_with("roket="):
 				main._sci_ground.launch_backdrop()
 				main._sci_ground.t = float(String(a).substr(6))
 		if lab and science != "K":
-			main._select_sci("kim_electro" if science == "D" else "kim_bubble")
+			main._select_sci("kim_electro" if science == "A" else "kim_bubble")
 		# "secim=<dugum>": ayrintida bu dugum acik.
 		for a in OS.get_cmdline_user_args():
 			if String(a).begins_with("secim="):
@@ -560,7 +560,7 @@ func _process(_delta: float) -> bool:
 				w.ever_built[mid.trim_suffix("_2")] = true
 				var nid := w.research_unlock(mid)
 				if nid != "" and not w.is_queued(nid):
-					(w.research_queue[w.research_stage_of(nid).place] as Array).append(nid)
+					w.research_queue.append(nid)
 				main._filter_palette()
 				if OS.get_cmdline_user_args().has("dokun"):
 					main._pick_module(mid)
@@ -822,7 +822,7 @@ func _science_world() -> void:
 	for nid in ["mal_simulant", "kim_electro", "enj_battery", "kes_survey"]:
 		sim.apply_action({ "type": "queue_research", "node": nid })
 	sim.research["mal_simulant"] = 1
-	sim.research_queue["D"].erase("mal_simulant")
+	sim.research_queue.erase("mal_simulant")
 	for p in [[0, 1, "rd_core"], [0, 2, "lab_process"]]:
 		if sim.place_error(p[0], p[1], p[2]) == Sim.PlaceError.OK:
 			sim.apply_action({ "type": "place", "x": p[0], "y": p[1], "module": p[2] })
@@ -840,7 +840,7 @@ func _science_world() -> void:
 	sim.research_progress["enj_battery"] = sim.research_cost("enj_battery") * 2 / 5
 	sim.research_progress["kes_survey"] = sim.research_cost("kes_survey") * 3 / 4
 	# Eski kayittan kalan, simdi puan alamayan dugum: sirada kirmizi gorunur.
-	sim.research_queue["Y"].append("kes_range")
+	sim.research_queue.append("kes_range")
 	# Ilk adaydaki anomaliyi cozen bir arastirma gemisi; ikinci anomali cozulmus.
 	var sh := Sim.Ship.new()
 	sh.id = 99

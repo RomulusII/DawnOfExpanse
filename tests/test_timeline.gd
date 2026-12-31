@@ -176,7 +176,7 @@ func _test_science() -> void:
 	var per_hour := sim.institute_budget / db.science.credits_per_point
 	var t := Timeline.new(sim)
 	t.advance(Fixed.div_ceil(cost * 60, per_hour) + 1)
-	check(sim.research_stage_index(id) > 0 or sim.research_level(id) > 0, "arastirma suresinde bitmedi")
+	check(sim.research_level(id) > 0, "arastirma suresinde bitmedi")
 	eq(int(sim.ledger_totals().get("institute", 0)) < 0, true, "enstitu deftere yazilmadi")
 	stage_done("bilim")
 

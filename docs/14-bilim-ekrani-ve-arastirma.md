@@ -5,6 +5,13 @@
 > `07-bilim-agaci.md` (80 düğümlük taslak, §5 mekanik), `12-isgucu-ve-bakim.md`
 > (ekip), `13-kilitler.md` (K6: bazı kilitler araştırmaya döner).
 
+> **Değişiklik (2026-12-31, "Tek bilim"):** Dünya ve Yörünge ayrımı kalktı.
+> Tek puan havuzu, tek sıra, tek ağaç var: enstitü de çekirdekler de aynı sıraya
+> puan verir; düğümün yeri yoktur, yalnız (varsa) istediği laboratuvar vardır.
+> Aşağıda "D", "Y", "aşama", "yer başına kuyruk", "Dünya/Yörünge sekmesi" geçen
+> her yer bu kuralla okunur. Güncel kural: `05-proje-kararlari-ve-3d-us.md`,
+> "Tek bilim" başlığı.
+
 docs/07 80 düğümlük bir taslak. Çoğu henüz oyunda olmayan teknolojilere bağlı (MRE,
 FFC, kütle sürücü…). Bu belge ilk oynanabilir sürümü tanımlar:
 

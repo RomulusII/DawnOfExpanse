@@ -671,3 +671,47 @@ kuşak noktalarıyla aynı Kepler bağıntısıyla döner: tur 3–6 yıl. Önce
 çevresini kalkış penceresinin periyoduyla (4–7 gün) dolanıyorlardı. Pencere
 oyun kuralı olarak aynı kaldı; haritada yazı ve hat rengiyle görünür, adayın
 haritadaki yeriyle bağlı değildir.
+
+## Tek bilim: Dünya ve Yörünge ayrımı kalktı (Akin, 2026-12-31)
+
+**Neden.** Araştırmanın yeri düğüme yapışıktı: 50 düğümün 13'ü yalnız Dünya'da,
+28'i yalnız yörüngede, 9'u önce Dünya sonra yörüngede araştırılıyordu ve oyuncu
+hiçbirinde yeri seçmiyordu. Ayrım karar verdirmiyor, yalnız takip yükü
+getiriyordu: iki sıra, yere göre sekmeler, sıra değiştiren iki aşamalı düğümler,
+ayrı dengelenecek iki hız.
+
+**Kural.**
+
+- **Tek puan, tek sıra, tek ağaç.** Dünya ARGE enstitüsü (kredi → puan) ve
+  yörünge ARGE çekirdekleri (otonomi + araştırmacılar) aynı sıraya puan verir.
+  Puan sıradaki ilk araştırılabilir düğüme gider.
+- **Laboratuvar şartı düğümde kalır** (`science.json` `addon`). 50 düğümün 32'si
+  bir laboratuvar ister; laboratuvar bir ARGE çekirdeğine bağlı olmalıdır.
+  Üs kurmakla bilimin bağı budur. Kalan 18 düğüme herhangi bir puan kaynağı
+  yeter (yalnız enstitü de olur).
+- **Aşama yok.** İki aşamalı 9 düğüm tek düğüm oldu: bedelleri yarıya indi
+  (her aşama tam bedel istiyordu), şartları yörünge aşamasının laboratuvarı.
+- **Laboratuvar bonusu** (%50) düğümün alanında bağlı laboratuvar varsa toplam
+  puana uygulanır; önce yalnız yörünge puanına uygulanıyordu.
+- **Enstitü** sırada araştırılabilecek bir şey olduğu sürece bütçesini harcar;
+  önce yalnız Dünya düğümleri için harcıyordu. Kredi artık her araştırmayı
+  hızlandırır; tavanı enstitü seviyesidir (500 / 1.200 / 2.500 ₢/sa →
+  50 / 120 / 250 puan/sa). Çekirdek 15, araştırmacı başına 60 puan/sa verir.
+
+**Ekran.** Bilim ekranında iki sekme kaldı: Araştırma ve Keşif. Araştırma
+sekmesinde tek kaynak kutusu (enstitü satırı, yörünge satırı, laboratuvarlar),
+tek sıra ve bütün düğümlerin ağacı var; başka sekmenin ön koşulunu gösteren
+"gölge" kartlar kalktı. Üst satır tek hız yazar. İş gücü bölümü iki sekmede de
+durur.
+
+**Kod.** `Sim.research_queue` tek dizi, `research_rate` tek sayı;
+`research_stage` ve `ScienceStage` kalktı; `ScienceNode.addon`,
+`Sim._lab_blocker`, `Sim.has_research_source`. Zaman çizelgesi tek araştırma
+yürütür (`Timeline._study`).
+
+**Eski kayıt.** Yüklenir: iki sıra tek sıraya eklenir (önce Dünya'nınki), aşama
+sayacı okunmaz, süren seviyenin puanı kalır.
+
+**Denge.** "Bilimler çok çabuk bitiyor" sorunu artık tek yerden ayarlanır
+(`tier_cost`, enstitü tavanı, çekirdek puanı). Bu adımda sayılar değişmedi;
+denge adımına bırakıldı.

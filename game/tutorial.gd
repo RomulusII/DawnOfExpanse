@@ -217,14 +217,12 @@ func _design_step(d, reason: String) -> Array:
 	return [reason, "\"%s\" menüsünü aç." % main._group_title(gid), main._group_buttons[gid], "Düğmeyi göster", _on_go]
 
 
-## Is gucu modulleri (Yasam, Robot Istasyonu): Bilim > Yorunge sekmesindeki
-## is gucu akordeonunda kurulur.
+## Is gucu modulleri (Yasam, Robot Istasyonu): Bilim ekranindaki is gucu
+## akordeonunda kurulur.
 func _work_step(d, reason: String) -> Array:
 	if not main._sci_open:
-		return [reason, "Bilim düğmesine bas: \"Yörünge\" sekmesinde iş gücü bölümü var.", main._sci_button,
+		return [reason, "Bilim düğmesine bas: iş gücü bölümü orada.", main._sci_button,
 			"Düğmeyi göster", _on_go]
-	if main._sci_tab != "Y":
-		return [reason, "\"Yörünge\" sekmesine geç.", main._sci_tabs["Y"], "Düğmeyi göster", _on_go]
 	var v: Dictionary = main._sci_work
 	if not (v["body"] as Control).visible:
 		return [reason, "\"+ İş gücü\" satırına dokun: bölüm açılır.", v["fold"], "Düğmeyi göster", _on_go]

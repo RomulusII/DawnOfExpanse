@@ -245,17 +245,14 @@ func _check_tutorial() -> void:
 	tut._process(0.016)
 	_check(not tut.visible, "ana menude rehber balonu gorunuyor")
 	main._on_continue_pressed()
-	# Robot Istasyonu: Bilim > Yorunge > akordeon > "+ Robotlar"; rehber Bilim'de gorunur.
+	# Robot Istasyonu: Bilim > akordeon > "+ Robotlar"; rehber Bilim'de gorunur.
 	main._close_science()
 	main._set_work_fold(false)
 	tut.phase = "find"
 	tut.goal = "robot_station"
 	s = tut._current()
 	_check(s[2] == main._sci_button, "robot istasyonu icin Bilim dugmesi isaretli degil")
-	main._open_science_tab("D")
-	s = tut._current()
-	_check(s[2] == main._sci_tabs["Y"], "Yorunge sekmesi isaretli degil")
-	main._set_sci_tab("Y")
+	main._open_science_tab("A")
 	s = tut._current()
 	_check(s[2] == main._sci_work["fold"], "akordeon isaretli degil")
 	main._set_work_fold(true)
@@ -598,11 +595,12 @@ func _check_work_rows() -> void:
 				ok = (e[2] as Control).is_visible_in_tree()
 		_check(ok, "ipucu yasam birimi dugmesine gitmedi")
 	main._close_builds()
-	# Bilim ekraninda is gucu yalniz Yorunge sekmesinde.
+	# Bilim ekraninda is gucu iki sekmede de durur.
 	main._open_science()
-	main._set_sci_tab("D")
-	_check(not (main._sci_work["root"] as Control).visible, "bilim/dunya sekmesinde is gucu var")
-	main._set_sci_tab("Y")
+	main._set_sci_tab("K")
+	_check((main._sci_work["root"] as Control).visible, "kesif sekmesinde is gucu yok")
+	main._set_sci_tab("A")
+	_check((main._sci_work["root"] as Control).visible, "arastirma sekmesinde is gucu yok")
 	var yv: Dictionary = main._sci_work
 	main._set_work_fold(false)
 	var yf: Button = yv["fold"]
@@ -710,9 +708,8 @@ func _check_unlocks() -> void:
 		else:
 			_check(main._tool != near and not main._confirm.visible, "laboratuvarsiz arastirma siraya sordu")
 		# Sirada (dogrudan siraya konur): turuncu, "◷ suruyor"; dokununca arastirmanin adi ve ilerlemesi.
-		var qk: String = sim.world().research_stage_of(nid).place
 		if not sim.world().is_queued(nid):
-			(sim.world().research_queue[qk] as Array).append(nid)
+			sim.world().research_queue.append(nid)
 		main._filter_palette()
 		_check((main._menu_flasks[near] as Control).modulate == main.C_SCI_QUEUED
 			and (main._menu_costs[near] as Label).text.contains("sürüyor"),
@@ -720,7 +717,7 @@ func _check_unlocks() -> void:
 		main._pick_module(near)
 		_check(main._tool != near and not main._confirm.visible and main._help.visible
 			and main._help_title.text.contains(main.content.get_science(nid).name)
-			and main._help_text.text.contains("ilerleme"),
+			and main._help_text.text.contains("lerleme %"),
 			"siradaki arastirma penceresi acilmadi: " + main._help_title.text)
 		main._close_help()
 		sim.world()._do_unqueue_research(nid)
@@ -975,15 +972,26 @@ func _check_nea() -> void:
 	main._cancel_design()
 
 
-## Bilim ekrani (docs/14): laboratuvarsiz sekme gri, kurma yolu dugmede;
-## enstitu onayla kurulur, detaydan kuyruga eklenir.
+## Agacin altindaki "Iyilestirmeler" izgarasindaki kartlar (hicbir bagi olmayanlar).
+func _alone_cards() -> int:
+	var n := 0
+	for c in main._sci_body.find_children("*", "HFlowContainer", true, false):
+		for b in c.get_children():
+			if b is Button and (b as Button).toggle_mode and not main._sci_cards.values().has(b):
+				n += 1
+	return n
+
+
+## Bilim ekrani (docs/14, docs/05 "Tek bilim"): laboratuvarsiz agac gri, kurma
+## yollari dugmede; enstitu onayla kurulur, detaydan siraya eklenir.
 func _check_science() -> void:
 	var sim: Sim = main.sim
 	sim.credits = 1000000
 	main._open_science()
 	_check(main._sci_open and not main.view.visible, "bilim ekrani acilmadi")
-	main._set_sci_tab("D")
-	_check(main._sci_ground.visible and main._sci_shade.visible, "Dunya sekmesinde firlatma merkezi yok")
+	_check(main._sci_tabs.keys() == ["A", "K"], "bilim sekmeleri Arastirma ve Kesif degil: %s" % str(main._sci_tabs.keys()))
+	main._set_sci_tab("A")
+	_check(main._sci_ground.visible and main._sci_shade.visible, "Arastirma sekmesinde firlatma merkezi yok")
 	# Dunya'dan kapsul istenince roket kalkar; 2 dk dolmadan ikincisi kalkmaz; oyuna dokunmaz.
 	main._sci_ground.size = Vector2(540, 1170)
 	main._watch_launches()
@@ -1001,13 +1009,17 @@ func _check_science() -> void:
 	main._do({ "type": "order", "supplier": "earth", "items": { "struct": 1 } })
 	main._watch_launches()
 	_check(not main._sci_ground.launching, "2 dk dolmadan ikinci roket kalkti")
-	main._set_sci_tab("Y")
-	_check(not main._sci_ground.visible, "firlatma merkezi Dunya disinda gorunuyor")
-	main._set_sci_tab("D")
+	main._set_sci_tab("K")
+	_check(not main._sci_ground.visible, "firlatma merkezi Arastirma disinda gorunuyor")
+	main._set_sci_tab("A")
 	var tree := main._sci_body.get_child(main._sci_body.get_child_count() - 1) as Control
 	_check(tree.modulate.a < 0.9, "laboratuvarsiz agac gri degil")
 	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("Laboratuvar yok")),
 		"laboratuvar yok mesaji yok")
+	_check(_button_with(main._sci_body, "ARGE çekirdeği kur") != null, "laboratuvarsiz kutuda cekirdek kur dugmesi yok")
+	# Tek agac: butun dugumler ayni sekmede, golge kart yok.
+	_check(main._sci_cards.size() + _alone_cards() == main.content.science_order.size(),
+		"agac butun dugumleri gostermiyor: %d + %d / %d" % [main._sci_cards.size(), _alone_cards(), main.content.science_order.size()])
 	var found := _button_with(main._sci_body, "Enstitü kur")
 	_check(found != null, "enstitu kur dugmesi yok")
 	if found == null:
@@ -1019,6 +1031,10 @@ func _check_science() -> void:
 	main._refresh_science()
 	tree = main._sci_body.get_child(main._sci_body.get_child_count() - 1) as Control
 	_check(tree.modulate.a > 0.9, "enstitu varken agac gri")
+	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.contains("Enstitü (seviye 1)") and s.contains("puan/sa")),
+		"kaynak kutusu enstituyu yazmiyor")
+	_check(main._sci_status.text.contains("puan/sa") and not main._sci_status.text.contains("Dünya"),
+		"ust satir tek hiz yazmiyor: " + main._sci_status.text)
 	main._select_sci("mal_simulant")
 	_check(main._sci_detail.visible and main._sci_detail_label.text.begins_with("Yapay asteroit toprağı"),
 		"dugum detayi acilmadi")
@@ -1046,11 +1062,10 @@ func _check_science() -> void:
 	# Biten arastirmadan sonra puan hemen siradakine gider.
 	var second := ""
 	for nid in main.content.science_order:
-		if nid != "mal_simulant" and sim.queue_blocker(nid) == "" and sim.research_stage_of(nid) != null \
-				and sim.research_stage_of(nid).place == "D":
+		if nid != "mal_simulant" and sim.queue_blocker(nid) == "":
 			second = nid
 			break
-	_check(second != "", "ikinci Dunya arastirmasi bulunamadi")
+	_check(second != "", "ikinci arastirma bulunamadi")
 	if second != "":
 		sim.apply_action({ "type": "queue_research", "node": second })
 		while sim.tick % Fixed.TICKS_PER_HOUR != 1:
@@ -1059,7 +1074,7 @@ func _check_science() -> void:
 		sim.world().research_progress["mal_simulant"] = cost - 1
 		while sim.tick % Fixed.TICKS_PER_HOUR != Fixed.TICKS_PER_HOUR / 2:
 			sim.step()
-		_check(sim.research_stage_index("mal_simulant") > 0 or sim.research_level("mal_simulant") > 0, "arastirma asamasi bitmedi")
+		_check(sim.research_level("mal_simulant") > 0, "arastirma bitmedi")
 		var spill: int = main._sci_points_now(second)
 		_check(spill > 0, "taşan puan siradakinde gorunmuyor")
 		_check(main._sci_receiving(second), "siradaki arastirma canli guncellenmiyor")
@@ -1068,8 +1083,16 @@ func _check_science() -> void:
 		_check(sim.research_done("mal_simulant"), "arastirma saat basinda bitmedi")
 		_check(sim.research_points(second) >= spill, "saat basinda siradaki gosterilenden geri dustu: %d < %d" % [
 			sim.research_points(second), spill])
-	main._set_sci_tab("Y")
-	_check(main._sci_selected == "", "yorunge sekmesinde Dunya dugumu secili kaldi")
+	# Laboratuvar isteyen dugum enstituyle siraya alinmaz; nedeni kartta yazar.
+	_check(sim.queue_blocker("kes_spec_water") == "addon"
+		and main._sci_state_text("kes_spec_water").contains("gerekli"), "laboratuvar sarti kartta yazmiyor: " + main._sci_state_text("kes_spec_water"))
+	main._select_sci("kes_spec_water")
+	_check(_button_with(main._sci_detail_actions, "Sıraya alınamaz") != null, "laboratuvarsiz dugum siraya alinabilir gorunuyor")
+	_check(main._sci_detail_text(main.content.get_science("kes_spec_water"), true).contains("Laboratuvar: ✗"),
+		"ayrintida laboratuvar satiri yok")
+	main._set_sci_tab("K")
+	_check(main._sci_selected == "", "sekme degisince dugum secili kaldi")
+	main._set_sci_tab("A")
 	# Agac yatayda kaydirilmaz: her kart govdenin genisligine sigar.
 	var avail: float = main._sci_avail_width()
 	var widest := 0.0
@@ -1101,7 +1124,7 @@ func _check_science() -> void:
 		core.pressed.emit()
 		_check(main.design and main._mark_base == "rd_core" and not main._sci_open, "cekirdek dugmesi tasarima gecmedi")
 		main._cancel_design()
-		_check(main._sci_open and main._sci_tab == "Y", "iptal Bilim'e donmedi")
+		_check(main._sci_open and main._sci_tab == "A", "iptal Bilim'e donmedi")
 	main._open_science()
 	main._set_sci_tab("K")
 	_check(_texts(main._sci_body).any(func(s: String) -> bool: return s.begins_with("Laboratuvar yok")),

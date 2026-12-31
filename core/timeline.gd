@@ -29,10 +29,11 @@ var _debt: int = 0                 ## bugun biriken borc * dakika * SCALE
 var _money_rate: int = 0
 var _books: Dictionary = {}        ## defter kalemi -> hiz * SCALE / dakika
 var _open: Dictionary = {}         ## defter kalemi -> yazilmamis tutar * SCALE
-var _study: Dictionary = {}        ## yer -> { id, rate }
+var _study: Dictionary = {}        ## suren arastirma: { id, rate }; bos = yok
+var _paying: bool = false          ## enstitu butcesi isliyor (puan veriyor)
 var _crumb: Dictionary = {}        ## dugum -> puanin kesri * SCALE
 var _scan: int = 0
-var _top: Dictionary = {}          ## yer -> kuyrukta arastirilabilen ilk dugum
+var _top: Dictionary = {}          ## { id: sirada arastirilabilen ilk dugum }; bos = bilinmiyor
 var _due: int = 0                  ## dunyanin karar dakikasi (gun basi, bilim)
 var _ship_at: int = 0              ## gemilere bakilacak dakika
 var _ship_lines: Array = []        ## [[post, kaynak, stok * SCALE, yukari mi], ...]
@@ -173,7 +174,7 @@ func _next() -> int:
 			if pr.credits > 0 and pr.level > 0:
 				var cat := "sale:" + String(p.sim.modules[pr.module].def_id)
 				_books[cat] = int(_books.get(cat, 0)) + pr.level * pr.credits
-	if _study.has("D"):
+	if _paying:
 		var pay := sim.institute_budget * (SCALE / Fixed.TICKS_PER_HOUR)
 		_books["institute"] = -pay
 		_money_rate -= pay
@@ -197,41 +198,45 @@ func _plan() -> void:
 	if fresh:
 		for p in posts:
 			p.plan_due = true
-		_top = { "D": sim._first_researchable("D"), "Y": sim._first_researchable("Y") }
+		_top = { "id": sim._first_researchable() }
 	for p in posts:
 		if p.plan_due:
-			p.plan(_top["Y"] != "", now)
+			p.plan(_top["id"] != "", now)
 			fresh = true
 	if not fresh:
 		return
-	_study = {}
-	sim.research_rate = { "D": 0, "Y": 0 }
-	if not sim.institute_unpaid and _pays_institute():
-		_study_at("D", sim.institute_budget / sim.content.science.credits_per_point)
+	# Tek havuz: enstitunun (kredi -> puan) ve cekirdeklerin puani toplanir.
 	var points := 0
 	_scan = 0
 	for p in posts:
 		points += p.points
 		_scan += p.scan
-	_study_at("Y", points)
+	var bought := sim.institute_budget / sim.content.science.credits_per_point
+	_paying = bought > 0 and not sim.institute_unpaid and _pays_institute()
+	if _paying:
+		points += bought
+	_study_points(points)
 	if sim.asteroid_search_blocker() != "":
 		_scan = 0
 
 
 func _pays_institute() -> bool:
-	return sim.institute_level > 0 and sim.institute_budget > 0 and String(_top.get("D", "")) != ""
+	return sim.institute_level > 0 and sim.institute_budget > 0 and String(_top.get("id", "")) != ""
 
 
-## points: saatlik puan. Bonus hizin icindedir.
-func _study_at(place: String, points: int) -> void:
-	var id := String(_top.get(place, ""))
+## points: saatlik puan. Dugumun alaninda bagli laboratuvar varsa bonus hizin
+## icindedir.
+func _study_points(points: int) -> void:
+	_study = {}
+	sim.research_rate = 0
+	var id := String(_top.get("id", ""))
 	if id == "" or points <= 0:
 		return
 	var mult := 1000
-	if place == "Y" and sim.rd_bonus_fields().has(sim.content.get_science(id).field):
+	if sim.rd_bonus_fields().has(sim.content.get_science(id).field):
 		mult += sim.content.science.addon_bonus
-	sim.research_rate[place] = points * mult / 1000
-	_study[place] = { "id": id, "rate": points * mult * (SCALE / Fixed.TICKS_PER_HOUR) / 1000 }
+	sim.research_rate = points * mult / 1000
+	_study = { "id": id, "rate": points * mult * (SCALE / Fixed.TICKS_PER_HOUR) / 1000 }
 
 
 func _study_left(id: String) -> int:
@@ -243,11 +248,11 @@ func _agenda() -> int:
 	var t := (now / Fixed.TICKS_PER_DAY + 1) * Fixed.TICKS_PER_DAY
 	if sim.institute_upgrade_at > 0:
 		t = mini(t, sim.institute_upgrade_at)
-	for place in _study.keys():
-		t = mini(t, now + Fixed.div_ceil(_study_left(_study[place]["id"]), _study[place]["rate"]))
+	if not _study.is_empty():
+		t = mini(t, now + Fixed.div_ceil(_study_left(_study["id"]), _study["rate"]))
 	if _scan > 0:
 		t = mini(t, now + Fixed.div_ceil(sim.nea_search_need() - sim.nea_search_pts, _scan))
-	if _study.has("D"):
+	if _paying:
 		var free := money + sim.credit_limit() * SCALE
 		t = mini(t, now + flow._cross(free, _money_rate, sim.institute_budget * SCALE))
 	var solving := _solving()
@@ -281,9 +286,9 @@ func _run(n: int) -> void:
 	_owe(n)
 	for cat in _books.keys():
 		_open[cat] = int(_open.get(cat, 0)) + int(_books[cat]) * n
-	for place in _study.keys():
-		var id: String = _study[place]["id"]
-		var fine := int(_crumb.get(id, 0)) + int(_study[place]["rate"]) * n
+	if not _study.is_empty():
+		var id: String = _study["id"]
+		var fine := int(_crumb.get(id, 0)) + int(_study["rate"]) * n
 		sim.research_progress[id] = sim.research_points(id) + fine / SCALE
 		_crumb[id] = fine % SCALE
 	sim.nea_search_pts += _scan * n
@@ -364,11 +369,12 @@ func _learn() -> bool:
 		sim.institute_upgrade_at = 0
 		sim.institute_level += 1
 		_top = {}
-	for place in _study.keys():
-		var id: String = _study[place]["id"]
+	if not _study.is_empty():
+		var id: String = _study["id"]
 		if _study_left(id) <= 0:
 			_crumb.erase(id)
 			sim._advance_research(id)
+			_study = {}
 			_top = {}
 			learned = true
 	var unpaid := _pays_institute() and sim.spendable() < sim.institute_budget

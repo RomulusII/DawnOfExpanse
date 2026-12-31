@@ -119,12 +119,12 @@ func ready() -> int:
 	return n
 
 
-## Kim ne yapiyor. y_open: yorungede arastirilacak bir sey var.
-func plan(y_open: bool, now: int) -> void:
+## Kim ne yapiyor. sci_open: sirada arastirilacak bir sey var.
+func plan(sci_open: bool, now: int) -> void:
 	plan_due = false
 	pull(now)
 	var tasks := sim._work_tasks()
-	var split := sim.staff_split(false, 1 if y_open else 0, 0 if tasks.is_empty() else 1)
+	var split := sim.staff_split(false, 1 if sci_open else 0, 0 if tasks.is_empty() else 1)
 	_work = sim._assign_work(split, tasks)
 	points = sim.station_points(split)
 	scan = sim.station_observe(split)
@@ -367,7 +367,7 @@ func _look() -> Array:
 		if sh.at == sim.station_id and sh.state != Sim.ShipState.TRANSIT:
 			a.append([sh.id, sh.slipway, mini(sh.state, Sim.ShipState.DOCKING)])
 	return [a.hash(), b.hash(), _berths(),
-		[a, _tally(w.research_stage), w.research_queue["D"], w.research_queue["Y"], w.institute_level,
+		[a, w.research_queue, w.institute_level,
 			w.anomalies_solved.size()].hash()]
 
 

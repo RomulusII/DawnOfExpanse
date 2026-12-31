@@ -469,11 +469,6 @@ class NeaTarget extends RefCounted:
 
 ## --- Bilim (docs/14) ---
 
-## Dugumun bir asamasi: yer (D/Y) ve o yerin ek kosulu.
-class ScienceStage extends RefCounted:
-	var place: String = "D"
-	var addon: String = ""           ## Y: cekirdege bitisik olmasi gereken eklenti
-
 class ScienceEffect extends RefCounted:
 	var kind: String
 	var target: String = "*"
@@ -487,7 +482,9 @@ class ScienceNode extends RefCounted:
 	var kind: String = "K"           ## K / A / T
 	var tier: int = 1
 	var levels: int = 1              ## T icin 0 = sonsuz
-	var stages: Array = []           ## ScienceStage
+	## Istedigi laboratuvar (bir ARGE cekirdegine bagli olmali); bos = herhangi
+	## bir puan kaynagi (enstitu ya da cekirdek) yeter.
+	var addon: String = ""
 	var requires: Array = []         ## [{ "node": id, "level": n }]
 	## Kilidi acan anomali (bos = gerekmez). Arastirma gemisi cozer.
 	var requires_anomaly: String = ""
@@ -496,13 +493,6 @@ class ScienceNode extends RefCounted:
 
 	func repeatable() -> bool:
 		return kind == "T"
-
-	func places() -> Array[String]:
-		var out: Array[String] = []
-		for st in stages:
-			if not out.has((st as ScienceStage).place):
-				out.append((st as ScienceStage).place)
-		return out
 
 ## Adaydaki anomali (docs/14 §2.3): dogru aletli arastirma gemisi orada
 ## hours saat kalinca cozulur ve bagli dugumlerin kilidini acar.
@@ -524,10 +514,8 @@ class ScienceConfig extends RefCounted:
 	var autonomy_per_hour: int = 0
 	var crew_per_hour: int = 0
 	var addon_bonus: int = 0
-	var places: Dictionary = {}
 	var fields: Dictionary = {}
 
-const SCIENCE_PLACES: Array[String] = ["D", "Y"]
 const EFFECT_KINDS: Array[String] = ["solar", "battery", "radiator", "energy", "output",
 	"refine_water", "robot_rate", "robot_complex_rate", "build_work", "maint_load",
 	"crew_supply", "crew_wage", "ship_crew_wage", "ship_fuel", "capsule_load", "nea_targets", "nea_m_targets"]
@@ -1018,9 +1006,9 @@ func anomaly_unlocks(anomaly_id: String) -> Array[String]:
 	return out
 
 
-## Dugumun `level`. seviyesinin (1'den) BIR asamasinin bedeli (puan).
+## Dugumun `level`. seviyesinin (1'den) bedeli (puan).
 ## K: taban; A: taban x seviye; T: taban x growth^(seviye-1).
-func stage_cost(n: ScienceNode, level: int) -> int:
+func level_cost(n: ScienceNode, level: int) -> int:
 	var base: int = science.tier_cost[clampi(n.tier, 1, science.tier_cost.size()) - 1]
 	match n.kind:
 		"A":
@@ -1482,27 +1470,19 @@ func validate() -> Array[String]:
 	return errors
 
 
-## Bilim icerigi: asamalar, eklentiler, aletler, on kosullar, kilitler.
+## Bilim icerigi: laboratuvarlar, aletler, on kosullar, kilitler.
 func _validate_science() -> Array[String]:
 	var errors: Array[String] = []
 	for nid in science_order:
 		var n: ScienceNode = science_nodes[nid]
-		if n.stages.is_empty():
-			errors.append("bilim %s: asamasi yok" % nid)
 		if not ["K", "A", "T"].has(n.kind):
 			errors.append("bilim %s: gecersiz tur '%s'" % [nid, n.kind])
 		if n.kind == "K" and n.levels != 1:
 			errors.append("bilim %s: kesif tek seviyeli olmali" % nid)
 		if not science.fields.has(n.field):
 			errors.append("bilim %s: tanimsiz alan '%s'" % [nid, n.field])
-		for st in n.stages:
-			var s: ScienceStage = st
-			if not SCIENCE_PLACES.has(s.place):
-				errors.append("bilim %s: gecersiz yer '%s'" % [nid, s.place])
-			if s.addon != "" and (not modules.has(s.addon) or modules[s.addon].rd_addon.is_empty()):
-				errors.append("bilim %s: '%s' bir ARGE eklentisi degil" % [nid, s.addon])
-			if s.addon != "" and s.place != "Y":
-				errors.append("bilim %s: eklenti yalnizca yorunge asamasinda" % nid)
+		if n.addon != "" and (not modules.has(n.addon) or modules[n.addon].rd_addon.is_empty()):
+			errors.append("bilim %s: '%s' bir ARGE eklentisi degil" % [nid, n.addon])
 		if n.requires_anomaly != "" and get_anomaly(n.requires_anomaly) == null:
 			errors.append("bilim %s: tanimsiz anomali '%s'" % [nid, n.requires_anomaly])
 		for r in n.requires:

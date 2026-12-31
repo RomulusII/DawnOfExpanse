@@ -531,7 +531,6 @@ func _load_science(db: ContentDb, doc: Dictionary) -> void:
 	sc.autonomy_per_hour = int(orbit.get("autonomy_per_hour", 0))
 	sc.crew_per_hour = int(orbit.get("crew_per_hour", 0))
 	sc.addon_bonus = int(orbit.get("addon_bonus_permille", 0))
-	sc.places = doc.get("places", {})
 	sc.fields = doc.get("fields", {})
 	db.science = sc
 	for entry in doc.get("anomalies", []):
@@ -556,11 +555,7 @@ func _load_science(db: ContentDb, doc: Dictionary) -> void:
 		n.tier = int(entry.get("tier", 1))
 		n.levels = 0 if n.kind == "T" else int(entry.get("levels", 1))
 		n.description = String(entry.get("description", ""))
-		for s in entry.get("stages", []):
-			var st := ContentDb.ScienceStage.new()
-			st.place = String(s.get("place", "D"))
-			st.addon = String(s.get("addon", ""))
-			n.stages.append(st)
+		n.addon = String(entry.get("addon", ""))
 		n.requires_anomaly = String(entry.get("requires_anomaly", ""))
 		for r in entry.get("requires", []):
 			n.requires.append({ "node": String(r.get("node", "")), "level": int(r.get("level", 1)) })

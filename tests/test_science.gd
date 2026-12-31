@@ -1,6 +1,6 @@
 extends TestCase
-## Bilim (docs/14): Dunya enstitusu (kredi -> puan), yorunge ARGE cekirdegi
-## ve eklentileri; yer basina kuyruklar, cok asamali dugumler, seviyeler,
+## Bilim (docs/14, docs/05 "Tek bilim"): Dunya enstitusu (kredi -> puan) ve
+## yorunge ARGE cekirdegi ayni siraya puan verir; laboratuvar sarti, seviyeler,
 ## etkiler, arastirma kilitleri. Arastirma gemisinin agaci yok: adaylardaki
 ## anomalileri cozer, cozulen anomali bagli dugumlerin kilidini acar.
 
@@ -16,7 +16,7 @@ func part() -> String:
 func expected_stages() -> Array[String]:
 	if part() == "donus":
 		return ["donus"]
-	return ["icerik", "enstitu", "kuyruk", "seviyeler", "yorunge", "asamalar", "etkiler",
+	return ["icerik", "enstitu", "kuyruk", "seviyeler", "yorunge", "tek_havuz", "etkiler",
 		"kilitler", "anomali", "kayit"]
 
 
@@ -33,7 +33,7 @@ func run() -> void:
 	_test_queue(db)
 	_test_levels(db)
 	_test_orbit(db)
-	_test_stages(db)
+	_test_pool(db)
 	_test_effects(db)
 	_test_locks(db)
 	var sim := _test_ship(db)
@@ -117,19 +117,23 @@ func _test_content(db: ContentDb) -> void:
 			tools.append(pid)
 	eq(tools, ["science_deck", "lander"], "arastirma aletleri (Bilim Guvertesi + inis araci)")
 	eq(db.anomaly_order.size(), 4, "anomali sayisi")
+	var labs := 0
 	for nid in db.science_order:
-		for st in db.get_science(nid).stages:
-			check((st as ContentDb.ScienceStage).place != "G", "%s gemi asamasi tasiyor" % nid)
+		var addon := db.get_science(nid).addon
+		labs += 1 if addon != "" else 0
+		check(addon == "" or not db.get_module(addon).rd_addon.is_empty(), "%s: '%s' laboratuvar degil" % [nid, addon])
+	gte(labs, 20, "laboratuvar isteyen dugum az: ussun bilimle bagi koptu")
 	var a := db.get_anomaly("an_water")
 	eq(db.anomaly_at(db.anomaly_target(a).id), a, "adaydaki anomali bulunamadi")
 	eq(db.anomaly_unlocks("an_surface"), ["mad_dig", "mad_surface"] as Array[String], "anomalinin actiklari")
 	var n := db.get_science("kim_electro")
-	eq(db.stage_cost(db.get_science("mal_simulant"), 1), 200, "K kademe I bedeli")
-	eq(db.stage_cost(n, 2), 400, "A seviye 2 bedeli taban x 2 degil")
+	eq(db.level_cost(db.get_science("mal_simulant"), 1), 200, "K kademe I bedeli")
+	eq(db.level_cost(n, 2), 400, "A seviye 2 bedeli taban x 2 degil")
 	var t := db.get_science("enj_pv")
-	eq(db.stage_cost(t, 1), 600, "T kademe II bedeli")
-	eq(db.stage_cost(t, 2), 900, "T ikinci seviye %50 artmadi")
-	eq(db.get_science("mal_composite").places(), ["D", "Y"] as Array[String], "kompozit asamalari")
+	eq(db.level_cost(t, 1), 600, "T kademe II bedeli")
+	eq(db.level_cost(t, 2), 900, "T ikinci seviye %50 artmadi")
+	eq(db.get_science("mal_composite").addon, "lab_materials", "kompozitin laboratuvari")
+	eq(db.get_science("mal_simulant").addon, "", "laboratuvarsiz dugum laboratuvar istiyor")
 	for mid in ["rd_core", "lab_materials", "lab_process", "lab_fluids", "lab_bio", "lab_power",
 			"lab_propulsion", "observatory", "exposure_platform"]:
 		check(db.get_module(mid) != null, "%s tanimli degil" % mid)
@@ -164,7 +168,7 @@ func _test_institute(db: ContentDb) -> void:
 	_to_hour(sim)
 	eq(sim.credits, before - 500, "saatlik butce odenmedi")
 	eq(sim.research_points("mal_simulant"), 50, "butce/10 puan verilmedi")
-	eq(int(sim.research_rate["D"]), 50, "D hizi")
+	eq(sim.research_rate, 50, "arastirma hizi")
 	# Kredi (hat dahil) yetmezse puan yok.
 	sim.credits = 100 - db.scenario.credit_limit
 	_to_hour(sim)
@@ -198,22 +202,23 @@ func _test_queue(db: ContentDb) -> void:
 	sim.apply_action({ "type": "queue_research", "node": "kim_electro" })
 	check(sim.apply_action({ "type": "queue_research", "node": "kim_catalyst", "index": 0 }),
 		"on kosulu sirada olan dugum kuyruga girmedi")
-	eq(sim.research_queue["D"], ["kim_catalyst", "kim_electro"], "kuyruk sirasi")
+	eq(sim.research_queue, ["kim_catalyst", "kim_electro"], "kuyruk sirasi")
 	eq(sim.research_blocker("kim_catalyst"), "prereq", "on kosul engeli")
 	_to_hour(sim)
 	eq(sim.research_points("kim_catalyst"), 0, "on kosulu eksik dugum puan aldi")
 	eq(sim.research_points("kim_electro"), 50, "puan siradakine gitmedi")
 	check(sim.apply_action({ "type": "queue_research", "node": "kim_electro", "index": 0 }), "yer degistirilemedi")
-	eq(sim.research_queue["D"], ["kim_electro", "kim_catalyst"], "yer degistirme")
+	eq(sim.research_queue, ["kim_electro", "kim_catalyst"], "yer degistirme")
 	check(sim.apply_action({ "type": "unqueue_research", "node": "kim_catalyst" }), "kuyruktan cikarilamadi")
-	eq(sim.research_queue["D"], ["kim_electro"], "cikarma")
-	# Yorunge dugumu laboratuvarsiz siraya alinmaz; cekirdekle yorunge kuyruguna girer.
-	check(not sim.apply_action({ "type": "queue_research", "node": "mal_vacweld" }),
-		"cekirdeksiz yorunge dugumu kuyruga girdi")
-	eq(sim.queue_blocker("mal_vacweld"), "no_lab", "laboratuvarsiz siraya alma engeli")
-	_place_built(sim, "rd_core")
-	sim.apply_action({ "type": "queue_research", "node": "mal_vacweld" })
-	eq(sim.research_queue["Y"], ["mal_vacweld"], "yorunge kuyrugu")
+	eq(sim.research_queue, ["kim_electro"], "cikarma")
+	# Laboratuvar isteyen dugum laboratuvarsiz siraya alinmaz; istemeyen, yalniz
+	# enstituyle de ayni siraya girer (yer ayrimi yok).
+	check(not sim.apply_action({ "type": "queue_research", "node": "kes_spec_water" }),
+		"gozlemevsiz dugum kuyruga girdi")
+	eq(sim.queue_blocker("kes_spec_water"), "addon", "laboratuvarsiz siraya alma engeli")
+	check(sim.apply_action({ "type": "queue_research", "node": "mal_vacweld" }),
+		"laboratuvar istemeyen dugum enstituyle siraya girmedi")
+	eq(sim.research_queue, ["kim_electro", "mal_vacweld"], "tek sira")
 	# Artan puan siradaki dugume gecer.
 	var s2 := _rich(db)
 	s2.apply_action({ "type": "found_institute" })
@@ -284,8 +289,8 @@ func _test_orbit(db: ContentDb) -> void:
 	eq(int(sim.staff_split()["sci_short"]), 2000, "laboratuvar yetersiz sayisi")
 	eq(int(sim.staff_split()["build"][0]), 2000, "sigmayan kisi kayip")
 	# Arastirilacak bir sey yoksa bilim payi bosa beklemez.
-	var queued: Dictionary = sim.research_queue.duplicate(true)
-	sim.research_queue["Y"] = []
+	var queued: Array = sim.research_queue.duplicate()
+	sim.research_queue = []
 	eq(int(sim.staff_split()["build"][0]), 6000, "sira bosken ekip laboratuvarda bekledi")
 	sim.research_queue = queued
 	# Android robotlar: robot da arastirmaci olur; 1. seviyede insanin yarisi.
@@ -299,10 +304,10 @@ func _test_orbit(db: ContentDb) -> void:
 	eq(sim.orbit_points(), auto, "androidsiz robot arastirdi")
 	# Puan surekli birikir: iki saat, bir saatin iki kati.
 	_to_hour(sim)
-	var node := sim._first_researchable("Y")
+	var node := sim._first_researchable()
 	var had := sim.research_points(node)
 	sim.run_ticks(2 * Fixed.TICKS_PER_HOUR)
-	eq(sim.research_points(node) - had, 2 * int(sim.research_rate["Y"]), "puan surekli birikmedi")
+	eq(sim.research_points(node) - had, 2 * sim.research_rate, "puan surekli birikmedi")
 	sim.crew = 0
 	sim.apply_action({ "type": "set_science_share", "value": 500 })
 	# Eklenti: cekirdege bitisikse alanina bonus; uzaksa yok.
@@ -389,26 +394,58 @@ func _test_orbit(db: ContentDb) -> void:
 	stage_done("yorunge")
 
 
-func _test_stages(db: ContentDb) -> void:
+## Tek havuz (docs/05 "Tek bilim"): enstitunun ve cekirdegin puani ayni dugume
+## gider; laboratuvar isteyen dugum laboratuvarini bekler; bagli laboratuvar
+## kendi alaninda butun puani hizlandirir; dugum tek bedelle biter.
+func _test_pool(db: ContentDb) -> void:
+	db = no_maint()
 	var sim := _rich(db)
 	sim.apply_action({ "type": "found_institute" })
 	sim.research["mal_simulant"] = 1
-	sim.apply_action({ "type": "queue_research", "node": "mal_composite" })
-	eq(sim.research_queue["D"], ["mal_composite"], "ilk asama Dunya'da degil")
-	_hours(sim, 12)
-	eq(sim.research_level("mal_composite"), 0, "iki asamali dugum tek asamada bitti")
-	eq(sim.research_stage_index("mal_composite"), 1, "ikinci asamaya gecmedi")
-	eq(sim.research_queue["D"], [], "biten asama Dunya kuyrugunda kaldi")
-	eq(sim.research_queue["Y"], ["mal_composite"], "yorunge kuyruguna gecmedi")
-	eq(sim.research_blocker("mal_composite"), "no_lab", "yorunge asamasi laboratuvarsiz engellenmedi")
+	var inst := sim.institute_budget / db.science.credits_per_point
+	var auto := db.science.autonomy_per_hour
+	# Laboratuvar isteyen dugume enstitu de cekirdek de tek basina yetmez.
+	eq(sim.research_blocker("mal_composite"), "addon", "laboratuvarsiz dugum engellenmedi")
+	check(not sim.apply_action({ "type": "queue_research", "node": "mal_composite" }), "laboratuvarsiz siraya alindi")
 	var core := _place_built(sim, "rd_core")
-	eq(sim.research_blocker("mal_composite"), "addon", "malzeme laboratuvari istenmedi")
+	eq(sim.research_blocker("mal_composite"), "addon", "cekirdek laboratuvarin yerini tuttu")
+	# Laboratuvar istemeyen dugum: iki kaynagin toplami.
+	check(sim.apply_action({ "type": "queue_research", "node": "mal_vacweld" }), "dugum siraya alinmadi")
+	_to_hour(sim)
+	eq(sim.research_rate, inst + auto, "enstitu ve cekirdek puani toplanmadi")
+	eq(sim.research_points("mal_vacweld"), inst + auto, "toplam puan dugume gitmedi")
+	# Butce sifir: yalniz cekirdek calisir.
+	sim.apply_action({ "type": "institute_budget", "budget": 0 })
+	var had := sim.research_points("mal_vacweld")
+	_to_hour(sim)
+	eq(sim.research_points("mal_vacweld") - had, auto, "butcesiz enstitu puan verdi")
+	sim.apply_action({ "type": "institute_budget", "budget": sim.institute_max_budget() })
+	# Bagli laboratuvar: dugum acilir, bonus toplam puana uygulanir.
 	_place_built(sim, "lab_materials", core)
-	_hours(sim, 600 / 22 + 2)
-	eq(sim.research_level("mal_composite"), 1, "yorunge asamasi bitmedi")
+	eq(sim.research_blocker("mal_composite"), "", "laboratuvarli dugum hala engelli")
+	check(sim.apply_action({ "type": "queue_research", "node": "mal_composite", "index": 0 }), "laboratuvarla siraya alinmadi")
+	eq(sim.research_queue, ["mal_composite", "mal_vacweld"], "sira")
+	eq(sim.research_cost("mal_composite"), 600, "dugum tek bedel degil")
+	_to_hour(sim)
+	var boosted := (inst + auto) * (1000 + db.science.addon_bonus) / 1000
+	eq(sim.research_rate, boosted, "laboratuvar bonusu toplam puana uygulanmadi")
+	_hours(sim, 600 / boosted + 1)
+	eq(sim.research_level("mal_composite"), 1, "dugum tek bedelle bitmedi")
+	check(not sim.is_queued("mal_composite"), "biten dugum sirada kaldi")
 	check(sim.module_unlocked("composite_shop") or not sim.has_built_anywhere("refinery"),
 		"arastirma atolyeyi acmadi")
-	stage_done("asamalar")
+	# Eski kayit: yer basina iki sira tek siraya eklenir, asama sayaci okunmaz.
+	var data: Dictionary = JSON.parse_string(JSON.stringify(sim.to_dict()))
+	data["research_queue"] = { "D": ["kim_electro"], "Y": ["mal_vacweld", "kim_electro", "yok"] }
+	data["research_stage"] = { "mal_cpv": 1 }
+	data["research_rate"] = { "D": 50, "Y": 15 }
+	var old := Sim.from_dict(db, data)
+	check(old != null, "eski bilim kaydi yuklenemedi")
+	if old != null:
+		eq(old.research_queue, ["kim_electro", "mal_vacweld"], "eski iki sira birlesmedi")
+		eq(old.research_rate, 65, "eski hizlar toplanmadi")
+		eq(old.research_level("mal_composite"), 1, "eski kayitta arastirma kayboldu")
+	stage_done("tek_havuz")
 
 
 func _test_effects(db: ContentDb) -> void:
@@ -546,7 +583,7 @@ func _test_anomaly(db: ContentDb, sim: Sim, sh: Sim.Ship, t: ContentDb.NeaTarget
 	sim.research["kes_spec_water"] = 1
 	eq(sim.research_blocker("kes_volatiles"), "no_lab", "anomali kilidi acilmadi")
 	check(sim.ship_anomaly(sh) == null, "cozulmus anomali hala cozuluyor")
-	# Anomali Dunya agacindaki dugumu acar: enstituyle arastirilir.
+	# Anomali agactaki dugumu acar: laboratuvar istemedigi icin enstituyle arastirilir.
 	sim.apply_action({ "type": "found_institute" })
 	sim.apply_action({ "type": "queue_research", "node": "kes_volatiles" })
 	_hours(sim, 600 / 50)

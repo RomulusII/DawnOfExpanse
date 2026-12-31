@@ -497,7 +497,7 @@ var _speed_tools: Control             ## sagdaki hiz dugmeleri
 var _map_extra_sig := ""
 ## Bilim ekrani (docs/14): yer sekmeleri, laboratuvar kutusu, kuyruk, agac.
 var _sci: Control
-## Bilim > Dunya sekmesinin arka plani: firlatma merkezi (soluk, sabit kamera).
+## Bilim > Arastirma sekmesinin arka plani: firlatma merkezi (soluk, sabit kamera).
 ## Dunya'dan kapsul istenince buradan roket kalkar, en az LAUNCH_GAP_MS arayla.
 var _sci_ground: Control
 var _sci_shade: ColorRect
@@ -505,7 +505,7 @@ var _launch_seen := 0                 ## gorulen en buyuk Dunya siparis kimligi
 var _launch_last_ms := -10000000
 const LAUNCH_GAP_MS := 120000
 var _sci_open := false
-var _sci_tab := "D"
+var _sci_tab := "A"
 var _sci_selected := ""
 var _sci_key := ""
 var _sci_live: Array[Callable] = []  ## her tick yazisi tazelenen kontroller
@@ -519,7 +519,7 @@ const LIST_REBUILD_MS := 1000
 var _staff_drag := false   ## bilim/gozlem cubugu suruklenirken bilim sayfasi yeniden kurulmaz
 var _sci_notes_card: Control
 var _sci_notes: Label                  ## arastirma ve tarama eksikleri (is gucu kutusunun altinda)
-var _share_box: VBoxContainer         ## is gucu dagilimi satirlari (Bilim > Yorunge ve Kesif)
+var _share_box: VBoxContainer         ## is gucu dagilimi satirlari (Bilim ekrani)
 var _share_key := ""
 var _share_paint: Array[Callable] = []
 var _sci_button: Button
@@ -564,7 +564,7 @@ var _builds_open_row := 0                ## eksik listesi acik satirin modul id'
 var _builds_tab := 0                     ## 0 insaat, 1 bakim
 var _builds_tabs: Array[Button] = []
 var _builds_supply: Control
-## Is gucu bolumleri (insaat penceresi, Bilim > Yorunge sekmesi): her biri
+## Is gucu bolumleri (insaat penceresi, Bilim ekrani): her biri
 ## { robot, crew: Label; rbtn, cbtn: [-, +]; rhint, chint: Button; fold: Button;
 ##   body: VBox; rows: [[Label, mid, Button]]; scroll: ScrollContainer|null }.
 var _work_views: Array = []
@@ -2868,7 +2868,6 @@ func _offer_research(nid: String, d: ContentDb.ModuleDef) -> void:
 ## Bir sey (modul, gemi, surum) tek arastirmayla aciliyor: siraya eklensin mi?
 func _offer_research_for(nid: String, what: String) -> void:
 	var n := content.get_science(nid)
-	var place := String(content.science.places.get(sim.research_stage_of(nid).place, ""))
 	if sim.is_queued(nid):
 		_show_research_wait(nid, what)
 		return
@@ -2877,31 +2876,29 @@ func _offer_research_for(nid: String, what: String) -> void:
 			"%s için %s araştırması gerekli, ama şimdi sıraya alınamaz: %s." % [what, n.name, _queue_blocker_text(nid)])
 		return
 	_ask("%s araştırılsın mı?" % n.name,
-		"%s için %s araştırması gerekli (%s · %s puan). Araştırma sırasının sonuna eklensin mi?" % [
-			what, n.name, place, _short(sim.research_cost(nid))],
+		"%s için %s araştırması gerekli (%s puan). Araştırma sırasının sonuna eklensin mi?" % [
+			what, n.name, _short(sim.research_cost(nid))],
 		"Sıraya ekle", _queue_unlock.bind(nid), n.description)
 
 
 ## Acacak arastirma zaten sirada: adi, ilerlemesi ve sirasi bir pencerede.
 func _show_research_wait(nid: String, what: String) -> void:
 	var n := content.get_science(nid)
-	var stg := sim.research_stage_of(nid)
-	var pk: String = stg.place if stg != null else "D"
-	var place := String(content.science.places.get(pk, ""))
 	var cost := maxi(sim.research_cost(nid), 1)
 	var pts := mini(sim.research_points(nid), cost)
-	var q: Array = sim.world().research_queue.get(pk, [])
-	var pos := q.find(nid) + 1
+	var pos := sim.world().research_queue.find(nid) + 1
 	var t := "%s, [b]%s[/b] araştırması bitince açılır.\n\n" % [what, n.name]
+	var prog := "lerleme %%%d (%s / %s puan)" % [pts * 100 / cost, _short(pts), _short(cost)]
 	if n.levels > 1:
-		t += "Seviye %d / %d · " % [sim.research_level(nid) + 1, n.levels]
-	t += "%s · ilerleme %%%d (%s / %s puan)" % [place, pts * 100 / cost, _short(pts), _short(cost)]
+		t += "Seviye %d / %d · i%s" % [sim.research_level(nid) + 1, n.levels, prog]
+	else:
+		t += "İ" + prog
 	var why := sim.research_blocker(nid)
 	if pos > 0:
 		t += " · şimdi araştırılıyor" if pos == 1 and why == "" else " · sırada %d." % pos
 	if why != "" and why != "done":
 		t += "\n\n[color=#%s]Şimdi ilerlemiyor: %s.[/color]" % [C_WARN.to_html(false), _blocker_text(nid)]
-	_show_help("%s %s sürüyor" % [SYM_WAIT, n.name], t, "Bilim ▸", _open_science_tab.bind(pk))
+	_show_help("%s %s sürüyor" % [SYM_WAIT, n.name], t, "Bilim ▸", _open_science_tab.bind("A"))
 
 
 func _queue_unlock(nid: String) -> void:
@@ -3766,7 +3763,7 @@ func _news_since() -> String:
 				built[key] = true
 				if not _news_mark.get("built", {}).has(key):
 					last = content.get_module(m.def_id).display_name
-	var mark := { "built": built, "sci": sim.research.hash(), "stage": sim.research_stage.hash(),
+	var mark := { "built": built, "sci": sim.research.hash(),
 		"found": sim.nea_found.size(), "anom": sim.anomalies_solved.size(), "outposts": sim.outposts.size(), "ships": {} }
 	for sh in sim.ships:
 		mark["ships"][sh.id] = [sh.state == Sim.ShipState.TRANSIT, sh.state >= Sim.ShipState.READY, sh.at]
@@ -3778,8 +3775,8 @@ func _news_since() -> String:
 		return "Asteroitte yeni istasyon kuruldu"
 	if last != "":
 		return "Kuruldu: " + last
-	if mark["sci"] != old["sci"] or mark["stage"] != old["stage"]:
-		return "Araştırma aşaması bitti"
+	if mark["sci"] != old["sci"]:
+		return "Araştırma bitti"
 	if mark["found"] > old["found"]:
 		return "Yeni asteroit bulundu"
 	if mark["anom"] > old["anom"]:
@@ -8372,11 +8369,12 @@ func _kg(grams: int) -> String:
 
 
 # ------------------------------------------------------------------ bilim ---
-# docs/14: yer sekmeleri (Dunya · Yorunge · Gemi). Laboratuvar yoksa sekmenin
-# agaci gri gorunur ve kutu "Laboratuvar yok" deyip kurma yolunu gosterir.
+# docs/14, docs/05 "Tek bilim": iki sekme (Arastirma · Kesif). Arastirma tek
+# agac ve tek siradir; enstitu de cekirdek de yoksa agac gri gorunur ve kutu
+# "Laboratuvar yok" deyip kurma yollarini gosterir.
 
 const SciTreeView := preload("res://game/sci_tree.gd")
-const SCI_TAB_NAMES := { "D": "Dünya", "Y": "Yörünge", "K": "Keşif" }
+const SCI_TAB_NAMES := { "A": "Araştırma", "K": "Keşif" }
 const SCI_BUDGET_STEP := 100
 
 
@@ -8424,7 +8422,7 @@ func _build_science() -> void:
 	var page := _vbox(14)
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(page)
-	# Is gucu Yorunge ve Kesif sekmelerinde; sayfayla kayar. Tamami akordeon:
+	# Is gucu iki sekmede de durur; sayfayla kayar. Tamami akordeon:
 	# bilim/gozlem cubugu, siparis ve kurma dugmeleri. Bilim ve taramanin kendi
 	# eksikleri altindaki kutuda.
 	# _sci_body her yenilemede bosaltildigi icin onun disinda durur.
@@ -8464,7 +8462,7 @@ func _build_science() -> void:
 	row.add_child(_button("◂ İstasyon", _close_science))
 
 
-## Dunya'dan yeni kapsul istendiyse Bilim > Dunya arka planinda roket kalkar.
+## Dunya'dan yeni kapsul istendiyse Bilim > Arastirma arka planinda roket kalkar.
 ## Yalnizca gosterim: oyun durumuna dokunmaz. Gorunmezken kalkis harcanmaz.
 func _watch_launches() -> void:
 	if sim == null or _sci_ground == null:
@@ -8499,7 +8497,7 @@ func _open_science() -> void:
 
 
 func _open_science_tab(place: String) -> void:
-	_sci_tab = place
+	_sci_tab = place if SCI_TAB_NAMES.has(place) else "A"
 	_sci_selected = ""
 	_close_map()
 	_open_science()
@@ -8515,9 +8513,9 @@ func _close_science() -> void:
 
 
 func _set_sci_tab(place: String) -> void:
-	_sci_tab = place
-	if _sci_selected != "" and not content.get_science(_sci_selected).places().has(place):
+	if place != _sci_tab:
 		_sci_selected = ""
+	_sci_tab = place
 	_sci_key = ""
 	_refresh_science()
 
@@ -8528,11 +8526,9 @@ func _select_sci(node_id: String) -> void:
 	_refresh_science()
 
 
-## Bilim dugmesinin isareti: bir laboratuvar var ama siradaki isi yok.
+## Bilim dugmesinin isareti: puan verecek bir yer var ama siradaki isi yok.
 func _science_idle() -> bool:
-	if sim.institute_level > 0 and sim.institute_budget > 0 and not sim.research_active("D"):
-		return true
-	if sim.has_rd_core() and not sim.research_active("Y"):
+	if ((sim.institute_level > 0 and sim.institute_budget > 0) or sim.has_rd_core()) and not sim.research_active():
 		return true
 	for sh in sim.research_ships():
 		if sim.ship_anomaly(sh) == null:
@@ -8541,13 +8537,9 @@ func _science_idle() -> bool:
 
 
 func _refresh_science() -> void:
-	(_sci_work["root"] as Control).visible = _sci_tab != "D"
-	if _sci_tab != "D":
-		_refresh_share()
-	else:
-		_sci_notes_card.visible = false
+	_refresh_share()
 	_refresh_work_views()
-	_sci_ground.visible = _sci_tab == "D"
+	_sci_ground.visible = _sci_tab == "A"
 	_sci_shade.visible = _sci_ground.visible
 	if _staff_drag:
 		return
@@ -8556,11 +8548,11 @@ func _refresh_science() -> void:
 		if sim.is_research_ship(sh):
 			ships.append("%d:%d:%s:%d:%s" % [sh.id, sh.state, sh.target, sh.at, sh.recall])
 	# Agac yalniz bunlarla degisir; suren arastirmanin puani _sci_live ile yazilir.
-	var tree_key := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%d|%d|w%d" % [_sci_tab, _sci_selected, str(sim.research),
+	var tree_key := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%d|%d|w%d" % [_sci_tab, _sci_selected, str(sim.research),
 		str(sim.research_progress.keys().filter(func(id: String) -> bool: return sim.research_points(id) > 0)),
-		str(sim.research_stage), str(sim.research_queue), sim.has_rd_core(), str(sim.rd_bonus_fields()),
+		str(sim.research_queue), sim.has_rd_core(), str(sim.rd_bonus_fields()),
 		str(sim.anomalies_solved), sim.institute_level > 0,
-		sim._first_researchable("D") + "/" + sim._first_researchable("Y"),
+		sim._first_researchable(),
 		sim.observatory_count(), sim.known_anomalies().size(), int(_sci_avail_width() / 40.0)]
 	var key := "%s|%d|%d|%d|%s|%d|%s|%s|%d|%s" % [tree_key,
 		sim.institute_level, sim.institute_budget, sim.institute_upgrade_at, sim.institute_unpaid,
@@ -8581,9 +8573,8 @@ func _refresh_science() -> void:
 	_sci_live_tick = sim.tick
 	for p in _sci_tabs.keys():
 		(_sci_tabs[p] as Button).set_pressed_no_signal(p == _sci_tab)
-	var rate := sim.research_rate
-	_sci_status.text = "%s\npuan/sa: Dünya %s · Yörünge %s · anomali %d/%d" % [_clock_text(sim.tick),
-		_short(int(rate.get("D", 0))), _short(int(rate.get("Y", 0))), sim.anomalies_solved.size(), content.anomaly_order.size()]
+	_sci_status.text = "%s\n%s puan/sa · anomali %d/%d" % [_clock_text(sim.tick),
+		_short(sim.research_rate), sim.anomalies_solved.size(), content.anomaly_order.size()]
 	_hold_sci_tree()
 	var tree: Control = _sci_tree if same_tree and _sci_tab != "K" and is_instance_valid(_sci_tree) else null
 	if tree != null:
@@ -8660,24 +8651,13 @@ const SCI_GAP := Vector2(84, 18)
 
 
 ## Agac: soldan saga on kosul derinligi (sutun), sutunda kartlar ust ustedir.
-## Baska yerde (D/Y) arastirilan on kosullar soluk "golge" kart olarak gelir,
-## boylece cizgiler kopmaz. Kartin yeri ebeveynlerinin hizasina cekilir.
+## Kartin yeri ebeveynlerinin hizasina cekilir. Butun dugumler tek agactadir.
 func _sci_tree_view() -> Control:
 	var ids: Array[String] = []
-	for nid in content.science_order:
-		if content.get_science(nid).places().has(_sci_tab):
-			ids.append(nid)
+	ids.assign(content.science_order)
 	var shown := {}
 	for nid in ids:
 		shown[nid] = true
-	var ghosts := {}
-	for nid in ids:
-		for r in content.get_science(nid).requires:
-			var rid := String(r["node"])
-			if not shown.has(rid):
-				ghosts[rid] = true
-	for rid in ghosts.keys():
-		shown[rid] = true
 	# Hicbir bagi olmayanlar agacta yer kaplamasin: altta ayri izgara.
 	var linked := {}
 	for nid in shown.keys():
@@ -8729,7 +8709,7 @@ func _sci_tree_view() -> Control:
 	var vertical := cols.size() * (SCI_CARD.x + SCI_GAP.x) - SCI_GAP.x > avail
 	if vertical:
 		# Yatay sigmiyor (telefon): girintili liste. Yatay kaydirma olmaz.
-		height = _sci_layout_list(tree, cols, depth, ghosts, cards, avail)
+		height = _sci_layout_list(tree, cols, depth, cards, avail)
 	for c in (0 if vertical else cols.size()):
 		var want := {}
 		for nid in cols[c]:
@@ -8748,7 +8728,7 @@ func _sci_tree_view() -> Control:
 		for nid in cols[c]:
 			y = maxf(y, float(want[nid]) if c > 0 else y)
 			ypos[nid] = y
-			var card := _sci_card(nid, ghosts.has(nid))
+			var card := _sci_card(nid)
 			card.position = Vector2(c * (SCI_CARD.x + SCI_GAP.x), y)
 			card.size = SCI_CARD
 			tree.add_child(card)
@@ -8796,27 +8776,17 @@ func _sci_tree_view() -> Control:
 	return box
 
 
-## Agactaki kart: ad ve durum. Golge kart baska yerin on kosuludur.
-func _sci_card(nid: String, ghost := false) -> Button:
-	var n := content.get_science(nid)
-	var where := ""
-	if ghost:
-		var stg := sim.research_stage_of(nid)
-		if stg != null:
-			where = "\n" + ("Yörüngede araştırılır" if stg.place == "Y" else "%s'da araştırılır" % SCI_TAB_NAMES[stg.place])
-	var b := _button(_sci_card_text(nid) if not ghost else _sci_card_name(nid) + where,
-		_sci_goto.bind(nid) if ghost else _select_sci.bind(nid), SCI_CARD)
+## Agactaki kart: ad ve durum.
+func _sci_card(nid: String) -> Button:
+	var b := _button(_sci_card_text(nid), _select_sci.bind(nid), SCI_CARD)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.clip_text = false
 	b.toggle_mode = true
 	b.set_pressed_no_signal(nid == _sci_selected)
 	b.add_theme_font_size_override("font_size", FONT_SMALL)
-	if ghost:
-		b.modulate = Color(1, 1, 1, 0.55)
-	else:
-		_sci_add_fill(b, nid)
-	if not ghost and _sci_receiving(nid):
+	_sci_add_fill(b, nid)
+	if _sci_receiving(nid):
 		var fill: Control = b.get_node("SciFill")
 		_sci_live.append(func() -> void:
 			b.text = _sci_card_text(nid)
@@ -8900,9 +8870,8 @@ func _sci_base_style() -> StyleBoxFlat:
 	return _sci_base_box
 
 
-## Dugumun arastirma orani 0..1: biten 1; surende SUREN ASAMANIN puani
-## (yazidaki "0 / 600 puan" ile ayni; bitmis Dunya asamasi yorungede dolgu
-## olarak sayilmaz).
+## Dugumun arastirma orani 0..1: biten 1; surende suren seviyenin puani
+## (yazidaki "0 / 600 puan" ile ayni).
 func _sci_fill_frac(nid: String) -> float:
 	if sim.research_done(nid):
 		return 1.0
@@ -8924,7 +8893,7 @@ const SCI_ROW_GAP := 12.0
 ## Dar ekran: girintili liste. Her kart en derin on kosulunun altinda bir girinti
 ## iceridedir, dirsek cizgi ikisini baglar. Diger on kosullar kartin altinda
 ## "+ ad" satiridir; dokununca o karta gider. Doner: toplam yukseklik.
-func _sci_layout_list(tree: Control, cols: Array, depth: Dictionary, ghosts: Dictionary, cards: Dictionary, avail: float) -> float:
+func _sci_layout_list(tree: Control, cols: Array, depth: Dictionary, cards: Dictionary, avail: float) -> float:
 	var parent := {}
 	var kids := {}
 	for col in cols:
@@ -8949,7 +8918,7 @@ func _sci_layout_list(tree: Control, cols: Array, depth: Dictionary, ghosts: Dic
 		below.reverse()
 		stack.append_array(below)
 		var x := int(depth[nid]) * SCI_INDENT if parent.has(nid) else 0.0
-		var card := _sci_card(nid, ghosts.has(nid))
+		var card := _sci_card(nid)
 		var w := avail - x
 		var h := maxf(font.get_multiline_string_size(card.text, HORIZONTAL_ALIGNMENT_LEFT, w - 44.0, FONT_SMALL).y + 26.0, 66.0)
 		card.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -9004,15 +8973,6 @@ func _sci_card_text(nid: String) -> String:
 	return _sci_card_name(nid) + ("" if state == "" else "\n" + state)
 
 
-## Golge karta dokununca dugumun arastirildigi sekmeye gecip onu secer.
-func _sci_goto(nid: String) -> void:
-	var stg := sim.research_stage_of(nid)
-	_sci_tab = stg.place if stg != null else content.get_science(nid).stages[0].place
-	_sci_selected = nid
-	_sci_key = ""
-	_refresh_science()
-
-
 ## Kartin ikinci satiri: oyuncunun dilinde durum.
 func _sci_state_text(nid: String) -> String:
 	var n := content.get_science(nid)
@@ -9024,13 +8984,10 @@ func _sci_state_text(nid: String) -> String:
 		parts.append("Seviye %d/%d" % [lv, n.levels])
 	elif n.kind == "T":
 		parts.append("Seviye %d" % lv)
-	var stg := sim.research_stage_of(nid)
 	var pts := _sci_points_now(nid)
-	if stg.place != _sci_tab:
-		parts.append("önce Dünya'da" if stg.place == "D" else "şimdi yörüngede")
-	elif pts > 0:
+	if pts > 0:
 		parts.append("%%%d" % _pct(pts, sim.research_cost(nid)))
-	var q: Array = sim.research_queue[stg.place]
+	var q: Array = sim.research_queue
 	if q.has(nid):
 		parts.append("sırada %d." % (q.find(nid) + 1))
 	elif sim.research_blocker(nid) == "anomaly":
@@ -9038,97 +8995,94 @@ func _sci_state_text(nid: String) -> String:
 	elif not sim.research_prereqs_met(nid):
 		pass    # gri renk yeter
 	elif sim.queue_blocker(nid) != "":
-		var addon := stg.addon
-		parts.append(("%s gerekli" % content.get_module(addon).short_name) if addon != "" and sim._stage_blocker(nid) == "addon"
+		parts.append(("%s gerekli" % content.get_module(n.addon).short_name) if sim._lab_blocker(nid) == "addon"
 			else "laboratuvar gerekli")
-	elif stg.place == _sci_tab and pts == 0:
+	elif pts == 0:
 		parts.append("%s puan" % _short(sim.research_cost(nid)))
 	return " · ".join(parts)
 
 
-## Sekmenin laboratuvar kutusu. Laboratuvar varsa true.
+## Kutunun "?" metni (laboratuvar ya da arastirma gemisi).
 var _sci_lab_help := ""
 
 
-func _sci_lab_box(host: Control = null) -> bool:
-	if host == null:
-		host = _sci_body
+func _sci_lab_frame(host: Control, title: String) -> Array:
 	var box := _vbox(8)
 	host.add_child(box)
 	var text := _label(FONT_SMALL)
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_with_help(text, "Laboratuvar", func() -> String: return _sci_lab_help))
+	box.add_child(_with_help(text, title, func() -> String: return _sci_lab_help))
 	var acts := _flow()
 	box.add_child(acts)
-	match _sci_tab:
-		"D":
-			return _sci_lab_earth(text, acts)
-		"Y":
-			return _sci_lab_orbit(text, acts)
-	return _sci_lab_ship(text, acts)
+	return [text, acts]
 
 
-func _sci_lab_earth(text: Label, acts: HFlowContainer) -> bool:
+## Arastirma puaninin iki kaynagi tek kutuda: Dunya enstitusu (kredi -> puan)
+## ve yorunge ARGE cekirdekleri (otonomi + arastirmacilar). Ikisi de ayni siraya
+## puan verir. Biri bile varsa true.
+func _sci_lab_box() -> bool:
+	var frame := _sci_lab_frame(_sci_body, "Araştırma puanı")
+	var text: Label = frame[0]
+	var acts: HFlowContainer = frame[1]
 	var sc := content.science
-	if sim.institute_level <= 0:
-		text.text = "Laboratuvar yok: ARGE enstitüsü kur."
-		_sci_lab_help = "Dünya'da bir ARGE enstitüsü kurulmadı.\nEnstitü saatlik bütçeyi araştırma puanına çevirir (%d ₢ = 1 puan); kuyruk boşken harcamaz." % sc.credits_per_point
-		var b := _flow_button("Enstitü kur · %s ₢" % _short(sc.institute_found), _ask_found_institute)
-		b.theme_type_variation = "PrimaryButton"
-		acts.add_child(b)
-		return false
-	var lines: Array[String] = ["ARGE Enstitüsü · seviye %d" % sim.institute_level,
-		"%s ₢/sa → %s puan/sa" % [_short(sim.institute_budget), _short(sim.institute_budget / sc.credits_per_point)]]
-	if sim.institute_unpaid:
-		lines.append(SYM_WARN + " Kredi yetmedi: puan yok")
-	elif not sim.research_active("D"):
-		lines.append(SYM_WARN + " Sırada araştırılacak yok")
-	_sci_lab_help = "Enstitü saatlik bütçeyi araştırma puanına çevirir (%d ₢ = 1 puan). Bütçe en çok %s ₢/saat; yükseltince tavan artar.\n" % [
-		sc.credits_per_point, _short(sim.institute_max_budget())] \
-		+ "Kredi yetmezse o saat puan yok. Sırada araştırılabilecek bir şey yoksa bütçe harcanmaz."
-	acts.add_child(_flow_button("Bütçe −", _set_budget.bind(-SCI_BUDGET_STEP)))
-	acts.add_child(_flow_button("Bütçe +", _set_budget.bind(SCI_BUDGET_STEP)))
-	if sim.institute_upgrade_at > 0:
-		lines.append("Yükseltiliyor: %s kaldı." % _span_text(sim.institute_upgrade_at - sim.tick))
-	else:
+	var has_inst := sim.institute_level > 0
+	var has_core := sim.has_rd_core()
+	var lines: Array[String] = []
+	_sci_lab_help = "Araştırma puanı iki yerden gelir ve aynı sıraya gider.\n" \
+		+ "Dünya'daki ARGE enstitüsü saatlik bütçeyi puana çevirir (%d ₢ = 1 puan). Kredi yetmezse o saat puan vermez; sırada araştırılabilecek bir şey yoksa bütçe harcanmaz.\n" % sc.credits_per_point \
+		+ "Yörüngedeki ARGE çekirdeği kendi başına saatte %d puan üretir, çalışan her araştırmacı %d puan ekler (Büyük ve Dev çekirdekte araştırmacı başına %%10 ve %%20 fazla). Kaç kişinin çalışacağını üstteki iş gücü çubuğu belirler. Android robotlar araştırmasından sonra robotlar da araştırmacı olur.\n" % [
+			sc.autonomy_per_hour, sc.crew_per_hour] \
+		+ "Laboratuvarlar (✓ çekirdeğe basınçlı gövdeyle bağlı): çoğu araştırma kendi laboratuvarını ister; bağlı laboratuvar kendi alanındaki araştırmayı %%%d hızlandırır." % (sc.addon_bonus / 10)
+	if not has_inst and not has_core:
+		lines.append("Laboratuvar yok: Dünya'da ARGE enstitüsü ya da yörüngede ARGE çekirdeği kur.")
+	if has_inst:
+		lines.append("Enstitü (seviye %d) · %s ₢/sa → %s puan/sa" % [sim.institute_level,
+			_short(sim.institute_budget), _short(sim.institute_budget / sc.credits_per_point)])
+		if sim.institute_upgrade_at > 0:
+			lines.append("Enstitü yükseltiliyor: %s kaldı." % _span_text(sim.institute_upgrade_at - sim.tick))
+		acts.add_child(_flow_button("Bütçe −", _set_budget.bind(-SCI_BUDGET_STEP)))
+		acts.add_child(_flow_button("Bütçe +", _set_budget.bind(SCI_BUDGET_STEP)))
 		var nxt := sim.institute_next()
-		if not nxt.is_empty():
+		if sim.institute_upgrade_at <= 0 and not nxt.is_empty():
 			var ub := _flow_button("Yükselt · %s ₢ · %s" % [_short(int(nxt["upgrade_credits"])),
 				_span_text(int(nxt["upgrade_ticks"]))], _upgrade_institute)
 			ub.tooltip_text = "Seviye %d: bütçe tavanı %s ₢/saat" % [sim.institute_level + 1,
 				_short(int(nxt["max_budget"]))]
 			acts.add_child(ub)
-	text.text = "\n".join(lines)
-	return true
-
-
-func _sci_lab_orbit(text: Label, acts: HFlowContainer) -> bool:
-	var sc := content.science
-	if not sim.has_rd_core():
-		text.text = "Laboratuvar yok: ARGE çekirdeği kur."
-		_sci_lab_help = "Yörüngede çalışan bir ARGE çekirdeği yok.\nÇekirdek kendi başına saatte %d puan üretir; orada çalışan her araştırmacı %d puan ekler. Çekirdeğe basınçlı gövdeyle bağlı laboratuvarlar kendi alanına +%%%d verir." % [
-			sc.autonomy_per_hour, sc.crew_per_hour, sc.addon_bonus / 10]
-		var b := _flow_button("ARGE çekirdeği kur ▸", _sci_build_core)
-		b.theme_type_variation = "PrimaryButton"
+	else:
+		var b := _flow_button("Enstitü kur · %s ₢" % _short(sc.institute_found), _ask_found_institute)
+		if not has_core:
+			b.theme_type_variation = "PrimaryButton"
 		acts.add_child(b)
-		return false
-	var lines: Array[String] = ["Yörünge laboratuvarı · %s puan/sa" % _short(sim.orbit_points())]
-	_sci_lab_help = "Puan: ARGE çekirdeği kendi başına saatte %d + çalışan her araştırmacı %d (Büyük ve Dev çekirdekte araştırmacı başına %%10 ve %%20 fazla). Kaç kişinin çalışacağını üstteki çubuk belirler. Android robotlar araştırmasından sonra robotlar da araştırmacı olur: insanın %%50'si, seviye başına %%25 daha fazla.\n" % [sc.autonomy_per_hour, sc.crew_per_hour] \
-		+ "Laboratuvarlar (✓ çekirdeğe basınçlı gövdeyle bağlı) kendi alanına +%%%d verir. Sırada araştırılacak yoksa puan boşa gider." % (sc.addon_bonus / 10)
-	var addons: Array[String] = []
-	for mid in content.module_order:
-		var d := content.get_module(mid)
-		if d.rd_addon.is_empty() or d.tier > 1:
-			continue
-		addons.append(("✓ " if sim.rd_addon_ready(mid) else "– ") + d.short_name)
-	lines.append(" · ".join(addons))
-	if not sim.research_active("Y"):
+	if has_core:
+		lines.append("Yörünge · %s puan/sa" % _short(sim.orbit_points()))
+		var addons: Array[String] = []
+		for mid in content.module_order:
+			var d := content.get_module(mid)
+			if d.rd_addon.is_empty() or d.tier > 1:
+				continue
+			addons.append(("✓ " if sim.rd_addon_ready(mid) else "– ") + d.short_name)
+		lines.append(" · ".join(addons))
+	else:
+		if has_inst:
+			lines.append("Yörüngede ARGE çekirdeği yok: laboratuvar isteyen araştırmalar bekler.")
+		var b := _flow_button("ARGE çekirdeği kur ▸", _sci_build_core)
+		if not has_inst:
+			b.theme_type_variation = "PrimaryButton"
+		acts.add_child(b)
+	if sim.institute_unpaid:
+		lines.append(SYM_WARN + " Kredi yetmedi: enstitü puan vermiyor")
+	if (has_inst or has_core) and not sim.research_active():
 		lines.append(SYM_WARN + " Sırada araştırılacak yok")
 	text.text = "\n".join(lines)
-	return true
+	return has_inst or has_core
 
 
-func _sci_lab_ship(text: Label, acts: HFlowContainer) -> bool:
+## Kesif sekmesi: arastirma gemisinin durumu. Hedefte gemi varsa true.
+func _sci_ship_box(host: Control) -> bool:
+	var frame := _sci_lab_frame(host, "Araştırma gemisi")
+	var text: Label = frame[0]
+	var acts: HFlowContainer = frame[1]
 	var mine: Array = []
 	for sh in sim.ships:
 		if sim.is_research_ship(sh):
@@ -9137,7 +9091,7 @@ func _sci_lab_ship(text: Label, acts: HFlowContainer) -> bool:
 	if here.is_empty():
 		if mine.is_empty():
 			text.text = "Laboratuvar yok: araştırma gemisi yap."
-			_sci_lab_help = "Hedefte bir araştırma gemisi yok.\nGemi adaylardaki anomalileri çözer; çözülen anomali Dünya ve Yörünge ağacında bir araştırmanın kilidini açar. Gemi kızakta yapılır, aletleri inşada seçilir."
+			_sci_lab_help = "Hedefte bir araştırma gemisi yok.\nGemi adaylardaki anomalileri çözer; çözülen anomali araştırma ağacında bir araştırmanın kilidini açar. Gemi kızakta yapılır, aletleri inşada seçilir."
 			if sim.ship_unlocked("research_ship"):
 				var b := _flow_button("Kızağa git ▸", _sci_goto_slipway)
 				b.theme_type_variation = "PrimaryButton"
@@ -9153,7 +9107,7 @@ func _sci_lab_ship(text: Label, acts: HFlowContainer) -> bool:
 			acts.add_child(b)
 		return false
 	var lines: Array[String] = []
-	_sci_lab_help = "Araştırma gemisi hedefteki anomaliyi aletleriyle çözer; çözülen anomali Dünya ve Yörünge ağacında bir araştırmanın kilidini açar."
+	_sci_lab_help = "Araştırma gemisi hedefteki anomaliyi aletleriyle çözer; çözülen anomali araştırma ağacında bir araştırmanın kilidini açar."
 	for s in here:
 		var sh: Sim.Ship = s
 		lines.append("Araştırma gemisi #%d · %s · %s" % [sh.id,
@@ -9175,12 +9129,12 @@ func _ship_anomaly_text(sh: Sim.Ship) -> String:
 	return "%s çözülüyor: %d / %d saat" % [a.name, sim.anomaly_hours(a.id), a.hours]
 
 
-## Gemi sekmesi: bilinen anomaliler, gereken alet, ilerleme, actigi dugumler.
+## Kesif sekmesi: bilinen anomaliler, gereken alet, ilerleme, actigi dugumler.
 func _sci_anomaly_list() -> void:
 	var known := sim.known_anomalies()
 	var card := _card(_sci_body, 12)
 	card.add_child(_wrap_label("✦ Anomaliler (%d)" % known.size(), FONT_BASE))
-	var lab := _sci_lab_box(card)
+	var lab := _sci_ship_box(card)
 	if known.is_empty():
 		card.add_child(_wrap_label("Henüz anomali bulunmadı.", FONT_SMALL, C_DIM))
 	var box := _vbox(12)
@@ -9307,7 +9261,7 @@ func _refresh_share() -> void:
 		for w in _science_notes(stn, (stn as Sim).staff_split()):
 			notes.append(SYM_WARN + " " + where + w)
 	_sci_notes.text = "\n".join(notes)
-	_sci_notes_card.visible = _sci_tab != "D" and not notes.is_empty()
+	_sci_notes_card.visible = not notes.is_empty()
 
 
 func _is_staffed(mid: String) -> bool:
@@ -9470,7 +9424,7 @@ func _sci_scan_text() -> String:
 	var found := sim.visible_targets().size()
 	match sim.asteroid_search_blocker():
 		"research":
-			return "Tarama için Spektroskopi I: Su araştırılmalı (Yörünge sekmesi)."
+			return "Tarama için Spektroskopi I: Su araştırılmalı (Araştırma sekmesi)."
 		"done":
 			return "Araştırmanın izin verdiği adayların hepsi bulundu (%d). Keşif araştırmaları yenilerini açar." % found
 		"none":
@@ -9518,7 +9472,7 @@ func _sci_show_target(target_id: String) -> void:
 	_refresh_map()
 
 
-## Sekmenin kuyrugu: her satir dokunulunca o dugumu secer.
+## Arastirma sirasi: her satir dokunulunca o dugumu secer.
 func _sci_queue_text(i: int, nid: String, active: bool, why: String) -> String:
 	var prog := "%s / %s puan" % [_short(_sci_points_now(nid)), _short(sim.research_cost(nid))]
 	var status := "sırada · " + prog
@@ -9532,24 +9486,17 @@ func _sci_queue_text(i: int, nid: String, active: bool, why: String) -> String:
 ## Ekranda canli ilerleyen dugum: siradaki ilk arastirma ya da ilki bu saat
 ## bitecekse taşan puani alacak olan ikincisi.
 func _sci_receiving(nid: String) -> bool:
-	var stg := sim.research_stage_of(nid)
-	if stg == null:
-		return false
-	var first := sim.world()._first_researchable(stg.place)
-	return first == nid or _sci_next_researchable(stg.place, first) == nid
+	var first := sim.world()._first_researchable()
+	return first != "" and (first == nid or _sci_next_researchable(first) == nid)
 
 
-## Ilkinden sonra puan alacak arastirma: sirada, simdi puan alabilen ve bu
-## yerde araştırilan ilk dugum.
-func _sci_next_researchable(place: String, first: String) -> String:
+## Ilkinden sonra puan alacak arastirma: sirada, simdi puan alabilen ilk dugum.
+func _sci_next_researchable(first: String) -> String:
 	if first == "":
 		return ""
-	for q in sim.research_queue[place]:
+	for q in sim.research_queue:
 		var nid := String(q)
-		if nid == first:
-			continue
-		var stg := sim.research_stage_of(nid)
-		if stg != null and stg.place == place and sim.research_blocker(nid) == "":
+		if nid != first and sim.research_blocker(nid) == "":
 			return nid
 	return ""
 
@@ -9560,7 +9507,7 @@ func _sci_points_now(nid: String) -> int:
 
 
 func _sci_queue_box() -> void:
-	var q: Array = sim.research_queue[_sci_tab]
+	var q: Array = sim.research_queue
 	var h := _label(FONT_SMALL, C_DIM)
 	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	h.text = ("Araştırma sırası" if not q.is_empty() else "Sıra boş: ağaçtan bir araştırma seç, “Sıraya ekle”.")
@@ -9570,7 +9517,7 @@ func _sci_queue_box() -> void:
 		return
 	var list := _vbox(6)
 	_sci_body.add_child(list)
-	var active := sim.world()._first_researchable(_sci_tab)
+	var active := sim.world()._first_researchable()
 	for i in q.size():
 		var nid := String(q[i])
 		var why := _blocker_text(nid)
@@ -9642,16 +9589,9 @@ func _sci_detail_text(n: ContentDb.ScienceNode, full := false) -> String:
 		"T":
 			lines.append("Sınırsız seviye; şu an seviye %d. Her seviye %%%d daha pahalı." % [lv,
 				content.science.repeat_growth / 10 - 100])
-	# Nerede: tek asama "Yorungede (Gozlemevi ile)"; cok asama sirayla.
-	var stages: Array[String] = []
-	var cur := sim.research_stage_index(nid) if not sim.research_done(nid) else -1
-	for i in n.stages.size():
-		var stg: ContentDb.ScienceStage = n.stages[i]
-		var st := "Dünya'da (enstitü)" if stg.place == "D" else "yörüngede (ARGE çekirdeği"
-		if stg.place == "Y":
-			st += (" + %s)" % content.get_module(stg.addon).display_name) if stg.addon != "" else ")"
-		stages.append(("▸ " if i == cur and n.stages.size() > 1 else "") + st)
-	lines.append(("Nerede: " if stages.size() == 1 else "Sırayla: ") + ", sonra ".join(stages))
+	if n.addon != "":
+		lines.append("Laboratuvar: %s %s (bir ARGE çekirdeğine bağlı olmalı)" % [
+			"✓" if sim.rd_addon_ready(n.addon) else "✗", content.get_module(n.addon).display_name])
 	if not sim.research_done(nid):
 		lines.append("İlerleme: %s / %s puan" % [_short(_sci_points_now(nid)),
 			_short(sim.research_cost(nid))])
@@ -9748,8 +9688,7 @@ const _SCI_GREEN := "\u0001[color=#80e3a8]%s[/color]"
 func _sci_detail_buttons(nid: String) -> void:
 	if not sim.research_done(nid):
 		if sim.is_queued(nid):
-			var place := sim.research_stage_of(nid).place
-			if (sim.research_queue[place] as Array).find(nid) > 0:
+			if sim.research_queue.find(nid) > 0:
 				_sci_detail_actions.add_child(_flow_button("Öne al", _queue_research.bind(nid, 0)))
 			_sci_detail_actions.add_child(_flow_button("Sıradan çıkar", _unqueue_research.bind(nid)))
 		elif sim.queue_blocker(nid) != "":
@@ -9768,25 +9707,28 @@ func _sci_detail_buttons(nid: String) -> void:
 
 
 func _blocker_text(nid: String) -> String:
-	var stg := sim.research_stage_of(nid)
 	match sim.research_blocker(nid):
+		"done":
+			return ""
 		"anomaly":
 			var an := content.get_anomaly(content.get_science(nid).requires_anomaly)
-			return "%s anomalisi çözülmeli (Gemi sekmesi)" % an.name
+			return "%s anomalisi çözülmeli (Keşif sekmesi)" % an.name
 		"prereq":
 			return "önce %s bitmeli" % _prereq_names(nid)
-	return _stage_text(nid, stg)
+	return _lab_text(nid)
 
 
 ## Siraya alma engelinin metni (queue_blocker).
 func _queue_blocker_text(nid: String) -> String:
 	match sim.queue_blocker(nid):
+		"done", "unknown":
+			return ""
 		"anomaly":
 			var an := content.get_anomaly(content.get_science(nid).requires_anomaly)
 			return "%s anomalisi çözülmeli" % an.name
 		"prereq":
 			return "önce %s sıraya alınmalı" % _prereq_names(nid)
-	return _stage_text(nid, sim.research_stage_of(nid))
+	return _lab_text(nid)
 
 
 func _prereq_names(nid: String) -> String:
@@ -9796,16 +9738,13 @@ func _prereq_names(nid: String) -> String:
 	return ", ".join(names)
 
 
-func _stage_text(nid: String, stg: ContentDb.ScienceStage) -> String:
-	if stg == null:
-		return ""
-	match sim._stage_blocker(nid):
+## Laboratuvar engelinin metni (Sim._lab_blocker).
+func _lab_text(nid: String) -> String:
+	match sim._lab_blocker(nid):
 		"no_lab":
-			if stg.place == "D":
-				return "Dünya'da ARGE enstitüsü yok"
-			return "yörüngede çalışan ARGE çekirdeği yok"
+			return "ARGE enstitüsü de çalışan ARGE çekirdeği de yok"
 		"addon":
-			return "%s yok ya da ARGE çekirdeğine basınçlı gövdeyle bağlı değil" % content.get_module(stg.addon).display_name
+			return "%s yok ya da ARGE çekirdeğine basınçlı gövdeyle bağlı değil" % content.get_module(content.get_science(nid).addon).display_name
 	return ""
 
 
@@ -9865,7 +9804,7 @@ func _ask_found_institute() -> void:
 	var cost := content.science.institute_found
 	_ask("ARGE enstitüsü kurulsun mu?",
 		"Tek seferlik %s ₢." % _exact(cost),
-		"Kur", _found_institute, "Enstitü her saat bütçesini harcayıp Dünya araştırmalarına puan verir; sırada iş yoksa harcamaz.")
+		"Kur", _found_institute, "Enstitü her saat bütçesini harcayıp araştırma sırasına puan verir; sırada iş yoksa harcamaz.")
 
 
 func _found_institute() -> void:
