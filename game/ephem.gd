@@ -127,11 +127,21 @@ static func planet(i: int, jd: float) -> Vector3:
 	return orbit_point(o, ecc)
 
 
-## Asteroit adayinin yeri (AU). Oyunun takvimi: yesil pencerenin ortasinda
-## (phase 0) Dunya'nin hizasinda, yarim periyotta Gunes'in ardinda.
-static func nea(phase: float, slot: int, earth: Vector3) -> Vector3:
-	var ang := atan2(-earth.z, earth.x) + phase * TAU
-	var a := 1.3 + 0.17 * slot
+## Asteroit adayinin yeri (AU; yalniz gosterim). Aday kusaktadir ve kusagin
+## noktalari gibi kendi Kepler hiziyla doner (belt.gdshader ile ayni baginti:
+## 2,2 AU'da tur 3,3 yil, 3,2 AU'da 5,7 yil). Kalkis penceresi oyun kuralidir
+## (gunler), haritadaki yerle bagli degildir: pencere yazi ve hat rengiyle
+## gorunur. index adayin degismeyen sirasidir (yeni aday bulununca eskiler yer
+## degistirmesin): her aday bir yorunge disarida, baslangic acisi altin aciyla
+## dagilir (komsu adaylar ust uste binmez).
+const NEA_INNER_AU := 2.2
+const NEA_STEP_AU := 0.12
+const NEA_SPREAD := 2.39996323            ## altin aci (radyan)
+const KEPLER_RAD_PER_DAY := 0.01720210    ## 1 AU'da gunluk aci (Gauss sabiti)
+
+static func nea(jd: float, index: int) -> Vector3:
+	var a := NEA_INNER_AU + NEA_STEP_AU * index
+	var ang := NEA_SPREAD * index + (jd - J2000) * KEPLER_RAD_PER_DAY / (a * sqrt(a))
 	return to_scene(cos(ang) * a, sin(ang) * a, 0.0)
 
 

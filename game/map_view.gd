@@ -651,8 +651,7 @@ func shown(id: String) -> bool:
 
 
 func _nea_pos(n: Dictionary) -> Vector3:
-	var per := maxf(float(n.get("period", 1.0)), 1.0)
-	return Ephem.nea(fposmod(clock_ticks + float(n.get("offset", 0.0)), per) / per, int(n.get("slot", 0)), _earth)
+	return Ephem.nea(shown_jd(), int(n.get("slot", 0)))
 
 
 ## Dugumun ekran konumu ve yaricapi (gorunmuyorsa yaricap 0).

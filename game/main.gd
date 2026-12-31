@@ -5977,7 +5977,7 @@ func _refresh_map() -> void:
 			"state": _supplier_state(sid) }
 		edges.append({ "a": "station", "b": key, "state": _supplier_state(sid),
 			"label": "Δv %s · %s" % [_km_s(s.delta_v), _span_text(s.transit_ticks)] })
-	var slot := 0
+	var all_targets := content.nea_targets()
 	for t in sim.visible_targets():
 		var target: ContentDb.NeaTarget = t
 		var o := sim.outpost_at(target.id)
@@ -5992,10 +5992,9 @@ func _refresh_map() -> void:
 			sub = "pencere açık · %s" % _span_text(target.green_left(sim.tick))
 		else:
 			sub = "pencereye %s" % _span_text(target.ticks_to_green(sim.tick))
-		nodes[target.id] = { "label": target.name, "sub": sub, "kind": "nea", "slot": slot,
-			"period": target.period, "offset": target.phase,
+		# slot = adayin degismeyen sirasi: haritadaki yorungesi bundan turer.
+		nodes[target.id] = { "label": target.name, "sub": sub, "kind": "nea", "slot": all_targets.find(target),
 			"state": "home" if o != null else ("open" if green else "locked") }
-		slot += 1
 		edges.append({ "a": "station", "b": target.id, "label": "",
 			"state": "open" if o != null else ("window" if green else "locked") })
 	var slots := {}
