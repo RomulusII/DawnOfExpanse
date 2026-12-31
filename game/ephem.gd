@@ -155,10 +155,38 @@ static func moon_km(jd: float) -> Vector3:
 
 
 static func moon_km_at(lon: float, jd: float) -> Vector3:
-	var d := jd - J2000
-	var lat := deg_to_rad(5.128 * sin(deg_to_rad(93.272 + 13.229350 * d)))
-	var r := 385001.0 - 20905.0 * cos(deg_to_rad(134.963 + 13.064993 * d))
+	return moon_km_of(lon, moon_anom(jd), moon_node(jd))
+
+
+const MOON_A_KM := 385001.0
+const MOON_ECC := 20905.0 / 385001.0
+const MOON_INCL := 0.0895005          ## 5,128 derece
+
+## Ay'in ortalama anomalisi (yerberiden aci) ve cikis dugumunun boylami.
+static func moon_anom(jd: float) -> float:
+	return deg_to_rad(fposmod(134.963 + 13.064993 * (jd - J2000), 360.0))
+
+
+static func moon_node(jd: float) -> float:
+	return deg_to_rad(fposmod(125.044 - 0.052954 * (jd - J2000), 360.0))
+
+
+## Yer, yorunge ogelerinden: enlem gercek boylamin dugume uzakligindan (Ay
+## hep dugumun belirledigi duzlemde kalir), uzaklik anomaliden.
+static func moon_km_of(lon: float, anom: float, node: float) -> Vector3:
+	var lat := MOON_INCL * sin(lon - node)
+	var r := MOON_A_KM * (1.0 - MOON_ECC * cos(anom))
 	return to_scene(cos(lon) * cos(lat), sin(lon) * cos(lat), sin(lat)) * r
+
+
+## Yorunge duzleminin dikmesi (sahnede; Ay'in donus yonu icin sag el).
+static func moon_normal(node: float) -> Vector3:
+	return Vector3.UP.rotated(to_scene(cos(node), sin(node), 0.0), MOON_INCL)
+
+
+## Gercek anomali (yerberiden, yorunge duzleminde), ortalama anomaliden.
+static func moon_true_anom(anom: float) -> float:
+	return anom + 2.0 * MOON_ECC * sin(anom) + 1.25 * MOON_ECC * MOON_ECC * sin(2.0 * anom)
 
 
 ## Dunya'nin donusu: +y kuzey kutbu, +z baslangic boylami (Greenwich).

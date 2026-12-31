@@ -463,6 +463,22 @@ func _moon_ang() -> float:
 	return lerp_angle(g, Ephem.moon_lon(Ephem.real_jd()), smoothstep(0.0, 1.0, _date_k))
 
 
+## Anomali ve dugum de kisa yoldan: gecis yuzlerce gunu iki saniyede tarar,
+## tarihten hesaplansalar Ay'in uzakligi ve yorungesi o surede yalpalardi.
+func _moon_anom() -> float:
+	var g := Ephem.moon_anom(jd_now())
+	if _date_k <= 0.0:
+		return g
+	return lerp_angle(g, Ephem.moon_anom(Ephem.real_jd()), smoothstep(0.0, 1.0, _date_k))
+
+
+func _moon_node() -> float:
+	var g := Ephem.moon_node(jd_now())
+	if _date_k <= 0.0:
+		return g
+	return lerp_angle(g, Ephem.moon_node(Ephem.real_jd()), smoothstep(0.0, 1.0, _date_k))
+
+
 # ----------------------------------------------------------------- kamera ---
 
 func _rect() -> Rect2:
@@ -505,7 +521,7 @@ func _solve() -> void:
 		_planets.append(Ephem.planet(i, jd))
 	_earth = _planets[Ephem.EARTH]
 	_sun_v = Vector3(-_earth.x, 0.0, -_earth.z).normalized()
-	_moon = Ephem.moon_km_at(_moon_ang(), jd) / Ephem.AU_KM
+	_moon = Ephem.moon_km_of(_moon_ang(), _moon_anom(), _moon_node()) / Ephem.AU_KM
 	# Merkez: Dunya duraklarinda Dunya, Gunes duraklarinda Gunes. Arada
 	# Dunya'nin ekrandaki uzakligi yumusak artar.
 	var ie := -1
@@ -750,6 +766,16 @@ static func _ribbon(pts: PackedVector3Array) -> ArrayMesh:
 	return m
 
 
+## Odagi merkezde, yerberisi +x'te elips (yari buyuk eksen 1); _circle ile ayni yon.
+static func _ellipse(n: int, e: float) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for i in n:
+		var t := TAU * i / n
+		var r := (1.0 - e * e) / (1.0 + e * cos(t))
+		out.append(Vector3(r * cos(t), 0.0, -r * sin(t)))
+	return out
+
+
 static func _circle(n: int) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	for i in n:
@@ -864,7 +890,7 @@ func _build_3d() -> void:
 	_add(ring, rmat, _balls["saturn"])
 	_balls["moon"] = _add(_sphere(128, 64), _mat("moon"))
 	_glow = _add(quad, _mat("glow"))
-	_moon_ring = _add(_ribbon(_circle(160)), _mat("line"))
+	_moon_ring = _add(_ribbon(_ellipse(160, Ephem.MOON_ECC)), _mat("line"))
 	_station_ring = _add(_ribbon(_circle(128)), _mat("line"))
 	_rock_mesh = _make_rock()
 
@@ -1018,18 +1044,25 @@ func _place_moon(px: float) -> void:
 	var ball: MeshInstance3D = _balls["moon"]
 	var r: Array = node_rect("moon")
 	ball.visible = float(r[1]) > 0.0
-	# Yorungesi: Ay seviyesinde, Ay'in su anki uzakliginda ve egiminde.
+	# Yorungesi: Ay seviyesinde, gercek elips (Dunya odakta). Eskiden Ay'in o
+	# anki uzakliginda bir cemberdi: uzaklik ay icinde +-%5 degistikce cizgi
+	# buyuyup kuculuyordu.
 	var k := 0.0
 	if _moon_idx() >= 0:
 		k = smoothstep(0.35, 0.9, zoom - _moon_idx() + 1.0) * (1.0 - smoothstep(0.0, 0.5, _w)) * (1.0 - smoothstep(0.3, 0.8, _mz))
 	_moon_ring.visible = k > 0.0
 	if k > 0.0:
 		var x := _moon.normalized()
-		var arg := deg_to_rad(93.272 + 13.229350 * (shown_jd() - Ephem.J2000))    # cikis dugumunden aci
-		var node := _moon_ang() - arg
-		var y := Vector3.UP.rotated(Ephem.to_scene(cos(node), sin(node), 0.0), deg_to_rad(5.128))
+		var y := Ephem.moon_normal(_moon_node())
 		y = (y - x * x.dot(y)).normalized()
-		_moon_ring.transform = Transform3D(Basis(x, y, x.cross(y)).scaled_local(Vector3.ONE * _moon.length() * _unit()), _near(Vector3.ZERO))
+		var fwd := y.cross(x)                       # Ay'in gittigi yon
+		var nu := Ephem.moon_true_anom(_moon_anom())
+		var peri := x * cos(nu) - fwd * sin(nu)     # yerberi yonu
+		var side := x * sin(nu) + fwd * cos(nu)
+		# Elips Ay'in tam ustunden gecsin (model birinci mertebe: fark binde birkac).
+		var e := Ephem.MOON_ECC
+		var a := _moon.length() * (1.0 + e * cos(nu)) / (1.0 - e * e)
+		_moon_ring.transform = Transform3D(Basis(peri, y, -side).scaled_local(Vector3.ONE * a * _unit()), _near(Vector3.ZERO))
 		_line(_moon_ring.material_override, Color(C_ORBIT, C_ORBIT.a * k), 1.6 * px)
 	if not ball.visible:
 		return
