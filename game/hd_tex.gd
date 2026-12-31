@@ -8,7 +8,7 @@ extends Node
 ## Dosyalar tools/make_space_tex.gd "hd" ile uretilir: ekran kartinin
 ## sikistirilmis bicimi (BC1 / BC7), zstd ile paketli. Web'de tarayicinin
 ## onbellegi, masaustunde user://hd/ yeniden indirmeyi onler. Tarayici buyuk
-## dosyayi onbellege almaz (47 MB'lik gok her acilista yeniden iniyordu):
+## dosyayi onbellege almaz (gok 47 MB; denenen tarayicida 8 MB bile alinmadi, 4,5 MB alindi):
 ## dosyalar PART boyunda parcalara bolunur (ad-0.bin, ad-1.bin, ...).
 
 signal loaded(name: String, tex: Texture2D)
@@ -16,9 +16,9 @@ signal finished(ok: bool)
 
 const EXT := ".bin"                 ## IIS bilinmeyen uzantiyi sunmaz
 const MAGIC := 0x44485844           ## "DXHD"
-const VERSION := 2                  ## adrese de girer: eski onbellek karismaz
+const VERSION := 3                  ## adrese de girer: eski onbellek karismaz
 const HEAD := 32
-const PART := 8 << 20               ## parca boyu (bayt)
+const PART := 4 << 20               ## parca boyu (bayt)
 const NAMES := ["earth_globe", "earth_day", "earth_clouds", "stars"]
 const MAX_SIDE := 16384             ## gok dokusunun genisligi
 const FORMATS := [Image.FORMAT_DXT1, Image.FORMAT_DXT5, Image.FORMAT_RGTC_R, Image.FORMAT_BPTC_RGBA]
