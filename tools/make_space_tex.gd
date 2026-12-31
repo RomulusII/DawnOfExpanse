@@ -154,8 +154,10 @@ func _hd_write(out_dir: String, name: String, img: Image, mipmaps: bool, fine: b
 		quit(1)
 		return
 	var bytes := HdTex.pack(img)
-	var f := FileAccess.open(out_dir + name + HdTex.EXT, FileAccess.WRITE)
-	f.store_buffer(bytes)
-	f.close()
-	print("%s%s %dx%d bicim %d, %.1f MB (acik %.1f MB), %d sn" % [name, HdTex.EXT, img.get_width(), img.get_height(),
+	var parts := HdTex.split(bytes)
+	for i in parts.size():
+		var f := FileAccess.open("%s%s-%d%s" % [out_dir, name, i, HdTex.EXT], FileAccess.WRITE)
+		f.store_buffer(parts[i])
+		f.close()
+	print("%s-0..%d%s %dx%d bicim %d, %.1f MB (acik %.1f MB), %d sn" % [name, parts.size() - 1, HdTex.EXT, img.get_width(), img.get_height(),
 		img.get_format(), bytes.size() / 1048576.0, img.get_data().size() / 1048576.0, (Time.get_ticks_msec() - t0) / 1000])

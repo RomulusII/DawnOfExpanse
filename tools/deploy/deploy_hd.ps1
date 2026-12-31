@@ -4,7 +4,7 @@
 # SSH anahtari bu repoya asla girmez; yalnizca yolu kullanilir. Bu dosya ASCII kalir.
 param(
   [Parameter(Mandatory)] [string] $From,   # uretilen klasor (icinde *.bin)
-  [int] $Version = 1                       # HdTex.VERSION
+  [int] $Version = 2                       # HdTex.VERSION
 )
 $ErrorActionPreference = 'Stop'
 $sshHost = if ($env:DOE_DEPLOY_HOST) { $env:DOE_DEPLOY_HOST } else { 'Administrator@akinayan.de' }

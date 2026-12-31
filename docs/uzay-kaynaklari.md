@@ -45,7 +45,7 @@ girmezler.
 | Gündüz ve bulut şeridi | 4096×768, BC1 | yukarıdakiler |
 
 Üretim: `godot --headless --path . --script res://tools/make_space_tex.gd -- hd <art_src/space> <çıktı>`.
-Sunucuya yükleme: `tools/deploy/deploy_hd.ps1` (adres `/dawn-hd/v1/`; oyunun
+Sunucuya yükleme: `tools/deploy/deploy_hd.ps1` (adres `/dawn-hd/v2/`, dosyalar 8 MB'lık parçalar halinde; oyunun
 deploy'u bu klasöre dokunmaz). Dosya biçimi değişirse `HdTex.VERSION` artar.
 
 ## Oyunda kaynak gösterimi

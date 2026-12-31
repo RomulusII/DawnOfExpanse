@@ -7,15 +7,18 @@ extends Node
 ##
 ## Dosyalar tools/make_space_tex.gd "hd" ile uretilir: ekran kartinin
 ## sikistirilmis bicimi (BC1 / BC7), zstd ile paketli. Web'de tarayicinin
-## onbellegi, masaustunde user://hd/ yeniden indirmeyi onler.
+## onbellegi, masaustunde user://hd/ yeniden indirmeyi onler. Tarayici buyuk
+## dosyayi onbellege almaz (47 MB'lik gok her acilista yeniden iniyordu):
+## dosyalar PART boyunda parcalara bolunur (ad-0.bin, ad-1.bin, ...).
 
 signal loaded(name: String, tex: Texture2D)
 signal finished(ok: bool)
 
 const EXT := ".bin"                 ## IIS bilinmeyen uzantiyi sunmaz
 const MAGIC := 0x44485844           ## "DXHD"
-const VERSION := 1                  ## dosya adina da girer: eski onbellek karismaz
-const HEAD := 28
+const VERSION := 2                  ## adrese de girer: eski onbellek karismaz
+const HEAD := 32
+const PART := 8 << 20               ## parca boyu (bayt)
 const NAMES := ["earth_globe", "earth_day", "earth_clouds", "stars"]
 const MAX_SIDE := 16384             ## gok dokusunun genisligi
 const FORMATS := [Image.FORMAT_DXT1, Image.FORMAT_DXT5, Image.FORMAT_RGTC_R, Image.FORMAT_BPTC_RGBA]
@@ -23,6 +26,8 @@ const FORMATS := [Image.FORMAT_DXT1, Image.FORMAT_DXT5, Image.FORMAT_RGTC_R, Ima
 var _base := ""
 var _queue: Array = []
 var _name := ""
+var _buf := PackedByteArray()       ## inen parcalar
+var _part := 0
 var _http: HTTPRequest
 
 
@@ -39,12 +44,28 @@ static func pack(img: Image) -> PackedByteArray:
 	out.encode_u32(20, 1 if img.has_mipmaps() else 0)
 	out.encode_u32(24, raw.size())
 	out.append_array(raw.compress(FileAccess.COMPRESSION_ZSTD))
+	out.encode_u32(28, out.size())
 	return out
+
+
+## Paketi parcalara boler (uretici) / parca sayisi (ilk parcanin basligindan).
+static func split(bytes: PackedByteArray) -> Array:
+	var out: Array = []
+	for at in range(0, bytes.size(), PART):
+		out.append(bytes.slice(at, mini(at + PART, bytes.size())))
+	return out
+
+
+static func part_count(first: PackedByteArray) -> int:
+	if first.size() < HEAD or first.decode_u32(0) != MAGIC or first.decode_u32(4) != VERSION:
+		return 0
+	return ceili(float(first.decode_u32(28)) / PART)
 
 
 ## Bozuk ya da taninmayan dosyada null.
 static func unpack(bytes: PackedByteArray) -> Image:
-	if bytes.size() <= HEAD or bytes.decode_u32(0) != MAGIC or bytes.decode_u32(4) != VERSION:
+	if bytes.size() <= HEAD or bytes.decode_u32(0) != MAGIC or bytes.decode_u32(4) != VERSION \
+			or bytes.decode_u32(28) != bytes.size():
 		return null
 	var w := bytes.decode_u32(8)
 	var h := bytes.decode_u32(12)
@@ -94,11 +115,18 @@ func _next() -> void:
 		finished.emit(true)
 		return
 	_name = _queue.pop_front()
-	var file := _name + EXT
+	_buf = PackedByteArray()
+	_part = 0
 	if not OS.has_feature("web") and FileAccess.file_exists(_cache_path()):
 		_open(FileAccess.get_file_as_bytes(_cache_path()), false)
-	elif not _base.begins_with("http"):
-		_open(FileAccess.get_file_as_bytes(_base + file), false)
+	else:
+		_fetch()
+
+
+func _fetch() -> void:
+	var file := "%s-%d%s" % [_name, _part, EXT]
+	if not _base.begins_with("http"):
+		_add(FileAccess.get_file_as_bytes(_base + file))
 	elif _http.request("%sv%d/%s" % [_base, VERSION, file]) != OK:
 		finished.emit(false)
 
@@ -107,7 +135,20 @@ func _on_fetched(result: int, code: int, _headers: PackedStringArray, body: Pack
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 		finished.emit(false)
 		return
-	_open(body, true)
+	_add(body)
+
+
+func _add(bytes: PackedByteArray) -> void:
+	_buf.append_array(bytes)
+	_part += 1
+	var n := part_count(_buf)
+	if n == 0 or bytes.is_empty():
+		finished.emit(false)
+	elif _part < n:
+		_fetch.call_deferred()
+	else:
+		_open(_buf, _base.begins_with("http"))
+		_buf = PackedByteArray()
 
 
 func _open(bytes: PackedByteArray, save: bool) -> void:
