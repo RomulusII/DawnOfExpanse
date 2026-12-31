@@ -566,8 +566,9 @@ işidir; denge testlerle kurulacak.
   hedefi üç Dev modülle biter. Yılda 3 milyon ton nikel, %10 nikel oranıyla
   ~27 milyon ton demir yan ürünü demektir; 20.000 GW'lık uyduların yapısına
   birkaç yılda yeter.
-- **Güneş uydusunun tarifi:** kaç yapı elemanı, mekanizma ve elektronik ister,
-  kaç GW verir. Dayanak: ESA'ya göre uydu başına ~2 GW ve binlerce ton.
+- **Güneş uydusunun tarifi:** adım 4'te öneri sayılarla kondu (MW başına 6 yapı
+  elemanı, 3 mekanizma, 2 elektronik ≈ 670 kg); denge testlerinde kesinleşir.
+  Dayanak: ESA'ya göre uydu başına ~2 GW ve binlerce ton.
 - **Satış fiyatı sayıları:** yakıtın günlük sınırı, nikel ve enerjinin taban
   fiyatı. Bugünkü kural birkaç ton satınca fiyatı yarıya indiriyor; milyon
   tonluk hedefte çöker.
@@ -577,7 +578,7 @@ işidir; denge testlerle kurulacak.
 1. Ağırlıklar ve sipariş gösterimi. **Yapıldı (2026-12-31), aşağıda.**
 2. Demir, Nikel ve Metal Rafinerisi. **Yapıldı (2026-12-31), aşağıda.**
 3. Dünya'ya teslimat sayacı ve hedef ekranı. **Yapıldı (2026-12-31), aşağıda.**
-4. Güneş uydusu.
+4. Güneş uydusu. **Yapıldı (2026-12-31), aşağıda.**
 5. Denge testleri.
 
 ### Adım 1 yapıldı: ağırlıklar ve sipariş gösterimi (2026-12-31)
@@ -705,6 +706,38 @@ pencere açılmaz.
 **Yapılmadı.** "Bu yılda ortalama oyun / en iyi" satırı: oyunlar arası
 istatistik kaynağı yok. Pazar derinliği (nikel 1.000 kg, PGM 10 kg) hedeflerin
 çok altında; fiyat ve hedef dengesi adım 5'in işi.
+
+### Adım 4 yapıldı: güneş uydusu (2026-12-31)
+
+**Modül.** "Güneş Uydusu Hattı" (`sps_yard`, yalnız Şafak, İmalat): 6 yapı
+elemanı + 3 mekanizma + 2 elektronik → 2 saatte GEO'da 1 MW (karar 2: yalnız üç
+mamul). Girdi oranı bir Dökümhane, bir Makine Atölyesi ve bir Elektronik
+Fabrikasının günlük çıktısıdır (72 / 36 / 24); bir hat günde 12 MW ekler. Uydu
+ayrı bir nesne değildir, depoya girmez: hattın her çevrimi `Sim.geo_mw`
+sayacını artırır ve güç kalıcıdır (`ProcessDef.launch_mw`, `Flow.launched`).
+Boylar: Büyük 10 MW, Dev 100 MW, Devasa 1.000 MW/çevrim (aile `uydu`; kilitler
+`rob_truss`, `rob_swarm`, `mal_beam_fab`). 20.000 GW ≈ 12 milyon ton yapı
+elemanı; tek Devasa hat yılda ~4.400 GW ekler.
+
+**Bilim.** Yeni düğüm `enj_sps` "Güneş enerjisi uydusu" (enerji, III. kademe,
+Güç laboratuvarı; ön koşul İnce film güneş hücresi ve Modüler kafes montajı).
+
+**Gelir.** Gün başında yatar: güç × günlük fiyat (`sale:energy`, Kasa'da
+"Satış: Enerji"). Fiyat ₢/MW·gün: `taban + (ilk − taban) × yarı / (yarı + MW)`;
+`data/scenario.json` `energy`: ilk 60, taban 6, yarı 2.000 MW. Güç arttıkça
+fiyat düşer ama gelir hep artar (karar 5). Sayılar öneridir.
+
+**Hedef.** Enerji hedefinin ölçüsü `geo_mw` (birim MW; hedef 20.000.000 MW).
+Hedefe gün başında bakılır. Hedef sekmesinde değer kendi birimiyle yazılır
+("12 MW / 20 TW"), altında gelir ve hatların günlük hızı.
+
+**Yapılmadı.**
+
+- Karar 3'ün ikinci yarısı: "gölgedeki güç ihtiyacını ilk GEO uyduları
+  karşılar". Güç hesabı, Güç ve Isı sayfası ve bilgi kutusu gece/gündüz
+  varsayımını sekiz ayrı yerde kullanıyor; ayrı bir iş.
+- GEO'ya taşıma için yakıt girdisi yok (karar 2: yeni girdi yok).
+- Uydunun 3B görüntüsü ya da haritada işareti yok; yalnız Hedef satırı.
 
 ## Tek bilim: Dünya ve Yörünge ayrımı kalktı (Akin, 2026-12-31)
 

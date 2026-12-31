@@ -477,7 +477,7 @@ static func mesh_for(art_id: String) -> ArrayMesh:
 			"refinery": _electrolyzer(k)
 			"regolith_digger": _digger(k)
 			"methane_plant": _propellant_plant(k)
-			"composite_shop", "foundry", "machine_shop", "electronics_fab": _assembler(k)
+			"composite_shop", "foundry", "machine_shop", "electronics_fab", "sps_yard": _assembler(k)
 			"metal_refinery", "pgm_refinery", "ree_refinery": _electrolyzer(k)
 			# Isgucu (docs/12)
 			"habitat": _habitat(k)

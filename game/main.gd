@@ -138,6 +138,7 @@ const MODULE_SYMBOLS := {
 	"metal_silo": "▥",
 	"foundry": "▣",
 	"machine_shop": "⚒",
+	"sps_yard": "☼",
 	"pgm_refinery": "◇",
 	"ree_refinery": "◎",
 	"electronics_fab": "⌬",
@@ -8264,6 +8265,8 @@ func _module_tooltip(d: ContentDb.ModuleDef, warn := false) -> String:
 			lines.append("çıktı  %s %s" % [_res_name(String(rid)), _fmt(int(p.outputs[rid]), String(rid))])
 		if p.credits_per_cycle > 0:
 			lines.append("gelir  %s ₢ / çevrim" % _short(p.credits_per_cycle))
+		if p.launch_mw > 0:
+			lines.append("çıktı  GEO'da güneş uydusu %s" % NumFmt.short(p.launch_mw, 1, GOAL_POWER_UNITS).strip_edges())
 		lines.append("çevrim %d tick · %s · %s ısı/tick" % [
 			p.cycle_ticks, _wh(p.energy_per_cycle), _short(p.heat_per_tick)])
 		if p.fallback != null:
@@ -8331,6 +8334,8 @@ func _recipe_line(d: ContentDb.ModuleDef, proc: ContentDb.ProcessDef = null,
 		outs.append("/".join(parts) + " (tenöre göre)")
 	if p.credits_per_cycle > 0:
 		outs.append("%s ₢" % _short(p.credits_per_cycle))
+	if p.launch_mw > 0:
+		outs.append("%s uydu (GEO)" % NumFmt.short(p.launch_mw, 1, GOAL_POWER_UNITS).strip_edges())
 	var line := " + ".join(ins) if not ins.is_empty() else "—"
 	line += " → " + (" + ".join(outs) if not outs.is_empty() else "—")
 	if brief:
@@ -12111,7 +12116,7 @@ func _refresh_production_page() -> void:
 # son 12 ayda Dunya'ya satilan miktar, enerjide o an aktarilan guc. Bir kez
 # ulasilan hedef ulasilmis kalir; hepsi dolunca zafer, skor gecen suredir.
 
-const GOAL_POWER_UNITS: Array[String] = [" GW", " TW"]
+const GOAL_POWER_UNITS: Array[String] = [" MW", " GW", " TW"]
 
 var _goal_list: VBoxContainer
 var _goal_rows: Array = []            ## [hedef, deger etiketi, cubuk]
@@ -12136,7 +12141,7 @@ func _build_goal_page(box: VBoxContainer) -> void:
 func _goal_help() -> String:
 	return "Amaç, Dünya'nın hammadde ve enerji ihtiyacını uzaydan karşılamak. Hedeflerin hepsi dolunca oyun kazanılır; skor geçen süredir, oyun sonra da sürer.\n" \
 		+ "PGM ve Nikel: alıcı geminin son 12 ayda Dünya'ya götürdüğü miktar. Satış için Şafak'ta Gemi Limanı ve satış eşiği gerekir (Lojistik).\n" \
-		+ "Enerji: Dünya'ya o an aktarılan güç.\n" \
+		+ "Enerji: GEO'daki güneş uydularının Dünya'ya o an aktardığı güç. Güneş Uydusu Hattı (İmalat) yapı elemanı, mekanizma ve elektronikten uydu kurar; güç kalıcıdır ve her gün gelir getirir.\n" \
 		+ "Bir kez ulaşılan hedef ulaşılmış kalır."
 
 
@@ -12144,12 +12149,32 @@ func _goal_name(id: String) -> String:
 	return "Enerji" if id == Sim.GOAL_ENERGY else _res_name(id)
 
 
-## "320 / 400 t" ya da "0 / 20 TW".
+## "320 / 400 t" ya da "0 / 20 TW". Deger hedefin biriminde gorunmeyecek kadar
+## kucukse kendi birimiyle yazilir: "500 t / 3 Mt", "12 MW / 20 TW".
 func _goal_amounts(id: String) -> String:
 	var w := sim.world()
-	if id == Sim.GOAL_ENERGY:
-		return NumFmt.pair(w.goal_value(id), w.goal_target(id), 1, GOAL_POWER_UNITS)
-	return NumFmt.pair(w.goal_value(id), w.goal_target(id), maxi(content.get_resource(id).scale, 1), NumFmt.MASS)
+	var have := w.goal_value(id)
+	var want := w.goal_target(id)
+	var den := 1
+	var units := GOAL_POWER_UNITS
+	if id != Sim.GOAL_ENERGY:
+		den = maxi(content.get_resource(id).scale, 1)
+		units = NumFmt.MASS
+	if have <= 0 or NumFmt.step(have, den, units.size()) == NumFmt.step(want, den, units.size()):
+		return NumFmt.pair(have, want, den, units)
+	return "%s / %s" % [NumFmt.short(have, den, units).strip_edges(), NumFmt.short(want, den, units).strip_edges()]
+
+
+## Enerji satirinin alti: gelir ve hatlarin hizi; uydu yokken nasil baslanacagi.
+func _goal_energy_note() -> String:
+	var w := sim.world()
+	var rate := w.geo_mw_per_day()
+	if w.geo_mw <= 0 and rate <= 0:
+		return "Güç, Güneş Uydusu Hattı'nın GEO'ya gönderdiği uydulardan gelir."
+	var parts: Array[String] = ["Gelir %s ₢/gün" % _short(w.energy_income_per_day())]
+	if rate > 0:
+		parts.append("hatlar tam hızda +%s/gün" % NumFmt.short(rate, 1, GOAL_POWER_UNITS).strip_edges())
+	return " · ".join(parts)
 
 
 ## Oyunun basindan gecen sure (skor): "112 gün", "4 yıl 112 gün".
@@ -12183,13 +12208,17 @@ func _refresh_goal_page() -> void:
 			bar.custom_minimum_size = Vector2(0, 14)
 			bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_child(bar)
+			var note: Label = null
 			if id == Sim.GOAL_ENERGY:
-				row.add_child(_wrap_label("Güneş uyduları henüz oyunda yok.", FONT_SMALL, C_DIM))
-			_goal_rows.append([id, val, bar])
+				note = _wrap_label("", FONT_SMALL, C_DIM)
+				row.add_child(note)
+			_goal_rows.append([id, val, bar, note])
 	for r in _goal_rows:
 		var id: String = r[0]
 		var val: Label = r[1]
 		var bar: ProgressBar = r[2]
+		if r[3] != null:
+			(r[3] as Label).text = _goal_energy_note()
 		var met := w.goal_met_tick(id)
 		if met >= 0:
 			val.text = "%s %s" % [SYM_OK, _date_of(met)]
@@ -12975,6 +13004,8 @@ const CASH_LABELS := {
 
 
 func _cash_label(cat: String) -> String:
+	if cat == "sale:energy":
+		return "Satış: Enerji"
 	if cat.begins_with("sale:"):
 		var id := cat.substr(5)
 		var d := content.get_module(id)

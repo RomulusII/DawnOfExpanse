@@ -172,6 +172,10 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		s.goal_delivery[String(rid)] = int(goal_kg[rid]) * (1 if gr == null else maxi(gr.scale, 1))
 		s.goal_order.append(String(rid))
 	s.goal_energy_gw = int(goals.get("energy_gw", 0))
+	var en: Dictionary = scen_doc.get("energy", {})
+	s.energy_price = int(en.get("price", 0))
+	s.energy_floor = int(en.get("floor", 0))
+	s.energy_half_mw = int(en.get("half_mw", 1))
 	var wf: Dictionary = scen_doc.get("workforce", {})
 	s.robot_rate = int(wf.get("robot_rate", 10))
 	s.robot_complex_rate = int(wf.get("robot_complex_rate", 2))
@@ -445,6 +449,7 @@ func _process_from(p_doc: Dictionary) -> ContentDb.ProcessDef:
 	p.energy_per_cycle = int(p_doc.get("energy_per_cycle", 0))
 	p.heat_per_tick = int(p_doc.get("heat_per_tick", 0))
 	p.credits_per_cycle = int(p_doc.get("credits_per_cycle", 0))
+	p.launch_mw = int(p_doc.get("launch_mw", 0))
 	p.reserve_permille = int(p_doc.get("reserve_permille", 0))
 	p.refines = String(p_doc.get("refines", ""))
 	for rid in p_doc.get("grade_outputs", []):
@@ -468,6 +473,7 @@ func _scaled_process(bp: ContentDb.ProcessDef, f: int) -> ContentDb.ProcessDef:
 	p.energy_per_cycle = bp.energy_per_cycle * f
 	p.heat_per_tick = bp.heat_per_tick * f
 	p.credits_per_cycle = bp.credits_per_cycle * f
+	p.launch_mw = bp.launch_mw * f
 	p.reserve_permille = bp.reserve_permille
 	p.refines = bp.refines
 	p.grade_outputs = bp.grade_outputs.duplicate()

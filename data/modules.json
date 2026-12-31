@@ -54,6 +54,7 @@
       "batarya": [{ "size": 2, "research": "enj_bus" }, { "size": 3, "research": "enj_supercond" }],
       "kazi": [{ "size": 6, "research": "mad_anchor" }, { "size": 8, "research": "rob_swarm" }],
       "sanayi": [{ "size": 2, "research": "rob_truss" }, { "size": 3, "research": "rob_swarm" }],
+      "uydu": [{ "size": 2, "research": "rob_truss" }, { "size": 3, "research": "rob_swarm" }, { "size": 5, "research": "mal_beam_fab" }],
       "bilim": [{ "size": 2, "research": "mal_inflatable" }, { "size": 3, "research": "rob_swarm" }],
       "gozlem": [{ "size": 2, "research": "kes_range" }, { "size": 3, "research": "kes_radar" }]
     }
@@ -822,6 +823,34 @@
         "cycle_ticks": 60,
         "energy_per_cycle": 30000,
         "heat_per_tick": 500
+      }
+    },
+    {
+      "id": "sps_yard",
+      "sites": ["leo"],
+      "sizes": "uydu",
+      "requires_research": "enj_sps",
+      "class": "agir",
+      "display_name": "Güneş Uydusu Hattı",
+      "short_name": "Uydu Hattı",
+      "category": "manufacture",
+      "description": "Yapı elemanı, mekanizma ve elektronikten güneş enerjisi uydusu parçaları kurar ve GEO'ya gönderir. Her çevrim Dünya'ya aktarılan gücü kalıcı olarak 1 MW artırır: güç her gün gelir getirir ve Enerji hedefine sayılır.",
+      "build_work": 12000,
+      "work_tier": "karmasik",
+      "maint_interval": 10080,
+      "maint_work": 4800,
+      "mass": 8000000,
+      "power_use": 60,
+      "heat_out": 60,
+      "drag_area": 3,
+      "cost": { "struct": 12, "mech": 10, "elec": 8 },
+      "process": {
+        "inputs": { "struct": 6, "mech": 3, "elec": 2 },
+        "outputs": {},
+        "cycle_ticks": 120,
+        "energy_per_cycle": 24000,
+        "heat_per_tick": 200,
+        "launch_mw": 1
       }
     },
     {

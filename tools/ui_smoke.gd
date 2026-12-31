@@ -997,6 +997,20 @@ func _check_goals() -> void:
 	_check((main._goal_rows[0][2] as ProgressBar).value == 250, "PGM cubugu ceyrek dolu degil")
 	main._refresh()
 	_check(main._goal_line.text.contains("PGM %25"), "bilgi kutusu teslimati yazmiyor: " + main._goal_line.text)
+	# Enerji (docs/05 adim 4): uydu yokken nasil baslanacagi; guc gelince deger ve gelir.
+	_check(_texts(page).any(func(s: String) -> bool: return s.contains("Güneş Uydusu Hattı")),
+		"enerji satiri nasil baslanacagini yazmiyor: " + str(_texts(page)))
+	sim.geo_mw = 12000
+	main._refresh_info()
+	_check(_texts(page).any(func(s: String) -> bool: return s.contains("12 GW / 20 TW")),
+		"GEO gucu sayfada gorunmuyor: " + str(_texts(page)))
+	_check(_texts(page).any(func(s: String) -> bool: return s.begins_with("Gelir ") and s.contains("₢/gün")),
+		"enerji geliri sayfada yok: " + str(_texts(page)))
+	_check(main._cash_label("sale:energy") == "Satış: Enerji", "kasada enerji satisinin adi yok")
+	var yard: ContentDb.ModuleDef = main.content.get_module("sps_yard")
+	_check(main._recipe_line(yard).contains("1 MW uydu (GEO)"), "uydu hattinin tarifi gucu yazmiyor: " + main._recipe_line(yard))
+	_check(main.MODULE_SYMBOLS.has("sps_yard"), "uydu hattinin simgesi yok")
+	sim.geo_mw = 0
 	# Hedefe ulasilinca pencere acar; ulasilan hedef tarihle ve yesil gorunur.
 	main._close_help()
 	sim._note_delivery("pgm", 300000 * 1000)

@@ -33,7 +33,7 @@ func _state(f: Flow) -> String:
 	var stock: Array = []
 	for k in keys:
 		stock.append([k, f.stock[k], f.vented.get(k, 0)])
-	return str([f.minute, stock, f.credits, f.altitude, procs, f.fallen])
+	return str([f.minute, stock, f.credits, f.altitude, procs, f.fallen, f.launched])
 
 
 ## Tek atlayis = dakika dakika = duzensiz parcalar.

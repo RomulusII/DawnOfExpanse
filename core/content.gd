@@ -34,6 +34,9 @@ class ProcessDef extends RefCounted:
 	## Cevrim tamamlaninca kasaya giren kredi. Yorungede uretileni yerinde
 	## satmanin karsiligi: kaynak stoktan cikar, para stoga girmez.
 	var credits_per_cycle: int = 0
+	## Cevrim tamamlaninca GEO'ya eklenen gunes uydusu gucu (MW): uydu parcasi
+	## depoya girmez, yorungeye gider (Sim.geo_mw; docs/05 adim 4).
+	var launch_mw: int = 0
 	## Satis rezervi: girdi, cevrimden sonra stokta kapasitenin binde bu
 	## kadari kalmayacaksa cevrim baslamaz (itici yakiti satilip bitmesin).
 	var reserve_permille: int = 0
@@ -609,6 +612,11 @@ class Scenario extends RefCounted:
 	var goal_delivery: Dictionary = {}
 	var goal_order: Array[String] = []
 	var goal_energy_gw: int = 0
+	## Dunya'ya aktarilan gucun gunluk fiyati, kredi / MW: ilk MW energy_price,
+	## guc buyudukce energy_floor'a iner; energy_half_mw'ta farkin yarisi kalir.
+	var energy_price: int = 0
+	var energy_floor: int = 0
+	var energy_half_mw: int = 1
 	var robot_rate: int = 10          ## robot basina, basit iste
 	var robot_complex_rate: int = 2   ## robot basina, karmasik iste
 	var crew_rate: int = 30           ## kisi basina, her iste
@@ -1382,6 +1390,12 @@ func validate() -> Array[String]:
 			errors.append("hedef: '%s' miktari pozitif olmali" % rid)
 	if scenario.goal_energy_gw < 0:
 		errors.append("hedef: enerji negatif olamaz")
+	if scenario.energy_floor < 0 or scenario.energy_price < scenario.energy_floor or scenario.energy_half_mw <= 0:
+		errors.append("senaryo: enerji fiyati (price >= floor >= 0, half_mw > 0) gecersiz")
+	for mid in module_order:
+		var lm: ModuleDef = modules[mid]
+		if lm.has_process() and lm.process.launch_mw != 0 and (lm.process.launch_mw < 0 or lm.sites != ["leo"]):
+			errors.append("%s: launch_mw yalniz Safak'ta ve pozitif olabilir" % mid)
 	for part in scenario.buyer.design:
 		if not ship_parts.has(String(part.get("p", ""))):
 			errors.append("alici gemisi: tanimsiz parca '%s'" % part.get("p", ""))

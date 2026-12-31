@@ -340,6 +340,7 @@ func _decide() -> void:
 		sim._prune_auto_log()
 		sim._ledger_roll()
 		sim._step_payroll()
+		sim._step_energy()
 		sim.debt_minutes = _debt / SCALE
 		_debt = 0
 		sim._charge_interest()

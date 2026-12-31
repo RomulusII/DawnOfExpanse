@@ -65,6 +65,13 @@
     "delivery_kg": { "pgm": 400000, "nickel": 3000000000 },
     "energy_gw": 20000
   },
+  "_energy": [
+    "Enerji satisi (docs/05 karar 5, adim 4): GEO'daki gunes uydularinin Dunya'ya",
+    "aktardigi gucun GUNLUK fiyati, kredi / MW. Ilk MW 'price'; guc buyudukce",
+    "'floor'a iner, half_mw'ta farkin yarisi kalir: fiyat = floor + (price -",
+    "floor) * half_mw / (half_mw + MW). Gelir gun basinda yatar. Sayilar oneri."
+  ],
+  "energy": { "price": 60, "floor": 6, "half_mw": 2000 },
   "orbit": {
     "_aciklama": "Hava yogunlugu her scale_height metrede yariya iner (drag_ref_altitude'da 1x). Oyuncu hedef irtifayi setpoint_min..max arasinda ayarlar; Dunya siparisleri ref irtifadan her 100 km icin binde price_permille_per_100km pahalanir/ucuzlar. shake_altitude altinda istasyon gorselde titrer (asagi indikce artar), critical_altitude altinda kritik uyari, deorbit_altitude'da istasyon duser (oyun sonu).",
     "drag_ref_altitude": 410000,

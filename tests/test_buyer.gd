@@ -7,7 +7,7 @@ const LIMIT := 2000
 
 
 func expected_stages() -> Array[String]:
-	return ["esik", "fiyat", "plan", "sefer", "liman", "egri", "kayit", "teslimat", "hedef"]
+	return ["esik", "fiyat", "plan", "sefer", "liman", "egri", "kayit", "teslimat", "hedef", "enerji"]
 
 
 func run() -> void:
@@ -22,6 +22,7 @@ func run() -> void:
 	_test_save(db)
 	_test_delivery(db)
 	_test_goals()
+	_test_energy()
 
 
 ## Safak: karbon ve metal deposu, istenirse Gemi Limani.
@@ -216,7 +217,7 @@ func _test_delivery(db: ContentDb) -> void:
 	eq(sim.goal_ids(), ["pgm", "nickel", "energy"] as Array[String], "hedefler veri sirasinda degil")
 	eq(sim.goal_target("pgm"), 400000 * 1000, "PGM hedefi 400 t degil")
 	eq(sim.goal_target("nickel"), 3000000000 * 1000, "nikel hedefi 3 Mt degil")
-	eq(sim.goal_target("energy"), 20000, "enerji hedefi 20.000 GW degil")
+	eq(sim.goal_target("energy"), 20000 * 1000, "enerji hedefi 20.000 GW degil")
 	eq(sim.goal_value("nickel"), 0, "satissiz teslimat var")
 	eq(sim.won_tick(), -1, "satissiz zafer")
 	sim.store["nickel"] = 100000
@@ -296,3 +297,84 @@ func _test_goals() -> void:
 	db.scenario.goal_energy_gw = 5
 	eq(sim.won_tick(), -1, "enerji hedefi dolmadan zafer")
 	stage_done("hedef")
+
+
+## Gunes ve radyatoru yeten bir Safak; bir uydu hatti ve bes cevrimlik bilesen.
+func _energy_base(db: ContentDb) -> Sim:
+	var sim := Sim.new(db)
+	var x := 0
+	for id in ["solar", "solar", "solar", "solar", "solar", "solar", "radiator", "radiator", "radiator",
+			"battery", "battery", "sps_yard"]:
+		sim._spawn_built(id, 1000 + x, 0)
+		x += 20
+	sim._recalc_station()
+	sim.store["struct"] = 60
+	sim.store["mech"] = 30
+	sim.store["elec"] = 20
+	return sim
+
+
+## Gunes uydusu (docs/05 adim 4): hat bilesenleri tuketir, GEO'ya guc ekler; guc
+## gun basinda gelir getirir ve enerji hedefine sayilir.
+func _test_energy() -> void:
+	var db := ContentLoader.new().load_all()
+	db.scenario.drag_factor_milli = 0
+	var d := db.get_module("sps_yard")
+	check(d != null and d.process.launch_mw == 1, "uydu hatti yok ya da guc vermiyor")
+	eq(d.requires_research, "enj_sps", "uydu hattini bilim acmiyor")
+	eq(d.process.inputs, { "struct": 6, "mech": 3, "elec": 2 }, "uydu yalniz uc mamulden yapilmiyor")
+	eq(db.get_module("sps_yard_4").process.launch_mw, 1000, "Devasa hat 1000 MW/cevrim degil")
+	var sim := _energy_base(db)
+	eq(sim.geo_mw_per_day(), 12, "bir hat gunde 12 MW degil")
+	eq(sim.energy_income_per_day(), 0, "uydusuz gelir var")
+	sim.run_ticks(600)
+	eq(sim.geo_mw, 5, "bes cevrimde 5 MW GEO'ya gitmedi")
+	eq(sim.amount_of("struct"), 30, "hat yapi elemani tuketmedi")
+	eq(sim.amount_of("elec"), 10, "hat elektronik tuketmedi")
+	# Bilesen bitince durur; uydu yerinde kalir.
+	sim.run_ticks(1200)
+	eq(sim.geo_mw, 10, "bilesen bitince guc 10 MW'ta kalmadi")
+	eq(sim.amount_of("struct") + sim.amount_of("mech") + sim.amount_of("elec"), 0, "bilesen artti")
+	# Gun basinda gelir: o andaki guc x fiyat.
+	eq(sim.energy_price(), 59, "10 MW'ta fiyat 59 degil")
+	eq(int(sim.ledger_totals(1).get("sale:energy", 0)), 590, "enerji geliri deftere yazilmadi")
+	# Adim boyu yalniz hizdir: dakika dakika ayni sonuc.
+	var slow := _energy_base(db)
+	for _i in 1800:
+		slow.run_ticks(1)
+	eq(slow.geo_mw, sim.geo_mw, "dakika dakika kosuda guc farkli")
+	eq(slow.fingerprint(), sim.fingerprint(), "dakika dakika kosu ayristi")
+	# Fiyat guc buyudukce duser, tabanin altina inmez; gelir hep artar.
+	eq(sim.energy_price(0), 60, "ilk MW'in fiyati 60 degil")
+	eq(sim.energy_price(2000), 33, "half_mw'ta farkin yarisi kalmadi")
+	eq(sim.energy_price(20000000), 6, "fiyat tabana inmedi")
+	var last := 0
+	for mw in [1, 100, 2000, 20000, 2000000, 20000000]:
+		var income: int = mw * sim.energy_price(mw)
+		check(income > last, "guc artinca gelir artmadi: %d MW" % mw)
+		last = income
+	# Kayit: guc ve kesri birebir doner.
+	var half := _energy_base(db)
+	half.run_ticks(301)
+	var copy := Sim.from_dict(db, JSON.parse_string(JSON.stringify(half.to_dict())))
+	eq(copy.geo_mw, half.geo_mw, "GEO gucu kayittan donmedi")
+	half.run_ticks(1500)
+	copy.run_ticks(1500)
+	eq(copy.geo_mw, 10, "kayittan devam eden hat 10 MW'a varmadi")
+	eq(copy.fingerprint(), half.fingerprint(), "kayittan devam eden oyun ayristi")
+	# Enerji hedefi: gun basinda bakilir, ulasilinca kalir.
+	db.scenario.goal_delivery = {}
+	db.scenario.goal_order.clear()
+	db.scenario.goal_energy_gw = 1
+	eq(sim.goal_ids(), ["energy"] as Array[String], "tek hedef enerji degil")
+	eq(sim.goal_value("energy"), 10, "hedefin olcusu GEO gucu degil")
+	eq(sim.goal_permille("energy"), 10, "10 MW, 1 GW hedefin binde 10'u degil")
+	sim.geo_mw = 999
+	sim.run_ticks(Fixed.TICKS_PER_DAY)
+	eq(sim.won_tick(), -1, "999 MW ile 1 GW hedefine ulasildi")
+	sim.geo_mw = 1000
+	sim.run_ticks(Fixed.TICKS_PER_DAY)
+	var day := sim.tick / Fixed.TICKS_PER_DAY * Fixed.TICKS_PER_DAY
+	eq(sim.goal_met_tick("energy"), day, "enerji hedefine gun basinda ulasilmadi")
+	eq(sim.won_tick(), day, "enerji hedefiyle zafer gelmedi")
+	stage_done("enerji")

@@ -286,6 +286,9 @@ var delivered_total: Dictionary = {}
 ## Ulasilan hedefler: hedef -> ulasildigi tick. Kalicidir: 12 aylik teslimat
 ## sonradan dusse de hedef ulasilmis kalir.
 var goals_met: Dictionary = {}
+## GEO'daki gunes uydularinin Dunya'ya aktardigi guc (MW). Gunes Uydusu Hatti
+## (process.launch_mw) her cevrimde artirir; uydu kalicidir.
+var geo_mw: int = 0
 
 ## Yatirimla acilmis tedarikciler, tedarikci_id -> true (docs/09). Bastan acik
 ## tedarikciler burada tutulmaz.
@@ -7084,18 +7087,54 @@ func goal_ids() -> Array[String]:
 	return out
 
 
+## Hedef: teslimatta kaynagin olceginde miktar, enerjide MW.
 func goal_target(id: String) -> int:
 	if id == GOAL_ENERGY:
-		return content.scenario.goal_energy_gw
+		return content.scenario.goal_energy_gw * 1000
 	return int(content.scenario.goal_delivery.get(id, 0))
 
 
 ## Hedefin olcusu: teslimatta son 12 ayin satisi (kaynagin olceginde), enerjide
-## Dunya'ya o an aktarilan guc (GW).
+## Dunya'ya o an aktarilan guc (MW).
 func goal_value(id: String) -> int:
 	if id == GOAL_ENERGY:
-		return 0    # guc aktaran uydu henuz yok (docs/05 uygulama sirasi 4)
+		return world().geo_mw
 	return delivered_year(id)
+
+
+## Enerjinin gunluk fiyati (kredi / MW): guc buyudukce duser, tabanin altina
+## inmez (docs/05 karar 5: hep karli kalir).
+func energy_price(mw: int = -1) -> int:
+	var s := content.scenario
+	if mw < 0:
+		mw = world().geo_mw
+	return s.energy_floor + (s.energy_price - s.energy_floor) * s.energy_half_mw / (s.energy_half_mw + maxi(mw, 0))
+
+
+## Dunya'ya aktarilan gucun bir gunluk geliri.
+func energy_income_per_day() -> int:
+	var w := world()
+	return w.geo_mw * energy_price(w.geo_mw)
+
+
+## Kurulu ve acik uydu hatlarinin tam hizda bir gunde GEO'ya ekledigi guc (MW).
+func geo_mw_per_day() -> int:
+	var out := 0
+	for m in world().modules:
+		if not m.is_built() or not m.enabled:
+			continue
+		var p := proc_of(m, false)
+		if p != null and p.launch_mw > 0:
+			out += p.launch_mw * Fixed.TICKS_PER_DAY / maxi(p.cycle_ticks, 1)
+	return out
+
+
+## Gun basi: enerji geliri yatar, enerji hedefine bakilir.
+func _step_energy() -> void:
+	var income := energy_income_per_day()
+	credits += income
+	_book("sale:energy", income)
+	_check_goals()
 
 
 func goal_permille(id: String) -> int:
@@ -8562,6 +8601,7 @@ func to_dict() -> Dictionary:
 		"delivered_month": delivered_month,
 		"delivered_total": delivered_total.duplicate(),
 		"goals_met": goals_met.duplicate(),
+		"geo_mw": geo_mw,
 		"unlocked": _sorted_keys(unlocked),
 		"licenses": _sorted_keys(licenses),
 		"ever_built": _sorted_keys(ever_built),
@@ -8784,6 +8824,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	var raw_goals: Dictionary = d.get("goals_met", {})
 	for gid in raw_goals.keys():
 		s.goals_met[String(gid)] = int(raw_goals[gid])
+	s.geo_mw = int(d.get("geo_mw", 0))
 	for lid in d.get("licenses", []):
 		if content_db.get_license(String(lid)) != null:
 			s.licenses[String(lid)] = true
