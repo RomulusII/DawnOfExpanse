@@ -574,8 +574,45 @@ işidir; denge testlerle kurulacak.
 
 ### Önerilen uygulama sırası
 
-1. Ağırlıklar ve sipariş gösterimi.
+1. Ağırlıklar ve sipariş gösterimi. **Yapıldı (2026-12-31), aşağıda.**
 2. Demir, Nikel ve Metal Rafinerisi.
 3. Dünya'ya teslimat sayacı ve hedef ekranı.
 4. Güneş uydusu.
 5. Denge testleri.
+
+### Adım 1 yapıldı: ağırlıklar ve sipariş gösterimi (2026-12-31)
+
+**Sayılar (varsayılan; denge testlerinde değişebilir).** Kalkış ağırlığı
+`data/resources.json` içinde `launch_kg`: yapı elemanı 20 kg, mekanizma 4 kg,
+elektronik 1 kg. Karar 6'daki örnek oranı (100 : 20 : 5) korundu, beşte birine
+ölçeklendi; kapsül 300 kg ve su ekonomisi yerinde kalsın diye. Bir kapsüle 15
+yapı elemanı, 75 mekanizma ya da 300 elektronik sığar. Örnek oranla (yapı 100 kg)
+kapsüle 3 yapı elemanı sığardı; açılış üssünün 122 yapı elemanı 41 kapsül,
+yalnız taşıması 205.000 ₢ ederdi (başlangıç kredisi 195.000).
+
+**Ağırlık ayrı, hacim ayrı.** `launch_kg` yalnız Dünya'dan kalkan kapsülü ve
+Dünya yük gemisini sınırlar. Gemi ambarı, alıcı gemi ve Şafak'tan madene giden
+kapsül eski hacimle (`payload` 3 / 5 / 2) dolar; maden lojistiği değişmedi.
+Tarif kütleleri (3 kg metal → 1 yapı elemanı) Demir/Nikel adımına bırakıldı.
+
+**Sipariş.** Eksik çoğu zaman tek kapsüle sığmaz. "Sipariş" düğmesi artık
+gereken bütün kapsülleri ısmarlar (`Sim.capsule_split`): her kapsül ayrı
+sipariştir, karışık yüklenir (elektronik son kapsüle kalmaz), iskeleye sırayla
+yanaşır. Depoya sığmayan ve krediye yetmeyen kısım ısmarlanmaz.
+
+**Gösterim (yeni popup yok).**
+
+- İnşaat sırası özeti: `Eksik ▦122 ❂21 ⌁21 · 9 kapsül · ~84,5k ₢`.
+- ● açılınca döküm tablosu (ısmarlanacak olan): kalem başına adet, kg, mal ₢,
+  taşıma ₢; altında toplam. Taşıma bedeli kalemlere ağırlık payıyla yazılır.
+  Düğme: `Sipariş ver · 4 kapsül · 51,3k ₢`.
+- Kasa: mal ve taşıma ayrı gider satırı (`Bileşen siparişi` / `Bileşen
+  taşıması`, su ve yakıtta da); taşıma satırının altında `sefer · yük`
+  (`4 · 905 kg`). Otomatik sipariş kullanan oyuncu buradan görür. Bileşen
+  taşıması bileşen siparişi gibi yatırımdır, günlük işletme gelirine girmez.
+
+**Ölçüm (referans çözüm, `tests/slice_solution.gd`).** Aynı 122 / 37 / 36 yapı
+taşı artık 3 değil 9 kapsülle gelir: bileşen malı 59.400 ₢, taşıması 45.000 ₢
+(önce 15.000). Yakıt hedefine varış 1.257 → 1.705 tick; harcama 151.249 →
+181.123 ₢ (bütçe 195.000, kalan ~14.000). Açılış daha pahalı ve daha yavaş;
+bu istenen yöndür ama pay dar, başlangıç kredisi denge testlerinde ele alınır.

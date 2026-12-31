@@ -22,10 +22,14 @@ extends RefCounted
 ## kolu duz bir omurgadir. Ambar ve batarya ona asilir.
 ##
 ## Isgucu robottur (kontrat 2026-12-10'da kalkti): robot istasyonu once kurulur,
-## sonra dort robot uretilir; us ~820 tick'te yakit hedefine varir.
+## sonra dort robot uretilir; us ~1700 tick'te yakit hedefine varir.
 ##
 ## Siparisler parti halinde verilir. Tek seferde hepsini ismarlamak ise yaramaz:
 ## kargo depoya sigmazsa dok kilitlenir ve arkadaki siparisler de bekler.
+##
+## Kapsul 300 kg tasir; yapi elemani 20, mekanizma 4, elektronik 1 kg'dir
+## (docs/05, 2026-12-31 karar 6). Bu yuzden yapi elemani kapsul kapsul gelir:
+## bir kapsule 15 adet sigar, usun 122 yapi elemani dokuz kapsul ister.
 
 const CONTROL := 1
 const DOCKING := 2
@@ -47,6 +51,8 @@ const VENT := 23            ## ek radyator (eskiden O2 tahliyesi)
 const CRYO := 24
 ## Robot istasyonu kurulup robot partisi indikten sonra dort robotun uretildigi tick.
 const ROBOTS_AT := 250
+## Bir kapsule sigan yapi elemani (300 kg / 20 kg).
+const CAPSULE_STRUCT := 15
 
 
 ## Robot istasyonunun id'si (ek radyatorsuz cozumde bir eksik).
@@ -101,13 +107,16 @@ static func build(with_vent: bool = true) -> Replay:
 	# Parti buyuklugunu DEPO KAPASITESI belirler, para degil: sigmayan kargo
 	# dokta bekler ve limani kilitler. Ilk parti bu yuzden kontrol modulunun
 	# kucuk ambarina gore olculur; buyuk parti ancak Yuk Ambari kurulunca gelir.
-	_order(r, 0, { "struct": 40, "mech": 25, "elec": 24 })
-	_order(r, 35, { "struct": 76 })
+	_order(r, 0, { "struct": 9, "mech": 25, "elec": 20 })
+	for _i in 2:
+		_order(r, 0, { "struct": CAPSULE_STRUCT })
+	for _i in 5:
+		_order(r, 35, { "struct": CAPSULE_STRUCT })
 	# Su ancak tanki kurulduktan sonra ismarlanir, yoksa inecek yer bulamaz.
 	# Sevkiyat basina sabit kargo ucreti buyuk parti ismarlamayi odullendirir.
 	_order(r, 55, { "water": 120000 })
 	# Robot istasyonu ve dort robotun bedeli (kucuk parti, kontrol ambarina sigar).
-	_order(r, 120, { "struct": 6, "mech": 12, "elec": 12 })
+	_order(r, 120, { "struct": 8, "mech": 12, "elec": 16 })
 	_order(r, 175, { "water": 120000 })
 	# Eylemler tick sirasiyla kaydedilir (replay oynaticisi sirayi bozmaz).
 	for _i in 4:

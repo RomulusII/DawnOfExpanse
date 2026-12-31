@@ -36,6 +36,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		r.unit = String(entry.get("unit", ""))
 		r.scale = int(entry.get("scale", 1))
 		r.payload = int(entry.get("payload", 0))
+		r.launch_kg = int(entry.get("launch_kg", 0))
 		r.cargo = String(entry.get("cargo", "solid"))
 		r.local = bool(entry.get("local", false))
 		if not ["liquid", "gas", "cryo", "solid"].has(r.cargo):

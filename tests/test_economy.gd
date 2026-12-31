@@ -9,7 +9,7 @@ const MAX_TICKS := 2400
 
 func expected_stages() -> Array[String]:
 	return ["tasari_bedava", "kismi_tedarik", "sokum_iadesi", "siparis_tavanlari",
-		"liman_kilidi", "iki_agizli_dok", "oto_su", "yuk_gemisi", "agir_kapsul", "kredi_hatti", "yorunge", "rezerv", "gaz_kilidi", "kasa_defteri", "butce", "ay_hatti", "insaat_yuku"]
+		"liman_kilidi", "iki_agizli_dok", "oto_su", "yuk_gemisi", "agir_kapsul", "kredi_hatti", "yorunge", "rezerv", "gaz_kilidi", "kasa_defteri", "kalkis_agirligi", "butce", "ay_hatti", "insaat_yuku"]
 
 
 func run() -> void:
@@ -28,6 +28,7 @@ func run() -> void:
 	_test_gas_lock()
 	_test_input_source()
 	_test_ledger()
+	_test_launch_weight()
 	_test_budget_is_binding()
 	_test_moon_line()
 	_test_build_burden()
@@ -735,7 +736,13 @@ func _test_ledger() -> void:
 	var items := { "struct": 5 }
 	var cost := sim.order_cost("earth", items)
 	check(sim.apply_action({ "type": "order", "supplier": "earth", "items": items }), "siparis verilemedi")
-	eq(int(sim.ledger_totals(1).get("order_comp", 0)), -cost, "bilesen siparisi kendi kalemine yazilmadi")
+	# Mal ve tasima ayri kalemdir; ikisi birlikte odenen bedeldir.
+	var freight := Fixed.div_ceil(db.get_supplier("earth").cargo_fee * sim.supplier_price_permille("earth"), 1000)
+	eq(int(sim.ledger_totals(1).get("freight_comp", 0)), -freight, "kapsul ucreti tasima kalemine yazilmadi")
+	eq(int(sim.ledger_totals(1).get("order_comp", 0)), -(cost - freight), "bilesen siparisi kendi kalemine yazilmadi")
+	eq(int(sim.haul_totals(1).get("freight_comp", 0)), 1, "tasima sayaci seferi saymadi")
+	eq(int(sim.haul_totals(1).get("freight_comp:kg", 0)), db.order_launch(items), "tasima sayaci agirligi yazmadi")
+	check(Sim.CAPITAL_BOOKS.has("freight_comp"), "bilesen tasimasi isletme giderine sayiliyor")
 	sim.credits = -500000
 	sim.run_ticks(Fixed.TICKS_PER_DAY)
 	var interest := int(sim.ledger_totals().get("interest", 0))
@@ -743,15 +750,82 @@ func _test_ledger() -> void:
 	eq(-interest, sim.interest_total, "defterdeki faiz odenene esit degil")
 	gte(sim.ledger.size(), 2, "gun donunce yeni gun acilmadi")
 	eq(int(sim.ledger_totals(1).get("order_comp", 0)), 0, "dunku siparis bugune yazili")
+	eq(int(sim.haul_totals(1).get("freight_comp", 0)), 0, "dunku sefer bugune yazili")
+	eq(int(sim.haul_totals().get("freight_comp", 0)), 1, "dunku sefer haftadan dustu")
 	# Satis geliri modul adiyla yazilir.
 	sim._book("sale:fuel_depot", 1140)
 	eq(int(sim.ledger_totals(1).get("sale:fuel_depot", 0)), 1140, "satis deftere yazilmadi")
 	var loaded := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
 	eq(loaded.ledger_totals(), sim.ledger_totals(), "defter kayitta bozuldu")
+	eq(loaded.haul_totals(), sim.haul_totals(), "tasima sayaci kayitta bozuldu")
 	sim.run_ticks(Fixed.TICKS_PER_DAY * 8)
 	lte(sim.ledger.size(), Sim.LEDGER_DAYS, "defter 7 gunden uzun")
 	eq(int(sim.ledger_totals().get("order_comp", 0)), 0, "8 gun onceki siparis dusmedi")
+	eq(int(sim.haul_totals().get("freight_comp", 0)), 0, "8 gun onceki sefer dusmedi")
 	stage_done("kasa_defteri")
+
+
+## Kalkis agirligi (docs/05, 2026-12-31 karar 6): yapi elemani agir, mekanizma
+## orta, elektronik hafif. Kapsul agirlikla dolar; buyuk siparis kapsullere
+## bolunur, tasima bedeli kalemlere agirlik payiyla yazilir.
+func _test_launch_weight() -> void:
+	var db := ContentLoader.new().load_all()
+	var sim := Sim.new(db)
+	sim.credits = 10000000
+	var kg := {}
+	for rid in Sim.COMPONENTS:
+		kg[rid] = db.order_launch({ rid: 1 })
+	check(int(kg["struct"]) > int(kg["mech"]) and int(kg["mech"]) > int(kg["elec"]),
+		"agirlik sirasi yapi > mekanizma > elektronik degil: %s" % str(kg))
+	var load := sim.supplier_payload("earth")
+	for rid in Sim.COMPONENTS:
+		eq(sim.full_load("earth", rid), load / int(kg[rid]), "%s icin tam kapsul yanlis" % rid)
+	check(sim.full_load("earth", "elec") >= 10 * sim.full_load("earth", "struct"),
+		"kapsule elektronik yapi elemanindan cok fazla sigmiyor")
+	# Kapsul agirlikla sinirlanir: tam dolu gider, bir fazlasi gitmez.
+	var full := sim.full_load("earth", "struct")
+	check(not sim.apply_action({ "type": "order", "supplier": "earth", "items": { "struct": full + 1 } }),
+		"kapsul tasiyabileceginden agir yukle kalkti")
+	check(sim.apply_action({ "type": "order", "supplier": "earth", "items": { "struct": full } }),
+		"tam dolu kapsul verilemedi")
+	# Gemi ambari hacimle dolar; kalkis agirligi onu degistirmez.
+	eq(db.order_payload({ "struct": 1 }), db.get_resource("struct").payload, "ambar hacmi kalkis agirligina baglandi")
+	# Buyuk siparis kapsullere bolunur: hicbiri siniri asmaz, toplam korunur.
+	var big := { "struct": 122, "mech": 37, "elec": 36 }
+	var caps: Array = sim.capsule_split("earth", big)
+	eq(caps.size(), Fixed.div_ceil(db.order_launch(big), load), "kapsul sayisi agirliga gore degil")
+	var sum := {}
+	for c in caps:
+		lte(db.order_launch(c), load, "bolunen kapsul siniri asti")
+		for rid in (c as Dictionary).keys():
+			sum[rid] = int(sum.get(rid, 0)) + int(c[rid])
+	eq(sum, big, "bolunen siparisin toplami degisti")
+	check((caps[0] as Dictionary).has("elec") and (caps[0] as Dictionary).has("struct"),
+		"ilk kapsul karisik degil: %s" % str(caps[0]))
+	eq(sim.capsule_split("earth", {}), [], "bos siparis kapsul cikardi")
+	# Dokum: mal + tasima = toplam; tasima agirlik payiyla, en cogu yapi elemanina.
+	var b: Dictionary = sim.blocks_breakdown(big)
+	eq(int(b["trips"]), caps.size(), "dokumdeki sefer sayisi bolmeyle ayni degil")
+	eq(int(b["kg"]), db.order_launch(big), "dokumdeki agirlik yanlis")
+	eq(int(b["goods"]) + int(b["freight"]), int(b["total"]), "mal + tasima toplami tutmuyor")
+	eq(int(b["total"]), sim.blocks_value(big), "dokum toplami tahmini bedelle ayni degil")
+	var goods := 0
+	var freight := 0
+	var by := {}
+	for row in b["rows"]:
+		goods += int(row["goods"])
+		freight += int(row["freight"])
+		by[row["rid"]] = row
+	eq(goods, int(b["goods"]), "kalemlerin mal toplami tutmuyor")
+	eq(freight, int(b["freight"]), "kalemlerin tasima toplami tutmuyor")
+	check(int(by["struct"]["freight"]) > int(by["struct"]["goods"]), "yapi elemaninin tasimasi malindan ucuz")
+	check(int(by["elec"]["freight"]) < int(by["elec"]["goods"]), "elektronigin tasimasi malindan pahali")
+	# Kapsuller sirayla ismarlanir: odenen, dokumun toplamidir.
+	var before := sim.credits
+	for c in caps:
+		check(sim.apply_action({ "type": "order", "supplier": "earth", "items": c }), "bolunen kapsul verilemedi")
+	eq(before - sim.credits, int(b["total"]), "kapsullerin bedeli dokumden farkli")
+	stage_done("kalkis_agirligi")
 
 
 ## Modulu ilk uygun hucreye koyar ve kurulmus sayar (testin konusu insaat degil).

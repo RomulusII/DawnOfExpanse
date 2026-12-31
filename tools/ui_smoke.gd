@@ -1520,6 +1520,16 @@ func _check_builds() -> void:
 		or main._builds_summary.text.contains("otomatik")), "eksik yapi tasi ozeti ne yapilacagini soylemiyor: " + main._builds_summary.text)
 	main._toggle_builds_total()
 	_check(main._builds_detail.visible and main._builds_order.visible, "eksik listesi ve siparis dugmesi acilmadi")
+	# Agirlik dokumu (docs/05, 2026-12-31 karar 6): iki omurganin 16 yapi elemani
+	# tek kapsule sigmaz; ozet, tablo ve dugme kapsul sayisini ve tasimayi soyler.
+	if not sim.auto_comp_buy:
+		_check(main._builds_summary.text.contains("2 kapsül"), "ozet kapsul sayisini soylemiyor: " + main._builds_summary.text)
+	_check(main._builds_bill.visible, "siparis dokumu tablosu acilmadi")
+	var bill_cells := _texts(main._builds_bill)
+	_check(bill_cells.has("kg") and bill_cells.has("taşıma ₢"), "dokum tablosunda agirlik ya da tasima sutunu yok: " + str(bill_cells))
+	_check(bill_cells.has("320"), "dokum tablosu 16 yapi elemaninin agirligini (320 kg) gostermiyor: " + str(bill_cells))
+	_check(main._builds_order.text.contains("2 kapsül"), "siparis dugmesi kapsul sayisini soylemiyor: " + main._builds_order.text)
+	var orders_before: int = sim.orders.size()
 	var q: Array = sim.build_queue()
 	var second: Sim.StationModule = q[1]
 	var up := _button_with(main._builds_list, "▲")
@@ -1534,6 +1544,14 @@ func _check_builds() -> void:
 	main._order_from_builds()
 	main._refresh_builds()
 	_check(main._builds_summary.text.begins_with("➶ Yapı taşları yolda"), "siparisten sonra ozet 'yolda' demiyor: " + main._builds_summary.text)
+	_check(sim.orders.size() == orders_before + 2, "siparis dugmesi iki kapsul ismarlamadi (%d)" % (sim.orders.size() - orders_before))
+	# Kasa: mal ve tasima ayri satir; tasimanin altinda sefer ve kilo.
+	main._cash_key = ""
+	main._refresh_cash()
+	var cash_cells := _texts(main._cash_grid)
+	_check(cash_cells.has("  Bileşen siparişi") and cash_cells.has("  Bileşen taşıması"),
+		"kasada mal ve tasima ayri satir degil: " + str(cash_cells))
+	_check(cash_cells.has("2 · 320 kg"), "kasada tasima satirinin altinda sefer ve kilo yok: " + str(cash_cells))
 	# x: insaati siradan kaldirir; ustune baska modul bagliysa kaldirmaz.
 	_check(_button_with(main._builds_list, "×") != null, "insaat satirinda x dugmesi yok")
 	var outer0 := sim.module_at(2, 0)
@@ -1802,10 +1820,8 @@ func _drive() -> void:
 	_check(main.view._modules_root.get_child_count() >= 2, "3D sahne insaattaki modulu gostermiyor")
 
 	# 9) Siparis planlayici depo boslugu ve roket kapasitesine uymali.
-	var big: Dictionary = main._plan_block_order()
-	if not big.is_empty():
-		var s: ContentDb.SupplierDef = main.content.get_supplier(main._supplier_id())
-		_check(main.content.order_payload(big) <= s.max_payload,
+	for big in main._plan_block_orders():
+		_check(main.content.order_launch(big) <= sim.supplier_payload(main._block_supplier()),
 			"planlanan siparis roket kapasitesini asiyor")
 
 	# 10) Siparis kredi harcar ve transit suresi sonunda iner.

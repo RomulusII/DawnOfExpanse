@@ -557,6 +557,7 @@ var _builds_summary: Label
 var _builds_detail: Control
 var _builds_detail_text: Label
 var _builds_order: Button
+var _builds_bill: GridContainer
 var _builds_list: VBoxContainer
 var _builds_show_total := false
 var _builds_open_row := 0                ## eksik listesi acik satirin modul id'si
@@ -5462,16 +5463,20 @@ func _refresh_supply() -> void:
 		_orders_label.text = _outpost_line()
 		_orders_label.tooltip_text = "Asteroit istasyonu: malzeme Şafak'tan gemiyle gelir. %s burada / iskele · %s yolda olan gemi." % [SYM_DOCK, SYM_SHIP]
 		return
-	var items := _plan_block_order()
-	var cost := sim.order_cost(_block_supplier(), items) if not items.is_empty() else -1
-	if items.is_empty():
+	var caps := _plan_block_orders()
+	var cost := _plan_cost(caps, _block_supplier()) if not caps.is_empty() else -1
+	var hud_order := ""
+	if caps.is_empty():
 		_order_button.text = "%s Sipariş" % BLOCK_SYMBOLS["struct"]
 		_order_button.disabled = true
 		_order_button.tooltip_text = "Eksik malzeme yok ya da depoda yer kalmadı."
 	else:
-		_order_button.text = "%s Sipariş · %s" % [BLOCK_SYMBOLS["struct"], _money_short(cost)]
+		# Kac kapsul gerektigi dugmede yazar: agir yapi elemaninin bedeli oradan okunur.
+		var n := "" if caps.size() == 1 else " · " + _trips_text(caps.size(), _block_supplier())
+		_order_button.text = "%s Sipariş%s · %s" % [BLOCK_SYMBOLS["struct"], n, _money_short(cost)]
+		hud_order = "%s %s" % [BLOCK_SYMBOLS["struct"], _money_short(cost)]
 		_order_button.disabled = cost > sim.spendable()
-		_order_button.tooltip_text = _order_tooltip(items, cost, _block_supplier())
+		_order_button.tooltip_text = _order_tooltip(_plan_items(caps), cost, _block_supplier(), caps.size())
 
 	var water := _plan_water_order()
 	var water_from := _supplier_for(["water"])
@@ -5493,6 +5498,8 @@ func _refresh_supply() -> void:
 		var dst: Button = pair[1]
 		# Kutuda yer dar: miktar ipucunda, dugmede yalniz sembol ve bedel.
 		dst.text = src.text if src.disabled else src.text.get_slice(" ", 0) + " " + src.text.get_slice(" · ", 1)
+		if src == _order_button and not src.disabled:
+			dst.text = hud_order
 		dst.disabled = src.disabled
 		dst.tooltip_text = src.tooltip_text
 
@@ -5528,10 +5535,10 @@ func _refresh_supply() -> void:
 # ---------------------------------------------------------------- tedarik ---
 
 func _on_order_pressed() -> void:
-	var items := _plan_block_order()
-	if items.is_empty():
-		return
-	_do({ "type": "order", "supplier": _block_supplier(), "items": items })
+	# Her kapsul ayri sipariştir; iskeleye sirayla yanasirlar.
+	for c in _plan_block_orders():
+		if not _do({ "type": "order", "supplier": _block_supplier(), "items": c }):
+			break
 
 
 ## Limani kilitleyen kargoyu iade eder (onayla). Inmemis malin yarisi geri
@@ -7640,10 +7647,16 @@ func _block_supplier() -> String:
 ## Iki tavana birden uyar: DEPO bosluguna ve ROKET kapasitesine. Oyuncuyu
 ## sigmayacak bir siparise birakmak, en bastaki elektroliz sasikinliginin
 ## aynisini uretirdi — kargo dokta kilitli kalir ve sebebi gorunmez.
-func _plan_block_order() -> Dictionary:
-	var s := content.get_supplier(_block_supplier())
+##
+## Yapi elemani agirdir: eksik cogu zaman tek kapsule sigmaz. Plan kapsul
+## kapsul doner (her biri ayri siparis); krediye sigmayan kapsuller sondan
+## atilir. Hicbiri sigmiyorsa ilk kapsul yine doner: dugme bedeli gosterir,
+## kapali kalir.
+func _plan_block_orders() -> Array:
+	var sid := _block_supplier()
+	var s := content.get_supplier(sid)
 	if s == null:
-		return {}
+		return []
 	var want := st().shortfall()
 	var items := {}
 	for rid in content.block_order:
@@ -7653,7 +7666,38 @@ func _plan_block_order() -> Dictionary:
 		var take := mini(need, _free_space(rid))
 		if take > 0:
 			items[rid] = take
-	return _fit_payload(items, s)
+	var caps: Array = sim.capsule_split(sid, items)
+	var out: Array = []
+	var spent := 0
+	for c in caps:
+		var cost := sim.order_cost(sid, c)
+		if not out.is_empty() and spent + cost > sim.spendable():
+			break
+		out.append(c)
+		spent += cost
+	return out
+
+
+## Planin kapsullerinin toplami: { kaynak -> miktar }.
+func _plan_items(caps: Array) -> Dictionary:
+	var items := {}
+	for c in caps:
+		for rid in (c as Dictionary).keys():
+			items[rid] = int(items.get(rid, 0)) + int(c[rid])
+	return items
+
+
+## Planin bedeli: kapsullerin tek tek bedellerinin toplami (odenecek olan).
+func _plan_cost(caps: Array, supplier_id: String) -> int:
+	var cost := 0
+	for c in caps:
+		cost += sim.order_cost(supplier_id, c)
+	return cost
+
+
+## Kapsul hatti "kapsül", yuk gemisi "sefer" sayilir.
+func _trips_text(n: int, supplier_id: String) -> String:
+	return "%d %s" % [n, "sefer" if content.is_freighter(supplier_id) else "kapsül"]
 
 
 func _plan_water_order() -> Dictionary:
@@ -7693,7 +7737,7 @@ func _fit_payload(items: Dictionary, s: ContentDb.SupplierDef) -> Dictionary:
 	var most := sim.supplier_payload(s.id)
 	if most <= 0:
 		return items
-	var total := content.order_payload(items)
+	var total := content.order_launch(items)
 	if total <= most:
 		return items
 
@@ -7706,16 +7750,16 @@ func _fit_payload(items: Dictionary, s: ContentDb.SupplierDef) -> Dictionary:
 		if not scaled.has(rid):
 			continue
 		var r := content.get_resource(rid)
-		if r == null or r.payload <= 0:
+		if r == null or r.launch() <= 0:
 			continue
-		var room := most - content.order_payload(scaled)
-		var step := maxi(r.scale / maxi(r.payload, 1), 1)
+		var room := most - content.order_launch(scaled)
+		var step := maxi(r.scale / maxi(r.launch(), 1), 1)
 		while room > 0 and int(scaled[rid]) + step <= int(items[rid]):
 			scaled[rid] = int(scaled[rid]) + step
-			if content.order_payload(scaled) > most:
+			if content.order_launch(scaled) > most:
 				scaled[rid] = int(scaled[rid]) - step
 				break
-			room = most - content.order_payload(scaled)
+			room = most - content.order_launch(scaled)
 	var out := {}
 	for rid in scaled.keys():
 		if int(scaled[rid]) > 0:
@@ -7726,12 +7770,19 @@ func _fit_payload(items: Dictionary, s: ContentDb.SupplierDef) -> Dictionary:
 
 # --------------------------------------------------------------- yardimcilar ---
 
-func _order_tooltip(items: Dictionary, cost: int, supplier_id: String) -> String:
+func _order_tooltip(items: Dictionary, cost: int, supplier_id: String, trips := 1) -> String:
 	var s := content.get_supplier(supplier_id)
 	var lines: Array[String] = ["kaynak: " + s.display_name]
 	for rid in items.keys():
-		lines.append("%s  %s" % [_res_name(String(rid)), _fmt(int(items[rid]), String(rid))])
-	lines.append("kargo hacmi %s/%s" % [_short(content.order_payload(items)), _short(sim.supplier_payload(supplier_id))])
+		var r := content.get_resource(String(rid))
+		var line := "%s  %s" % [_res_name(String(rid)), _fmt(int(items[rid]), String(rid))]
+		if r != null and r.unit != "kg":
+			line += " · %s" % _kg(content.order_launch({ rid: int(items[rid]) }) * 1000)
+		lines.append(line)
+	var load := sim.supplier_payload(supplier_id)
+	if load > 0:
+		lines.append("yük %s · %s (biri %s taşır)" % [_kg(content.order_launch(items) * 1000),
+			_trips_text(trips, supplier_id), _kg(load * 1000)])
 	lines.append("yol %s · toplam %s ₢" % [_span_text(s.transit_ticks), _short(cost)])
 	return "\n".join(lines)
 
@@ -10625,6 +10676,9 @@ func _build_builds() -> void:
 	_builds_detail_text = _label(FONT_SMALL, C_DIM)
 	_builds_detail_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail.add_child(_builds_detail_text)
+	# Siparisin dokumu: kalem kalem adet, agirlik, mal ve tasima bedeli.
+	_builds_bill = _info_grid(5)
+	detail.add_child(_builds_bill)
 	_builds_order = _button("Sipariş ver", _order_from_builds)
 	_builds_order.theme_type_variation = "PrimaryButton"
 	detail.add_child(_builds_order)
@@ -12724,6 +12778,8 @@ func _fluid_wait_text(here: Sim) -> String:
 const CASH_LABELS := {
 	"order": "Diğer siparişler", "order_water": "Su siparişi", "order_comp": "Bileşen siparişi",
 	"order_fuel": "Yakıt siparişi", "invest": "Yatırım", "license": "Lisans",
+	"freight": "Diğer taşıma", "freight_water": "Su taşıması", "freight_comp": "Bileşen taşıması",
+	"freight_fuel": "Yakıt taşıması",
 	"institute": "Enstitü ve araştırma", "research": "Enstitü ve araştırma", "refund": "Kargo iadesi", "contract": "Gemi kiralama",
 	"hire": "İşe alım", "interest": "Faiz", "wages": "Maaşlar",
 }
@@ -12752,7 +12808,9 @@ func _refresh_cash() -> void:
 	var w := sim
 	var today := _fold_ledger(w.ledger_totals(1))
 	var week := _fold_ledger(w.ledger_totals())
-	var key := "%d|%d|%s|%s" % [w.credits, w.ledger_day, str(week), str(today)]
+	var hauled_today := w.haul_totals(1)
+	var hauled := w.haul_totals()
+	var key := "%d|%d|%s|%s|%s" % [w.credits, w.ledger_day, str(week), str(today), str(hauled)]
 	if key == _cash_key:
 		return
 	_cash_key = key
@@ -12800,6 +12858,9 @@ func _refresh_cash() -> void:
 	_cash_row("Gider", "", "", C_WARN)
 	for k in costs:
 		_cash_row("  " + _cash_label(k), _short(-int(today.get(k, 0))), _short(-int(week.get(k, 0))), Color(0.91, 0.93, 0.96))
+		# Tasima kaleminin altinda kac sefer ve kac kilo: bedelin neye gittigi.
+		if int(hauled.get(k, 0)) > 0:
+			_cash_row("      sefer · yük", _haul_text(hauled_today, k), _haul_text(hauled, k), C_DIM)
 		out_t[0] -= int(today.get(k, 0))
 		out_t[1] -= int(week.get(k, 0))
 	if costs.is_empty():
@@ -12816,6 +12877,14 @@ func _refresh_cash() -> void:
 			n += int(v)
 		days.append("%s %s" % ["bugün" if i == 0 else "T+%d" % (w.ledger_day - i), _signed(n)])
 	_cash_days.text = "Günlük net: " + " · ".join(days)
+
+
+## Tasima sayaci hucresi: "3 · 900 kg"; sefer yoksa bos.
+func _haul_text(t: Dictionary, cat: String) -> String:
+	var n := int(t.get(cat, 0))
+	if n <= 0:
+		return ""
+	return "%d · %s" % [n, _kg(int(t.get(cat + ":kg", 0)) * 1000)]
 
 
 ## Kasa "?" aciklamasi (o anki degerlerle).
@@ -12978,13 +13047,20 @@ func _refresh_builds() -> void:
 		if not ok:
 			lines.append("Eksik: %s" % _items_text(short))
 		var earth := here.site_kind() == "leo"
-		var plan := _plan_block_order() if earth else {}
+		var plan: Array = _plan_block_orders() if earth else []
+		var sid := _block_supplier()
+		var cost := _plan_cost(plan, sid)
 		_builds_order.visible = earth and not ok
-		_builds_order.disabled = plan.is_empty()
+		_builds_order.disabled = plan.is_empty() or cost > sim.spendable()
+		_builds_order.text = "Sipariş ver" if plan.is_empty() else "Sipariş ver · %s · %s" % [
+			_trips_text(plan.size(), sid), _money_short(cost)]
 		if not earth and not ok:
 			lines.append("Asteroite yapı taşını tanker ya da iş gemisi götürür.")
 		elif earth and not ok and plan.is_empty():
-			lines.append("Sipariş verilemiyor: depoda yer ya da kredi yok.")
+			lines.append("Sipariş verilemiyor: depoda yer yok.")
+		elif earth and not ok and cost > sim.spendable():
+			lines.append("Sipariş verilemiyor: kredi yetmiyor.")
+		_fill_builds_bill(here.blocks_breakdown(_plan_items(plan), plan.size()) if not plan.is_empty() else {}, sid)
 		_builds_detail_text.text = "\n".join(lines)
 	# Degismeyen satirlar oldugu gibi kalir: bir siparis butun listeyi kurmaz.
 	var old := _builds_rows
@@ -13038,6 +13114,31 @@ func _build_row_key(m: Sim.StationModule, q: Array, needs: Dictionary) -> String
 		int(get_viewport().get_visible_rect().size.x)]
 
 
+## Siparis dokumu tablosu: baslik + kalem basina bir satir + toplam.
+## b: Sim.blocks_breakdown sonucu; bossa tablo gizlenir.
+func _fill_builds_bill(b: Dictionary, supplier_id: String) -> void:
+	_clear(_builds_bill)
+	_builds_bill.visible = not b.is_empty()
+	if b.is_empty():
+		return
+	var cells: Array = [["", "adet", "kg", "mal ₢", "taşıma ₢", C_DIM]]
+	for row in b["rows"]:
+		var rid := String(row["rid"])
+		cells.append(["%s %s" % [BLOCK_SYMBOLS.get(rid, ""), _res_name(rid)], _short(int(row["amount"])),
+			_exact(int(row["kg"])), _short(int(row["goods"])), _short(int(row["freight"])), C_TEXT])
+	cells.append(["%s · %s" % [_trips_text(int(b["trips"]), supplier_id), _money_short(int(b["total"]))], "",
+		_exact(int(b["kg"])), _short(int(b["goods"])), _short(int(b["freight"])), C_TEXT])
+	for line in cells:
+		for i in 5:
+			var l := _label(FONT_SMALL, line[5])
+			l.text = String(line[i])
+			if i == 0:
+				l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			else:
+				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			_builds_bill.add_child(l)
+
+
 ## Insaat sirasinin ilk satiri: sira bos / eksik var (kim ismarlar) / yapi
 ## taslari yolda / hepsi depoda.
 func _builds_summary_text(here: Sim, q: Array, needs: Dictionary, short: Dictionary) -> String:
@@ -13054,7 +13155,11 @@ func _builds_summary_text(here: Sim, q: Array, needs: Dictionary, short: Diction
 			return head + " · tankerle gelmeli" + way
 		if here.auto_comp_buy:
 			return head + " · otomatik ısmarlanacak" + way
-		return head + " · ~%s · sipariş ver (●'ye dokun)" % _money_short(here.blocks_value(short)) + way
+		var b: Dictionary = here.blocks_breakdown(short)
+		if b.is_empty():
+			return head + way
+		return head + " · %s · ~%s · sipariş ver (●'ye dokun)" % [
+			_trips_text(int(b["trips"]), String(b["supplier"])), _money_short(int(b["total"]))] + way
 	if coming > 0:
 		return "➶ Yapı taşları yolda · %d inşaat bekliyor" % coming
 	return "Yapı taşları depoda %s" % SYM_OK

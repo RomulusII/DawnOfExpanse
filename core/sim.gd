@@ -213,6 +213,9 @@ var interest_total: int = 0      ## bugune dek odenen faiz
 ## interest, wages, "sale:<modul>".
 var ledger: Array = []
 var ledger_day: int = 0          ## ledger[0]'in oyun gunu
+## Tasima sayaci, defterle ayni gunlerde: tasima kalemi -> sefer sayisi,
+## "<kalem>:kg" -> tasinan agirlik. Kasa tasima satirinin altinda gosterir.
+var haul: Array = []
 var orders: Array = []               ## Order, id sirasinda
 var _next_order_id: int = 1
 ## Depo dolu oldugu icin bosaltilamayan siparis var mi (dok kilitli)?
@@ -3229,12 +3232,18 @@ func _do_order(supplier_id: String, raw_items: Variant) -> bool:
 	var cost := order_cost(supplier_id, items)
 	if cost < 0 or cost > spendable():
 		return false
-	# Roketin tasima kapasitesi: asan siparis hic verilemez.
-	if s.max_payload > 0 and content.order_payload(items) > supplier_payload(supplier_id):
+	# Roketin tasima kapasitesi (kalkis agirligi): asan siparis hic verilemez.
+	if s.max_payload > 0 and content.order_launch(items) > supplier_payload(supplier_id):
 		return false
 
 	credits -= cost
-	_book(order_category(items), -cost)
+	# Defterde mal ve tasima ayri kalemdir: oyuncu agir malin asil bedelinin
+	# roket oldugunu Kasa'dan gorur (docs/05, 2026-12-31 karar 6).
+	var cat := order_category(items)
+	var freight := mini(cost, Fixed.div_ceil(s.cargo_fee * supplier_price_permille(supplier_id), 1000))
+	_book(cat, -(cost - freight))
+	_book(freight_category(cat), -freight)
+	_book_haul(freight_category(cat), content.order_launch(items))
 	var o := Order.new()
 	o.id = _next_order_id
 	_next_order_id += 1
@@ -6446,6 +6455,18 @@ func order_category(items: Dictionary) -> String:
 	return "order"
 
 
+## Siparis kaleminin tasima (kargo ucreti) karsiligi.
+func freight_category(cat: String) -> String:
+	match cat:
+		"order_water":
+			return "freight_water"
+		"order_comp":
+			return "freight_comp"
+		"order_fuel":
+			return "freight_fuel"
+	return "freight"
+
+
 ## Kasa defterine yazar (her zaman dunya kokune). amount: + gelir, - gider.
 func _book(cat: String, amount: int) -> void:
 	var w := world()
@@ -6464,13 +6485,42 @@ func _ledger_roll() -> void:
 	var day := tick / Fixed.TICKS_PER_DAY
 	if ledger.is_empty() or day - ledger_day >= LEDGER_DAYS:
 		ledger = [{}]
+		haul = [{}]
 		ledger_day = day
 		return
+	while haul.size() < ledger.size():
+		haul.append({})
 	while ledger_day < day:
 		ledger.push_front({})
+		haul.push_front({})
 		ledger_day += 1
 	if ledger.size() > LEDGER_DAYS:
 		ledger.resize(LEDGER_DAYS)
+	if haul.size() > ledger.size():
+		haul.resize(ledger.size())
+
+
+## Tasima sayacina bir sefer yazar (her zaman dunya kokune).
+func _book_haul(cat: String, kg: int) -> void:
+	var w := world()
+	if w != self:
+		w._book_haul(cat, kg)
+		return
+	_ledger_roll()
+	var today: Dictionary = haul[0]
+	today[cat] = int(today.get(cat, 0)) + 1
+	today[cat + ":kg"] = int(today.get(cat + ":kg", 0)) + kg
+
+
+## Son `days` gunun tasima sayaci: kalem -> sefer, "<kalem>:kg" -> agirlik.
+func haul_totals(days: int = LEDGER_DAYS) -> Dictionary:
+	var out := {}
+	var w := world()
+	for i in mini(days, w.haul.size()):
+		var day: Dictionary = w.haul[i]
+		for k in day.keys():
+			out[k] = int(out.get(k, 0)) + int(day[k])
+	return out
 
 
 ## Son `days` gunun (bugun dahil) kategori toplamlari.
@@ -7126,9 +7176,9 @@ func _auto_water_order() -> bool:
 func full_load(sid: String, rid: String) -> int:
 	var s := content.get_supplier(sid)
 	var r := content.get_resource(rid)
-	if s == null or r == null or s.max_payload <= 0 or r.payload <= 0:
+	if s == null or r == null or s.max_payload <= 0 or r.launch() <= 0:
 		return 0
-	return supplier_payload(sid) * maxi(r.scale, 1) / r.payload
+	return supplier_payload(sid) * maxi(r.scale, 1) / r.launch()
 
 
 const COMPONENTS: Array[String] = ["struct", "mech", "elec"]
@@ -7427,11 +7477,11 @@ func _comp_by_ship() -> bool:
 		var room := 0
 		for rid in COMPONENTS:
 			var top := comp_sell_above(rid) if comp_auto_sell(rid) else capacity_of(rid)
-			room += content.order_payload({ rid: maxi(top - amount_of(rid) - incoming_of(rid), 0) })
+			room += content.order_launch({ rid: maxi(top - amount_of(rid) - incoming_of(rid), 0) })
 		if room < least:
 			continue
 		var plan := comp_order_plan(sid)
-		if not plan.is_empty() and content.order_payload(plan["items"]) >= least and _do_order(sid, plan["items"]):
+		if not plan.is_empty() and content.order_launch(plan["items"]) >= least and _do_order(sid, plan["items"]):
 			_note_auto()
 			return true
 	return false
@@ -7449,8 +7499,8 @@ func _comp_capsule_full(plan: Dictionary) -> bool:
 	var big := 0
 	for rid in COMPONENTS:
 		if s.sells(rid):
-			big = maxi(big, content.order_payload({ rid: 1 }))
-	return content.order_payload(plan["items"]) + big > supplier_payload(s.id)
+			big = maxi(big, content.order_launch({ rid: 1 }))
+	return content.order_launch(plan["items"]) + big > supplier_payload(s.id)
 
 
 ## Safak'tan asteroit istasyonuna bilesen kapsulu: Safak'ta hepsi varsa
@@ -7521,7 +7571,8 @@ func comp_order_plan(sid := comp_supplier()) -> Dictionary:
 		if comp_auto_sell(rid) and not station:
 			top = mini(top, comp_sell_above(rid))
 		room[rid] = maxi(top - int(have[rid]), 0)
-		per[rid] = maxi(Fixed.div_ceil(r.payload, maxi(r.scale, 1)), 1)
+		# Dunya'dan gelen kapsul kalkis agirligiyla, Safak'tan giden hacimle dolar.
+		per[rid] = maxi(Fixed.div_ceil(r.payload if station else r.launch(), maxi(r.scale, 1)), 1)
 	var load := supplier_payload(s.id) if s.max_payload > 0 else 1 << 30
 	# Tavan: en cok olanin seviyesi. Onun ustune ancak hepsi oraya varinca
 	# birlikte cikilir; boylece fazla olana (digerleri depo yuzunden takilsa da)
@@ -8077,24 +8128,123 @@ func shortfall_freed(module_id: int) -> Dictionary:
 ## Yapi taslarinin bugunku kredi karsiligi: bilesen hattinin fiyati (irtifa
 ## carpaniyla) ve roket dolusu basina kargo ucreti. Hat yoksa 0.
 func blocks_value(items: Dictionary) -> int:
+	return int(blocks_breakdown(items).get("total", 0))
+
+
+## Siparisi roketlere boler: her parca hattin tasima sinirina (kalkis agirligi)
+## sigar. Her kapsule once kalemlerin payi (hafiften agira; elektronik son
+## kapsule kalmasin), sonra kalan yere sirayla ne sigarsa konur. Hattin
+## satmadigi kalem atlanir; tek birimi bile sigmayan kalem de.
+func capsule_split(sid: String, items: Dictionary) -> Array:
+	var s := content.get_supplier(sid)
+	if s == null:
+		return []
+	var order: Array = content.block_order.duplicate()
+	var rest: Array = items.keys()
+	rest.sort()
+	for rid in rest:
+		if not order.has(rid):
+			order.append(rid)
+	var left := {}
+	var light: Array = []
+	for rid in order:
+		var r := content.get_resource(String(rid))
+		if r != null and int(items.get(rid, 0)) > 0 and s.sells(String(rid)):
+			left[rid] = int(items[rid])
+			light.append([r.launch() * 1000 / maxi(r.scale, 1), order.find(rid), rid])
+	if left.is_empty():
+		return []
+	var load := supplier_payload(sid)
+	if s.max_payload <= 0 or load <= 0:
+		return [left]
+	light.sort()
+	var out: Array = []
+	while not left.is_empty():
+		var caps := maxi(Fixed.div_ceil(content.order_launch(left), load), 1)
+		var cap := {}
+		for pass_no in 2:
+			for e in (light if pass_no == 0 else order):
+				var rid: String = String(e[2]) if pass_no == 0 else String(e)
+				if not left.has(rid):
+					continue
+				var r := content.get_resource(rid)
+				var room := load - content.order_launch(cap)
+				var fits := room * maxi(r.scale, 1) / maxi(r.launch(), 1)
+				var want := Fixed.div_ceil(int(left[rid]), caps) if pass_no == 0 else int(left[rid])
+				var take := mini(want, fits)
+				if take <= 0:
+					continue
+				cap[rid] = int(cap.get(rid, 0)) + take
+				left[rid] = int(left[rid]) - take
+				if int(left[rid]) <= 0:
+					left.erase(rid)
+		if cap.is_empty():
+			break
+		var sorted := {}
+		for rid in order:
+			if cap.has(rid):
+				sorted[rid] = int(cap[rid])
+		out.append(sorted)
+	return out
+
+
+## Yapi taslarini bilesen hattindan getirmenin dokumu (gosterim icin): kac
+## sefer, toplam agirlik, mal ve tasima bedeli; kalem kalem adet, agirlik, mal
+## ve tasima payi. Tasima bedeli kalemlere agirlik payiyla dagitilir (son kalem
+## kalani alir; toplam tutar). Hat yoksa ya da satilan kalem yoksa {}.
+## known_trips > 0: sefer sayisi verilir (ismarlanacak kapsuller belliyse).
+## { supplier, trips, load, kg, goods, freight, total, rows: [{ rid, amount, kg, goods, freight }] }
+func blocks_breakdown(items: Dictionary, known_trips := 0) -> Dictionary:
 	var w := world()
 	var sid := w.comp_supplier()
 	var s := content.get_supplier(sid)
 	if s == null:
-		return 0
+		return {}
+	var order: Array = content.block_order.duplicate()
+	var rest: Array = items.keys()
+	rest.sort()
+	for rid in rest:
+		if not order.has(rid):
+			order.append(rid)
+	var rows: Array = []
+	var kg_total := 0
+	var base := 0
+	for rid in order:
+		var n := int(items.get(rid, 0))
+		if n <= 0 or not s.sells(String(rid)):
+			continue
+		var one := { rid: n }
+		var kg := content.order_launch(one)
+		var price := content.order_cost(sid, one) - s.cargo_fee
+		rows.append({ "rid": String(rid), "amount": n, "kg": kg, "goods": price })
+		kg_total += kg
+		base += price
+	if rows.is_empty():
+		return {}
+	var load := w.supplier_payload(sid)
 	var sold := {}
-	for rid in items.keys():
-		if int(items[rid]) > 0 and s.sells(String(rid)):
-			sold[rid] = int(items[rid])
-	if sold.is_empty():
-		return 0
-	var goods := content.order_cost(sid, sold) - s.cargo_fee
-	var trips := 1 if s.max_payload <= 0 else maxi(Fixed.div_ceil(content.order_payload(sold), supplier_payload(sid)), 1)
-	return Fixed.div_ceil((goods + trips * s.cargo_fee) * w.supplier_price_permille(sid), 1000)
+	for row in rows:
+		sold[row["rid"]] = int(row["amount"])
+	var trips := known_trips if known_trips > 0 else maxi(w.capsule_split(sid, sold).size(), 1)
+	var pm := w.supplier_price_permille(sid)
+	var total := Fixed.div_ceil((base + trips * s.cargo_fee) * pm, 1000)
+	var goods := 0
+	for row in rows:
+		row["goods"] = int(row["goods"]) * pm / 1000
+		goods += int(row["goods"])
+	var freight := total - goods
+	var left := freight
+	for i in rows.size():
+		var row: Dictionary = rows[i]
+		var part := left if i == rows.size() - 1 else freight * int(row["kg"]) / maxi(kg_total, 1)
+		row["freight"] = part
+		left -= part
+	return { "supplier": sid, "trips": trips, "load": load, "kg": kg_total,
+		"goods": goods, "freight": freight, "total": total, "rows": rows }
 
 
 ## Defterde yatirim sayilan kalemler: isletme gelirine katilmaz.
-const CAPITAL_BOOKS := ["order_comp", "invest", "license", "institute", "hire", "refund"]
+const CAPITAL_BOOKS := ["order_comp", "freight_comp", "invest", "license", "institute", "hire", "refund"]
 const BUILD_PAYBACK_DAYS := 20      ## isletme geliri bu kadar gunde karsilarsa sorulmaz
 const BUILD_ASK_MIN := 50000        ## bundan ucuz insaat hic sorulmaz
 
@@ -8298,6 +8448,7 @@ func to_dict() -> Dictionary:
 		"interest_total": interest_total,
 		"ledger": ledger.duplicate(true),
 		"ledger_day": ledger_day,
+		"haul": haul.duplicate(true),
 		"orders": ords,
 		"_next_order_id": _next_order_id,
 		"port_locked": port_locked,
@@ -8473,6 +8624,9 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	for e in d.get("ledger", []):
 		s.ledger.append(_int_map(e))
 	s.ledger_day = int(d.get("ledger_day", 0))
+	s.haul = []
+	for e in d.get("haul", []):
+		s.haul.append(_int_map(e))
 	if d.has("orders"):
 		s.orders = []
 		for e in d["orders"]:

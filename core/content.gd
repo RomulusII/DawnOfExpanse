@@ -10,12 +10,19 @@ class ResourceDef extends RefCounted:
 	var display_name: String
 	var unit: String          ## Gosterim birimi, orn. "kg"
 	var scale: int = 1        ## Kac ic birim = 1 gosterim birimi
-	## Bir birimin kapladigi kargo hacmi (roket tasima kapasitesi icin).
+	## Bir birimin kapladigi kargo hacmi (gemi ambari, alici gemi, istasyon kapsulu).
 	var payload: int = 0
+	## Dunya'dan kalkista bir birimin agirligi (kg). Roket kutleyle sinirlidir,
+	## ambar hacimle: yapi elemani agir, elektronik hafiftir (docs/05, 2026-12-31
+	## karar 6). 0 = payload ile ayni.
+	var launch_kg: int = 0
 	var cargo: String = "solid"  ## gemi kargo sinifi (docs/11 §2.1)
 	## Cikarildigi istasyonda kalir: gemi tasimaz (regolit). Onu isleyen ve
 	## depolayan modul yalniz uretildigi yerde kurulur (validate denetler).
 	var local: bool = false
+
+	func launch() -> int:
+		return launch_kg if launch_kg > 0 else payload
 
 ## Bir modulun icindeki donusum sureci (varsa).
 class ProcessDef extends RefCounted:
@@ -1138,6 +1145,21 @@ func order_payload(items: Dictionary) -> int:
 		if r == null:
 			continue
 		total += Fixed.div_ceil(amount * r.payload, maxi(r.scale, 1))
+	return total
+
+
+## Dunya'dan gelen siparisin kalkis agirligi (kg): kapsulun ve yuk gemisinin
+## tasima siniri bununla olculur. Gemi ambarlari order_payload'a bakar.
+func order_launch(items: Dictionary) -> int:
+	var total := 0
+	for rid in items.keys():
+		var amount := int(items[rid])
+		if amount <= 0:
+			continue
+		var r := get_resource(rid)
+		if r == null:
+			continue
+		total += Fixed.div_ceil(amount * r.launch(), maxi(r.scale, 1))
 	return total
 
 

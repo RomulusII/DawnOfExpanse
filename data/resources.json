@@ -13,8 +13,15 @@
     "Sonuc: yapiyi erken yerinde uretirsin, elektronigi uzun sure Dunya'dan",
     "alirsin. Gobek bagi zorlamadan, dogru yerde, dogru sirada kopar.",
     "",
-    "payload = bir birimin kaplayacagi kargo hacmi. Roketin tasima kapasitesi",
-    "sinirlidir; bu yuzden buyuk tedarik tek seferde gelmez, parti gerektirir.",
+    "payload = bir birimin kaplayacagi kargo hacmi (gemi ambari, alici gemi,",
+    "Safak'tan madene giden kapsul).",
+    "",
+    "launch_kg = Dunya'dan kalkista bir birimin agirligi (kg; yoksa payload).",
+    "Kapsulun ve Dunya yuk gemisinin tasima siniri bununla olculur; bu yuzden",
+    "buyuk tedarik tek seferde gelmez, parti gerektirir. Yapi tasi agirliklari",
+    "kaldiractir (docs/05, 2026-12-31 karar 6): yapi elemani agir, mekanizma orta,",
+    "elektronik hafif. Kapsule az yapi elemani, cok elektronik sigar; Dunya'dan",
+    "getirmesi pahali olan yapidir, ilk yerinde uretilecek olan da o.",
     "",
     "local = cikarildigi istasyonda kalir: gemi tasimaz. Regolit boyledir;",
     "madende ayristirilir, Safak'a yalniz urunu gelir (docs/10 §2.1)."
@@ -89,7 +96,8 @@
       "unit": "adet",
       "scale": 1,
       "is_block": true,
-      "payload": 3
+      "payload": 3,
+      "launch_kg": 20
     },
     {
       "id": "mech", "cargo": "solid",
@@ -97,7 +105,8 @@
       "unit": "adet",
       "scale": 1,
       "is_block": true,
-      "payload": 5
+      "payload": 5,
+      "launch_kg": 4
     },
     {
       "id": "elec", "cargo": "solid",
@@ -105,7 +114,8 @@
       "unit": "adet",
       "scale": 1,
       "is_block": true,
-      "payload": 2
+      "payload": 2,
+      "launch_kg": 1
     }
   ]
 }

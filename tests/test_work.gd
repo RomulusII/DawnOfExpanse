@@ -335,7 +335,7 @@ func _test_build_order(db: ContentDb) -> void:
 	eq(w.state, Sim.ModuleState.BUILDING, "malzemesi gelen ondeki modul baslamadi")
 	# Siparis yoldaysa eksik degil, "yolda".
 	sim.credits = 1000000
-	check(sim.apply_action({ "type": "order", "supplier": db.supplier_order[0], "items": { "struct": 16 } }),
+	check(sim.apply_action({ "type": "order", "supplier": db.supplier_order[0], "items": { "struct": 15 } }),
 		"yapi elemani siparisi verilemedi")
 	needs = sim.build_needs()
 	eq(needs[a.id]["missing"], {}, "siparisi verilen yapi taslari eksik sayildi")

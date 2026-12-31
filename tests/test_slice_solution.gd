@@ -5,7 +5,8 @@ extends TestCase
 ## Bu test data/ icindeki sayilarin bekcisidir. Bir oran degistiginde once
 ## burasi kirilir — denge regresyonlarinin erken uyarisi (docs/02, §5).
 
-## Kontrat kalkti (2026-12-10): referans us robotlarla kurulur, ~820 tick.
+## Kontrat kalkti (2026-12-10): referans us robotlarla kurulur; agir
+## yapi elemani kapsul kapsul geldigi icin (2026-12-31) ~1700 tick.
 const MAX_TICKS := 2400
 
 
