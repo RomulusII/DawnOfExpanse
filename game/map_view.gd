@@ -772,6 +772,20 @@ static func _make_rock() -> ArrayMesh:
 	return m
 
 
+var _hd := {}                   ## ad -> sunucudan inen yuksek cozunurluklu doku (HdTex)
+
+
+## Yuksek cozunurluklu doku hazir (main, HdTex.loaded): yerindekinin yerine gecer.
+func set_hd_tex(name: String, tex: Texture2D) -> void:
+	_hd[name] = tex
+	if _root == null:
+		return
+	if name == "stars":
+		(_sky.material_override as ShaderMaterial).set_shader_parameter("star_tex", tex)
+	elif name == "earth_globe":
+		((_balls["earth"] as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("tex", tex)
+
+
 func _build_3d() -> void:
 	_root = Node3D.new()
 	add_child(_root)
@@ -786,7 +800,7 @@ func _build_3d() -> void:
 	_camera.environment = env
 	_root.add_child(_camera)
 	var sky := _mat("sky")
-	sky.set_shader_parameter("star_tex", load(TEX + "stars.png"))
+	sky.set_shader_parameter("star_tex", _hd.get("stars", load(TEX + "stars.png")))
 	sky.set_shader_parameter("star_turn", Ephem.star_basis())
 	sky.render_priority = -100
 	var quad := QuadMesh.new()
@@ -826,7 +840,7 @@ func _build_3d() -> void:
 		mat.set_shader_parameter("color", pl["color"])
 		var id := String(pl["id"])
 		if id == "earth":
-			mat.set_shader_parameter("tex", load(TEX + "earth_globe.png"))
+			mat.set_shader_parameter("tex", _hd.get("earth_globe", load(TEX + "earth_globe.png")))
 			mat.set_shader_parameter("use_tex", true)
 			mat.set_shader_parameter("air", Color(0.35, 0.6, 1.0))
 		if id == "jupiter" or id == "saturn":

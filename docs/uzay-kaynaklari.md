@@ -31,6 +31,23 @@ gösterilir; NASA bu oyunu onaylamış ya da desteklemiş gibi gösterilmez.
   (yükseklik 16 bit → 8 bit, 2243–41008 aralığı 0–255'e). Ay yalnız haritada
   Ay'a dokununca yüklenir; evre oyun tarihinden hesaplanır (`MapView.moon_phase`).
 
+## Yüksek çözünürlüklü takım
+
+Güçlü cihaz (masaüstü, düşük grafik kapalı, BC1/BC7 ve 16384'lük doku desteği)
+açılıştan birkaç saniye sonra sunucudan dört doku indirir ve yerindekilerin
+yerine koyar (`game/hd_tex.gd`); telefon hiç indirmez. Oyun paketine ve git'e
+girmezler.
+
+| Doku | Boy | Kaynak |
+|---|---|---|
+| Yıldızlar | 16384×5120, BC7 | aynı NASA seti, `starmap_2020_16k.exr` (443 MB) |
+| Harita küresi | 4096×2048, BC1 | yukarıdaki gündüz + bulut |
+| Gündüz ve bulut şeridi | 4096×768, BC1 | yukarıdakiler |
+
+Üretim: `godot --headless --path . --script res://tools/make_space_tex.gd -- hd <art_src/space> <çıktı>`.
+Sunucuya yükleme: `tools/deploy/deploy_hd.ps1` (adres `/dawn-hd/v1/`; oyunun
+deploy'u bu klasöre dokunmaz). Dosya biçimi değişirse `HdTex.VERSION` artar.
+
 ## Oyunda kaynak gösterimi
 
 Ana menüde sürüm satırının altındaki kaynak satırı bu tabloyu özetler (`game/main.gd`, `_version_label` yanında).

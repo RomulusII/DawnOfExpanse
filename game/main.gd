@@ -736,6 +736,7 @@ func _ready() -> void:
 	_open_main_menu()
 	telemetry.stage("acilis", "menu")
 	_trace_frames("acilis", 4)
+	_hd_start()
 
 
 func _new_run(start_id := "") -> void:
@@ -7432,6 +7433,40 @@ func _boot_end() -> void:
 		_finish_continue()
 	elif _main_menu.visible:
 		_map_warm_begin()
+
+
+# ------------------------------------------- yuksek cozunurluklu dokular ---
+
+const HD_URL := "https://akinayan.de/dawn-hd/"    ## web'de sayfanin kendi sunucusu
+const HD_DELAY := 4.0            ## acilis yukunun ustune binmesin
+
+
+## Guclu cihazda gok (16K) ve Dunya (4K) dokulari sunucudan iner (HdTex).
+## DOE_HD: deneme icin yerel klasor ya da baska adres.
+func _hd_start() -> void:
+	var src := OS.get_environment("DOE_HD")
+	if src == "":
+		# Editorde ve testlerde indirilmez.
+		if not persist or not (OS.has_feature("web") or OS.has_feature("template")):
+			return
+		src = HD_URL
+		if OS.has_feature("web"):
+			src = String(JavaScriptBridge.eval("location.origin", true)) + "/dawn-hd/"
+	if not HdTex.device_ok(low_gfx):
+		return
+	var hd := HdTex.new()
+	add_child(hd)
+	hd.loaded.connect(func(name: String, tex: Texture2D) -> void:
+		view.set_hd_tex(name, tex)
+		_map.set_hd_tex(name, tex)
+		telemetry.stage("hd", name))
+	hd.finished.connect(func(ok: bool) -> void:
+		telemetry.stage("hd", "bitti" if ok else "yarida")
+		telemetry.stage_end("hd")
+		hd.queue_free())
+	get_tree().create_timer(HD_DELAY).timeout.connect(func() -> void:
+		telemetry.stage_begin("hd", {})
+		hd.start(src))
 
 
 # ------------------------------------------------------- harita isinmasi ---

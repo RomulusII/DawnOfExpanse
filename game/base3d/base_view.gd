@@ -239,8 +239,8 @@ func _build_world() -> void:
 
 	_earth_mat = ShaderMaterial.new()
 	_earth_mat.shader = load("res://game/base3d/earth_backdrop.gdshader")
-	_earth_mat.set_shader_parameter("day_tex", load(SPACE_DIR + "earth_day.png"))
-	_earth_mat.set_shader_parameter("star_tex", load(SPACE_DIR + "stars.png"))
+	_earth_mat.set_shader_parameter("day_tex", _space_tex("earth_day"))
+	_earth_mat.set_shader_parameter("star_tex", _space_tex("stars"))
 	var detail := _noise_tex(7, 6.0, 5)
 	detail.width = 256
 	detail.height = 256
@@ -972,13 +972,33 @@ func set_low_gfx(on: bool) -> void:
 
 
 const SPACE_DIR := "res://game/base3d/space/"
+var _hd := {}                   ## ad -> sunucudan inen yuksek cozunurluklu doku (HdTex)
+
+
+func _space_tex(name: String) -> Texture2D:
+	return _hd[name] if _hd.has(name) else load(SPACE_DIR + name + ".png")
+
+
+## Yuksek cozunurluklu doku hazir (main, HdTex.loaded): yerindekinin yerine gecer.
+func set_hd_tex(name: String, tex: Texture2D) -> void:
+	_hd[name] = tex
+	if _earth_mat == null:
+		return
+	match name:
+		"earth_day":
+			_earth_mat.set_shader_parameter("day_tex", tex)
+		"stars":
+			_earth_mat.set_shader_parameter("star_tex", tex)
+		"earth_clouds":
+			if _earth_mat.get_shader_parameter("cloud_tex") != null:
+				_earth_mat.set_shader_parameter("cloud_tex", tex)
 
 
 ## Bulut ve gece isiklari katmani. Dusuk grafikte dokular hic yuklenmez
 ## (yuklenmisse birakilir, bellekten cikar).
 func _set_earth_layers(on: bool) -> void:
 	_earth_mat.set_shader_parameter("use_layers", on)
-	_earth_mat.set_shader_parameter("cloud_tex", load(SPACE_DIR + "earth_clouds.png") if on else null)
+	_earth_mat.set_shader_parameter("cloud_tex", _space_tex("earth_clouds") if on else null)
 	_earth_mat.set_shader_parameter("night_tex", load(SPACE_DIR + "earth_night.png") if on else null)
 	_earth_mat.set_shader_parameter("moon_tex", load(SPACE_DIR + "moon_color.png") if on else null)
 	_earth_mat.set_shader_parameter("moon_r", MOON_R)
