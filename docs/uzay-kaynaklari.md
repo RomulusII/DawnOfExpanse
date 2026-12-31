@@ -41,11 +41,16 @@ girmezler.
 | Doku | Boy | Kaynak |
 |---|---|---|
 | Yıldızlar | 16384×5120, BC7 | aynı NASA seti, `starmap_2020_16k.exr` (443 MB) |
-| Harita küresi | 4096×2048, BC1 | yukarıdaki gündüz + bulut |
-| Gündüz ve bulut şeridi | 4096×768, BC1 | yukarıdakiler |
+| Gündüz şeridi | 16384×3072, BC7 | *Blue Marble: Next Generation*, `world.topo.bathy.200407.3x21600x10800.jpg` (27 MB) |
+| Bulut şeridi | 8192×1536, BC7 | yukarıdaki `8k_earth_clouds.jpg` |
+| Harita küresi | 4096×2048, BC1 | yukarıdaki gündüz (5400) + bulut |
+
+Yakından bakılan yüzeyde ve bulut kenarında BC1'in 4×4 blokları görünür; o
+yüzden BC7. Godot 16384 pikselden geniş resmi açamaz: gündüz şeridini önce
+`tools/make_earth_band.ps1 -Dir <art_src/space>` keser (`earth_day_band_16k.png`).
 
 Üretim: `godot --headless --path . --script res://tools/make_space_tex.gd -- hd <art_src/space> <çıktı>`.
-Sunucuya yükleme: `tools/deploy/deploy_hd.ps1` (adres `/dawn-hd/v3/`, dosyalar 4 MB'lık parçalar halinde; oyunun
+Sunucuya yükleme: `tools/deploy/deploy_hd.ps1` (adres `/dawn-hd/v4/`, dosyalar 4 MB'lık parçalar halinde; oyunun
 deploy'u bu klasöre dokunmaz). Dosya biçimi değişirse `HdTex.VERSION` artar.
 
 ## Oyunda kaynak gösterimi

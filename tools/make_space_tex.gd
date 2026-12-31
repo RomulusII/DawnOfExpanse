@@ -134,16 +134,22 @@ func _stars_img(src: String, w: int, h: int) -> Image:
 	return ldr
 
 
-## Yuksek cozunurluklu takim: gok 16K (kaynak starmap_2020_16k.exr), Dunya 4K.
+## Yuksek cozunurluklu takim: gok 16K (starmap_2020_16k.exr), Dunya'nin gunduz
+## seridi 16K (earth_day_band_16k.png: tools/make_earth_band.ps1 uretir, cunku
+## Godot 21600 piksellik kaynagi acamaz), bulut 8K, harita kuresi 4K.
 func _hd(out_dir: String) -> void:
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	_hd_write(out_dir, "earth_globe", _globe_img(4096, 2048), true, false)
-	_hd_write(out_dir, "earth_day", _band_img("world.topo.bathy.200407.3x5400x2700.jpg", 4096, 768, false), true, false)
-	_hd_write(out_dir, "earth_clouds", _band_img("8k_earth_clouds.jpg", 4096, 768, true), true, false)
+	var day := _load("earth_day_band_16k.png")
+	day.convert(Image.FORMAT_RGB8)
+	_hd_write(out_dir, "earth_day", day, true, true)
+	day = null
+	_hd_write(out_dir, "earth_clouds", _band_img("8k_earth_clouds.jpg", 8192, 1536, false), true, true)
 	_hd_write(out_dir, "stars", _stars_img("starmap_2020_16k.exr", 16384, 5120), false, true)
 
 
-## fine: BC7 (koyu gokte BC1'in 5-6-5 renk basamaklari gorunur), degilse BC1.
+## fine: BC7, degilse BC1. BC1'in 5-6-5 renk basamaklari koyu gokte, 4x4 bloklari
+## yakindan bakilan Dunya yuzeyinde ve bulut kenarlarinda gorunur.
 func _hd_write(out_dir: String, name: String, img: Image, mipmaps: bool, fine: bool) -> void:
 	var t0 := Time.get_ticks_msec()
 	if mipmaps:

@@ -1,6 +1,6 @@
 class_name HdTex
 extends Node
-## Yuksek cozunurluklu uzay dokulari (gok 16K, Dunya 4K): oyun paketine girmez,
+## Yuksek cozunurluklu uzay dokulari (gok ve Dunya seridi 16K, bulut 8K, harita kuresi 4K): oyun paketine girmez,
 ## guclu cihaz acilistan sonra sunucudan indirir ve hazir olan dokuyu yerine
 ## koyar (loaded). Telefon, dusuk grafik ya da destegi olmayan ekran karti
 ## hic indirmez; indirme yarida kalirsa oyun paketteki dokularla surer.
@@ -16,7 +16,7 @@ signal finished(ok: bool)
 
 const EXT := ".bin"                 ## IIS bilinmeyen uzantiyi sunmaz
 const MAGIC := 0x44485844           ## "DXHD"
-const VERSION := 3                  ## adrese de girer: eski onbellek karismaz
+const VERSION := 4                  ## adrese de girer: eski onbellek karismaz
 const HEAD := 32
 const PART := 4 << 20               ## parca boyu (bayt)
 const NAMES := ["earth_globe", "earth_day", "earth_clouds", "stars"]
