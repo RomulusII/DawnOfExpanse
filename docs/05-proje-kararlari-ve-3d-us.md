@@ -523,19 +523,49 @@ işidir; denge testlerle kurulacak.
    Elektronik    10 adet ·    50 kg · mal 9.000 · taşıma  1.000
    ```
 
+7. **Zafer için üç hedefin üçü de dolmalı** (Akin: "Üçü de olsun hadi"). Tek
+   hedef enerji seçeneği konuşuldu, seçilmedi: amacın hammadde yarısı
+   ölçülmeden kalırdı.
+8. **Hedef ekranı.** Tek "Hedef" ekranında üç satır. Ölçüm metallerde son 12
+   ayda Dünya'ya satılan miktar, enerjide o an aktarılan güç. Her hedef dolunca
+   ara başarı penceresi (yıl, ortalama, en iyi); üçü dolunca zafer ekranı ve
+   "Devam et". Bugün yalnız kredi kaydediliyor; teslim edilen kütle tutulmuyor,
+   eklenecek. **Bitiş sırası karar değildir:** hedef sayılarının ve dengenin
+   doğal sonucudur; sayılar veride durur, sırayı değiştirmek için oynanır.
+
+   ```
+   DÜNYA'YA TESLİMAT · son 12 ay            Yıl 2047
+
+   PGM             ▓▓▓▓▓▓▓▓░░   320 / 400 t        %80
+   Nikel           ▓▓▓▓░░░░░░   1,2 / 3 Mt         %40
+   Enerji          ░░░░░░░░░░   0 / 20.000 GW      %0
+
+   Bu yılda ortalama oyun: %35 · en iyi: %62
+   ```
+9. **Enerjide zafer 20.000 GW; Kardashev 1 sonraya.** 20.000 GW insanlığın
+   bugünkü tüm enerji tüketimidir (~19.000 GW; 592 EJ/yıl), yaklaşık 10.000
+   uydu. İlk öneri 570 GW idi; Akin: "çok az". Kardashev 1 (Sagan tanımı
+   10¹⁶ W = 10.000.000 GW, bugünün ~500 katı) zafer sonrasının ufkudur; Merkür
+   ve Dyson sürüsü o aşamaya aittir. Zafer ekranında sıradaki basamak olarak
+   görünür (insanlık bugün 0,73). §1 "Gelir dalları"ndaki "aday hedef:
+   Kardashev I" böyle netleşti.
+10. **PGM asteroitte kendi element adıyla görünür.** Her asteroide altı platin
+    grubu elementinden biri düşer (platin, paladyum, rodyum, rutenyum, iridyum,
+    osmiyum); keşifte "Platin (PGM) ‰3" yazar. Rafineri, depo ve satış aynı:
+    hangi element olursa olsun PGM çıkar. Ad yalnız görünüştür. Altın,
+    germanyum gibi diğer demir-seven elementler **eklenmez** (yalnız satılan
+    ikinci bir mal yeni karar getirmez). Uranyum kaynağı da yok: asteroitte
+    milyarda 8, Dünya kabuğunun ~200'de biri.
+
 ### Açık kalanlar
 
-- **Hedef ekranı ve üç perde sırası** (önerildi, onay bekliyor): bitiş sırası
-  PGM (teknoloji) → nikel (ölçek) → enerji (dev proje). Tek "Hedef" ekranında
-  üç satır; ölçüm metallerde son 12 ayda Dünya'ya satılan miktar, enerjide o an
-  aktarılan güç. Her hedef dolunca ara başarı penceresi (yıl, ortalama, en iyi);
-  üçü dolunca zafer ekranı ve "Devam et". Bugün yalnız kredi kaydediliyor;
-  teslim edilen kütle tutulmuyor.
-- **Hedef sayıları** (öneri; testlerle kesinleşecek): 2050 tüketiminde sabit,
-  PGM %100 ≈ 400 t/yıl, nikel %50 ≈ 3 milyon t/yıl, enerji %10 ≈ 570 GW.
-  Dayanak: PGM maden üretimi ~400 t/yıl; nikel 2024'te 3,7 milyon t; elektrik
-  2024'te ~28.000 TWh, 2050'de ~50.000 TWh. Bugünkü PGM tenörü (binde 1–4)
-  gerçeğin ~100 katı; bu tenörle PGM hedefi üç Dev modülle biter.
+- **Hedef sayıları** (PGM ve nikel öneri; testlerle kesinleşecek): 2050
+  tüketiminde sabit, PGM %100 ≈ 400 t/yıl, nikel %50 ≈ 3 milyon t/yıl. Enerji
+  20.000 GW (karar 9). Dayanak: PGM maden üretimi ~400 t/yıl; nikel 2024'te 3,7
+  milyon t. Bugünkü PGM tenörü (binde 1–4) gerçeğin ~100 katı; bu tenörle PGM
+  hedefi üç Dev modülle biter. Yılda 3 milyon ton nikel, %10 nikel oranıyla
+  ~27 milyon ton demir yan ürünü demektir; 20.000 GW'lık uyduların yapısına
+  birkaç yılda yeter.
 - **Güneş uydusunun tarifi:** kaç yapı elemanı, mekanizma ve elektronik ister,
   kaç GW verir. Dayanak: ESA'ya göre uydu başına ~2 GW ve binlerce ton.
 - **Satış fiyatı sayıları:** yakıtın günlük sınırı, nikel ve enerjinin taban
