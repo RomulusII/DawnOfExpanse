@@ -575,7 +575,7 @@ işidir; denge testlerle kurulacak.
 ### Önerilen uygulama sırası
 
 1. Ağırlıklar ve sipariş gösterimi. **Yapıldı (2026-12-31), aşağıda.**
-2. Demir, Nikel ve Metal Rafinerisi.
+2. Demir, Nikel ve Metal Rafinerisi. **Yapıldı (2026-12-31), aşağıda.**
 3. Dünya'ya teslimat sayacı ve hedef ekranı.
 4. Güneş uydusu.
 5. Denge testleri.
@@ -616,3 +616,58 @@ taşı artık 3 değil 9 kapsülle gelir: bileşen malı 59.400 ₢, taşıması
 (önce 15.000). Yakıt hedefine varış 1.257 → 1.705 tick; harcama 151.249 →
 181.123 ₢ (bütçe 195.000, kalan ~14.000). Açılış daha pahalı ve daha yavaş;
 bu istenen yöndür ama pay dar, başlangıç kredisi denge testlerinde ele alınır.
+
+### Adım 2 yapıldı: Demir, Nikel ve Metal Rafinerisi (2026-12-31)
+
+**Ne kalktı, ne geldi.** Fe-Ni Tanesi ve Saf Metal kaynakları, Manyetik Ayırıcı
+ve Karbonil Rafinerisi modülleri, "Manyetik ayırma" ile "Karbonil arıtma"
+araştırmaları kalktı. Yerlerine `iron` (Demir) ve `nickel` (Nikel) kaynakları,
+tek **Metal Rafinerisi** (`metal_refinery`, yalnız madende) ve tek araştırma
+**Metal rafinasyonu** (`mad_metal`, Spektroskopi II'den sonra) geldi. Zincir bir
+adım kısaldı:
+
+```
+önce : kazıcı → Manyetik Ayırıcı → Fe-Ni → (gemi) → Karbonil → Saf Metal → dökümhane
+şimdi: kazıcı → Metal Rafinerisi → Demir + Nikel → (gemi) → dökümhane / elektronik / satış
+```
+
+**Demir ve nikel payı.** Rafineri regolitin metalini adayın tenörüyle ikiye
+ayırır. Metalin binde 60–140'ı nikeldir (`scenario.json` `nickel_share_permille`),
+kalanı demir; pay adaydan adaya değişir, kartta ve haritada ayrı satır olarak
+görünür ("Demir %23 · Nikel %3,1"). Karbon girdisi yok (M-tipinde karbon az;
+ikinci bir rafineri şartı olurdu).
+
+**Kim neyi kullanır.** Ham karışım hiçbir tüketiciye girmez (karar 4).
+
+| Mamul | Tarif | Yer |
+|---|---|---|
+| Yapı Elemanı | 20 kg demir (Dökümhane) ya da 20 kg karbon (Kompozit Atölyesi) | Şafak |
+| Mekanizma | 4 kg demir (Makine Atölyesi) | Şafak |
+| Elektronik | 0,88 kg nikel + 0,02 kg PGM + 0,1 kg nadir toprak | Şafak |
+
+Tarifin kütlesi yapı taşının kalkış ağırlığıdır (20 / 4 / 1 kg; Adım 1).
+Önceki tarifler 3 kg ve 2 kg metal, 4 kg karbondu. Kompozit de 20 kg'a çıktı;
+yoksa bir C-tipi maden hattı M-tipi demir hattından çok yapı elemanı verir,
+demir "ölçeğin yapı taşı" (karar 5) olamazdı. Bugünkü sayılarla bir kazıcı
+hattı günde 2.880 kg regolit işler: M-tipinde 620–1.220 kg demir (31–61 yapı
+elemanı) ve 43–180 kg nikel, C-tipinde 86–346 kg karbon (4–17 yapı elemanı).
+Bir Dökümhane günde 72 yapı elemanı basar: bir maden hattı onu yarı yarıya
+besler.
+
+**Satış (yer tutucu; denge adımında).** Nikel 120 ₢/kg (derinlik 1.000 kg),
+demir 2 ₢/kg (derinlik 5.000 kg). Eski Saf Metal 15, Fe-Ni 8 ₢/kg idi; bir
+maden hattının metal geliri yaklaşık aynı kaldı ama artık nikelden gelir.
+
+**Lojistik.** "Fe-Ni tanesi" sınır grubu kalktı; demir ve nikel "İşlenmiş
+malzemeler" grubundadır (dört grup kaldı).
+
+**Eski kayıt.** Yüklenir: madendeki Ayırıcı ve Karbonil Metal Rafinerisi olur,
+Şafak'taki Karbonil omurgaya döner (orada kurulamaz), depodaki Fe-Ni ve Saf
+Metal demire eklenir, iki eski araştırmadan biri bitmişse Metal rafinasyonu
+bitmiş sayılır (`Sim.RETIRED_TWINS`, `RETIRED_RESOURCES`, `RETIRED_SCIENCE`).
+
+**Harita (aynı gün).** Asteroit adayları artık kuşağın içinde (2,2–3,2 AU) ve
+kuşak noktalarıyla aynı Kepler bağıntısıyla döner: tur 3–6 yıl. Önce Güneş'in
+çevresini kalkış penceresinin periyoduyla (4–7 gün) dolanıyorlardı. Pencere
+oyun kuralı olarak aynı kaldı; haritada yazı ve hat rengiyle görünür, adayın
+haritadaki yeriyle bağlı değildir.

@@ -79,15 +79,15 @@ func _test_plan(db: ContentDb) -> void:
 	var sim := _station(db)
 	var b := db.scenario.buyer
 	sim.store["carbon"] = 300000
-	sim.store["metal"] = 200000
+	sim.store["nickel"] = 200000
 	sim.store["pgm"] = 2000
-	for rid in ["carbon", "metal", "pgm"]:
+	for rid in ["carbon", "nickel", "pgm"]:
 		sim.apply_action({ "type": "set_sell", "resource": rid, "above": 0 })
 	var plan := sim.buyer_plan()
 	# En degerli urun once: PGM tamami girer.
 	eq(int(plan.get("pgm", 0)), 2000, "PGM partiye tam girmedi")
 	eq(int(plan.get("carbon", 0)), 300000, "yer varken karbon tam girmedi")
-	eq(int(plan.get("metal", 0)), 200000, "yer varken metal tam girmedi")
+	eq(int(plan.get("nickel", 0)), 200000, "yer varken nikel tam girmedi")
 	# Kucuk gemi: en degerliden baslar, dolunca keser.
 	var cap := b.capacity
 	b.capacity = 100
@@ -191,7 +191,7 @@ func _test_save(db: ContentDb) -> void:
 	var sim := _station(db)
 	sim.store["carbon"] = 300000
 	sim.apply_action({ "type": "set_sell", "resource": "carbon", "above": 1000 })
-	sim.market["metal"] = 5000
+	sim.market["nickel"] = 5000
 	sim.step()
 	_run_until(sim, func() -> bool: return sim.buyer_state == Sim.BuyerState.LOADING)
 	var copy := Sim.from_dict(db, sim.to_dict())

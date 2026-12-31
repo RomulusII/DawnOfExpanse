@@ -238,6 +238,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	nc.m_water_permille = _int_pair(nea_doc.get("m_water_permille", [0, 0]))
 	nc.m_carbon_permille = _int_pair(nea_doc.get("m_carbon_permille", [0, 0]))
 	nc.metal_permille = _int_pair(nea_doc.get("metal_permille", [0, 0]))
+	nc.nickel_share_permille = _int_pair(nea_doc.get("nickel_share_permille", [100, 100]))
 	nc.pgm_permille = _int_pair(nea_doc.get("pgm_permille", [0, 0]))
 	nc.ree_permille = _int_pair(nea_doc.get("ree_permille", [0, 0]))
 	nc.green_div = int(nea_doc.get("green_div", 5))

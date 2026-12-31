@@ -15,7 +15,7 @@ func part() -> String:
 func expected_stages() -> Array[String]:
 	match part():
 		"hedef":
-			return ["adaylar", "feni", "pgm", "gemi_tasarimi", "kurallar", "kaya_kurali", "fabrika_kurali", "regolit_kurali"]
+			return ["adaylar", "metal", "pgm", "gemi_tasarimi", "kurallar", "kaya_kurali", "fabrika_kurali", "regolit_kurali"]
 		"tanker":
 			return ["tanker"]
 	return ["yer_kurallari", "gemi_insasi", "cekirdek", "asteroit_uretim", "b5_kilidi", "kayit"]
@@ -48,7 +48,7 @@ func run() -> void:
 
 
 ## Asteroitten cikmayan maddenin modulleri o madende kurulamaz (Akin,
-## 2026-12-29): C-tipinde Fe-Ni, PGM, nadir toprak yok; ayirici, karbonil,
+## 2026-12-29): C-tipinde metal, PGM, nadir toprak yok; Metal Rafinerisi,
 ## metal silosu, dokum, makine, PGM / nadir toprak rafinerisi, elektronik
 ## kurulamaz. Yakit, su, oksijen, karbon, regolit depolari ve otekiler her
 ## madende kurulur. Safak'ta kural yok.
@@ -68,13 +68,13 @@ func _test_rock_rule(db: ContentDb) -> void:
 	cs.site = c.id
 	var ms := Sim.new(db)
 	ms.site = m.id
-	for rid: String in ["feni", "metal", "pgm", "ree"]:
+	for rid: String in ["iron", "nickel", "pgm", "ree"]:
 		check(cs.rock_lacks(rid), "C-tipinden %s cikiyor sayildi" % rid)
 		check(not ms.rock_lacks(rid), "M-tipinden %s cikmiyor sayildi" % rid)
 		check(not leo.rock_lacks(rid), "Safak'ta %s cikmaz sayildi" % rid)
 	for rid: String in ["water", "carbon", "regolith", "propellant", "o2", "struct", "mech", "elec"]:
 		check(not cs.rock_lacks(rid) and not ms.rock_lacks(rid), "%s bir madende cikmaz sayildi" % rid)
-	var metal: Array[String] = ["mag_separator", "carbonyl_refinery", "metal_silo", "foundry", "machine_shop",
+	var metal: Array[String] = ["metal_refinery", "metal_silo", "foundry", "machine_shop",
 		"pgm_refinery", "ree_refinery", "electronics_fab"]
 	var seen := 0
 	for mid: String in db.module_order:
@@ -115,11 +115,11 @@ func _test_rock_rule(db: ContentDb) -> void:
 	eq(cs.quick_block("metal_silo"), Sim.PlaceError.OK, "hazir yerlesimde kaya kurali soruldu")
 	cs._owned = false
 	# Izi olmayan madde: PGM'siz M-tipinde PGM rafinerisi ve elektronik
-	# kurulamaz; ayirici, metal silosu (Fe-Ni tutar) ve dokum kurulur.
+	# kurulamaz; Metal Rafinerisi, metal silosu (demir tutar) ve dokum kurulur.
 	var pgm := m.pgm_permille
 	m.pgm_permille = 0
 	check(ms.rock_useless("pgm_refinery") and ms.rock_useless("electronics_fab"), "PGM'siz asteroitte PGM modulleri ise yarar sayildi")
-	check(not ms.rock_useless("mag_separator") and not ms.rock_useless("metal_silo") and not ms.rock_useless("foundry")
+	check(not ms.rock_useless("metal_refinery") and not ms.rock_useless("metal_silo") and not ms.rock_useless("foundry")
 		and not ms.rock_useless("ree_refinery"), "PGM'siz asteroitte oteki metal modulleri ise yaramaz sayildi")
 	m.pgm_permille = pgm
 	stage_done("kaya_kurali")
@@ -268,10 +268,10 @@ func _test_regolith_rule(db: ContentDb) -> void:
 		eq(leo.place_error(2, 0, mid), Sim.PlaceError.SITE, "Safak'ta %s hucreye konabiliyor" % mid)
 	# Dort uretim ailesi (uc boy) + silo (dort boy) + Asteroit Kontrol Modulu.
 	gte(seen, 4 * 3 + 4 + 1, "regolit modullerinin buyuk boylari denenmedi")
-	for base: String in ["refinery", "mag_separator", "pgm_refinery", "ree_refinery", "regolith_silo"]:
+	for base: String in ["refinery", "metal_refinery", "pgm_refinery", "ree_refinery", "regolith_silo"]:
 		eq(Array(db.get_module(base).sites), ["nea"], "%s yalniz madende degil" % base)
 	# Urunu isleyen ve depolayan Safak'ta da kalir.
-	for mid: String in ["carbonyl_refinery", "carbonyl_refinery_3", "carbon_silo", "metal_silo", "electrolyzer",
+	for mid: String in ["carbon_silo", "metal_silo", "metal_silo_3", "electrolyzer",
 			"methane_plant", "tank_water"]:
 		check(db.get_module(mid).allowed_at("leo") and db.get_module(mid).allowed_at("nea"), "%s bir yerde kurulamiyor" % mid)
 		check(leo.quick_block(mid) != Sim.PlaceError.SITE, "Safak'ta %s kurulamiyor" % mid)
@@ -320,10 +320,11 @@ func _test_regolith_rule(db: ContentDb) -> void:
 	gte(int(sh.cargo.get("carbon", 0)), 1, "deneme: gemi karbon yuklemedi")
 	check(not sh.cargo.has("regolith"), "gemi regolit yukledi: %s" % str(sh.cargo))
 	eq(o.amount_of("regolith"), o.capacity_of("regolith"), "madenin regoliti eksildi")
-	check(Sim.limit_group("regolith") == "" and Sim.limit_group("feni") == "raw", "regolit hala bir sinir grubunda")
+	check(Sim.limit_group("regolith") == "" and Sim.limit_group("iron") == "made" and Sim.limit_group("nickel") == "made",
+		"regolit hala bir sinir grubunda ya da metaller grupsuz")
 	check(not sim.apply_action({ "type": "set_limit", "station": 1, "key": "r:regolith", "min": 0, "max": 50 })
 		and not o.has_lim("regolith"), "regolite sinir konabildi")
-	check(sim.apply_action({ "type": "set_limit", "station": 1, "key": "r:feni", "min": 0, "max": 50 }), "deneme: Fe-Ni'ye sinir konamadi")
+	check(sim.apply_action({ "type": "set_limit", "station": 1, "key": "r:iron", "min": 0, "max": 50 }), "deneme: demire sinir konamadi")
 
 	# Kayit: Safak'ta kurulu regolit modulleri, gemide regolit, regolit emirleri.
 	var w := Sim.new(db)
@@ -343,6 +344,9 @@ func _test_regolith_rule(db: ContentDb) -> void:
 	wo._spawn_built("truss", 2, 0)
 	wo._spawn_built("refinery", 2, 1)
 	wo._spawn_built("regolith_silo", 2, -1)
+	wo._spawn_built("truss", 3, 0)
+	wo._spawn_built("metal_refinery", 3, 1)
+	wo._spawn_built("metal_refinery", 3, -1)
 	wo._ensure_capsule_dock()
 	var free := true
 	for x in range(1, 9):
@@ -350,11 +354,11 @@ func _test_regolith_rule(db: ContentDb) -> void:
 	check(free, "deneme: Safak'in dogusu dolu")
 	for x in range(1, 8):
 		w._spawn_built("truss", x, 0)
-	var gone := { 1: "refinery", 2: "mag_separator", 3: "pgm_refinery", 4: "ree_refinery", 5: "regolith_silo" }
+	var gone := { 1: "refinery", 2: "metal_refinery", 3: "pgm_refinery", 4: "ree_refinery", 5: "regolith_silo" }
 	for x: int in gone.keys():
 		w._spawn_built(String(gone[x]), x, 1)
-	w._spawn_built("carbonyl_refinery", 6, 1)
-	w._spawn_built("mag_separator", 7, 1)
+	w._spawn_built("metal_silo", 6, 1)
+	w._spawn_built("metal_refinery", 7, 1)
 	var planned := w.module_at(7, 1)
 	planned.state = Sim.ModuleState.AWAITING
 	planned.staged = { "struct": 2 }
@@ -364,7 +368,7 @@ func _test_regolith_rule(db: ContentDb) -> void:
 	gte(w.capacity_of("regolith"), 1, "deneme: eski Safak'ta regolit deposu yok")
 	w.store["regolith"] = w.capacity_of("regolith")
 	w.rules = { "regolith": [0, 0], "water": [800, -1] }
-	w.limits = { "r:regolith": [0, 50], "raw": [0, 60], "r:feni": [10, 70] }
+	w.limits = { "r:regolith": [0, 50], "raw": [0, 60], "made": [0, 60], "r:feni": [5, 50], "r:iron": [10, 70] }
 	var ws := Sim.Ship.new()
 	ws.id = w._next_ship_id
 	w._next_ship_id += 1
@@ -384,6 +388,29 @@ func _test_regolith_rule(db: ContentDb) -> void:
 	var d: Dictionary = JSON.parse_string(JSON.stringify(w.to_dict()))
 	(d["ships"][0] as Dictionary)["grade_water"] = 80    # eski kaydin tenor alanlari
 	(d["ships"][0] as Dictionary)["grade_metal"] = 300
+	# Demir/Nikel oncesi kayit (docs/05, 2026-12-31 karar 4): Manyetik Ayirici ve
+	# Karbonil Rafinerisi, Fe-Ni Tanesi ve Saf Metal, iki ayri arastirma.
+	for e: Dictionary in d["modules"]:
+		if String(e["def_id"]) == "metal_refinery":
+			e["def_id"] = "mag_separator" if int(e["x"]) == 2 else "carbonyl_refinery"
+	(d["_instance_count"] as Dictionary).erase("metal_refinery")
+	d["_instance_count"]["mag_separator"] = 1
+	d["_instance_count"]["carbonyl_refinery"] = 1
+	var od: Dictionary = d["outposts"][0]
+	for e: Dictionary in od["modules"]:
+		if String(e["def_id"]) == "metal_refinery":
+			e["def_id"] = "mag_separator" if int(e["y"]) == 1 else "carbonyl_refinery"
+	(od["_instance_count"] as Dictionary).erase("metal_refinery")
+	od["_instance_count"]["mag_separator"] = 1
+	od["_instance_count"]["carbonyl_refinery"] = 1
+	(d["store"] as Dictionary)["feni"] = 5000
+	(d["store"] as Dictionary)["metal"] = 3000
+	(d["store"] as Dictionary)["iron"] = 1000
+	(od["store"] as Dictionary)["feni"] = 2000
+	(d["ships"][0]["cargo"] as Dictionary)["metal"] = 700
+	d["ships"][0]["bring"] = ["carbon", "regolith", "feni", "metal"]
+	(d["ever_built"] as Array).append("mag_separator")
+	d["research"] = { "mad_magsep": 1, "kim_mond": 1 }
 	var loaded := Sim.from_dict(db, d)
 	check(loaded != null, "Safak'ta rafinerili kayit yuklenemedi")
 	if loaded == null:
@@ -396,22 +423,34 @@ func _test_regolith_rule(db: ContentDb) -> void:
 	check(lp != null and lp.def_id == truss and lp.is_built() and lp.staged.is_empty(), "kurulmakta olan ayiricinin yerinde omurga yok")
 	var lb := loaded.module_at(8, 0)
 	check(lb != null and lb.def_id == truss and lb.foot_dir == "", "buyuk silonun yerinde omurga yok")
-	eq(loaded.module_at(6, 1).def_id, "carbonyl_refinery", "Karbonil de kalkti")
+	eq(loaded.module_at(6, 1).def_id, "metal_silo", "metal silosu da kalkti")
 	eq(loaded.modules.map(func(x: Sim.StationModule) -> int: return x.id), ids, "modul kimlikleri degisti")
-	for old: String in ["refinery", "mag_separator", "pgm_refinery", "ree_refinery", "regolith_silo", "regolith_silo_2"]:
+	for old: String in ["refinery", "mag_separator", "carbonyl_refinery", "metal_refinery", "pgm_refinery", "ree_refinery",
+			"regolith_silo", "regolith_silo_2"]:
 		eq(loaded.instance_count(old), 0, "kalkan modul hala sayiliyor: %s" % old)
 	eq(loaded.instance_count(truss), truss0 + 7, "omurga sayimi tutmuyor")
-	eq(loaded.instance_count("carbonyl_refinery"), 1, "Karbonil sayimi bozuldu")
+	eq(loaded.instance_count("metal_silo"), 1, "metal silosu sayimi bozuldu")
 	for lm2 in loaded.modules:
 		check(db.get_module(lm2.def_id).allowed_at("leo"), "Safak'ta kurulamayan modul kaldi: %s" % lm2.def_id)
 	var lo: Sim = loaded.outposts[0]
 	check(lo.module_at(2, 1).def_id == "refinery" and lo.module_at(2, -1).def_id == "regolith_silo", "madendeki rafineri / silo kalkti")
+	# Madendeki eski ayirici ve karbonil Metal Rafinerisi olur; stok demire gecer.
+	check(lo.module_at(3, 1).def_id == "metal_refinery" and lo.module_at(3, -1).def_id == "metal_refinery"
+		and lo.module_at(3, 1).is_built(), "madendeki eski ayirici / karbonil Metal Rafinerisi olmadi")
+	eq(lo.instance_count("metal_refinery"), 2, "donusen Metal Rafinerisi sayimi tutmuyor")
+	eq(lo.instance_count("mag_separator") + lo.instance_count("carbonyl_refinery"), 0, "kalkan modul madende hala sayiliyor")
+	eq(loaded.amount_of("iron"), 9000, "eski Fe-Ni ve Saf Metal demire eklenmedi")
+	eq(lo.amount_of("iron"), 2000, "madendeki eski Fe-Ni demire gecmedi")
+	check(not loaded.store.has("feni") and not loaded.store.has("metal") and not lo.store.has("feni"), "kalkan kaynak depoda kaldi")
+	check(loaded.research_level("mad_metal") == 1 and not loaded.research.has("kim_mond") and not loaded.research.has("mad_magsep"),
+		"eski metal arastirmalari Metal rafinasyonuna gecmedi")
+	check(loaded.ever_built.has("metal_refinery") and not loaded.ever_built.has("mag_separator"), "eski ayirici kurulmus sayilmiyor")
 	var ls: Sim.Ship = loaded.ships[0]
-	eq(ls.cargo, { "carbon": 300 }, "gemideki regolit kalkmadi")
-	eq(ls.bring, ["carbon"], "getirilecekler listesinde regolit kaldi")
+	eq(ls.cargo, { "carbon": 300, "iron": 700 }, "gemideki regolit kalkmadi ya da eski metal demire gecmedi")
+	eq(ls.bring, ["carbon", "iron"], "getirilecekler listesinde regolit ya da kalkan kaynak kaldi")
 	eq(ls.deliver, { "struct": 3 }, "goturulecekler listesinde regolit kaldi")
 	eq(loaded.rules, { "water": [800, -1] }, "regolit kurali kalkmadi")
-	eq(loaded.limits, { "raw": [0, 60], "r:feni": [10, 70] }, "regolit siniri kalkmadi")
+	eq(loaded.limits, { "made": [0, 60], "r:iron": [10, 70] }, "regolit ya da kalkan grubun siniri kalkmadi")
 	loaded.step()
 	eq(loaded.capacity_of("regolith"), 0, "Safak'ta regolit deposu kaldi")
 	eq(loaded.amount_of("regolith"), 0, "Safak'ta regolit stoku kaldi")
@@ -534,8 +573,16 @@ func _test_targets(db: ContentDb) -> void:
 		if is_m:
 			gte(a.metal_permille, db.nea.metal_permille[0], "metal orani araligin altinda")
 			lte(a.metal_permille, db.nea.metal_permille[1], "metal orani araligin ustunde")
+			# Metalin bir kismi nikel, kalani demir (kabaca %90 / %10).
+			gte(a.nickel_permille, a.metal_permille * db.nea.nickel_share_permille[0] / 1000, "nikel payi araligin altinda")
+			lte(a.nickel_permille, a.metal_permille * db.nea.nickel_share_permille[1] / 1000, "nikel payi araligin ustunde")
+			gte(a.nickel_permille, 1, "M-tipi adayda nikel yok")
+			eq(a.iron_permille() + a.nickel_permille, a.metal_permille, "demir + nikel metal oranina esit degil")
+			gte(a.iron_permille(), a.nickel_permille * 4, "demir nikelden cok degil")
+			eq(a.nickel_permille, b.nickel_permille, "ayni seed farkli nikel payi uretti")
 		else:
 			eq(a.metal_permille, 0, "C-tipi adayda metal var")
+			eq(a.nickel_permille, 0, "C-tipi adayda nikel var")
 		# Takvim: pencere merkezinde dv_min, yarim periyotta dv_min + span.
 		var center := (a.period - a.phase) % a.period
 		eq(a.dv_at(center), a.dv_min, "pencere merkezinde dv en dusuk degil")
@@ -548,12 +595,14 @@ func _test_targets(db: ContentDb) -> void:
 	check(targets[0].name != targets[1].name or targets[0].dv_min != targets[1].dv_min,
 		"adaylar birbirinin aynisi")
 	stage_done("adaylar")
-	_test_feni(db)
+	_test_metal(db)
 
 
-## B asamasi (docs/14): M-tipi adaylar Spektroskopi II ile gorunur; Fe-Ni
-## zinciri ayirici -> karbonil -> dokumhane/makine atolyesi diye acilir.
-func _test_feni(db: ContentDb) -> void:
+## B asamasi (docs/14; docs/05 2026-12-31 karar 4): M-tipi adaylar
+## Spektroskopi II ile gorunur; metal zinciri Metal Rafinerisi ->
+## dokumhane/makine atolyesi diye acilir. Rafineri regoliti demir ve nikele
+## ayirir; tuketiciler ayrilmis metali kullanir.
+func _test_metal(db: ContentDb) -> void:
 	var sim := Sim.new(db)
 	sim.asteroids_found = true    # arama _test_targets'in konusu
 	var kinds := func() -> Array:
@@ -568,31 +617,137 @@ func _test_feni(db: ContentDb) -> void:
 
 	# Kilit zinciri: arastirma + bir onceki modul.
 	sim.ever_built["regolith_digger"] = true
-	check(not sim.module_unlocked("mag_separator"), "manyetik ayirmasiz ayirici acildi")
-	sim.research["mad_magsep"] = 1
-	check(sim.module_unlocked("mag_separator"), "manyetik ayirma ayiriciyi acmadi")
-	check(not sim.module_unlocked("carbonyl_refinery"), "ayiricisiz karbonil acildi")
-	sim.ever_built["mag_separator"] = true
-	check(sim.unlock_near("carbonyl_refinery"), "ayirici kurulunca karbonil yakin degil")
-	sim.research["kim_mond"] = 1
-	sim.ever_built["carbonyl_refinery"] = true
-	check(not sim.module_unlocked("foundry") and not sim.module_unlocked("machine_shop"),
-		"dokum/isleme arastirmasiz acildi")
+	check(not sim.module_unlocked("metal_refinery"), "arastirmasiz Metal Rafinerisi acildi")
+	check(sim.unlock_near("metal_refinery"), "Metal Rafinerisi tek adim uzakta degil")
+	sim.research["mad_metal"] = 1
+	check(sim.module_unlocked("metal_refinery"), "Metal rafinasyonu Metal Rafinerisi'ni acmadi")
 	sim.research["mal_casting"] = 1
 	sim.research["rob_machining"] = 1
+	check(not sim.module_unlocked("foundry") and not sim.module_unlocked("machine_shop"),
+		"Metal Rafinerisi kurulmadan dokum/isleme acildi")
+	check(sim.unlock_near("foundry"), "rafineri kurulunca acilacak dokumhane yakin degil")
+	sim.ever_built["metal_refinery"] = true
 	check(sim.module_unlocked("foundry") and sim.module_unlocked("machine_shop"),
 		"dokumhane ve makine atolyesi acilmadi")
+	check(db.get_science("kim_mond") == null and db.get_science("mad_magsep") == null
+		and db.get_module("mag_separator") == null and db.get_module("carbonyl_refinery") == null
+		and db.get_resource("feni") == null and db.get_resource("metal") == null, "kalkan zincirin bir parcasi iceride kaldi")
 
-	# Ayirici regolitin metal tenorunu ayirir; rafineri metali gormez.
+	# Metal Rafinerisi regolitin metalini demir ve nikele ayirir; Regolit
+	# Rafinerisi metali gormez.
 	sim.grade_water = 20
 	sim.grade_carbon = 10
 	sim.grade_metal = 400
-	var sep := sim._outputs_of(db.get_module("mag_separator").process, "mag_separator")
-	eq(sep, { "feni": 8000 }, "ayirici Fe-Ni tenorunu ayirmadi")
+	sim.grade_nickel = 40
+	var sep := sim._outputs_of(db.get_module("metal_refinery").process, "metal_refinery")
+	eq(sep, { "iron": 7200, "nickel": 800 }, "Metal Rafinerisi demir ve nikeli tenore gore ayirmadi")
 	var ref := sim._outputs_of(db.get_module("refinery").process, "refinery")
 	eq(ref, { "water": 400, "carbon": 200 }, "rafineri ciktisi degisti")
-	stage_done("feni")
+	var back := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	check(back != null and back.grade_metal == 400 and back.grade_nickel == 40, "metal ve nikel tenoru kayittan donmedi")
+
+	# Tuketici ayrilmis metali kullanir (ham karisim girdi degildir): yapi
+	# elemani ve mekanizma demirden, elektronik nikel + PGM + nadir topraktan.
+	# Tarifin kutlesi yapi tasinin kalkis agirligidir.
+	var recipes := { "foundry": ["struct", ["iron"]], "composite_shop": ["struct", ["carbon"]], "machine_shop": ["mech", ["iron"]],
+		"electronics_fab": ["elec", ["nickel", "pgm", "ree"]] }
+	for mid: String in recipes.keys():
+		var p := db.get_module(mid).process
+		var block := String(recipes[mid][0])
+		var rids: Array = p.inputs.keys()
+		rids.sort()
+		eq(rids, recipes[mid][1], "%s girdileri beklenen metaller degil" % mid)
+		eq(int(p.outputs.get(block, 0)), 1, "%s bir cevrimde bir %s uretmiyor" % [mid, block])
+		var grams := 0
+		for rid in p.inputs.keys():
+			grams += int(p.inputs[rid])
+		eq(grams, db.get_resource(block).launch() * 1000, "%s tarifinin kutlesi kalkis agirligina esit degil" % mid)
+
+	# Dunya'ya ikisi de satilir: nikel degerli, demir ucuz.
+	var buyer := db.scenario.buyer
+	check(buyer.sells("nickel") and buyer.sells("iron"), "nikel ya da demir satilmiyor")
+	gte(int(buyer.prices["nickel"]), int(buyer.prices["iron"]) * 20, "nikel demirden belirgin pahali degil")
+	_test_metal_run(db)
+	stage_done("metal")
 	_test_pgm(db)
+
+
+## Metal zinciri calisirken: M-tipi madende Metal Rafinerisi regoliti adayin
+## tenoruyle demir ve nikele cevirir; Safak'ta dokumhane demirden yapi elemani,
+## elektronik fabrikasi nikel + PGM + nadir topraktan elektronik yapar.
+func _test_metal_run(db: ContentDb) -> void:
+	var m: ContentDb.NeaTarget = null
+	for t: ContentDb.NeaTarget in db.nea_targets():
+		if t.kind == "M":
+			m = t
+			break
+	if m == null:
+		return
+	var w := Sim.new(db)
+	var o := Sim.new(db, m.id, w)
+	o.station_id = 1
+	w._next_station_id = 2
+	w.outposts.append(o)
+	o._spawn_built("outpost_control", 1, 0)
+	for x in range(2, 8):
+		o._spawn_built("truss", x, 0)
+	for x in range(2, 5):
+		o._spawn_built("solar", x, 1)
+		o._spawn_built("radiator", x, -1)
+	o._spawn_built("battery", 5, 1)
+	o._spawn_built("metal_refinery", 6, 1)
+	o._spawn_built("metal_silo", 7, 1)
+	o._ensure_capsule_dock()
+	o._recalc_station()
+	o.battery_charge = o.battery_capacity
+	o.grade_metal = m.metal_permille
+	o.grade_nickel = m.nickel_permille
+	var feed := int(db.get_module("metal_refinery").process.inputs["regolith"])
+	var cycles := o.capacity_of("regolith") / feed    # depo ne kadar regolit tutuyorsa
+	gte(cycles, 2, "deneme: madenin regolit deposu iki cevrime yetmiyor")
+	o.store["regolith"] = feed * cycles
+	check(o.capacity_of("iron") > 0 and o.capacity_of("nickel") > 0, "deneme: madende metal deposu yok")
+	var guard := 0
+	while o.amount_of("regolith") > 0 and guard < 2000:
+		w.step()
+		guard += 1
+	for i in 30:
+		w.step()    # son cevrim de bitsin
+	eq(o.amount_of("regolith"), 0, "Metal Rafinerisi regoliti islemedi")
+	eq(o.amount_of("iron"), cycles * (feed * m.iron_permille() / 1000), "demir adayin demir tenoruyle cikmadi")
+	eq(o.amount_of("nickel"), cycles * (feed * m.nickel_permille / 1000), "nikel adayin nikel tenoruyle cikmadi")
+	gte(o.amount_of("iron"), o.amount_of("nickel") * 4, "demir nikelden cok cikmadi")
+	check(o.amount_of("water") == 0 and o.amount_of("carbon") == 0, "Metal Rafinerisi su ya da karbon verdi")
+
+	# Safak: dokumhane demiri, elektronik fabrikasi nikeli tuketir.
+	for x in range(1, 9):
+		w._spawn_built("truss", x, 0)
+	for x in range(1, 6):
+		w._spawn_built("solar", x, 1)
+		w._spawn_built("radiator", x, -1)
+	w._spawn_built("battery", 6, 1)
+	w._spawn_built("warehouse", 6, -1)
+	w._spawn_built("foundry", 7, 1)
+	w._spawn_built("metal_silo", 7, -1)
+	w._spawn_built("electronics_fab", 8, 1)
+	w._recalc_station()
+	w.battery_charge = w.battery_capacity
+	w.altitude = 600000    # deneme boyunca dusmesin
+	var fp := db.get_module("foundry").process
+	var ep := db.get_module("electronics_fab").process
+	w.store["iron"] = int(fp.inputs["iron"]) * 2
+	for rid in ep.inputs.keys():
+		w.store[rid] = int(ep.inputs[rid])
+	var struct0 := w.amount_of("struct")
+	var elec0 := w.amount_of("elec")
+	guard = 0
+	while (w.amount_of("struct") < struct0 + 2 or w.amount_of("elec") < elec0 + 1) and guard < 3000:
+		w.step()
+		guard += 1
+	eq(w.amount_of("struct"), struct0 + 2, "dokumhane iki cevrimlik demirden iki yapi elemani yapmadi")
+	eq(w.amount_of("elec"), elec0 + 1, "elektronik fabrikasi nikelden elektronik yapmadi")
+	eq(w.amount_of("iron"), 0, "dokumhane demiri tuketmedi")
+	eq(w.amount_of("nickel"), 0, "elektronik fabrikasi nikeli tuketmedi")
 
 
 ## C asamasi (docs/14): Spektroskopi III; PGM ve nadir toprak ayrisitirma;
@@ -611,16 +766,15 @@ func _test_pgm(db: ContentDb) -> void:
 	sim.research["kes_spec_feni"] = 1
 	eq(sim.research_blocker("kim_pgm"), "prereq", "Spektroskopi III'suz PGM ayristirma acildi")
 	sim.research["kes_spec_pgm"] = 1
-	sim.research["mad_magsep"] = 1
-	sim.research["kim_mond"] = 1
+	sim.research["mad_metal"] = 1
 	eq(sim.research_blocker("enj_circuits"), "prereq", "ayristirmasiz devre uretimi acildi")
 	sim.research["kim_pgm"] = 1
 	sim.research["kim_ree"] = 1
 	sim.ever_built["regolith_digger"] = true
-	sim.ever_built["mag_separator"] = true
+	check(not sim.module_unlocked("ree_refinery") and not sim.module_unlocked("pgm_refinery"),
+		"Metal Rafinerisi kurulmadan ayristiricilar acildi")
+	sim.ever_built["metal_refinery"] = true
 	check(sim.module_unlocked("ree_refinery"), "nadir toprak ayristirici acilmadi")
-	check(not sim.module_unlocked("pgm_refinery"), "karbonilsiz PGM ayristirici acildi")
-	sim.ever_built["carbonyl_refinery"] = true
 	check(sim.module_unlocked("pgm_refinery"), "PGM ayristirici acilmadi")
 	sim.ever_built["pgm_refinery"] = true
 	check(not sim.module_unlocked("electronics_fab"), "devre uretimsiz fabrika acildi")
@@ -1049,7 +1203,7 @@ func _test_core_flight(db: ContentDb, sim: Sim) -> void:
 	check(sim.ship_in_port(sh), "gemi bitince limana yanasmadi")
 	eq(o.robot_count(), db.get_ship("core_ship").robots + db.get_module("outpost_control").robots,
 		"Kontrol robotlari is gucune katilmadi")
-	for rid: String in ["water", "carbon", "regolith", "feni", "pgm", "ree", "struct", "mech", "elec"]:
+	for rid: String in ["water", "carbon", "regolith", "iron", "nickel", "pgm", "ree", "struct", "mech", "elec"]:
 		eq(o.capacity_of(rid), int(db.get_module("outpost_control").storage.get(rid, 0)) + int(db.get_module("anchor").storage.get(rid, 0))
 			+ int(db.get_module("ship_port").storage.get(rid, 0)) + int(db.get_module("docking").storage.get(rid, 0)),
 			"yeni madenin ilk deposu Kontrol'den gelmiyor: %s" % rid)

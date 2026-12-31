@@ -47,7 +47,7 @@ const SEQS := [
 		"battery", "solar", "habitat", "lab_materials", "tank_water_2", "warehouse_2", "radiator", "truss",
 		"lab_propulsion", "habitat_2", "battery_2", "tank_gas", "warehouse", "solar_2", "observatory", "slipway"],
 	["warehouse_3", "radiator_3", "rd_core_2", "tank_gas_3", "warehouse_4", "robot_station_2", "electrolyzer_2",
-		"habitat", "solar", "radiator", "truss", "carbon_silo", "composite_shop", "mag_separator", "lab_power",
+		"habitat", "solar", "radiator", "truss", "carbon_silo", "composite_shop", "metal_refinery", "lab_power",
 		"lab_propulsion", "habitat_2", "warehouse_2", "solar_2", "battery_3", "tank_water_4", "habitat_3",
 		"warehouse", "lab_bio", "observatory", "habitat", "warehouse_3", "radiator_2", "battery_2", "habitat_2",
 		"exposure_platform", "solar_2", "tank_gas", "warehouse_2", "lab_fluids", "habitat", "docking", "ship_port"],

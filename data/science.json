@@ -122,28 +122,22 @@
       "description": "Kızılötesi tayf metal ağırlıklı asteroitleri ayırt eder: haritada demir-nikel (M-tipi) adaylar görünür."
     },
     {
-      "id": "mad_magsep", "name": "Manyetik ayırma", "field": "mad", "kind": "K", "tier": 2,
+      "id": "mad_metal", "name": "Metal rafinasyonu", "field": "mad", "kind": "K", "tier": 2,
       "stages": [{ "place": "Y", "addon": "observatory" }],
       "requires": [{ "node": "kes_spec_feni", "level": 1 }],
-      "description": "Kırılan regolitten mıknatısla demir-nikel taneleri ayrılır. Manyetik Ayırıcı açılır."
-    },
-    {
-      "id": "kim_mond", "name": "Karbonil arıtma", "field": "kim", "kind": "K", "tier": 3,
-      "stages": [{ "place": "Y", "addon": "lab_process" }],
-      "requires": [{ "node": "mad_magsep", "level": 1 }],
-      "description": "Demir ve nikel karbon monoksitle gaza dönüşür, ısıtılınca saf metal olarak çöker. Karbonil Rafinerisi açılır."
+      "description": "Kırılan regolitten metal taneler mıknatısla ayrılır, karbon monoksitle demir ve nikele bölünür. Metal Rafinerisi açılır."
     },
     {
       "id": "mal_casting", "name": "Metal döküm ve 3B baskı", "field": "mal", "kind": "K", "tier": 3,
       "stages": [{ "place": "Y", "addon": "lab_materials" }],
-      "requires": [{ "node": "kim_mond", "level": 1 }],
-      "description": "Ağırlıksız ortamda metal dökülür ve tel beslemeyle basılır. Dökümhane açılır: metalden yapı elemanı üretir."
+      "requires": [{ "node": "mad_metal", "level": 1 }],
+      "description": "Ağırlıksız ortamda demir dökülür ve tel beslemeyle basılır. Dökümhane açılır: demirden yapı elemanı üretir."
     },
     {
       "id": "rob_machining", "name": "Hassas işleme", "field": "rob", "kind": "K", "tier": 3,
       "stages": [{ "place": "Y", "addon": "exposure_platform" }],
-      "requires": [{ "node": "kim_mond", "level": 1 }],
-      "description": "Robotlu tezgâhlarda metal işlenip birleştirilir. Makine Atölyesi açılır: metalden mekanizma üretir."
+      "requires": [{ "node": "mad_metal", "level": 1 }],
+      "description": "Robotlu tezgâhlarda demir işlenip birleştirilir. Makine Atölyesi açılır: demirden mekanizma üretir."
     },
     {
       "id": "kes_spec_pgm", "name": "Spektroskopi III: Platin ve nadir toprak", "field": "kes", "kind": "K", "tier": 3,
@@ -154,20 +148,20 @@
     {
       "id": "kim_pgm", "name": "Platin ayrıştırma", "field": "kim", "kind": "K", "tier": 3,
       "stages": [{ "place": "Y", "addon": "lab_process" }],
-      "requires": [{ "node": "kes_spec_pgm", "level": 1 }, { "node": "kim_mond", "level": 1 }],
-      "description": "Karbonil arıtmadan kalan tortudan platin grubu metaller süzülür. PGM Ayrıştırıcı ve PGM Satış Modülü açılır."
+      "requires": [{ "node": "kes_spec_pgm", "level": 1 }, { "node": "mad_metal", "level": 1 }],
+      "description": "Metal rafinasyonundan kalan tortudan platin grubu metaller süzülür. PGM Ayrıştırıcı ve PGM Satış Modülü açılır."
     },
     {
       "id": "kim_ree", "name": "Nadir toprak ayrıştırma", "field": "kim", "kind": "K", "tier": 3,
       "stages": [{ "place": "Y", "addon": "lab_process" }],
-      "requires": [{ "node": "kes_spec_pgm", "level": 1 }, { "node": "mad_magsep", "level": 1 }],
+      "requires": [{ "node": "kes_spec_pgm", "level": 1 }, { "node": "mad_metal", "level": 1 }],
       "description": "Özel çözücüler ve bakterilerle kayadan nadir toprak oksitleri çıkarılır. Nadir Toprak Ayrıştırıcı açılır."
     },
     {
       "id": "enj_circuits", "name": "Yarı iletken üretimi", "field": "enj", "kind": "K", "tier": 4,
       "stages": [{ "place": "Y", "addon": "lab_power" }],
       "requires": [{ "node": "kim_pgm", "level": 1 }, { "node": "kim_ree", "level": 1 }],
-      "description": "Yörüngede temiz oda: devre kartı ve güç yarı iletkeni. Elektronik Fabrikası açılır: elektronik üretir."
+      "description": "Yörüngede temiz oda: devre kartı ve güç yarı iletkeni. Elektronik Fabrikası açılır: nikel, PGM ve nadir topraktan elektronik üretir."
     },
     {
       "id": "itk_methane", "name": "Metan yakıtı", "field": "itk", "kind": "K", "tier": 2,

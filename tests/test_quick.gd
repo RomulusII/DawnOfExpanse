@@ -159,7 +159,7 @@ const SEQ_A := ["truss", "warehouse", "solar", "radiator", "habitat", "battery",
 	"lab_bio", "lab_fluids", "electrolyzer", "tank_gas", "thruster", "docking", "robot_station", "ship_port"]
 const SEQ_B := ["warehouse_2", "habitat_2", "radiator_2", "solar_2", "slipway", "tank_cryo", "o2_transfer",
 	"lab_materials", "observatory", "exposure_platform", "truss", "warehouse", "radiator", "battery_2",
-	"tank_water_2", "carbonyl_refinery", "fuel_depot"]
+	"tank_water_2", "machine_shop", "fuel_depot"]
 const SEQ_C := ["warehouse_3", "radiator_3", "observatory_2", "rd_core_2", "tank_gas_3", "warehouse_4",
 	"robot_station_2", "electrolyzer_2", "habitat", "solar", "radiator", "ship_port", "truss", "carbon_silo",
 	"composite_shop", "foundry", "thruster_2", "lab_power", "lab_propulsion", "tank_cryo_4"]

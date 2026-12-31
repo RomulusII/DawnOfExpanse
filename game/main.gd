@@ -79,6 +79,7 @@ const C_DOT_BAD := Color(1.0, 0.45, 0.42)     ## eksik malzeme noktasi / eksik g
 const C_SPEC_WATER := Color(0.35, 0.62, 0.95)
 const C_SPEC_CARBON := Color(0.28, 0.28, 0.3)
 const C_SPEC_METAL := Color(0.72, 0.74, 0.78)
+const C_SPEC_NICKEL := Color(0.95, 0.86, 0.55)
 const C_SPEC_SLAG := Color(0.55, 0.43, 0.3)
 const C_WIN_GOOD := Color(0.3, 0.82, 0.5)     ## takvim: ucuz pencere
 const C_WIN_BAD := Color(1.0, 0.36, 0.3)      ## takvim: pahali
@@ -133,8 +134,7 @@ const MODULE_SYMBOLS := {
 	"carbon_silo": "▦",
 	"methane_plant": "✱",
 	"composite_shop": "⬡",
-	"mag_separator": "⊜",
-	"carbonyl_refinery": "⊚",
+	"metal_refinery": "⊚",
 	"metal_silo": "▥",
 	"foundry": "▣",
 	"machine_shop": "⚒",
@@ -160,7 +160,7 @@ const CORE_KIT := { "struct": 30, "mech": 16, "elec": 8 }
 ## Tankerin "yapi tasi gotur" secenegi: her sefer en fazla bu kadar.
 const TANKER_DELIVER := { "struct": 30, "mech": 15, "elec": 10 }
 ## Tankerin getirebilecegi kaynaklar (sirali).
-const BRING_CHOICES := ["water", "carbon", "feni", "metal", "pgm", "ree"]
+const BRING_CHOICES := ["water", "carbon", "iron", "nickel", "pgm", "ree"]
 const MENU_WIDTH := 560
 
 var content: ContentDb
@@ -294,7 +294,7 @@ const INFO_TAB_NAMES := { "kasa": "Kasa", "enerji": "Güç ve Isı", "yorunge": 
 const FUEL_MODS := ["electrolyzer", "methane_plant"]
 const FUEL_RIDS := ["water", "o2", "propellant"]
 ## Maden sekmesinin altindaki depolar: ham madde ve aritilmis metal.
-const PROD_RIDS := ["regolith", "carbon", "feni", "metal", "pgm", "ree"]
+const PROD_RIDS := ["regolith", "carbon", "iron", "nickel", "pgm", "ree"]
 ## Tasarim ekranina girmeden kurulabilen moduller, sekme sekme (omurga otomatik).
 const QUICK_KASA := ["docking", "ship_port", "o2_transfer", "fuel_depot", "tug"]
 const QUICK_ORBIT := ["thruster"]
@@ -5669,6 +5669,7 @@ func _build_map_bar() -> Control:
 	vb.add_child(_map_text)
 	_strip_title = _label(FONT_SMALL, C_TEXT)
 	_strip_title.text = ""
+	_strip_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART    # dar ekranda paneli tasirmasin
 	_strip_title.visible = false
 	vb.add_child(_strip_title)
 	_strip = Control.new()
@@ -6237,20 +6238,21 @@ func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 		_spec.queue_redraw()
 		var comp := "H₂O %s · C %s" % [_pct_permille(t.water_permille), _pct_permille(t.carbon_permille)]
 		if t.kind == "M":
-			comp += " · Fe-Ni %s" % _pct_permille(t.metal_permille)
+			comp += " · Fe %s · Ni %s" % [_pct_permille(t.iron_permille()), _pct_fine(t.nickel_permille)]
 			if sim.research_level("kes_spec_pgm") > 0:
 				comp += " · PGM ‰%d · NTE ‰%d" % [t.pgm_permille, t.ree_permille]
 		lines.append(comp)
-		_map_help = "Spektrometre analizi: su %s · karbon %s%s.\nŞerit: %s su · %s karbon · %s Fe-Ni · %s cüruf\n" % [
+		_map_help = "Spektrometre analizi: su %s · karbon %s%s.\nŞerit: %s su · %s karbon · %s demir · %s nikel · %s cüruf\n" % [
 			_pct_permille(t.water_permille), _pct_permille(t.carbon_permille),
-			"" if t.kind != "M" else " · Fe-Ni %s" % _pct_permille(t.metal_permille),
-			_swatch(C_SPEC_WATER, "■"), _swatch(C_SPEC_CARBON.lightened(0.25), "■"), _swatch(C_SPEC_METAL, "■"), _swatch(C_SPEC_SLAG, "■")]
+			"" if t.kind != "M" else " · demir %s · nikel %s" % [_pct_permille(t.iron_permille()), _pct_fine(t.nickel_permille)],
+			_swatch(C_SPEC_WATER, "■"), _swatch(C_SPEC_CARBON.lightened(0.25), "■"), _swatch(C_SPEC_METAL, "■"),
+			_swatch(C_SPEC_NICKEL, "■"), _swatch(C_SPEC_SLAG, "■")]
 	else:
 		lines.append("Bileşim ? (Spektroskopi I)")
 		_map_help = "Bileşim bilinmiyor: Spektroskopi I araştırması gerekir.\n"
 	_map_help += "Alttaki takvim: %s ucuz kalkış penceresi · %s pahalı, koyulaştıkça Δv artar. Sol uç şimdi.\n" % [
 		_swatch(C_WIN_GOOD, "■"), _swatch(C_WIN_BAD, "■")] \
-		+ "C-tipi su ve karbon, M-tipi metal (Fe-Ni) zengindir."
+		+ "C-tipi su ve karbon, M-tipi metal (demir ve nikel) zengindir."
 	lines.append(_rock_size_text(t))
 	_strip_target = t.id
 	_strip_title.text = _window_text(t)
@@ -6305,6 +6307,12 @@ func _pct_permille(v: int) -> String:
 	return "%%%d" % roundi(v / 10.0)
 
 
+## Kucuk oran (nikel, PGM): yuzde 10'un altinda bir ondalikla ("%3,1");
+## tam yuzdede ondalik yazilmaz ("%3").
+func _pct_fine(v: int) -> String:
+	return _pct_permille(v) if v >= 100 or v % 10 == 0 else ("%%%.1f" % (v / 10.0)).replace(".", ",")
+
+
 ## "Çap ~450 m · kütle ~67 milyon ton" (kaba yogunluk: C 1,4 · M 5,3 t/m³).
 func _rock_size_text(t: ContentDb.NeaTarget) -> String:
 	var r := t.diameter_m * 0.5
@@ -6317,7 +6325,7 @@ func _rock_size_text(t: ContentDb.NeaTarget) -> String:
 	return "Çap ~%d m · kütle ~%s" % [t.diameter_m, mass]
 
 
-## Tayf seridi: su (mavi), karbon (koyu), Fe-Ni (gri), geri kalan cüruf.
+## Tayf seridi: su (mavi), karbon (koyu), demir (gri), nikel (sari), geri kalan cüruf.
 func _draw_spec() -> void:
 	_paint_spec(_spec, content.get_target(_spec_target))
 
@@ -6329,7 +6337,8 @@ func _paint_spec(on: Control, t: ContentDb.NeaTarget) -> void:
 	var h := on.size.y
 	var parts := [[t.water_permille, C_SPEC_WATER], [t.carbon_permille, C_SPEC_CARBON]]
 	if t.kind == "M":
-		parts.append([t.metal_permille, C_SPEC_METAL])
+		parts.append([t.iron_permille(), C_SPEC_METAL])
+		parts.append([t.nickel_permille, C_SPEC_NICKEL])
 	var x := 0.0
 	for p in parts:
 		var pw := w * int(p[0]) / 1000.0
@@ -6847,8 +6856,8 @@ func _hauler_acts(sh: Sim.Ship, acts: Array) -> void:
 	acts.append({ "text": "Sabit manifesto", "call": _toggle_manifest.bind(sh.id), "toggled": sh.manifest, "tag": "cargo" })
 	if sh.manifest:
 		for rid in BRING_CHOICES:
-			if (rid == "feni" or rid == "metal") and sim.research_level("mad_magsep") < 1:
-				continue    # Fe-Ni zinciri acilmadan gosterme
+			if (rid == "iron" or rid == "nickel") and sim.research_level("mad_metal") < 1:
+				continue    # metal zinciri acilmadan gosterme
 			if (rid == "pgm" or rid == "ree") and sim.research_level("kes_spec_pgm") < 1:
 				continue
 			acts.append({ "text": "Getir: %s" % _res_name(rid), "call": _toggle_bring.bind(sh.id, rid),
@@ -6889,6 +6898,8 @@ func _set_map_actions(acts: Array) -> void:
 		if a.has("heading"):
 			var h := _label(FONT_SMALL, C_TEXT)
 			h.text = String(a["heading"])
+			# Uzun baslik ("... · zaten yeşil pencerede") paneli ekrandan tasirmasin.
+			h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_map_extra.add_child(h)
 			row = null
 			continue
@@ -8092,7 +8103,7 @@ func _stall_text_of(here: Sim, m: Sim.StationModule) -> String:
 
 
 const RES_ABBR := { "water": "H₂O", "o2": "O₂", "propellant": "Yakıt",
-	"carbon": "C", "feni": "Fe-Ni", "metal": "Metal", "pgm": "PGM", "ree": "NTE" }
+	"carbon": "C", "iron": "Fe", "nickel": "Ni", "pgm": "PGM", "ree": "NTE" }
 
 
 ## Kisa malzeme adi (durma sebeplerinde): H₂O, O₂, H₂...; yoksa tam ad.
@@ -9488,7 +9499,7 @@ func _sci_obs_pending() -> int:
 ## Bulunan adayin satiri: ad, sinif, cap, bileşim; anomali ve istasyon isareti.
 func _sci_target_text(t: ContentDb.NeaTarget) -> String:
 	var comp := "su %%%d · karbon %%%d" % [t.water_permille / 10, t.carbon_permille / 10] if t.kind != "M" \
-		else "Fe-Ni %%%d" % (t.metal_permille / 10)
+		else "demir %s · nikel %s" % [_pct_permille(t.iron_permille()), _pct_fine(t.nickel_permille)]
 	var marks: Array[String] = []
 	var an := content.anomaly_at(t.id)
 	if an != null:
@@ -9837,7 +9848,7 @@ func _effect_text(e: ContentDb.ScienceEffect) -> String:
 		"nea_targets":
 			text = "haritada +%d aday" % e.per_level
 		"nea_m_targets":
-			text = "haritada +%d M-tipi (Fe-Ni) aday" % e.per_level
+			text = "haritada +%d M-tipi (metal) aday" % e.per_level
 		_:
 			text = e.kind
 	return text + cls
@@ -11204,7 +11215,7 @@ func _logi_rids(stn: Sim, g: String) -> Array[String]:
 	return out
 
 
-const LOGI_GROUP_NAMES := { "water": "Su", "comp": "Bileşenler", "raw": "Fe-Ni tanesi", "fuel": "Yakıtlar ve gazlar",
+const LOGI_GROUP_NAMES := { "water": "Su", "comp": "Bileşenler", "fuel": "Yakıtlar ve gazlar",
 	"made": "İşlenmiş malzemeler" }
 
 
@@ -12429,12 +12440,13 @@ func _refresh_rock_card(here: Sim) -> void:
 	var rows: Array = [[["İçinde", "oran", "ondan çıkan"], C_ACCENT]]
 	var slag := 100    # yuvarlanmis oranlarla toplam 100 kalsin
 	for e in [["Su", t.water_permille, "su, yakıt, oksijen", C_SPEC_WATER], ["Karbon", t.carbon_permille, "karbon", C_TEXT],
-			["Fe-Ni", t.metal_permille, "metal", C_SPEC_METAL], ["PGM", t.pgm_permille, "platin grubu", C_TEXT],
+			["Demir", t.iron_permille(), "yapı elemanı, mekanizma", C_SPEC_METAL],
+			["Nikel", t.nickel_permille, "elektronik, satış", C_SPEC_NICKEL], ["PGM", t.pgm_permille, "platin grubu", C_TEXT],
 			["NTE", t.ree_permille, "nadir toprak", C_TEXT]]:
 		var pm := int(e[1])
 		slag -= roundi(pm / 10.0)
 		if pm > 0:
-			rows.append([[e[0], _pct_permille(pm) if pm >= 10 else ("%%%.1f" % (pm / 10.0)).replace(".", ","), e[2]], e[3]])
+			rows.append([[e[0], _pct_fine(pm), e[2]], e[3]])
 	rows.append([["Cüruf", "%%%d" % slag, "atılır"], C_DIM])
 	_set_table(_rock_grid, rows, 2)
 	var none: Array[String] = []
@@ -12449,7 +12461,7 @@ func _refresh_rock_card(here: Sim) -> void:
 
 ## Yalniz bazi asteroitlerde bulunan maddeler. Su ve karbon hepsinde vardir ya
 ## da gemiyle gelir; onlarin modulleri gizlenmez.
-const ROCK_ORES: Array[String] = ["feni", "metal", "pgm", "ree"]
+const ROCK_ORES: Array[String] = ["iron", "nickel", "pgm", "ree"]
 
 
 ## Istasyonun asteroidinden bu kaynak cikmaz (Safak'ta hep false). Kural
@@ -12466,7 +12478,7 @@ func _rock_useless(base: String, here: Sim) -> bool:
 
 
 ## Modulun ilgilendigi (isledigi, ayirdigi, depoladigi) maddelerden bu
-## asteroitten cikmayanlar: "Fe-Ni, PGM".
+## asteroitten cikmayanlar: "Demir, PGM".
 func _rock_missing(def_id: String, here: Sim) -> String:
 	var d := content.get_module(def_id)
 	var rids: Array = d.storage.keys()

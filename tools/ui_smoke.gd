@@ -950,9 +950,9 @@ func _check_nea() -> void:
 	main._enter_design()
 	_check(not (main._palette_buttons["regolith_digger"] as Control).visible, "Safak'ta kazici palette")
 	# Regolit madende kalir: onu isleyen ve depolayan modul Safak'in menusunde yok.
-	for mid in ["refinery", "regolith_silo", "mag_separator", "pgm_refinery", "ree_refinery"]:
+	for mid in ["refinery", "regolith_silo", "metal_refinery", "pgm_refinery", "ree_refinery"]:
 		_check(not (main._palette_buttons[mid] as Control).visible and not main._fits_here(mid), "Safak'ta %s palette" % mid)
-	_check(main._fits_here("carbonyl_refinery") and main._fits_here("carbon_silo"), "Safak'ta Karbonil / karbon silosu menuden cikti")
+	_check(main._fits_here("metal_silo") and main._fits_here("carbon_silo"), "Safak'ta metal / karbon silosu menuden cikti")
 	# Otomatik yerlestir: secilen modul taslakta en iyi yere konur, kamera kayar.
 	var auto0: bool = main.auto_place
 	main._auto_check.button_pressed = true
@@ -1975,17 +1975,20 @@ func _check_refit(main: Node, sim: Sim, slip: Sim.StationModule) -> void:
 func _check_rock_pages(main: Node, o: Sim) -> void:
 	var t = main.content.get_target(o.site)
 	var metal: int = t.metal_permille
+	var nickel: int = t.nickel_permille
 	var pgm: int = t.pgm_permille
 	var ree: int = t.ree_permille
 	t.metal_permille = 0
+	t.nickel_permille = 0
 	t.pgm_permille = 0
 	t.ree_permille = 0
 	main._open_info("yorunge")
 	_check(main._info_tab_buttons["yorunge"].text == "Asteroit", "madende sekme adi Asteroit degil")
 	_check(main._rock_card.visible and not main._orbit_summary.is_visible_in_tree(), "asteroit karti yok ya da yorunge karti acik")
-	_check(_grid_has(main._rock_grid, "Karbon") and not _grid_has(main._rock_grid, "Fe-Ni"), "asteroit bilesimi yanlis")
+	_check(_grid_has(main._rock_grid, "Karbon") and not _grid_has(main._rock_grid, "Demir") and not _grid_has(main._rock_grid, "Nikel"),
+		"asteroit bilesimi yanlis")
 	_check(main._rock_none.visible and main._rock_none.text.contains(main._res_name("pgm")), "cikmayanlar yazilmadi")
-	for base in ["mag_separator", "carbonyl_refinery", "pgm_refinery", "ree_refinery", "metal_silo"]:
+	for base in ["metal_refinery", "pgm_refinery", "ree_refinery", "metal_silo"]:
 		_check(main._rock_hides(base, o), "ise yaramayan modul gizlenmedi: " + base)
 	for base in ["refinery", "regolith_silo", "carbon_silo"]:
 		_check(not main._rock_hides(base, o), "gereken modul gizlendi: " + base)
@@ -2007,13 +2010,13 @@ func _check_rock_pages(main: Node, o: Sim) -> void:
 	var choice0: String = main._group_choice[store_gid]
 	# Kilitler acilir ki engel yalniz kaya kurali olsun: madde cikan asteroitte
 	# hepsi menudedir, cikmayanda hicbiri.
-	var metal_bases := ["mag_separator", "carbonyl_refinery", "pgm_refinery", "ree_refinery", "metal_silo"]
+	var metal_bases := ["metal_refinery", "pgm_refinery", "ree_refinery", "metal_silo"]
 	# Fabrikalar madende hic kurulmaz (Akin, 2026-12-29: "madenlerde fabrika da
 	# olmasin, sadece rafineri olsun"); kilitleri onlarin da acilir.
 	var factory_bases := ["composite_shop", "foundry", "machine_shop", "electronics_fab"]
 	# Regolit madende kalir (Akin, 2026-12-29: "Rafine etmeden regolit usse
 	# gelemez"): onu isleyen aileler ve Regolit Silosu yalniz maden menusunde.
-	var regolith_bases := ["refinery", "mag_separator", "pgm_refinery", "ree_refinery", "regolith_silo"]
+	var regolith_bases := ["refinery", "metal_refinery", "pgm_refinery", "ree_refinery", "regolith_silo"]
 	var w: Sim = o.world()
 	var research0: Dictionary = w.research.duplicate()
 	var built0: Dictionary = w.ever_built.duplicate()
@@ -2027,6 +2030,7 @@ func _check_rock_pages(main: Node, o: Sim) -> void:
 				w.ever_built[md.requires_anywhere] = true
 	w._effects_valid = false
 	t.metal_permille = 300
+	t.nickel_permille = 30
 	t.pgm_permille = 2
 	t.ree_permille = 5
 	main._filter_palette()
@@ -2047,12 +2051,15 @@ func _check_rock_pages(main: Node, o: Sim) -> void:
 				"regolit modulu maden menusunde degil: %s" % mid)
 			_check(main.sim.module_unlocked(String(mid)) and not main._menu_ok(String(mid), main.sim)
 				and main.sim.quick_block(String(mid)) == Sim.PlaceError.SITE, "regolit modulu Safak'in menusunde: %s" % mid)
-	for mid in main._family("carbonyl_refinery"):
-		_check(main._menu_ok(String(mid), main.sim) and main._menu_ok(String(mid), o), "Karbonil bir menude yok: %s" % mid)
-	_check(not main.BRING_CHOICES.has("regolith") and main.BRING_CHOICES.has("carbon") and main.BRING_CHOICES.has("feni"),
-		"manifestoda regolit secenegi var")
-	_check(not String(main.LOGI_GROUP_NAMES["raw"]).to_lower().contains("regolit"), "lojistikte Regolit grubu kaldi")
+	for mid in main._family("metal_silo"):
+		_check(main._menu_ok(String(mid), main.sim) and main._menu_ok(String(mid), o), "Metal silosu bir menude yok: %s" % mid)
+	_check(not main.BRING_CHOICES.has("regolith") and main.BRING_CHOICES.has("carbon") and main.BRING_CHOICES.has("iron")
+		and main.BRING_CHOICES.has("nickel"), "manifestoda regolit secenegi var ya da metaller yok")
+	_check(not main.LOGI_GROUP_NAMES.has("raw") and not Sim.LIMIT_GROUPS.has("raw"), "lojistikte kalkan ham madde grubu duruyor")
+	for g in Sim.LIMIT_GROUP_ORDER:
+		_check(main.LOGI_GROUP_NAMES.has(g), "lojistik grubunun adi yok: %s" % g)
 	t.metal_permille = 0
+	t.nickel_permille = 0
 	t.pgm_permille = 0
 	t.ree_permille = 0
 	main._tool = "metal_silo"
@@ -2070,9 +2077,10 @@ func _check_rock_pages(main: Node, o: Sim) -> void:
 	_check(main._tool != "metal_silo" and String(main._group_choice[store_gid]) != "metal_silo",
 		"menude olmayan metal silosu secili kaldi: %s / %s" % [main._tool, main._group_choice[store_gid]])
 	t.metal_permille = 300
-	_check(not main._rock_hides("mag_separator", o) and not main._rock_hides("metal_silo", o), "metalli asteroitte modul gizlendi")
-	# Fe-Ni cikan asteroitte kural engel degil (kilit ayri bir konu).
-	_check(o.quick_block("metal_silo") != Sim.PlaceError.SITE and o.quick_block("mag_separator") != Sim.PlaceError.SITE
+	t.nickel_permille = 30
+	_check(not main._rock_hides("metal_refinery", o) and not main._rock_hides("metal_silo", o), "metalli asteroitte modul gizlendi")
+	# Metal cikan asteroitte kural engel degil (kilit ayri bir konu).
+	_check(o.quick_block("metal_silo") != Sim.PlaceError.SITE and o.quick_block("metal_refinery") != Sim.PlaceError.SITE
 		and o.quick_block("pgm_refinery") == Sim.PlaceError.SITE, "metalli (PGM'siz) asteroitte kaya kurali yanlis")
 	main._tool = tool0
 	main._group_choice[store_gid] = choice0
@@ -2082,12 +2090,14 @@ func _check_rock_pages(main: Node, o: Sim) -> void:
 	main._close_info()
 	# Neden kurulamadigi (taslakta) cikmayan maddenin adiyla yazar.
 	t.metal_permille = 0
+	t.nickel_permille = 0
 	main._enter_design()
 	var why: String = main._why_not(Vector2i(50, 50), "metal_silo")
-	_check(why.contains("çıkmıyor") and why.contains(main._res_name("feni")), "neden kurulamadigi yazmiyor: %s" % why)
+	_check(why.contains("çıkmıyor") and why.contains(main._res_name("iron")), "neden kurulamadigi yazmiyor: %s" % why)
 	main._cancel_design()
 	_check(not main.design, "deneme: tasarimdan cikilamadi")
 	t.metal_permille = metal
+	t.nickel_permille = nickel
 	t.pgm_permille = pgm
 	t.ree_permille = ree
 	main._filter_palette()
@@ -2719,9 +2729,9 @@ func _check_alarm(sim: Sim) -> void:
 ## Depo sayfasindaki "+": son kurulan boy acilir, satir isaretlenir, onaydan
 ## sonra ayni sayfaya donulur. Cagiran buyuk ambarin arastirmasini acti.
 ## Bilgi sayfalarindaki "+" yalniz tasarim menusunde olan modulde gorunur.
-## Dokumhane: on kosulu (Karbonil) hic kurulmadi ve Karbonil de kilitli ->
-## menude yok, Imalat'ta ne satiri ne "+"si var. Tek adim kalinca (Karbonil
-## acik, kendi arastirmasi tamam) menude soluk gorunur; satir ve "+" gelir.
+## Dokumhane: on kosulu (Metal Rafinerisi) hic kurulmadi ve o da kilitli ->
+## menude yok, Imalat'ta ne satiri ne "+"si var. Tek adim kalinca (Metal
+## Rafinerisi acik, kendi arastirmasi tamam) menude soluk gorunur; satir ve "+" gelir.
 ## Gece/gunduz gecisi malzemenin SHADER'ini degistirmez: parlama ozelligi hep
 ## acik, yalniz gucu degisir. Ozelligi acip kapamak web'de her gece basinda (ve
 ## akis hizina her geciste) 6 program derletiyordu: telefonda ~0,9 sn donma.
@@ -3605,11 +3615,11 @@ func _check_plus_in_menu() -> void:
 		"test kosulu: dokumhane menude (kilidi uzak olmali)")
 	_check(not (row[2] as Control).visible and not plus.visible,
 		"menude olmayan dokumhane Imalat'ta gorunuyor: satir %s, + %s" % [(row[2] as Control).visible, plus.visible])
-	var keep := { "mal_casting": w.research.get("mal_casting", 0), "kim_mond": w.research.get("kim_mond", 0) }
-	var had_sep: bool = w.ever_built.has("mag_separator")
+	var keep := { "mal_casting": w.research.get("mal_casting", 0), "mad_metal": w.research.get("mad_metal", 0) }
+	var had_dig: bool = w.ever_built.has("regolith_digger")
 	w.research["mal_casting"] = 1
-	w.research["kim_mond"] = 1
-	w.ever_built["mag_separator"] = true
+	w.research["mad_metal"] = 1
+	w.ever_built["regolith_digger"] = true
 	# Her karedeki yenileme (_refresh): kilidi acilan modul AYNI karede gorunur
 	# (sorgu saklanmaz; pencere ya da sekme yeniden acilmadan).
 	main._refresh()
@@ -3637,8 +3647,8 @@ func _check_plus_in_menu() -> void:
 			w.research.erase(k)
 		else:
 			w.research[k] = keep[k]
-	if not had_sep:
-		w.ever_built.erase("mag_separator")
+	if not had_dig:
+		w.ever_built.erase("regolith_digger")
 	main._refresh()
 	_check(not (row[2] as Control).visible and not plus.visible,
 		"kilit geri gelince dokumhane ayni yenilemede gizlenmedi: satir %s, + %s" % [(row[2] as Control).visible, plus.visible])

@@ -329,7 +329,8 @@ var _next_ship_id: int = 1
 ## rafineri cikisini buna gore verir.
 var grade_water: int = 0
 var grade_carbon: int = 0
-var grade_metal: int = 0
+var grade_metal: int = 0      ## metal: demir + nikel
+var grade_nickel: int = 0     ## metalin icindeki nikel (regolitin bindesi)
 ## Fazla gaz atimi (istasyon geneli, varsayilan kapali): acikken elektrolizor
 ## H2 deposu doluyken durmaz, yalniz yer kalmayan H2'yi uzaya atar. O2 H2'den
 ## hizli tukendiginde gerekir; kapaliyken dolu H2 elektrolizi durdurur.
@@ -4926,11 +4927,10 @@ func _do_set_manifest(ship_id: int, on: bool, raw_deliver: Variant, raw_bring: V
 const LIMIT_GROUPS := {
 	"water": ["water"],
 	"comp": ["struct", "mech", "elec"],
-	"raw": ["feni"],
 	"fuel": ["propellant", "o2"],
-	"made": ["carbon", "metal", "pgm", "ree"],
+	"made": ["carbon", "iron", "nickel", "pgm", "ree"],
 }
-const LIMIT_GROUP_ORDER: Array[String] = ["water", "comp", "raw", "fuel", "made"]
+const LIMIT_GROUP_ORDER: Array[String] = ["water", "comp", "fuel", "made"]
 ## Otomatik tasiyici: acil degilse en az bu kadar dolu (binde) kalkar.
 const AUTO_MIN_LOAD_PERMILLE := 500
 
@@ -7780,8 +7780,10 @@ func _outputs_of(p: ContentDb.ProcessDef, def_id: String = "") -> Dictionary:
 				out["water"] = water
 			"carbon":
 				out["carbon"] = amount * grade_carbon / 1000
-			"feni":
-				out["feni"] = amount * grade_metal / 1000
+			"iron":
+				out["iron"] = amount * (grade_metal - grade_nickel) / 1000
+			"nickel":
+				out["nickel"] = amount * grade_nickel / 1000
 			"pgm":
 				out["pgm"] = amount * grade_pgm / 1000
 			"ree":
@@ -7909,7 +7911,7 @@ func site_kind() -> String:
 
 
 ## Istasyonun asteroidinden bu madde cikmaz (Safak'ta hep false). Yalniz bazi
-## asteroitlerde bulunan maddeler sorulur: Fe-Ni (ve ondan cikan metal), PGM,
+## asteroitlerde bulunan maddeler sorulur: metal (demir ve nikel), PGM,
 ## nadir toprak. Su ve karbon her asteroitte vardir ya da gemiyle gelir; yakit,
 ## oksijen ve yapi taslari gemiyle gelir.
 func rock_lacks(rid: String) -> bool:
@@ -7919,7 +7921,7 @@ func rock_lacks(rid: String) -> bool:
 	if t == null:
 		return false
 	match rid:
-		"feni", "metal":
+		"iron", "nickel":
 			return t.metal_permille <= 0
 		"pgm":
 			return t.pgm_permille <= 0
@@ -8502,6 +8504,7 @@ func to_dict() -> Dictionary:
 		"grade_water": grade_water,
 		"grade_carbon": grade_carbon,
 		"grade_metal": grade_metal,
+		"grade_nickel": grade_nickel,
 		"vent_excess": vent_excess,
 		"start_id": start_id,
 		"grade_pgm": grade_pgm,
@@ -8614,6 +8617,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s._ensure_capsule_dock()
 	if d.has("store"):
 		s.store = _int_map(d["store"])
+		_retire_resources(content_db, s.store)
 	if d.has("store_capacity"):
 		s.store_capacity = _int_map(d["store_capacity"])
 	s.credits = int(d.get("credits", s.credits))
@@ -8693,14 +8697,23 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	# Sim.new() varsayilan baslangicin modullerini isaretledi: liste kayittan gelir.
 	s.ever_built.clear()
 	for mid in d.get("ever_built", []):
-		if content_db.get_module(String(mid)) != null:
-			s.ever_built[String(mid)] = true
+		var built := String(mid)
+		if content_db.get_module(built) == null:
+			built = retired_twin(content_db, built)    # kalkan modulun esi kurulmus sayilir
+		if content_db.get_module(built) != null:
+			s.ever_built[built] = true
 	for key in ["research", "research_stage", "research_progress"]:
 		var src: Dictionary = d.get(key, {})
 		var dst: Dictionary = s.get(key)
 		for nid in src.keys():
 			if content_db.get_science(String(nid)) != null:
 				dst[String(nid)] = int(src[nid])
+	# Kalkan arastirmanin esi: bitmis seviye esine gecer (yarim kalan duser).
+	var old_research: Dictionary = d.get("research", {})
+	for nid: String in RETIRED_SCIENCE.keys():
+		var twin := String(RETIRED_SCIENCE[nid])
+		if old_research.has(nid) and content_db.get_science(nid) == null and content_db.get_science(twin) != null:
+			s.research[twin] = maxi(int(s.research.get(twin, 0)), int(old_research[nid]))
 	s._effects_valid = false    # kurulurken arastirmasiz hesaplanmisti
 	var rq: Dictionary = d.get("research_queue", {})
 	for p in s.research_queue.keys():
@@ -8726,6 +8739,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.grade_water = int(d.get("grade_water", 0))
 	s.grade_carbon = int(d.get("grade_carbon", 0))
 	s.grade_metal = int(d.get("grade_metal", 0))
+	s.grade_nickel = int(d.get("grade_nickel", 0))
 	s.vent_excess = bool(d.get("vent_excess", false))
 	s.start_id = String(d.get("start_id", s.start_id))
 	s.grade_pgm = int(d.get("grade_pgm", 0))
@@ -8765,8 +8779,10 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		var dst: Dictionary = pair[1]
 		for k in raw_lim.keys():
 			var v: Array = raw_lim[k]
-			# Grubu kalmayan kaynagin siniri (regolit) dusurulur.
+			# Grubu kalmayan kaynagin (regolit) ve kalkan grubun siniri dusurulur.
 			if String(k).begins_with("r:") and limit_group(String(k).substr(2)) == "":
+				continue
+			if not String(k).begins_with("r:") and not LIMIT_GROUPS.has(String(k)):
 				continue
 			if v is Array and v.size() >= 2:
 				var lo := clampi(int(v[0]), 0, 100)
@@ -8845,8 +8861,9 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		# Yerel kaynak (regolit) artik tasinmaz: eski kayittaki yuk ve emir duser.
 		sh.deliver = _int_map(e.get("deliver", {}))
 		for rid in e.get("bring", []):
-			if not content_db.is_local(String(rid)):
-				sh.bring.append(String(rid))
+			var want := String(RETIRED_RESOURCES.get(String(rid), rid))
+			if content_db.get_resource(want) != null and not content_db.is_local(want) and not sh.bring.has(want):
+				sh.bring.append(want)
 		sh.fast = bool(e.get("fast", false))
 		sh.auto = bool(e.get("auto", false))
 		sh.hurry = bool(e.get("hurry", false))
@@ -8854,6 +8871,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 		sh.depart_tick = int(e.get("depart_tick", 0))
 		sh.arrive_tick = int(e.get("arrive_tick", 0))
 		sh.cargo = _int_map(e.get("cargo", {}))
+		_retire_resources(content_db, sh.cargo)
 		for rid in content_db.resource_order:
 			if content_db.is_local(rid):
 				sh.cargo.erase(rid)
@@ -8897,7 +8915,27 @@ func _migrate_mining_core() -> void:
 ## Ambar olur. Ayni aile, ayni alan: yeri, yonu ve insaat durumu aynen kalir,
 ## icindeki yapi taslari da kaybolmaz (Ambar daha cok tutar). Su, karbon ve
 ## regolitten Genel Ambar'in tuttugu pay ise ozel depolara sigmazsa gider.
-const RETIRED_TWINS := { "general_store": "warehouse" }
+##
+## Manyetik Ayirici ve Karbonil Rafinerisi (docs/05, 2026-12-31 karar 4) tek
+## Metal Rafinerisi oldu: madendeki ikisi de ona doner, Safak'taki Karbonil ise
+## orada kurulamadigi icin omurgaya (retired_fill).
+const RETIRED_TWINS := { "general_store": "warehouse", "mag_separator": "metal_refinery",
+	"carbonyl_refinery": "metal_refinery" }
+## Kalkan kaynagin kayittaki esi: Fe-Ni Tanesi ve Saf Metal demire eklenir.
+const RETIRED_RESOURCES := { "feni": "iron", "metal": "iron" }
+## Kalkan arastirmanin esi: Manyetik ayirma ve Karbonil aritma tek dugum oldu.
+const RETIRED_SCIENCE := { "mad_magsep": "mad_metal", "kim_mond": "mad_metal" }
+
+
+## Depo / yuk sozlugunde kalkan kaynagi esine ekler; taninmayan kaynak duser.
+static func _retire_resources(content_db: ContentDb, map: Dictionary) -> void:
+	for rid: String in map.keys():
+		if content_db.get_resource(rid) != null:
+			continue
+		var twin := String(RETIRED_RESOURCES.get(rid, ""))
+		if twin != "" and content_db.get_resource(twin) != null:
+			map[twin] = int(map.get(twin, 0)) + int(map[rid])
+		map.erase(rid)
 
 
 static func retired_twin(content_db: ContentDb, def_id: String) -> String:

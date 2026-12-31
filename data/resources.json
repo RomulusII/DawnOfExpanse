@@ -7,9 +7,9 @@
     "",
     "Uc yapi tasi, uc farkli URETIM ZORLUGUNA karsilik gelir ve konsept",
     "dokumundeki uc kaynak seviyesiyle birebir ortusur:",
-    "  yapi elemani -> dokme metal, basit sekillendirme   (2. seviye, Fe-Ni)",
-    "  mekanizma    -> alasim, hassas tolerans, rafineri  (2. seviye ileri)",
-    "  elektronik   -> PGM + nadir toprak, temiz oda      (3. seviye, EN GEC)",
+    "  yapi elemani -> demir, dokum                           (2. seviye)",
+    "  mekanizma    -> demir, hassas isleme                   (2. seviye ileri)",
+    "  elektronik   -> nikel + PGM + nadir toprak, temiz oda  (3. seviye, EN GEC)",
     "Sonuc: yapiyi erken yerinde uretirsin, elektronigi uzun sure Dunya'dan",
     "alirsin. Gobek bagi zorlamadan, dogru yerde, dogru sirada kopar.",
     "",
@@ -22,6 +22,13 @@
     "kaldiractir (docs/05, 2026-12-31 karar 6): yapi elemani agir, mekanizma orta,",
     "elektronik hafif. Kapsule az yapi elemani, cok elektronik sigar; Dunya'dan",
     "getirmesi pahali olan yapidir, ilk yerinde uretilecek olan da o.",
+    "Tarif kutlesi kalkis agirligiyla aynidir (modules.json): 1 yapi elemani",
+    "20 kg demir (dokumhane) ya da 20 kg karbon (kompozit), 1 mekanizma 4 kg",
+    "demir, 1 elektronik 1 kg (880 g nikel + 20 g PGM + 100 g nadir toprak).",
+    "",
+    "Metaller (docs/05, 2026-12-31 karar 4): Metal Rafinerisi regoliti demir ve",
+    "nikele ayirir. Demir yapiya girer, ucuzdur; nikel elektronige girer ve",
+    "Dunya'ya satilan kalici gelirdir. Ham karisim (Fe-Ni tanesi) kaynak degildir.",
     "",
     "local = cikarildigi istasyonda kalir: gemi tasimaz. Regolit boyledir;",
     "madende ayristirilir, Safak'a yalniz urunu gelir (docs/10 §2.1)."
@@ -63,15 +70,15 @@
       "payload": 1
     },
     {
-      "id": "feni", "cargo": "solid",
-      "display_name": "Fe-Ni Tanesi",
+      "id": "iron", "cargo": "solid",
+      "display_name": "Demir",
       "unit": "kg",
       "scale": 1000,
       "payload": 1
     },
     {
-      "id": "metal", "cargo": "solid",
-      "display_name": "Saf Metal",
+      "id": "nickel", "cargo": "solid",
+      "display_name": "Nikel",
       "unit": "kg",
       "scale": 1000,
       "payload": 1

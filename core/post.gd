@@ -332,6 +332,7 @@ func _set_grade() -> void:
 			sim.grade_water = t.water_permille
 			sim.grade_carbon = t.carbon_permille
 			sim.grade_metal = t.metal_permille
+			sim.grade_nickel = t.nickel_permille
 			sim.grade_pgm = t.pgm_permille
 			sim.grade_ree = t.ree_permille
 			return
@@ -351,7 +352,7 @@ func _berth_wanted() -> bool:
 func _look() -> Array:
 	var w := sim.world()
 	var a := [sim.crew, _tally(w.research), sim.modules.size(), sim.grade_water, sim.grade_carbon,
-		sim.grade_metal, sim.grade_pgm, sim.grade_ree]
+		sim.grade_metal, sim.grade_nickel, sim.grade_pgm, sim.grade_ree]
 	var b := [sim.robots_built, w.nea_found.size()]
 	_waiting = false
 	for i in sim.modules.size():

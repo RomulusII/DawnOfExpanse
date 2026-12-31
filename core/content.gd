@@ -40,8 +40,8 @@ class ProcessDef extends RefCounted:
 	## Rafineri (docs/10 §2.3): bu kaynagi girdiden alir ve TENORUNE gore su ile
 	## karbona ayirir; outputs bos kalir, cikti istasyonun tenorunden hesaplanir.
 	var refines: String = ""
-	## Tenore gore ayrilan ciktilar (su, karbon, Fe-Ni). Bos birakilirsa
-	## rafineri gibi su ve karbon. Manyetik ayirici yalnizca "feni" ayirir.
+	## Tenore gore ayrilan ciktilar (su, karbon, demir, nikel...). Bos birakilirsa
+	## rafineri gibi su ve karbon. Metal Rafinerisi "iron" ve "nickel" ayirir.
 	var grade_outputs: Array[String] = []
 	## Deposu doluysa disari atilan ciktilar: surec bunlar yuzunden durmaz.
 	## Yakit Unitesinde O2 — yoksa O2 dolup yakit uretimi kilitlenir.
@@ -389,12 +389,14 @@ class NeaConfig extends RefCounted:
 	var transit_eco: Array[int] = [1, 1]
 	var water_permille: Array[int] = [0, 0]
 	var carbon_permille: Array[int] = [0, 0]
-	## M-tipi (Fe-Ni) adaylar: C-tiplerinden sonra, ayri RNG akisiyla turetilir
+	## M-tipi (metal) adaylar: C-tiplerinden sonra, ayri RNG akisiyla turetilir
 	## ve Spektroskopi II ile gorunur (docs/14, B asamasi).
 	var m_count: int = 0
 	var m_water_permille: Array[int] = [0, 0]
 	var m_carbon_permille: Array[int] = [0, 0]
 	var metal_permille: Array[int] = [0, 0]
+	## Metalin binde kaci nikel (kalani demir); adaydan adaya degisir.
+	var nickel_share_permille: Array[int] = [100, 100]
 	## M-tipinde PGM ve nadir toprak izi (binde); Spektroskopi III ile gorunur.
 	var pgm_permille: Array[int] = [0, 0]
 	var ree_permille: Array[int] = [0, 0]
@@ -412,7 +414,9 @@ class NeaTarget extends RefCounted:
 	var kind: String = "C"
 	var water_permille: int = 0
 	var carbon_permille: int = 0
-	var metal_permille: int = 0    ## Fe-Ni tanesi (M-tipi)
+	var metal_permille: int = 0    ## metal: demir + nikel (M-tipi)
+	## Regolitin binde kaci nikel (metalin icinden); kalan metal demirdir.
+	var nickel_permille: int = 0
 	var pgm_permille: int = 0      ## platin grubu (M-tipi)
 	var ree_permille: int = 0      ## nadir toprak (M-tipi)
 	var diameter_m: int = 0        ## cap, metre (yalniz gosterim)
@@ -423,6 +427,9 @@ class NeaTarget extends RefCounted:
 	var transit_eco: int = 0
 	var green_div: int = 5
 	var fast_dv_extra: int = 0
+
+	func iron_permille() -> int:
+		return metal_permille - nickel_permille
 
 	## Pencere merkezinden uzaklik (tick).
 	func _offset(at_tick: int) -> int:
@@ -525,7 +532,7 @@ const EFFECT_KINDS: Array[String] = ["solar", "battery", "radiator", "energy", "
 	"refine_water", "robot_rate", "robot_complex_rate", "build_work", "maint_load",
 	"crew_supply", "crew_wage", "ship_crew_wage", "ship_fuel", "capsule_load", "nea_targets", "nea_m_targets"]
 ## Regolit tenorunden ayrilabilen kaynaklar (Sim.grade_*).
-const GRADE_RESOURCES: Array[String] = ["water", "carbon", "feni", "pgm", "ree"]
+const GRADE_RESOURCES: Array[String] = ["water", "carbon", "iron", "nickel", "pgm", "ree"]
 
 ## Dunya'dan kredi ile alinan izin (docs/13): bir kez alinir, kalicidir.
 class LicenseDef extends RefCounted:
@@ -1082,6 +1089,11 @@ func nea_targets() -> Array:
 		if (t as NeaTarget).kind == "M":
 			t.pgm_permille = rrng.next_range(nea.pgm_permille[0], nea.pgm_permille[1])
 			t.ree_permille = rrng.next_range(nea.ree_permille[0], nea.ree_permille[1])
+	# Nikel payi ayri akistan: metalin bir kismi nikel, kalani demir.
+	var nrng := DetRng.new(scenario.seed_value * 31 + 23)
+	for t in _nea_targets:
+		if (t as NeaTarget).kind == "M":
+			t.nickel_permille = t.metal_permille * nrng.next_range(nea.nickel_share_permille[0], nea.nickel_share_permille[1]) / 1000
 	# Cap ayri akistan: oteki degerler degismez.
 	var drng := DetRng.new(scenario.seed_value * 31 + 19)
 	for t in _nea_targets:
@@ -1441,6 +1453,8 @@ func validate() -> Array[String]:
 		if nea.m_water_permille[1] + nea.m_carbon_permille[1] + nea.metal_permille[1] \
 				+ nea.pgm_permille[1] + nea.ree_permille[1] > 1000:
 			errors.append("senaryo nea: M-tipi su + karbon + metal binde 1000'i asamaz")
+		if nea.nickel_share_permille[0] < 0 or nea.nickel_share_permille[1] > 1000:
+			errors.append("senaryo nea: nikel payi binde 0-1000 olmali")
 	if supplier_order.is_empty():
 		errors.append("en az bir tedarikci gerekir")
 	for sid in supplier_order:
