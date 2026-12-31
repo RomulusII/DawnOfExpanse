@@ -165,6 +165,13 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	for rid in bd.get("prices", {}).keys():
 		s.buyer.order.append(String(rid))
 	s.buyer.design = bd.get("design", [])
+	var goals: Dictionary = scen_doc.get("goals", {})
+	var goal_kg: Dictionary = goals.get("delivery_kg", {})
+	for rid in goal_kg.keys():
+		var gr := db.get_resource(String(rid))
+		s.goal_delivery[String(rid)] = int(goal_kg[rid]) * (1 if gr == null else maxi(gr.scale, 1))
+		s.goal_order.append(String(rid))
+	s.goal_energy_gw = int(goals.get("energy_gw", 0))
 	var wf: Dictionary = scen_doc.get("workforce", {})
 	s.robot_rate = int(wf.get("robot_rate", 10))
 	s.robot_complex_rate = int(wf.get("robot_complex_rate", 2))

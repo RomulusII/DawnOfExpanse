@@ -603,6 +603,12 @@ class Scenario extends RefCounted:
 	var capsule_dock_ticks: int = 40   ## siparislerin (kapsul, yuk gemisi) kenetlenmesi
 	var earth_transit_ticks: int = 30  ## Dunya'dan gelen ekip ve satin alinan gemi
 	var buyer: BuyerDef = BuyerDef.new()
+	## Kazanma hedefleri (docs/05 karar 7-9). goal_delivery: kaynak -> son 12 ayda
+	## Dunya'ya satilacak miktar (kaynagin kendi olceginde); goal_order veri sirasi.
+	## goal_energy_gw: Dunya'ya aktarilan guc (0 = hedef yok).
+	var goal_delivery: Dictionary = {}
+	var goal_order: Array[String] = []
+	var goal_energy_gw: int = 0
 	var robot_rate: int = 10          ## robot basina, basit iste
 	var robot_complex_rate: int = 2   ## robot basina, karmasik iste
 	var crew_rate: int = 30           ## kisi basina, her iste
@@ -1369,6 +1375,13 @@ func validate() -> Array[String]:
 			errors.append("alici: tanimsiz kaynak '%s'" % rid)
 		elif int(scenario.buyer.prices[rid]) <= 0:
 			errors.append("alici: '%s' fiyati pozitif olmali" % rid)
+	for rid in scenario.goal_order:
+		if not scenario.buyer.sells(rid):
+			errors.append("hedef: '%s' aliciya satilmiyor" % rid)
+		elif int(scenario.goal_delivery[rid]) <= 0:
+			errors.append("hedef: '%s' miktari pozitif olmali" % rid)
+	if scenario.goal_energy_gw < 0:
+		errors.append("hedef: enerji negatif olamaz")
 	for part in scenario.buyer.design:
 		if not ship_parts.has(String(part.get("p", ""))):
 			errors.append("alici gemisi: tanimsiz parca '%s'" % part.get("p", ""))

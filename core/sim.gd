@@ -273,6 +273,20 @@ var buyer_tick: int = 0          ## evrenin bittigi ya da basladigi tick
 var buyer_port: int = 0          ## yanastigi Gemi Limani
 var buyer_last: Dictionary = {}  ## son satis: { tick, credits, items, port }
 
+## --- Dunya'ya teslimat ve hedefler (docs/05 karar 7-9) --- yalnizca dunyada.
+## Alicinin goturdugu miktar: kaynak -> ay kutulari (DELIVERY_MONTHS + 1 tane;
+## sonuncusu suren ay). delivered_month son kutunun ayidir (tick / DELIVERY_PERIOD).
+const DELIVERY_PERIOD := Fixed.TICKS_PER_DAY * 365 / 12
+const DELIVERY_MONTHS := 12
+const GOAL_ENERGY := "energy"
+var delivered: Dictionary = {}
+var delivered_month: int = 0
+## Oyun boyunca toplam teslimat, kaynak -> miktar.
+var delivered_total: Dictionary = {}
+## Ulasilan hedefler: hedef -> ulasildigi tick. Kalicidir: 12 aylik teslimat
+## sonradan dusse de hedef ulasilmis kalir.
+var goals_met: Dictionary = {}
+
 ## Yatirimla acilmis tedarikciler, tedarikci_id -> true (docs/09). Bastan acik
 ## tedarikciler burada tutulmaz.
 var unlocked: Dictionary = {}
@@ -7002,10 +7016,113 @@ func _buyer_sell() -> void:
 		credits += value
 		_book("sale:" + rid, value)
 		total += value
+		_note_delivery(rid, amount)
 	buyer_last = { "tick": tick, "credits": total, "items": plan, "port": buyer_port }
 	buyer_state = BuyerState.NONE
 	buyer_port = 0
 	buyer_tick = 0
+	_check_goals()
+
+
+# ------------------------------------------------- teslimat ve hedefler ---
+
+## Ay kutularini suren aya kaydirir; 12 aydan eskisi duser.
+func _roll_deliveries() -> void:
+	var month := tick / DELIVERY_PERIOD
+	var shift := month - delivered_month
+	if shift <= 0:
+		return
+	delivered_month = month
+	for rid in delivered.keys():
+		var b: Array = delivered[rid]
+		for _i in mini(shift, b.size()):
+			b.pop_front()
+			b.append(0)
+		if int(b.max()) <= 0:
+			delivered.erase(rid)
+
+
+func _note_delivery(rid: String, amount: int) -> void:
+	if amount <= 0:
+		return
+	_roll_deliveries()
+	if not delivered.has(rid):
+		var fresh: Array = []
+		fresh.resize(DELIVERY_MONTHS + 1)
+		fresh.fill(0)
+		delivered[rid] = fresh
+	var b: Array = delivered[rid]
+	b[DELIVERY_MONTHS] = int(b[DELIVERY_MONTHS]) + amount
+	delivered_total[rid] = int(delivered_total.get(rid, 0)) + amount
+
+
+## Son 12 ayda Dunya'ya satilan miktar. Pencere kayar: en eski ayin, suren ayin
+## gecen kismi kadari pencereden cikmis sayilir.
+func delivered_year(rid: String) -> int:
+	var w := world()
+	var b: Array = w.delivered.get(rid, [])
+	if b.is_empty():
+		return 0
+	var shift := w.tick / DELIVERY_PERIOD - w.delivered_month
+	var into := w.tick % DELIVERY_PERIOD
+	var total := 0
+	for i in b.size():
+		var at := i - shift
+		if at > 0:
+			total += int(b[i])
+		elif at == 0:
+			total += int(b[i]) * (DELIVERY_PERIOD - into) / DELIVERY_PERIOD
+	return total
+
+
+## Hedefler veri sirasiyla: teslimat hedefleri, sonra (varsa) enerji.
+func goal_ids() -> Array[String]:
+	var out: Array[String] = []
+	out.assign(content.scenario.goal_order)
+	if content.scenario.goal_energy_gw > 0:
+		out.append(GOAL_ENERGY)
+	return out
+
+
+func goal_target(id: String) -> int:
+	if id == GOAL_ENERGY:
+		return content.scenario.goal_energy_gw
+	return int(content.scenario.goal_delivery.get(id, 0))
+
+
+## Hedefin olcusu: teslimatta son 12 ayin satisi (kaynagin olceginde), enerjide
+## Dunya'ya o an aktarilan guc (GW).
+func goal_value(id: String) -> int:
+	if id == GOAL_ENERGY:
+		return 0    # guc aktaran uydu henuz yok (docs/05 uygulama sirasi 4)
+	return delivered_year(id)
+
+
+func goal_permille(id: String) -> int:
+	var target := goal_target(id)
+	return 0 if target <= 0 else clampi(goal_value(id) * 1000 / target, 0, 1000)
+
+
+## Hedefe ulasildigi tick; ulasilmadiysa -1.
+func goal_met_tick(id: String) -> int:
+	return int(world().goals_met.get(id, -1))
+
+
+## Butun hedeflere ulasildiysa sonuncusunun tick'i (skor = sure); degilse -1.
+func won_tick() -> int:
+	var last := -1
+	for id in goal_ids():
+		var at := goal_met_tick(id)
+		if at < 0:
+			return -1
+		last = maxi(last, at)
+	return last
+
+
+func _check_goals() -> void:
+	for id in goal_ids():
+		if not goals_met.has(id) and goal_value(id) >= goal_target(id):
+			goals_met[id] = tick
 
 
 ## Otomatik suyun varsayilan satin alma cizgisi (kapasitenin yuzdesi).
@@ -8441,6 +8558,10 @@ func to_dict() -> Dictionary:
 		"buyer_tick": buyer_tick,
 		"buyer_port": buyer_port,
 		"buyer_last": buyer_last.duplicate(true),
+		"delivered": delivered.duplicate(true),
+		"delivered_month": delivered_month,
+		"delivered_total": delivered_total.duplicate(),
+		"goals_met": goals_met.duplicate(),
 		"unlocked": _sorted_keys(unlocked),
 		"licenses": _sorted_keys(licenses),
 		"ever_built": _sorted_keys(ever_built),
@@ -8650,6 +8771,19 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 			items[String(rid)] = int(raw_items[rid])
 		s.buyer_last = { "tick": int(raw_last.get("tick", 0)), "credits": int(raw_last.get("credits", 0)),
 			"items": items, "port": int(raw_last.get("port", 0)) }
+	var raw_del: Dictionary = d.get("delivered", {})
+	for rid in raw_del.keys():
+		var row: Array = raw_del[rid]
+		if content_db.get_resource(String(rid)) != null and row.size() == DELIVERY_MONTHS + 1:
+			s.delivered[String(rid)] = row.map(func(v: Variant) -> int: return int(v))
+	s.delivered_month = int(d.get("delivered_month", 0))
+	var raw_total: Dictionary = d.get("delivered_total", {})
+	for rid in raw_total.keys():
+		if content_db.get_resource(String(rid)) != null:
+			s.delivered_total[String(rid)] = int(raw_total[rid])
+	var raw_goals: Dictionary = d.get("goals_met", {})
+	for gid in raw_goals.keys():
+		s.goals_met[String(gid)] = int(raw_goals[gid])
 	for lid in d.get("licenses", []):
 		if content_db.get_license(String(lid)) != null:
 			s.licenses[String(lid)] = true

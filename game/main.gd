@@ -286,8 +286,8 @@ var _badges: Dictionary = {}           ## dugme -> sag ustteki ● (yeni bir sey
 ## Kasa penceresi (Kredi satirina dokununca): bakiye, kredi hatti, sabit
 ## giderler, son 7 gunun gelir/gider dokumu.
 var _info: Control
-const INFO_TABS := ["kasa", "enerji", "yorunge", "depo", "yakit", "maden", "uretim"]
-const INFO_TAB_NAMES := { "kasa": "Kasa", "enerji": "Güç ve Isı", "yorunge": "Yörünge", "depo": "Depo",
+const INFO_TABS := ["hedef", "kasa", "enerji", "yorunge", "depo", "yakit", "maden", "uretim"]
+const INFO_TAB_NAMES := { "hedef": "Hedef", "kasa": "Kasa", "enerji": "Güç ve Isı", "yorunge": "Yörünge", "depo": "Depo",
 	"yakit": "Yakıt/O₂", "maden": "Maden", "uretim": "İmalat" }
 ## Yakit ve O2 sekmesi: su ayristirma ve yakit isleme modulleri (Uretim
 ## sekmesinden ayri) ve ilgili depolar.
@@ -1437,6 +1437,14 @@ func _build_stats() -> Control:
 	_details_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	crow.add_child(_details_button)
 
+	# Hedef satiri: oyunun amaci hep gorunur; dokununca Hedef sayfasi. Uc hedef
+	# tek satira sigsin diye izgaranin disinda, tam genislikte ve kucuk yaziyla.
+	_goal_line = _label(FONT_SMALL)
+	_goal_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_goal_line.tooltip_text = "Hedef: Dünya'ya teslimat ve enerji"
+	_goal_line.set_meta("uzun_bas", true)
+	_tap_info(_goal_line, "hedef")
+	_station_body.add_child(_goal_line)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 20)
@@ -3763,7 +3771,7 @@ func _news_since() -> String:
 				built[key] = true
 				if not _news_mark.get("built", {}).has(key):
 					last = content.get_module(m.def_id).display_name
-	var mark := { "built": built, "sci": sim.research.hash(),
+	var mark := { "built": built, "sci": sim.research.hash(), "goals": sim.world().goals_met.size(),
 		"found": sim.nea_found.size(), "anom": sim.anomalies_solved.size(), "outposts": sim.outposts.size(), "ships": {} }
 	for sh in sim.ships:
 		mark["ships"][sh.id] = [sh.state == Sim.ShipState.TRANSIT, sh.state >= Sim.ShipState.READY, sh.at]
@@ -3771,6 +3779,8 @@ func _news_since() -> String:
 	_news_mark = mark
 	if old.is_empty():
 		return ""
+	if int(mark["goals"]) > int(old.get("goals", 0)):
+		return "Hedefe ulaşıldı"
 	if mark["outposts"] > old["outposts"]:
 		return "Asteroitte yeni istasyon kuruldu"
 	if last != "":
@@ -5158,6 +5168,8 @@ func _refresh() -> void:
 		_head_credits.add_theme_color_override("font_color", Color(0.91, 0.93, 0.96))
 	# Sondaki › dokunulur oldugunu soyler; ₢ satir sonunda kalirsa kirpilir.
 	_head_credits.text = "%s ›" % _money_short(sim.credits)
+	_refresh_goal_line()
+	_watch_goals()
 	_refresh_info()
 	if _ship_open != 0:
 		# Istasyon kutusu gizli; gemi ekrani kapaninca yenilenir (_close_ship).
@@ -11678,6 +11690,7 @@ func _build_info() -> void:
 		page.visible = false
 		pages.add_child(page)
 		_info_pages[t] = page
+	_build_goal_page(_info_pages["hedef"])
 	_build_cash_page(_info_pages["kasa"])
 	_build_energy_page(_info_pages["enerji"])
 	_build_orbit_page(_info_pages["yorunge"])
@@ -11728,6 +11741,7 @@ func _refresh_info() -> void:
 
 func _refresh_info_body() -> void:
 	match _info_tab:
+		"hedef": _refresh_goal_page()
 		"kasa": _refresh_cash()
 		"enerji": _refresh_energy_page()
 		"yorunge": _refresh_orbit_page()
@@ -12090,6 +12104,144 @@ func _refresh_production_page() -> void:
 		if warn != "":
 			bb += "\n" + _bb_col(warn, C_WARN)
 		_set_rich(rl, bb)
+
+
+# ------------------------------------------------------------------ hedef ---
+# docs/05 karar 7-9: kazanma hedefleri (PGM, nikel, enerji). Olcu teslimatta
+# son 12 ayda Dunya'ya satilan miktar, enerjide o an aktarilan guc. Bir kez
+# ulasilan hedef ulasilmis kalir; hepsi dolunca zafer, skor gecen suredir.
+
+const GOAL_POWER_UNITS: Array[String] = [" GW", " TW"]
+
+var _goal_list: VBoxContainer
+var _goal_rows: Array = []            ## [hedef, deger etiketi, cubuk]
+var _goal_foot: Label
+var _goal_line: Label                 ## bilgi kutusundaki ozet satiri
+var _goals_world := 0                 ## hedefleri izlenen dunya (yeni oyun ve yukleme ayirt edilir)
+var _goals_seen := 0                  ## penceresi gosterilmis hedef sayisi
+
+
+func _build_goal_page(box: VBoxContainer) -> void:
+	var card := _card(box, 12)
+	var head := _label(FONT_BASE)
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	head.text = "Dünya'ya teslimat · son 12 ay"
+	card.add_child(_with_help(head, "Hedef", _goal_help))
+	_goal_list = _vbox(14)
+	card.add_child(_goal_list)
+	_goal_foot = _wrap_label("", FONT_SMALL, C_DIM)
+	card.add_child(_goal_foot)
+
+
+func _goal_help() -> String:
+	return "Amaç, Dünya'nın hammadde ve enerji ihtiyacını uzaydan karşılamak. Hedeflerin hepsi dolunca oyun kazanılır; skor geçen süredir, oyun sonra da sürer.\n" \
+		+ "PGM ve Nikel: alıcı geminin son 12 ayda Dünya'ya götürdüğü miktar. Satış için Şafak'ta Gemi Limanı ve satış eşiği gerekir (Lojistik).\n" \
+		+ "Enerji: Dünya'ya o an aktarılan güç.\n" \
+		+ "Bir kez ulaşılan hedef ulaşılmış kalır."
+
+
+func _goal_name(id: String) -> String:
+	return "Enerji" if id == Sim.GOAL_ENERGY else _res_name(id)
+
+
+## "320 / 400 t" ya da "0 / 20 TW".
+func _goal_amounts(id: String) -> String:
+	var w := sim.world()
+	if id == Sim.GOAL_ENERGY:
+		return NumFmt.pair(w.goal_value(id), w.goal_target(id), 1, GOAL_POWER_UNITS)
+	return NumFmt.pair(w.goal_value(id), w.goal_target(id), maxi(content.get_resource(id).scale, 1), NumFmt.MASS)
+
+
+## Oyunun basindan gecen sure (skor): "112 gün", "4 yıl 112 gün".
+func _elapsed_text(ticks: int) -> String:
+	var days := ticks / 1440
+	return "%d gün" % days if days < 365 else "%d yıl %d gün" % [days / 365, days % 365]
+
+
+func _refresh_goal_page() -> void:
+	var w := sim.world()
+	var ids := w.goal_ids()
+	if _goal_rows.size() != ids.size():
+		_clear(_goal_list)
+		_goal_rows.clear()
+		for id in ids:
+			var row := _vbox(4)
+			_goal_list.add_child(row)
+			var head := _hbox(10)
+			row.add_child(head)
+			var name := _label(FONT_BASE)
+			name.text = _goal_name(id)
+			head.add_child(name)
+			var val := _label(FONT_SMALL)
+			val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			head.add_child(val)
+			var bar := ProgressBar.new()
+			bar.show_percentage = false
+			bar.max_value = 1000
+			bar.custom_minimum_size = Vector2(0, 14)
+			bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(bar)
+			if id == Sim.GOAL_ENERGY:
+				row.add_child(_wrap_label("Güneş uyduları henüz oyunda yok.", FONT_SMALL, C_DIM))
+			_goal_rows.append([id, val, bar])
+	for r in _goal_rows:
+		var id: String = r[0]
+		var val: Label = r[1]
+		var bar: ProgressBar = r[2]
+		var met := w.goal_met_tick(id)
+		if met >= 0:
+			val.text = "%s %s" % [SYM_OK, _date_of(met)]
+			val.add_theme_color_override("font_color", C_OK)
+			bar.value = 1000
+		else:
+			val.text = "%s · %s" % [_goal_amounts(id), _pct_fine(w.goal_permille(id))]
+			val.remove_theme_color_override("font_color")
+			bar.value = w.goal_permille(id)
+	var won := w.won_tick()
+	if won >= 0:
+		_goal_foot.text = "Zafer: %s · süre %s." % [_date_of(won), _elapsed_text(won)]
+	else:
+		_goal_foot.text = "Hedeflerin hepsi dolunca zafer. Skor geçen süredir: şimdiye dek %s." % _elapsed_text(w.tick)
+
+
+## Bilgi kutusundaki ozet: "◎ PGM %12 · Ni %3,1 · ⚡ %0 ›".
+func _refresh_goal_line() -> void:
+	var w := sim.world()
+	var parts: Array[String] = []
+	for id in w.goal_ids():
+		var tag := SYM_POWER if id == Sim.GOAL_ENERGY else String(RES_ABBR.get(id, _res_name(id)))
+		parts.append("%s %s" % [tag, SYM_OK if w.goal_met_tick(id) >= 0 else _pct_fine(w.goal_permille(id))])
+	_goal_line.text = "◎ " + " · ".join(parts) + " ›"
+
+
+## Yeni ulasilan hedefte pencere acar; hepsi dolduysa zafer penceresi.
+func _watch_goals() -> void:
+	var w := sim.world()
+	var n := w.goals_met.size()
+	if _goals_world != w.get_instance_id() or n <= _goals_seen:
+		_goals_world = w.get_instance_id()
+		_goals_seen = n
+		return
+	_goals_seen = n
+	var last := ""
+	var lines: Array[String] = []
+	for id in w.goal_ids():
+		var met := w.goal_met_tick(id)
+		if met < 0:
+			lines.append("%s · %s" % [_goal_name(id), _pct_fine(w.goal_permille(id))])
+			continue
+		lines.append("%s %s · %s" % [SYM_OK, _goal_name(id), _date_of(met)])
+		if last == "" or met >= w.goal_met_tick(last):
+			last = id
+	var won := w.won_tick()
+	if won >= 0:
+		_show_help("◎ Zafer", "Hedeflerin hepsi doldu.\n\n%s\n\nSüre: [b]%s[/b]. Oyun sürer." % [
+			"\n".join(lines), _elapsed_text(won)], "Hedef ▸", _open_info.bind("hedef"))
+	else:
+		_show_help("◎ %s hedefine ulaşıldı" % _goal_name(last), "%s\n\nGeçen süre: %s." % [
+			"\n".join(lines), _elapsed_text(w.goal_met_tick(last))], "Hedef ▸", _open_info.bind("hedef"))
 
 
 func _build_cash_page(box: VBoxContainer) -> void:

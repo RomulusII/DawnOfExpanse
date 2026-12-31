@@ -576,7 +576,7 @@ işidir; denge testlerle kurulacak.
 
 1. Ağırlıklar ve sipariş gösterimi. **Yapıldı (2026-12-31), aşağıda.**
 2. Demir, Nikel ve Metal Rafinerisi. **Yapıldı (2026-12-31), aşağıda.**
-3. Dünya'ya teslimat sayacı ve hedef ekranı.
+3. Dünya'ya teslimat sayacı ve hedef ekranı. **Yapıldı (2026-12-31), aşağıda.**
 4. Güneş uydusu.
 5. Denge testleri.
 
@@ -671,6 +671,40 @@ kuşak noktalarıyla aynı Kepler bağıntısıyla döner: tur 3–6 yıl. Önce
 çevresini kalkış penceresinin periyoduyla (4–7 gün) dolanıyorlardı. Pencere
 oyun kuralı olarak aynı kaldı; haritada yazı ve hat rengiyle görünür, adayın
 haritadaki yeriyle bağlı değildir.
+
+### Adım 3 yapıldı: Dünya'ya teslimat sayacı ve hedef ekranı (2026-12-31)
+
+**Sayaç.** Alıcı geminin Şafak'tan götürdüğü her kaynak sayılır
+(`Sim._buyer_sell` → `_note_delivery`). Kaynak başına 13 ay kutusu tutulur
+(bir ay = 365 gün / 12 = 43.800 tick); `delivered_year(kaynak)` son 12 ayın
+kayan toplamıdır: en eski ayın, süren ayın geçen kısmı kadarı pencereden çıkmış
+sayılır. Oyun boyu toplam da tutulur (`delivered_total`). Yakıt hattından
+satılan akışkanlar sayılmaz; hedeflerde zaten yoklar.
+
+**Hedefler.** Sayılar `data/scenario.json` içinde `goals` altında durur:
+PGM 400 t/yıl, nikel 3 Mt/yıl, enerji 20.000 GW (ilk ikisi öneri; denge
+testlerinde kesinleşir). `Sim.goal_ids / goal_target / goal_value /
+goal_permille / goal_met_tick / won_tick`. Enerjinin ölçüsü Dünya'ya o an
+aktarılan güçtür; güneş uydusu (adım 4) gelene kadar 0'dır.
+
+**Varsayılanlar (karar değil, değiştirilebilir).**
+
+- Ulaşılan hedef ulaşılmış kalır: 12 aylık teslimat sonradan düşse de geri
+  alınmaz. Zafer anı son hedefin dolduğu andır; skor o ana kadar geçen süredir.
+- Hedefe ancak satış anında ulaşılır (sayaç yalnız o zaman artar).
+- Kazanınca oyun durmaz; pencere kapanır, oyun sürer.
+
+**Ekran.** Bilgi penceresinin ilk sekmesi "Hedef": üç satır (ad, çubuk,
+"130 / 400 t · %33"), ulaşılan hedefte ✓ ve tarih; altta geçen süre. Bilgi
+kutusunda kredinin üstünde tek satır özet ("◎ PGM %33 · Ni %40 · ⚡ %0 ›"),
+dokununca Hedef sekmesi. Yeni ulaşılan hedefte pencere açılır ("PGM hedefine
+ulaşıldı", üç hedefin durumu, geçen süre); üçü dolunca "Zafer" penceresi.
+Hızlı ileri sarma hedefe ulaşılınca durur. Kayıt yüklenince ve yeni oyunda
+pencere açılmaz.
+
+**Yapılmadı.** "Bu yılda ortalama oyun / en iyi" satırı: oyunlar arası
+istatistik kaynağı yok. Pazar derinliği (nikel 1.000 kg, PGM 10 kg) hedeflerin
+çok altında; fiyat ve hedef dengesi adım 5'in işi.
 
 ## Tek bilim: Dünya ve Yörünge ayrımı kalktı (Akin, 2026-12-31)
 

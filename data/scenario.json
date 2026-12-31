@@ -55,6 +55,16 @@
       { "p": "engine", "x": 7, "y": 10 }, { "p": "engine", "x": 9, "y": 10 }
     ]
   },
+  "_goals": [
+    "Kazanma hedefleri (docs/05 'Oyunun amaci', karar 7-9): ucu de dolunca zafer,",
+    "skor gecen suredir. delivery_kg: son 12 ayda Dunya'ya satilan miktar (alici",
+    "gemi); energy_gw: Dunya'ya o an aktarilan guc. Sayilar oneri; denge",
+    "testlerinde kesinlesir. Bir kez ulasilan hedef ulasilmis kalir."
+  ],
+  "goals": {
+    "delivery_kg": { "pgm": 400000, "nickel": 3000000000 },
+    "energy_gw": 20000
+  },
   "orbit": {
     "_aciklama": "Hava yogunlugu her scale_height metrede yariya iner (drag_ref_altitude'da 1x). Oyuncu hedef irtifayi setpoint_min..max arasinda ayarlar; Dunya siparisleri ref irtifadan her 100 km icin binde price_permille_per_100km pahalanir/ucuzlar. shake_altitude altinda istasyon gorselde titrer (asagi indikce artar), critical_altitude altinda kritik uyari, deorbit_altitude'da istasyon duser (oyun sonu).",
     "drag_ref_altitude": 410000,

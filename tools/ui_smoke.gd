@@ -972,6 +972,59 @@ func _check_nea() -> void:
 	main._cancel_design()
 
 
+## Hedef (docs/05 karar 7-9): bilgi kutusunda ozet satiri, Hedef sayfasinda uc
+## satir; satis sayaca yazilir; ulasilan hedef pencere acar, hepsi dolunca zafer.
+func _check_goals() -> void:
+	var sim: Sim = main.sim
+	main._refresh()
+	_check(main._goal_line.text.contains("PGM") and main._goal_line.text.contains("Ni")
+		and main._goal_line.text.contains(main.SYM_POWER), "bilgi kutusunda hedef satiri yok: " + main._goal_line.text)
+	_check(main.INFO_TABS[0] == "hedef" and main._info_tab_buttons.has("hedef"), "Hedef ilk sekme degil")
+	main._open_info("hedef")
+	_check(main._info.visible and main._info_tab == "hedef", "Hedef sayfasi acilmadi")
+	_check(main._goal_rows.size() == 3, "Hedef sayfasinda uc satir yok: %d" % main._goal_rows.size())
+	var page: Control = main._info_pages["hedef"]
+	for want in ["PGM", "Nikel", "Enerji"]:
+		_check(_texts(page).has(want), "Hedef sayfasinda %s satiri yok" % want)
+	_check(_texts(page).any(func(s: String) -> bool: return s.contains("0 / 3 Mt")), "nikel hedefi 3 Mt yazmiyor: " + str(_texts(page)))
+	_check(_texts(page).any(func(s: String) -> bool: return s.contains("0 / 400 t")), "PGM hedefi 400 t yazmiyor")
+	_check(_texts(page).any(func(s: String) -> bool: return s.contains("0 / 20 TW")), "enerji hedefi 20 TW yazmiyor")
+	# Satis sayaca yazilir ve sayfada gorunur.
+	sim._note_delivery("pgm", 100000 * 1000)
+	main._refresh_info()
+	_check(_texts(page).any(func(s: String) -> bool: return s.contains("100 / 400 t") and s.contains("%25")),
+		"teslimat sayfada gorunmuyor: " + str(_texts(page)))
+	_check((main._goal_rows[0][2] as ProgressBar).value == 250, "PGM cubugu ceyrek dolu degil")
+	main._refresh()
+	_check(main._goal_line.text.contains("PGM %25"), "bilgi kutusu teslimati yazmiyor: " + main._goal_line.text)
+	# Hedefe ulasilinca pencere acar; ulasilan hedef tarihle ve yesil gorunur.
+	main._close_help()
+	sim._note_delivery("pgm", 300000 * 1000)
+	sim._check_goals()
+	_check(sim.goal_met_tick("pgm") == sim.tick, "PGM hedefine ulasilmadi")
+	main._refresh()
+	_check(main._help.visible and main._help_title.text.contains("PGM hedefine ulaşıldı"),
+		"hedef penceresi acilmadi: " + main._help_title.text)
+	_check(_texts(page).any(func(s: String) -> bool: return s.begins_with(main.SYM_OK)), "ulasilan hedef isaretli degil")
+	_check(main._goal_line.text.contains("PGM " + main.SYM_OK), "bilgi kutusunda ulasilan hedef isaretli degil")
+	_check(main._news_since() == "Hedefe ulaşıldı" or main._news_mark.get("goals", 0) == 1, "hedef haber olmadi")
+	main._close_help()
+	main._refresh()
+	_check(not main._help.visible, "hedef penceresi yeniden acildi")
+	# Hepsi dolunca zafer penceresi.
+	sim.goals_met["nickel"] = sim.tick
+	sim.goals_met["energy"] = sim.tick
+	main._refresh()
+	_check(main._help.visible and main._help_title.text.contains("Zafer"), "zafer penceresi acilmadi: " + main._help_title.text)
+	_check(_texts(page).any(func(s: String) -> bool: return s.begins_with("Zafer:")), "Hedef sayfasi zaferi yazmiyor")
+	main._close_help()
+	main._close_info()
+	# Yeni oyunda pencere acilmaz, sayac sifirdan baslar.
+	main._start_new_game()
+	main._refresh()
+	_check(not main._help.visible and main.sim.goals_met.is_empty(), "yeni oyunda hedef penceresi acildi")
+
+
 ## Agacin altindaki "Iyilestirmeler" izgarasindaki kartlar (hicbir bagi olmayanlar).
 func _alone_cards() -> int:
 	var n := 0
@@ -1683,6 +1736,8 @@ func _drive() -> void:
 	_check_robot_order()
 	main._start_new_game()
 	_check_science()
+	main._start_new_game()
+	_check_goals()
 	main._start_new_game()
 	_check_nea()
 	main._start_new_game()

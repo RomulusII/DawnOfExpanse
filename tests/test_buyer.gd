@@ -7,7 +7,7 @@ const LIMIT := 2000
 
 
 func expected_stages() -> Array[String]:
-	return ["esik", "fiyat", "plan", "sefer", "liman", "egri", "kayit"]
+	return ["esik", "fiyat", "plan", "sefer", "liman", "egri", "kayit", "teslimat", "hedef"]
 
 
 func run() -> void:
@@ -20,6 +20,8 @@ func run() -> void:
 	_test_port(db)
 	_test_curve(db)
 	_test_save(db)
+	_test_delivery(db)
+	_test_goals()
 
 
 ## Safak: karbon ve metal deposu, istenirse Gemi Limani.
@@ -205,3 +207,92 @@ func _test_save(db: ContentDb) -> void:
 	eq(copy.buyer_last, sim.buyer_last, "kayittan devam eden satis farkli")
 	eq(copy.fingerprint(), sim.fingerprint(), "kayittan devam eden oyun ayristi")
 	stage_done("kayit")
+
+
+## Dunya'ya teslimat sayaci (docs/05 karar 8): alicinin goturdugu miktar son 12
+## ayin kayan penceresinde sayilir.
+func _test_delivery(db: ContentDb) -> void:
+	var sim := _station(db)
+	eq(sim.goal_ids(), ["pgm", "nickel", "energy"] as Array[String], "hedefler veri sirasinda degil")
+	eq(sim.goal_target("pgm"), 400000 * 1000, "PGM hedefi 400 t degil")
+	eq(sim.goal_target("nickel"), 3000000000 * 1000, "nikel hedefi 3 Mt degil")
+	eq(sim.goal_target("energy"), 20000, "enerji hedefi 20.000 GW degil")
+	eq(sim.goal_value("nickel"), 0, "satissiz teslimat var")
+	eq(sim.won_tick(), -1, "satissiz zafer")
+	sim.store["nickel"] = 100000
+	sim.apply_action({ "type": "set_sell", "resource": "nickel", "above": 0 })
+	sim.step()
+	_run_until(sim, func() -> bool: return not sim.buyer_last.is_empty())
+	var sold := int((sim.buyer_last.get("items", {}) as Dictionary).get("nickel", 0))
+	eq(sold, 100000, "nikel satilmadi")
+	eq(sim.delivered_year("nickel"), sold, "satis teslimata yazilmadi")
+	eq(int(sim.delivered_total.get("nickel", 0)), sold, "toplam teslimat yazilmadi")
+	eq(sim.goal_value("nickel"), sold, "hedefin olcusu teslimat degil")
+	eq(sim.goal_permille("nickel"), 0, "100 kg nikel 3 Mt hedefte gorunuyor")
+	eq(sim.goal_met_tick("nickel"), -1, "hedefe erken ulasildi")
+	# Pencere 12 ay: alti ay sonra hepsi sayilir, 12. ayin icinde erir, 13. ayda biter.
+	var p := Sim.DELIVERY_PERIOD
+	eq(p * Sim.DELIVERY_MONTHS, 365 * Fixed.TICKS_PER_DAY, "12 ay bir yil etmiyor")
+	var m0 := sim.tick / p
+	sim.tick = (m0 + 6) * p + 100
+	eq(sim.delivered_year("nickel"), sold, "alti ay sonra teslimat dustu")
+	sim.tick = (m0 + 12) * p
+	eq(sim.delivered_year("nickel"), sold, "12. ayin basinda teslimat dustu")
+	sim.tick = (m0 + 12) * p + p / 2
+	eq(sim.delivered_year("nickel"), sold / 2, "12. ayin ortasinda yarisi kalmadi")
+	sim.tick = (m0 + 13) * p
+	eq(sim.delivered_year("nickel"), 0, "13 ay onceki satis hala sayiliyor")
+	# Yeni satis kutulari kaydirir; toplam oyun boyunca birikir.
+	sim._note_delivery("nickel", 500)
+	eq(sim.delivered_year("nickel"), 500, "yeni satis sayilmadi")
+	eq(int(sim.delivered_total["nickel"]), sold + 500, "toplam teslimat birikmedi")
+	eq((sim.delivered["nickel"] as Array).size(), Sim.DELIVERY_MONTHS + 1, "ay kutusu sayisi")
+	# Kayit: sayac ve pencere birebir doner.
+	var copy := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	eq(copy.delivered, sim.delivered, "teslimat kutulari kayittan donmedi")
+	eq(copy.delivered_month, sim.delivered_month, "teslimat ayi kayittan donmedi")
+	eq(copy.delivered_total, sim.delivered_total, "toplam teslimat kayittan donmedi")
+	eq(copy.delivered_year("nickel"), 500, "yuklenen oyunda 12 aylik teslimat farkli")
+	stage_done("teslimat")
+
+
+## Hedefler (docs/05 karar 7): teslimat hedefe varinca ulasilir ve ulasilmis
+## kalir; hepsi dolunca zafer, skor son hedefin tick'idir.
+func _test_goals() -> void:
+	var db := ContentLoader.new().load_all()
+	db.scenario.drag_factor_milli = 0
+	db.scenario.goal_delivery = { "pgm": 500, "nickel": 1000 }
+	db.scenario.goal_energy_gw = 0
+	var sim := _station(db)
+	eq(sim.goal_ids(), ["pgm", "nickel"] as Array[String], "enerji hedefi yokken listede")
+	# Yalniz nikel: bir hedef dolar, zafer yok.
+	sim.store["nickel"] = 50000
+	sim.apply_action({ "type": "set_sell", "resource": "nickel", "above": 0 })
+	sim.step()
+	_run_until(sim, func() -> bool: return not sim.buyer_last.is_empty())
+	var first := int(sim.buyer_last.get("tick", -1))
+	eq(sim.goal_met_tick("nickel"), first, "nikel hedefine satis aninda ulasilmadi")
+	eq(sim.goal_permille("nickel"), 1000, "dolan hedef binde 1000 degil")
+	eq(sim.goal_met_tick("pgm"), -1, "satilmayan PGM hedefi doldu")
+	eq(sim.won_tick(), -1, "tek hedefle zafer")
+	# PGM de dolunca zafer; skor son hedefin tick'i.
+	sim.buyer_last = {}
+	sim.store["pgm"] = 1000
+	sim.apply_action({ "type": "set_sell", "resource": "pgm", "above": 0 })
+	_run_until(sim, func() -> bool: return not sim.buyer_last.is_empty())
+	var second := int(sim.buyer_last.get("tick", -1))
+	check(second > first, "ikinci satis ilkinden sonra degil")
+	eq(sim.goal_met_tick("pgm"), second, "PGM hedefine ulasilmadi")
+	eq(sim.won_tick(), second, "zafer son hedefin aninda degil")
+	# Ulasilan hedef kalicidir: teslimat pencereden cikinca da.
+	sim.tick += 14 * Sim.DELIVERY_PERIOD
+	eq(sim.goal_value("nickel"), 0, "14 ay sonra teslimat sayiliyor")
+	eq(sim.goal_met_tick("nickel"), first, "ulasilan hedef geri alindi")
+	eq(sim.won_tick(), second, "zafer geri alindi")
+	var copy := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim.to_dict())))
+	eq(copy.goals_met, sim.goals_met, "ulasilan hedefler kayittan donmedi")
+	eq(copy.won_tick(), second, "zafer kayittan donmedi")
+	# Enerji hedefi varken teslimat tek basina zafer getirmez.
+	db.scenario.goal_energy_gw = 5
+	eq(sim.won_tick(), -1, "enerji hedefi dolmadan zafer")
+	stage_done("hedef")
