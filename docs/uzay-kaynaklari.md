@@ -40,7 +40,7 @@ girmezler.
 
 | Doku | Boy | Kaynak |
 |---|---|---|
-| Yıldızlar | 16384×5120, BC7 | aynı NASA seti, `starmap_2020_16k.exr` (443 MB) |
+| Yıldızlar | 8192×2560, BC7 | aynı NASA seti, `starmap_2020_16k.exr` (443 MB) küçültülerek; 16K denendi, ayrıntı gereğinden fazlaydı |
 | Gündüz şeridi | 16384×3072, BC7 | *Blue Marble: Next Generation*, `world.topo.bathy.200407.3x21600x10800.jpg` (27 MB) |
 | Bulut şeridi | 8192×1536, BC7 | yukarıdaki `8k_earth_clouds.jpg` |
 | Harita küresi | 4096×2048, BC1 | yukarıdaki gündüz (5400) + bulut |
@@ -50,8 +50,13 @@ yüzden BC7. Godot 16384 pikselden geniş resmi açamaz: gündüz şeridini önc
 `tools/make_earth_band.ps1 -Dir <art_src/space>` keser (`earth_day_band_16k.png`).
 
 Üretim: `godot --headless --path . --script res://tools/make_space_tex.gd -- hd <art_src/space> <çıktı>`.
-Sunucuya yükleme: `tools/deploy/deploy_hd.ps1` (adres `/dawn-hd/v4/`, dosyalar 4 MB'lık parçalar halinde; oyunun
-deploy'u bu klasöre dokunmaz). Dosya biçimi değişirse `HdTex.VERSION` artar.
+Sunucuya yükleme: `tools/deploy/deploy_hd.ps1 -From <çıktı>` (adres `/dawn-hd/`,
+dosyalar 4 MB'lık parçalar halinde; oyunun deploy'u bu klasöre dokunmaz).
+
+**Sürüm:** her dokunun kendi sürümü `HdTex.VERSIONS` içindedir ve dosya adına
+girer (`stars-v2-0.bin`). Bir dokuyu değiştirince sürümünü artır, yeniden üret,
+yükle, oyunu deploy et: adres değiştiği için oyuncunun önbelleğindeki eskisi
+kullanılmaz, yalnız o doku yeniden iner. Sunucudaki eski sürüm dosyaları elle silinir.
 
 ## Oyunda kaynak gösterimi
 

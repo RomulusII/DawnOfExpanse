@@ -3,8 +3,7 @@
 # (IIS sanal dizini bir kez elle kurulur). Dosyalar tools/make_space_tex.gd "hd" ile uretilir.
 # SSH anahtari bu repoya asla girmez; yalnizca yolu kullanilir. Bu dosya ASCII kalir.
 param(
-  [Parameter(Mandatory)] [string] $From,   # uretilen klasor (icinde *.bin)
-  [int] $Version = 4                       # HdTex.VERSION
+  [Parameter(Mandatory)] [string] $From    # uretilen klasor (icinde *.bin; adlari doku surumunu tasir)
 )
 $ErrorActionPreference = 'Stop'
 $sshHost = if ($env:DOE_DEPLOY_HOST) { $env:DOE_DEPLOY_HOST } else { 'Administrator@akinayan.de' }
@@ -13,7 +12,7 @@ $sshOpts = @('-i', $key, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=acc
 if (-not (Test-Path $key)) { Write-Host "SSH anahtari yok: $key" -ForegroundColor Red; exit 1 }
 $files = Get-ChildItem $From -Filter *.bin
 if (-not $files) { Write-Host "$From icinde .bin yok" -ForegroundColor Red; exit 1 }
-$dir = "D:\dawn\hd\v$Version"
+$dir = "D:\dawn\hd"
 ssh @sshOpts $sshHost "powershell -NoProfile -Command New-Item -ItemType Directory -Force -Path $dir" | Out-Null
 if ($LASTEXITCODE -ne 0) { Write-Host 'ssh (klasor)' -ForegroundColor Red; exit 1 }
 # Surumlu adres degismez: tarayici uzun sure onbellekte tutsun.
@@ -23,7 +22,7 @@ scp -q @sshOpts $cfg "${sshHost}:D:/dawn/hd/web.config"
 if ($LASTEXITCODE -ne 0) { Write-Host 'scp (web.config)' -ForegroundColor Red; exit 1 }
 foreach ($f in $files) {
   '{0} {1:N1} MB' -f $f.Name, ($f.Length / 1MB)
-  scp -q @sshOpts $f.FullName "${sshHost}:D:/dawn/hd/v$Version/$($f.Name)"
+  scp -q @sshOpts $f.FullName "${sshHost}:D:/dawn/hd/$($f.Name)"
   if ($LASTEXITCODE -ne 0) { Write-Host "scp $($f.Name)" -ForegroundColor Red; exit 1 }
 }
 Write-Host "Yuklendi: $dir" -ForegroundColor Green

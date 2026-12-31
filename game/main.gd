@@ -1925,7 +1925,7 @@ func _build_main_menu() -> void:
 	box.add_child(hd_row)
 	_hd_check = CheckBox.new()
 	_hd_check.text = "HD görüntüler"
-	_hd_check.tooltip_text = "Gökyüzü ve Dünya yüzeyi (16K) dokuları sunucudan iner (100 MB, bir kez). Kapalıyken paketteki dokular kullanılır."
+	_hd_check.tooltip_text = "Yüksek çözünürlüklü gökyüzü ve Dünya dokuları sunucudan iner (70 MB, bir kez). Kapalıyken paketteki dokular kullanılır."
 	_hd_check.set_meta("uzun_bas", true)
 	_hd_check.add_theme_font_size_override("font_size", FONT_BASE)
 	_hd_check.custom_minimum_size = Vector2(0, TOUCH_HEIGHT)

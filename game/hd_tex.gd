@@ -1,6 +1,6 @@
 class_name HdTex
 extends Node
-## Yuksek cozunurluklu uzay dokulari (gok ve Dunya seridi 16K, bulut 8K, harita kuresi 4K): oyun paketine girmez,
+## Yuksek cozunurluklu uzay dokulari (Dunya seridi 16K, gok ve bulut 8K, harita kuresi 4K): oyun paketine girmez,
 ## guclu cihaz acilistan sonra sunucudan indirir ve hazir olan dokuyu yerine
 ## koyar (loaded). Telefon, dusuk grafik ya da destegi olmayan ekran karti
 ## hic indirmez; indirme yarida kalirsa oyun paketteki dokularla surer.
@@ -9,18 +9,24 @@ extends Node
 ## sikistirilmis bicimi (BC1 / BC7), zstd ile paketli. Web'de tarayicinin
 ## onbellegi, masaustunde user://hd/ yeniden indirmeyi onler. Tarayici buyuk
 ## dosyayi onbellege almaz (gok 47 MB; denenen tarayicida 8 MB bile alinmadi, 4,5 MB alindi):
-## dosyalar PART boyunda parcalara bolunur (ad-0.bin, ad-1.bin, ...).
+## dosyalar PART boyunda parcalara bolunur (ad-vS-0.bin, ad-vS-1.bin, ...).
+##
+## Her dokunun kendi surumu vardir (VERSIONS) ve adresine girer: doku yeniden
+## uretilince surumu artar, adres degisir, onbellekteki eskisi kullanilmaz ve
+## yalniz o doku yeniden iner. Sunucu dosyalari bir yil onbellekte tutturur.
 
 signal loaded(name: String, tex: Texture2D)
 signal finished(ok: bool)
 
 const EXT := ".bin"                 ## IIS bilinmeyen uzantiyi sunmaz
 const MAGIC := 0x44485844           ## "DXHD"
-const VERSION := 4                  ## adrese de girer: eski onbellek karismaz
+const VERSION := 4                  ## dosya bicimi (baslik)
+## Dokularin icerik surumu: tools/make_space_tex.gd ayni sayiyla uretir.
+const VERSIONS := { "earth_globe": 1, "earth_day": 1, "earth_clouds": 1, "stars": 2 }
 const HEAD := 32
 const PART := 4 << 20               ## parca boyu (bayt)
 const NAMES := ["earth_globe", "earth_day", "earth_clouds", "stars"]
-const MAX_SIDE := 16384             ## gok dokusunun genisligi
+const MAX_SIDE := 16384             ## en genis doku (Dunya seridi)
 const FORMATS := [Image.FORMAT_DXT1, Image.FORMAT_DXT5, Image.FORMAT_RGTC_R, Image.FORMAT_BPTC_RGBA]
 
 var _base := ""
@@ -106,8 +112,14 @@ func start(base: String) -> void:
 	_next()
 
 
+## Dosya adi: parca -1 ise butun (masaustu onbellegi).
+static func file_name(name: String, part := -1) -> String:
+	var stem := "%s-v%d" % [name, int(VERSIONS[name])]
+	return stem + EXT if part < 0 else "%s-%d%s" % [stem, part, EXT]
+
+
 func _cache_path() -> String:
-	return "user://hd/%s-v%d%s" % [_name, VERSION, EXT]
+	return "user://hd/" + file_name(_name)
 
 
 func _next() -> void:
@@ -124,10 +136,10 @@ func _next() -> void:
 
 
 func _fetch() -> void:
-	var file := "%s-%d%s" % [_name, _part, EXT]
+	var file := file_name(_name, _part)
 	if not _base.begins_with("http"):
 		_add(FileAccess.get_file_as_bytes(_base + file))
-	elif _http.request("%sv%d/%s" % [_base, VERSION, file]) != OK:
+	elif _http.request(_base + file) != OK:
 		finished.emit(false)
 
 
@@ -158,6 +170,10 @@ func _open(bytes: PackedByteArray, save: bool) -> void:
 		return
 	if save and not OS.has_feature("web"):
 		DirAccess.make_dir_recursive_absolute("user://hd")
+		# Bu dokunun eski surumleri yer tutmasin.
+		for old in DirAccess.get_files_at("user://hd"):
+			if old.begins_with(_name + "-v"):
+				DirAccess.remove_absolute("user://hd/" + old)
 		var f := FileAccess.open(_cache_path(), FileAccess.WRITE)
 		if f != null:
 			f.store_buffer(bytes)

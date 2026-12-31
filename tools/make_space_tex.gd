@@ -134,7 +134,8 @@ func _stars_img(src: String, w: int, h: int) -> Image:
 	return ldr
 
 
-## Yuksek cozunurluklu takim: gok 16K (starmap_2020_16k.exr), Dunya'nin gunduz
+## Yuksek cozunurluklu takim: gok 8K (starmap_2020_16k.exr'den; 16K denendi,
+## ayrinti gereginden fazlaydi), Dunya'nin gunduz
 ## seridi 16K (earth_day_band_16k.png: tools/make_earth_band.ps1 uretir, cunku
 ## Godot 21600 piksellik kaynagi acamaz), bulut 8K, harita kuresi 4K.
 func _hd(out_dir: String) -> void:
@@ -145,7 +146,7 @@ func _hd(out_dir: String) -> void:
 	_hd_write(out_dir, "earth_day", day, true, true)
 	day = null
 	_hd_write(out_dir, "earth_clouds", _band_img("8k_earth_clouds.jpg", 8192, 1536, false), true, true)
-	_hd_write(out_dir, "stars", _stars_img("starmap_2020_16k.exr", 16384, 5120), false, true)
+	_hd_write(out_dir, "stars", _stars_img("starmap_2020_16k.exr", 8192, 2560), false, true)
 
 
 ## fine: BC7, degilse BC1. BC1'in 5-6-5 renk basamaklari koyu gokte, 4x4 bloklari
@@ -162,7 +163,7 @@ func _hd_write(out_dir: String, name: String, img: Image, mipmaps: bool, fine: b
 	var bytes := HdTex.pack(img)
 	var parts := HdTex.split(bytes)
 	for i in parts.size():
-		var f := FileAccess.open("%s%s-%d%s" % [out_dir, name, i, HdTex.EXT], FileAccess.WRITE)
+		var f := FileAccess.open(out_dir + HdTex.file_name(name, i), FileAccess.WRITE)
 		f.store_buffer(parts[i])
 		f.close()
 	print("%s-0..%d%s %dx%d bicim %d, %.1f MB (acik %.1f MB), %d sn" % [name, parts.size() - 1, HdTex.EXT, img.get_width(), img.get_height(),
