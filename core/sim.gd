@@ -286,9 +286,11 @@ var delivered_total: Dictionary = {}
 ## Ulasilan hedefler: hedef -> ulasildigi tick. Kalicidir: 12 aylik teslimat
 ## sonradan dusse de hedef ulasilmis kalir.
 var goals_met: Dictionary = {}
-## GEO'daki gunes uydularinin Dunya'ya aktardigi guc (MW). Gunes Uydusu Hatti
-## (process.launch_mw) her cevrimde artirir; uydu kalicidir.
-var geo_mw: int = 0
+## Gunes Kusagi (docs/05): guc ussunde kurulu ve acik dizilerin urettigi ve
+## aktarim modullerinin tasiyabildigi guc, MW (_recalc_station). Ussun kendi
+## guc hattindan ayridir.
+var array_mw: int = 0
+var beam_mw: int = 0
 
 ## Yatirimla acilmis tedarikciler, tedarikci_id -> true (docs/09). Bastan acik
 ## tedarikciler burada tutulmaz.
@@ -333,6 +335,13 @@ var _kinds_key: Array = []
 var station_id: int = 0
 ## Bulundugu aday ("" = Safak, alcak Dunya yorungesi).
 var site: String = ""
+## Us tipi (Akin, 2027-01-01: "Uslere us tipi diye bir enum ekleriz, sorguyu
+## buna gore yapariz"). HOME Safak, MINE asteroit madeni, POWER guc ussu (GEO;
+## ayni tip baska yorungelerde de kurulabilir, yer yalniz katsayi degistirir).
+enum BaseType { HOME, MINE, POWER }
+const SITE_KINDS := ["leo", "nea", "power"]
+var _base: int = BaseType.HOME
+var _base_site: String = ""          ## _base'in hesaplandigi yer
 ## Alt istasyonun dunyasi; Safak'ta null. Kayda girmez: yukleyen kurar.
 ## Zayif referans: dunya alt istasyonu tutar; alt istasyon da dunyayi guclu
 ## tutsaydi RefCounted dongusu ikisini de hic serbest birakmazdi.
@@ -443,9 +452,10 @@ func _init(content_db: ContentDb, outpost_site: String = "", world: Sim = null,
 	site = outpost_site
 	_world = weakref(world) if world != null else null
 	if site != "":
-		# Asteroit istasyonu: koku gemiyle gelir. Surukleme, golge, baslangic
-		# stogu ve Dunya siparisi yoktur.
-		var root_id := content.outpost_root_id()
+		# Alt istasyon (maden ya da guc ussu): koku gemiyle gelir. Surukleme,
+		# golge, baslangic stogu ve Dunya siparisi yoktur.
+		var here := content.get_target(site)
+		var root_id := here.root if here != null and here.root != "" else content.outpost_root_id()
 		if root_id != "":
 			_spawn_built(root_id, 0, 0)
 		sunlit = true
@@ -3948,6 +3958,21 @@ func android_eff() -> int:
 	return 0 if lv <= 0 else mini(250 + 250 * lv, 1000)
 
 
+## Guc ussu yeri acik mi: bilim dugumu arastirildi (yoksa bastan acik).
+func power_site_open(t: ContentDb.NeaTarget) -> bool:
+	return t != null and t.power and (t.research == "" or world().research_level(t.research) > 0)
+
+
+## Haritada gorunen guc ussu yerleri: acik olanlar; uzerinde us ya da yolda
+## gemi olan hep gorunur.
+func visible_power_sites() -> Array:
+	var out: Array = []
+	for t in content.power_sites:
+		if power_site_open(t) or outpost_at(t.id) != null or _ship_targets(t.id):
+			out.append(t)
+	return out
+
+
 func visible_target_count() -> int:
 	return mini(content.nea.count + effect("nea_targets", "*"),
 		mini(content.c_target_total(), content.nea_targets().size()))
@@ -4629,8 +4654,10 @@ func _do_launch(ship_id: int, target_id: String, raw_deliver: Variant, fast: boo
 		and sh.state != ShipState.TRANSIT
 	if not from_slip and not idle_home:
 		return false
-	if content.get_target(target_id) == null or outpost_at(target_id) != null \
-			or ship_heading_to(target_id) != null:
+	var goal := content.get_target(target_id)
+	if goal == null or outpost_at(target_id) != null or ship_heading_to(target_id) != null:
+		return false
+	if goal.power and not power_site_open(goal):
 		return false
 	sh.target = target_id
 	sh.deliver = _clean_items(raw_deliver)
@@ -6086,8 +6113,11 @@ func _found_outpost(sh: Ship) -> void:
 	_next_station_id += 1
 	o.tick = tick
 	outposts.append(o)
-	if not ship_def(sh).layout.is_empty():
-		o._arm_layout(ship_def(sh).layout)
+	# Ilk moduller: madende kolun duzeni, guc ussunde yerin duzeni.
+	var here := content.get_target(sh.target)
+	var layout: Array = here.layout if here != null and here.power else ship_def(sh).layout
+	if not layout.is_empty():
+		o._arm_layout(layout)
 	o._ensure_capsule_dock()
 	o._recalc_station()
 	sh.at = o.station_id
@@ -6196,6 +6226,8 @@ func _recalc_station() -> void:
 	store_capacity.clear()
 	battery_capacity = 0
 	heat_capacity = 0
+	array_mw = 0
+	beam_mw = 0
 	var mass := 0
 	var loads := {}
 	maint_load = 0
@@ -6216,6 +6248,8 @@ func _recalc_station() -> void:
 		for rid in d.storage.keys():
 			store_capacity[rid] = int(store_capacity.get(rid, 0)) + int(d.storage[rid])
 		battery_capacity += d.battery_capacity * pm_bat / 1000
+		array_mw += d.array_mw
+		beam_mw += d.beam_mw
 		if d.heat_reject > 0:
 			heat_capacity += d.heat_reject * pm_rad / 1000
 	battery_charge = mini(battery_charge, battery_capacity)
@@ -7098,35 +7132,75 @@ func goal_target(id: String) -> int:
 ## Dunya'ya o an aktarilan guc (MW).
 func goal_value(id: String) -> int:
 	if id == GOAL_ENERGY:
-		return world().geo_mw
+		return earth_mw()
 	return delivered_year(id)
 
 
-## Enerjinin gunluk fiyati (kredi / MW): guc buyudukce duser, tabanin altina
+# --- Gunes Kusagi (docs/05): guc usleri -> aktarim -> Dunya ---
+# Zincirin uc halkasi: dizilerin urettigi, aktarim modullerinin tasiyabildigi,
+# verimden sonra yere inen. Hepsi kurulu modullerden turer, kayda girmez.
+
+## Bu ussun dizilerinin urettigi guc (MW), yerin gunes katsayisiyla.
+func made_mw() -> int:
+	if not is_power():
+		return 0
+	var t := content.get_target(site)
+	return array_mw * (t.sun_permille if t != null else 1000) / 1000
+
+
+## Bu ussun gonderdigi guc (MW): uretimle aktarim kapasitesinin kucugu.
+func sent_mw() -> int:
+	return mini(made_mw(), beam_mw)
+
+
+## Butun guc uslerinin urettigi guc (MW).
+func belt_made_mw() -> int:
+	var out := 0
+	for o in world().outposts:
+		out += (o as Sim).made_mw()
+	return out
+
+
+## Butun guc uslerinin aktarim kapasitesi (MW).
+func belt_cap_mw() -> int:
+	var out := 0
+	for o in world().outposts:
+		if (o as Sim).is_power():
+			out += (o as Sim).beam_mw
+	return out
+
+
+## Butun guc uslerinin gonderdigi guc (MW), verimden once.
+func belt_sent_mw() -> int:
+	var out := 0
+	for o in world().outposts:
+		out += (o as Sim).sent_mw()
+	return out
+
+
+## Aktarimin verimi, binde: senaryonun tabani + bilim ("beam" etkisi).
+func beam_eff() -> int:
+	return clampi(content.scenario.energy_eff + effect("beam", "*"), 1, 1000)
+
+
+## Dunya'ya inen guc (MW): gonderilen, verimden sonra.
+func earth_mw() -> int:
+	return belt_sent_mw() * beam_eff() / 1000
+
+
+## Enerjinin gunluk fiyati (kredi / GW): guc buyudukce duser, tabanin altina
 ## inmez (docs/05 karar 5: hep karli kalir).
 func energy_price(mw: int = -1) -> int:
 	var s := content.scenario
 	if mw < 0:
-		mw = world().geo_mw
+		mw = earth_mw()
 	return s.energy_floor + (s.energy_price - s.energy_floor) * s.energy_half_mw / (s.energy_half_mw + maxi(mw, 0))
 
 
-## Dunya'ya aktarilan gucun bir gunluk geliri.
+## Dunya'ya aktarilan gucun bir gunluk geliri (kredi).
 func energy_income_per_day() -> int:
-	var w := world()
-	return w.geo_mw * energy_price(w.geo_mw)
-
-
-## Kurulu ve acik uydu hatlarinin tam hizda bir gunde GEO'ya ekledigi guc (MW).
-func geo_mw_per_day() -> int:
-	var out := 0
-	for m in world().modules:
-		if not m.is_built() or not m.enabled:
-			continue
-		var p := proc_of(m, false)
-		if p != null and p.launch_mw > 0:
-			out += p.launch_mw * Fixed.TICKS_PER_DAY / maxi(p.cycle_ticks, 1)
-	return out
+	var mw := earth_mw()
+	return mw * energy_price(mw) / 1000
 
 
 ## Gun basi: enerji geliri yatar, enerji hedefine bakilir.
@@ -8021,9 +8095,39 @@ func world() -> Sim:
 	return self if _world == null else _world.get_ref()
 
 
-## Istasyonun bulundugu yer turu: "leo" (Safak) ya da "nea" (asteroit).
+## Us tipi yerden turer; yer degismedikce bir kez hesaplanir.
+func base_type() -> int:
+	if _base_site != site:
+		_base_site = site
+		var t := content.get_target(site)
+		_base = BaseType.POWER if t != null and t.power else BaseType.MINE
+	return BaseType.HOME if site == "" else _base
+
+
+func is_home() -> bool:
+	return site == ""
+
+
+func is_mine() -> bool:
+	return base_type() == BaseType.MINE
+
+
+func is_power() -> bool:
+	return base_type() == BaseType.POWER
+
+
+## Us tipinin modul tanimlarindaki adi (ModuleDef.sites): "leo" Safak, "nea"
+## maden, "power" guc ussu.
 func site_kind() -> String:
-	return "leo" if site == "" else "nea"
+	return SITE_KINDS[base_type()]
+
+
+## Ayni ad, Sim kurulmadan (kayit okunurken): yerin kimliginden.
+static func site_kind_of(content_db: ContentDb, site_id: String) -> String:
+	if site_id == "":
+		return SITE_KINDS[BaseType.HOME]
+	var t := content_db.get_target(site_id)
+	return SITE_KINDS[BaseType.POWER if t != null and t.power else BaseType.MINE]
 
 
 ## Istasyonun asteroidinden bu madde cikmaz (Safak'ta hep false). Yalniz bazi
@@ -8574,6 +8678,8 @@ func to_dict() -> Dictionary:
 		"power_used": power_used,
 		"battery_charge": battery_charge,
 		"battery_capacity": battery_capacity,
+		"array_mw": array_mw,
+		"beam_mw": beam_mw,
 		"brownout": brownout,
 		"heat_generated": heat_generated,
 		"heat_capacity": heat_capacity,
@@ -8601,7 +8707,6 @@ func to_dict() -> Dictionary:
 		"delivered_month": delivered_month,
 		"delivered_total": delivered_total.duplicate(),
 		"goals_met": goals_met.duplicate(),
-		"geo_mw": geo_mw,
 		"unlocked": _sorted_keys(unlocked),
 		"licenses": _sorted_keys(licenses),
 		"ever_built": _sorted_keys(ever_built),
@@ -8771,6 +8876,8 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.power_used = int(d.get("power_used", s.power_used))
 	s.battery_charge = int(d.get("battery_charge", s.battery_charge))
 	s.battery_capacity = int(d.get("battery_capacity", s.battery_capacity))
+	s.array_mw = int(d.get("array_mw", 0))
+	s.beam_mw = int(d.get("beam_mw", 0))
 	s.brownout = bool(d.get("brownout", s.brownout))
 	s.heat_generated = int(d.get("heat_generated", s.heat_generated))
 	s.heat_capacity = int(d.get("heat_capacity", s.heat_capacity))
@@ -8824,7 +8931,6 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	var raw_goals: Dictionary = d.get("goals_met", {})
 	for gid in raw_goals.keys():
 		s.goals_met[String(gid)] = int(raw_goals[gid])
-	s.geo_mw = int(d.get("geo_mw", 0))
 	for lid in d.get("licenses", []):
 		if content_db.get_license(String(lid)) != null:
 			s.licenses[String(lid)] = true
@@ -9101,7 +9207,7 @@ static func retired_twin(content_db: ContentDb, def_id: String) -> String:
 ## koridor kalir.
 static func retired_fill(content_db: ContentDb, def_id: String, site_id: String) -> String:
 	var d := content_db.get_module(def_id)
-	if d == null or d.allowed_at("leo" if site_id == "" else "nea"):
+	if d == null or d.allowed_at(site_kind_of(content_db, site_id)):
 		return ""
 	var f := content_db.filler_for(d)
 	return "" if f == null else f.id

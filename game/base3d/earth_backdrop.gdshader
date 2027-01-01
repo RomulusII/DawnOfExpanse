@@ -30,6 +30,13 @@ uniform sampler2D moon_tex : source_color, filter_linear_mipmap, hint_default_wh
 // kalir; ayrinti kara yuzeyine doku, bulut kenarlarina keskinlik verir.
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable, hint_default_white;
 uniform bool use_layers = true;        // bulut + gece isiklari (dusuk grafikte kapali)
+// Uzaktan bakis (guc ussu, GEO): serit yetmez, butun kure gorunur. globe acikken
+// yuzey bu dokudan okunur; bulut ve gece katmani (serit dokulari) kullanilmaz.
+uniform sampler2D globe_tex : source_color, filter_linear_mipmap, repeat_enable, hint_default_black;
+uniform bool globe = false;
+// Dunya'nin merkezinin yonu (sahne). Safak'ta tam asagi; guc ussunde egik:
+// kure ussun arkasinda, varsayilan kamera acisinda gorunur.
+uniform vec3 down = vec3(0.0, -1.0, 0.0);
 uniform float band = 0.589049;         // Dunya seridinin yari genisligi (33.75 derece, radyan)
 uniform float star_low = -0.392699;    // yildiz haritasinin alt enlemi (-22.5 derece)
 uniform vec3 sun_dir = vec3(-0.55, 0.62, 0.56);
@@ -80,7 +87,7 @@ void fragment() {
 	vec3 d = normalize(world_pos - CAMERA_POSITION_WORLD);
 	vec3 L = normalize(sun_dir);
 	float R = earth_radius;
-	vec3 C = vec3(0.0, -(R + altitude), 0.0);
+	vec3 C = normalize(down) * (R + altitude);
 
 	float b = dot(d, C);                 // gozden merkeze izdusum
 	float c2 = dot(C, C) - b * b;        // isinin merkeze en yakin uzakliginin karesi
@@ -97,12 +104,20 @@ void fragment() {
 		// Yer kuresi koordinati, istasyonun pusulasiyla: dogu +x, kuzey -z
 		// (cell_to_world); ussun altinda N ~ +y. Boylam doguya (+x) artar;
 		// spin artinca yer batiya (-x) kayar (us doguya ucar).
-		float lon = atan(N.x, N.y) + spin;
-		float lat = asin(clamp(-N.z, -1.0, 1.0));
-		vec2 uv = vec2(lon / TAU + 0.5, clamp((band - lat) / (2.0 * band), 0.0, 1.0));
+		// Eksenler Dunya'nin yonunden turer (down tam asagiyken: +y, +x, -z).
+		vec3 zenith = -normalize(down);
+		vec3 east = normalize(cross(zenith, vec3(0.0, 0.0, 1.0)));
+		float lon = atan(dot(N, east), dot(N, zenith)) + spin;
+		float lat = asin(clamp(dot(N, cross(zenith, east)), -1.0, 1.0));
+		vec2 uv = vec2(lon / TAU + 0.5, globe ? 0.5 - lat / PI : clamp((band - lat) / (2.0 * band), 0.0, 1.0));
 		vec2 gx, gy;
 		seam_grad(uv, gx, gy);
-		vec3 surf = sample_smooth(day_tex, uv, gx, gy).rgb;
+		vec3 surf;
+		if (globe) {
+			surf = sample_smooth(globe_tex, uv, gx, gy).rgb;
+		} else {
+			surf = sample_smooth(day_tex, uv, gx, gy).rgb;
+		}
 		// Ayrinti: iki olcekte ayni gurultu (seridin en/boy orani 16:3).
 		vec2 dq = vec2(96.0, 18.0);
 		float n1 = textureGrad(detail_tex, uv * dq, gx * dq, gy * dq).r;
@@ -123,7 +138,7 @@ void fragment() {
 		vec3 V = -d;
 		float cl = 0.0;
 		float lights = 0.0;
-		if (use_layers) {
+		if (use_layers && !globe) {
 			cl = sample_smooth(cloud_tex, uv + vec2(cloud_drift, 0.0), gx, gy).r;
 			// Kenarlar asinir: gurultu en cok yari saydam bolgeyi etkiler.
 			cl += nd * 0.9 * cl * (1.0 - cl) * 2.0;

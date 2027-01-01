@@ -997,20 +997,13 @@ func _check_goals() -> void:
 	_check((main._goal_rows[0][2] as ProgressBar).value == 250, "PGM cubugu ceyrek dolu degil")
 	main._refresh()
 	_check(main._goal_line.text.contains("PGM %25"), "bilgi kutusu teslimati yazmiyor: " + main._goal_line.text)
-	# Enerji (docs/05 adim 4): uydu yokken nasil baslanacagi; guc gelince deger ve gelir.
-	_check(_texts(page).any(func(s: String) -> bool: return s.contains("Güneş Uydusu Hattı")),
+	# Enerji (docs/05 Gunes Kusagi): us yokken nasil baslanacagi.
+	_check(_texts(page).any(func(s: String) -> bool: return s.contains("Güneş Kuşağı")),
 		"enerji satiri nasil baslanacagini yazmiyor: " + str(_texts(page)))
-	sim.geo_mw = 12000
-	main._refresh_info()
-	_check(_texts(page).any(func(s: String) -> bool: return s.contains("12 GW / 20 TW")),
-		"GEO gucu sayfada gorunmuyor: " + str(_texts(page)))
-	_check(_texts(page).any(func(s: String) -> bool: return s.begins_with("Gelir ") and s.contains("₢/gün")),
-		"enerji geliri sayfada yok: " + str(_texts(page)))
 	_check(main._cash_label("sale:energy") == "Satış: Enerji", "kasada enerji satisinin adi yok")
-	var yard: ContentDb.ModuleDef = main.content.get_module("sps_yard")
-	_check(main._recipe_line(yard).contains("1 MW uydu (GEO)"), "uydu hattinin tarifi gucu yazmiyor: " + main._recipe_line(yard))
-	_check(main.MODULE_SYMBOLS.has("sps_yard"), "uydu hattinin simgesi yok")
-	sim.geo_mw = 0
+	main._close_info()
+	_check_belt()
+	main._open_info("hedef")
 	# Hedefe ulasilinca pencere acar; ulasilan hedef tarihle ve yesil gorunur.
 	main._close_help()
 	sim._note_delivery("pgm", 300000 * 1000)
@@ -1037,6 +1030,108 @@ func _check_goals() -> void:
 	main._start_new_game()
 	main._refresh()
 	_check(not main._help.visible and main.sim.goals_met.is_empty(), "yeni oyunda hedef penceresi acildi")
+
+
+## Gunes Kusagi (docs/05): harita dugumu, guc ussunun sahnesi, Kusak sayfasi,
+## Hedef sayfasinda guc ve gelir. Us, denemenin sonunda kaldirilir.
+func _check_belt() -> void:
+	var sim: Sim = main.sim
+	var had: int = sim.research_level("enj_sps")
+	for mid in ["belt_core", "sps_array", "sps_beam"]:
+		_check(main.MODULE_SYMBOLS.has(mid), "guc ussu modulunun simgesi yok: " + mid)
+	# Arastirilmadan haritada yok; arastirilinca Dunya ve Ay gorunumunde.
+	sim.research.erase("enj_sps")
+	sim._effects_valid = false
+	main._open_map()
+	main._refresh_map()
+	_check(not main._map._nodes.has("geo"), "arastirilmadan Gunes Kusagi haritada")
+	sim.research["enj_sps"] = 1
+	sim._effects_valid = false
+	main._map_key = ""
+	main._refresh_map()
+	_check(main._map._nodes.has("geo") and String(main._map._nodes["geo"]["kind"]) == "power", "Gunes Kusagi haritada yok")
+	main._map.set_level(MapView.Level.MOON)
+	_check(main._map.shown("geo") and float(main._map.node_rect("geo")[1]) > 0.0, "Gunes Kusagi Dunya ve Ay gorunumunde cizilmiyor")
+	main._map.set_level(MapView.Level.BELT)
+	_check(not main._map.shown("geo"), "Gunes Kusagi kusak gorunumunde de ciziliyor")
+	main._on_map_node("geo")
+	_check(main._map_title.text.begins_with("Güneş Kuşağı") and main._map_text.text.contains("Δv")
+		and main._map_text.text.contains("hep açık"), "guc yeri paneli eksik: %s / %s" % [main._map_title.text, main._map_text.text])
+	_check(not main._strip.visible and not main._spec.visible, "guc yerinde takvim ya da tayf seridi gorunuyor")
+	# Us kurulur (yolculuksuz), diziler ve aktarim modulu konur.
+	var sh := Sim.Ship.new()
+	sh.id = sim._next_ship_id
+	sim._next_ship_id += 1
+	sh.design = main.content.get_variant("core_ship", "mk1").design.duplicate(true)
+	sh.def_id = sim.ship_def(sh).id
+	sh.target = "geo"
+	sim.ships.append(sh)
+	sim._found_outpost(sh)
+	sim.ships.erase(sh)
+	var belt: Sim = sim.outposts[sim.outposts.size() - 1]
+	_check(belt.is_power() and belt.site == "geo", "guc ussu kurulmadi")
+	for i in 12:
+		belt._spawn_built("sps_array", 100 + i * 3, 0)
+	belt._spawn_built("sps_beam", 100, 10)
+	belt._recalc_station()
+	main._map_key = ""
+	main._refresh_map()
+	_check(main._map_text.text.contains("Güç üssü: ") and main._map_text.text.contains("3000 MW"),
+		"harita guc ussunun gucunu yazmiyor: " + main._map_text.text)
+	# Ikinci dokunus usse girer: kaya yok, Dunya uzakta, golge yok.
+	main._on_map_node("geo")
+	_check(not main.map_open and main._focus == belt.station_id, "guc ussune gecilmedi")
+	_check(main._title.text.begins_with("Güneş Kuşağı"), "ust panel Gunes Kusagi'ni gostermiyor: " + main._title.text)
+	var alt := float(main.view._earth_mat.get_shader_parameter("altitude"))
+	_check(not main.view._rock.visible and alt > 30000.0 and alt < 40000.0, "guc ussunun sahnesi GEO degil (irtifa %s)" % alt)
+	main._refresh()
+	_check(main._clock.text.contains("güç üssü") and main._clock.text.contains("sürekli"), "saat golgesizligi yazmiyor: " + main._clock.text)
+	_check(not main._order_row.visible, "guc ussunde Dunya siparis dugmeleri gorunuyor")
+	# Kusak sayfasi: zincir, bosa giden guc, kurma satirlari; bos sekmeler gizli.
+	main._open_info("yorunge")
+	var tabs: Dictionary = main._info_tab_buttons
+	_check((tabs["yorunge"] as Button).text == "Kuşak", "sekmenin adi Kusak degil: " + (tabs["yorunge"] as Button).text)
+	_check(not (tabs["maden"] as Button).visible and not (tabs["yakit"] as Button).visible and not (tabs["uretim"] as Button).visible,
+		"guc ussunde maden/yakit/imalat sekmeleri gorunuyor")
+	_check(main._belt_card.visible and not main._rock_card.visible, "Kusak karti gorunmuyor ya da asteroit karti acik")
+	var page: Control = main._info_pages["yorunge"]
+	for want in ["12 GW", "10 GW", "%30", "3000 MW"]:
+		_check(_grid_has(main._belt_grid, want), "Kusak tablosunda %s yok: %s" % [want, str(_texts(main._belt_grid))])
+	_check(main._belt_sum.text.contains("Dünya'ya inen 3000 MW") and main._belt_sum.text.contains("₢/gün"), "Kusak ozeti eksik: " + main._belt_sum.text)
+	_check(main._belt_note.visible and main._belt_note.text.contains("2000 MW boşa gidiyor"), "bosa giden guc yazmiyor: " + main._belt_note.text)
+	for base in ["sps_array", "sps_beam"]:
+		var plus: Array = main._quick_buttons.filter(func(e: Array) -> bool: return String(e[1]) == base and page.is_ancestor_of(e[0]))
+		_check(plus.size() == 1 and (plus[0][0] as Button).visible, "Kusak sayfasinda %s kurma dugmesi yok" % base)
+	main._show_info_tab("maden")
+	_check(main._info_tab == "yorunge", "guc ussunde gizli sekme acildi: " + main._info_tab)
+	# Hizli kurma usse gider; ikinci aktarim modulu siraya girer.
+	_check(main._do(main._at({ "type": "quick_build", "module": "sps_beam" })), "guc ussunde aktarim modulu siraya alinamadi")
+	_check(belt.instance_count("sps_beam") == 2 and sim.instance_count("sps_beam") == 0, "aktarim modulu guc ussune konmadi")
+	# Hedef sayfasi: yere inen guc ve gelir.
+	main._show_info_tab("hedef")
+	var goals: Control = main._info_pages["hedef"]
+	_check(_texts(goals).any(func(s: String) -> bool: return s.contains("3000 MW / 20 TW")),
+		"yere inen guc Hedef sayfasinda gorunmuyor: " + str(_texts(goals)))
+	_check(_texts(goals).any(func(s: String) -> bool: return s.begins_with("Gelir ") and s.contains("₢/gün") and s.contains("boşa gidiyor")),
+		"enerji geliri ya da darbogaz Hedef sayfasinda yok: " + str(_texts(goals)))
+	main._close_info()
+	# Safak'a donus: sekmeler ve sahne eski halinde; us kaldirilir.
+	main._set_focus(0)
+	main._open_info("yorunge")
+	_check((tabs["maden"] as Button).visible and (tabs["yorunge"] as Button).text == "Yörünge" and not main._belt_card.visible,
+		"Safak'a donunce sekmeler duzelmedi")
+	_check(is_equal_approx(float(main.view._earth_mat.get_shader_parameter("altitude")), 400.0), "Safak'a donunce Dunya yakina gelmedi")
+	main._close_info()
+	sim.outposts.erase(belt)
+	if had > 0:
+		sim.research["enj_sps"] = had
+	else:
+		sim.research.erase("enj_sps")
+	sim._effects_valid = false
+	main._map_selected = ""
+	main._map_key = ""
+	main._logi_key = ""
+	main._refresh()
 
 
 ## Agacin altindaki "Iyilestirmeler" izgarasindaki kartlar (hicbir bagi olmayanlar).

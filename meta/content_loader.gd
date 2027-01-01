@@ -102,6 +102,8 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.power_solar = int(entry.get("power_solar", 0))
 		m.battery_capacity = int(entry.get("battery_capacity", 0))
 		m.battery_rate = int(entry.get("battery_rate", 0))
+		m.array_mw = int(entry.get("array_mw", 0))
+		m.beam_mw = int(entry.get("beam_mw", 0))
 		m.heat_out = int(entry.get("heat_out", 0))
 		m.heat_reject = int(entry.get("heat_reject", 0))
 		m.storage = _int_map(entry.get("storage", {}))
@@ -176,6 +178,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	s.energy_price = int(en.get("price", 0))
 	s.energy_floor = int(en.get("floor", 0))
 	s.energy_half_mw = int(en.get("half_mw", 1))
+	s.energy_eff = int(en.get("eff_permille", 1000))
 	var wf: Dictionary = scen_doc.get("workforce", {})
 	s.robot_rate = int(wf.get("robot_rate", 10))
 	s.robot_complex_rate = int(wf.get("robot_complex_rate", 2))
@@ -257,6 +260,29 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 	nc.fast_dv_extra = int(nea_doc.get("fast_dv_extra", 0))
 	nc.home_name = String(nea_doc.get("home_name", s.station_name))
 	db.nea = nc
+	# Guc ussu yerleri: asteroit adayi gibi bir hedef, ama sabit ve penceresi
+	# hep acik (dv_span 0, yesil yari genislik = periyodun yarisi).
+	for entry in scen_doc.get("power_sites", []):
+		var pt := ContentDb.NeaTarget.new()
+		pt.power = true
+		pt.kind = "P"
+		pt.id = String(entry.get("id", ""))
+		pt.name = String(entry.get("name", pt.id))
+		pt.sub = String(entry.get("sub", ""))
+		pt.dv_min = int(entry.get("dv", 0))
+		pt.dv_span = 0
+		pt.period = Fixed.TICKS_PER_DAY
+		pt.green_div = 1
+		pt.transit_eco = int(entry.get("transit", 0))
+		pt.fast_dv_extra = int(entry.get("fast_dv_extra", 0))
+		pt.sun_permille = int(entry.get("sun_permille", 1000))
+		pt.view_km = int(entry.get("view_km", 0))
+		pt.root = String(entry.get("root", ""))
+		pt.research = String(entry.get("research", ""))
+		for le in entry.get("layout", []):
+			if le is Dictionary:
+				pt.layout.append({ "module": String(le.get("module", "")), "x": int(le.get("x", 0)), "y": int(le.get("y", 0)) })
+		db.power_sites.append(pt)
 
 	# Parcalar once: turlerin degerleri ilk surumlerinden turetilir.
 	db.refit_work_permille = maxi(int(ship_doc.get("refit_work_permille", db.refit_work_permille)), 0)
@@ -422,6 +448,8 @@ func _add_size_tiers(db: ContentDb, base: ContentDb.ModuleDef, family: String, c
 		m.power_solar = base.power_solar * f
 		m.battery_capacity = base.battery_capacity * f
 		m.battery_rate = base.battery_rate * f
+		m.array_mw = base.array_mw * f
+		m.beam_mw = base.beam_mw * f
 		m.heat_out = base.heat_out * f
 		m.heat_reject = base.heat_reject * f
 		m.storage = _scaled(base.storage, f)
@@ -449,7 +477,6 @@ func _process_from(p_doc: Dictionary) -> ContentDb.ProcessDef:
 	p.energy_per_cycle = int(p_doc.get("energy_per_cycle", 0))
 	p.heat_per_tick = int(p_doc.get("heat_per_tick", 0))
 	p.credits_per_cycle = int(p_doc.get("credits_per_cycle", 0))
-	p.launch_mw = int(p_doc.get("launch_mw", 0))
 	p.reserve_permille = int(p_doc.get("reserve_permille", 0))
 	p.refines = String(p_doc.get("refines", ""))
 	for rid in p_doc.get("grade_outputs", []):
@@ -473,7 +500,6 @@ func _scaled_process(bp: ContentDb.ProcessDef, f: int) -> ContentDb.ProcessDef:
 	p.energy_per_cycle = bp.energy_per_cycle * f
 	p.heat_per_tick = bp.heat_per_tick * f
 	p.credits_per_cycle = bp.credits_per_cycle * f
-	p.launch_mw = bp.launch_mw * f
 	p.reserve_permille = bp.reserve_permille
 	p.refines = bp.refines
 	p.grade_outputs = bp.grade_outputs.duplicate()

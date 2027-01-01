@@ -21,7 +21,8 @@
     "    solar, battery, radiator, energy(target modul | *), output(target modul),",
     "    refine_water, robot_rate, robot_complex_rate (mutlak), build_work,",
     "    maint_load(target modul | *), crew_supply, crew_wage, ship_crew_wage,",
-    "    ship_fuel, capsule_load (mutlak: seviye basina 2 kat), nea_targets (mutlak). class: etkinin gecerli oldugu aday sinifi.",
+    "    ship_fuel, capsule_load (mutlak: seviye basina 2 kat), nea_targets (mutlak),",
+    "    beam (mutlak: Gunes Kusagi aktarim verimine eklenen binde). class: etkinin gecerli oldugu aday sinifi.",
     "Kilit acan dugumler modules.json / ships.json requires_research ile baglanir."
   ],
   "tier_cost": [200, 600, 1500, 4000],
@@ -358,13 +359,27 @@
       "id": "mal_beam_fab", "name": "Yerinde kiriş üretimi", "field": "mal", "kind": "K", "tier": 4,
       "addon": "lab_materials",
       "requires": [{ "node": "rob_swarm", "level": 1 }, { "node": "mal_casting", "level": 1 }],
-      "description": "Asteroit metali yörüngede haddelenip kilometrelerce kirişe dönüşür; yapının iskeleti artık fırlatılmaz. Depo, tank ve Güneş Uydusu Hattının Devasa (5×5) boyu açılır."
+      "description": "Asteroit metali yörüngede haddelenip kilometrelerce kirişe dönüşür; yapının iskeleti artık fırlatılmaz. Depo, tank, Güneş Dizisi ve Aktarım Modülünün Devasa (5×5) boyu açılır."
     },
     {
       "id": "enj_sps", "name": "Güneş enerjisi uydusu", "field": "enj", "kind": "K", "tier": 3,
       "addon": "lab_power",
       "requires": [{ "node": "enj_thinfilm", "level": 1 }, { "node": "rob_truss", "level": 1 }],
-      "description": "Kafes üzerine serilen kilometrelerce ince film panel GEO'da kesintisiz güneş görür; enerji mikrodalgayla Dünya'daki alıcılara iner. Güneş Uydusu Hattı açılır."
+      "description": "Kafes üzerine serilen kilometrelerce ince film panel GEO'da kesintisiz güneş görür; enerji mikrodalgayla Dünya'daki alıcılara iner. Güneş Kuşağı açılır: robotik kollu gemi GEO'ya gönderilip güç üssü kurulur."
+    },
+    {
+      "id": "enj_beam", "name": "Faz dizili verici", "field": "enj", "kind": "A", "tier": 3, "levels": 3,
+      "addon": "lab_power",
+      "requires": [{ "node": "enj_sps", "level": 1 }],
+      "effects": [{ "kind": "beam", "target": "*", "per_level": 100 }],
+      "description": "Milyonlarca küçük anten tek demet gibi çalışır: ışın dağılmaz, yan loblarda kaybolan güç azalır. Her seviye aktarım verimine 10 puan ekler."
+    },
+    {
+      "id": "enj_rectenna", "name": "Doğrultucu anten", "field": "enj", "kind": "A", "tier": 4, "levels": 3,
+      "addon": "lab_power",
+      "requires": [{ "node": "enj_beam", "level": 3 }],
+      "effects": [{ "kind": "beam", "target": "*", "per_level": 100 }],
+      "description": "Mikrodalgayı doğrudan akıma çeviren diyot dizileri: alıcı tarafındaki kayıp küçülür. Her seviye aktarım verimine 10 puan ekler."
     }
   ]
 }

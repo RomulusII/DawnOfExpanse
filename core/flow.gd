@@ -48,7 +48,6 @@ class Proc extends RefCounted:
 	var energy: int = 0            ## seviye basina Wh
 	var heat: int = 0
 	var credits: int = 0
-	var launch: int = 0            ## seviye basina GEO'ya giden guc, MW
 	var group: int = G_MAIN
 	var main: Proc = null          ## yedek surecin asili
 	var reserve: int = 0           ## girdide birakilacak pay, binde
@@ -60,7 +59,6 @@ var stock: Dictionary = {}         ## kaynak -> miktar * SCALE
 var cap: Dictionary = {}           ## kaynak -> kapasite * SCALE
 var vented: Dictionary = {}        ## kaynak -> uzaya atilan miktar * SCALE
 var credits: int = 0               ## * SCALE
-var launched: int = 0              ## GEO'ya gonderilen uydu gucu, MW * SCALE
 var altitude: int = 0              ## * SCALE
 var fallen: bool = false
 var events: int = 0                ## yapilan hesap sayisi (olcum)
@@ -76,7 +74,6 @@ var procs: Array = []
 var rate: Dictionary = {}          ## kaynak -> net hiz / dakika * SCALE
 var vent_rate: Dictionary = {}
 var credit_rate: int = 0
-var launch_rate: int = 0
 var alt_rate: int = 0
 var brownout: bool = false
 var overheat: bool = false
@@ -110,7 +107,6 @@ func _init(source: Sim) -> void:
 	for rid in source.store.keys():
 		stock[rid] = source.amount_of(rid) * SCALE
 	altitude = source.altitude * SCALE
-	launched = source.geo_mw * SCALE
 	resync()
 
 
@@ -175,7 +171,6 @@ func _apply(n: int) -> void:
 	for rid in cargo_rate.keys():
 		cargo[rid] = int(cargo[rid]) - int(cargo_rate[rid]) * n
 	credits += credit_rate * n
-	launched += launch_rate * n
 	altitude += alt_rate * n
 	for p in procs:
 		p.total += p.level * n
@@ -296,7 +291,6 @@ func _proc(i: int, m: Sim.StationModule, def: ContentDb.ProcessDef) -> Proc:
 	p.energy = def.energy_per_tick() * sim.energy_pm(m.def_id) / 1000 * def.cycle_ticks
 	p.heat = def.heat_per_tick * def.cycle_ticks
 	p.credits = def.credits_per_cycle
-	p.launch = def.launch_mw
 	p.reserve = def.reserve_permille
 	p.any_out = def.refines != ""
 	for rid in def.inputs.keys():
@@ -423,10 +417,8 @@ func solve() -> void:
 		if use > 0 and int(cargo[rid]) >= use:
 			cargo_rate[rid] = use
 			rate[rid] = 0
-	launch_rate = 0
 	for p in procs:
 		credit_rate += p.level * p.credits
-		launch_rate += p.level * p.launch
 	crew_supplied = _crew == null or _crew.level == _crew.full
 
 

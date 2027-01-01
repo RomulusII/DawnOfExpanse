@@ -566,9 +566,9 @@ işidir; denge testlerle kurulacak.
   hedefi üç Dev modülle biter. Yılda 3 milyon ton nikel, %10 nikel oranıyla
   ~27 milyon ton demir yan ürünü demektir; 20.000 GW'lık uyduların yapısına
   birkaç yılda yeter.
-- **Güneş uydusunun tarifi:** adım 4'te öneri sayılarla kondu (MW başına 6 yapı
-  elemanı, 3 mekanizma, 2 elektronik ≈ 670 kg); denge testlerinde kesinleşir.
-  Dayanak: ESA'ya göre uydu başına ~2 GW ve binlerce ton.
+- **Güneş dizisinin ve aktarım modülünün bedeli:** yer tutucu sayılarla kondu
+  (bkz. "Güneş Kuşağı: güç üssü"); denge testlerinde kesinleşir. Dayanak:
+  ESA'ya göre uydu başına ~2 GW ve binlerce ton.
 - **Satış fiyatı sayıları:** yakıtın günlük sınırı, nikel ve enerjinin taban
   fiyatı. Bugünkü kural birkaç ton satınca fiyatı yarıya indiriyor; milyon
   tonluk hedefte çöker.
@@ -578,7 +578,8 @@ işidir; denge testlerle kurulacak.
 1. Ağırlıklar ve sipariş gösterimi. **Yapıldı (2026-12-31), aşağıda.**
 2. Demir, Nikel ve Metal Rafinerisi. **Yapıldı (2026-12-31), aşağıda.**
 3. Dünya'ya teslimat sayacı ve hedef ekranı. **Yapıldı (2026-12-31), aşağıda.**
-4. Güneş uydusu. **Yapıldı (2026-12-31), aşağıda.**
+4. Güneş uydusu. **Yapıldı (2026-12-31); 2027-01-01'de yerini Güneş Kuşağı güç
+   üssü aldı, ikisi de aşağıda.**
 5. Denge testleri.
 
 ### Adım 1 yapıldı: ağırlıklar ve sipariş gösterimi (2026-12-31)
@@ -709,6 +710,10 @@ istatistik kaynağı yok. Pazar derinliği (nikel 1.000 kg, PGM 10 kg) hedefleri
 
 ### Adım 4 yapıldı: güneş uydusu (2026-12-31)
 
+> Bu bölümdeki hat, sayaç ve fiyat birimi 2027-01-01'de kaldırıldı; geçerli
+> kural bir sonraki bölümdedir ("Güneş Kuşağı: güç üssü"). Bilim düğümü
+> `enj_sps` ve gelirin gün başında yatması aynı kaldı.
+
 **Modül.** "Güneş Uydusu Hattı" (`sps_yard`, yalnız Şafak, İmalat): 6 yapı
 elemanı + 3 mekanizma + 2 elektronik → 2 saatte GEO'da 1 MW (karar 2: yalnız üç
 mamul). Girdi oranı bir Dökümhane, bir Makine Atölyesi ve bir Elektronik
@@ -738,6 +743,75 @@ Hedefe gün başında bakılır. Hedef sekmesinde değer kendi birimiyle yazıl�
   varsayımını sekiz ayrı yerde kullanıyor; ayrı bir iş.
 - GEO'ya taşıma için yakıt girdisi yok (karar 2: yeni girdi yok).
 - Uydunun 3B görüntüsü ya da haritada işareti yok; yalnız Hedef satırı.
+
+### Güneş Kuşağı: güç üssü (Akin, 2027-01-01)
+
+**Neden.** Adım 4'ün hattı yavandı: görünmeyen uydu üretirken Şafak'ın bütün
+bileşenlerini sessizce yiyor, başka inşaata bir şey bırakmıyordu; enerjinin
+kendi yeri, ekranı ve kararı yoktu. Akin: "maden üssü gibi görsel hale
+getirsek? Yeni bir şey yok, sadece enerji ile ilgili modüllerin eklenebildiği,
+kendi lojistik kuralları kendi ekranları olan bir üs."
+
+**Üs tipi.** `Sim.BaseType { HOME, MINE, POWER }`. Tip yerden türer
+(`base_type()`, `is_home()`, `is_mine()`, `is_power()`), kayda girmez.
+`site_kind()` modül tanımlarındaki adı verir: "leo" / "nea" / "power"
+(`ModuleDef.sites`). "Şafak değilse asteroittir" varsayan yerler tipe bakar:
+kaya, tenör ve liman yönü `is_mine()`; gölgesizlik "leo değil".
+
+**Yer.** `data/scenario.json` `power_sites`; şimdilik tek yer: GEO ("Güneş
+Kuşağı", jeosenkron yörünge). Yer, asteroit adaylarıyla aynı sınıftandır
+(`NeaTarget.power`): Δv 3,9 km/s, yol 5 sa 20 dk, pencere hep açık, güneş
+katsayısı 1,0, kök `belt_core`; `enj_sps` araştırılınca haritada (Dünya ve Ay
+görünümü) belirir. Başka yörünge (L1, Merkür, Güneş çevresi) yeni bir satırdır:
+katsayı (`sun_permille`), yol ve görüntü (`view_km`) değişir, kural aynı kalır.
+
+**Kurulum.** Maden üssü gibi: robotik kollu gemi gider, Kuşak Çekirdeği'ni
+açar, Şafak'a döner. Gemi limanı kurulmaz: taşınacak mal yok, limanın 9×9 gemi
+alanı da büyük dizilere yer bırakmıyordu. Yapı taşları Şafak'tan kapsülle
+kendiliğinden gelir (maden üsleriyle aynı kural); bedeli depodan büyük olan
+modül kapsül kapsül ödenir. Üste insan, yakıt, maden ve imalat yok.
+
+**Modüller (yalnız güç üssünde).**
+
+- Kuşak Çekirdeği (`belt_core`): kök; kendi paneli, radyatörü, 2 robotu ve
+  küçük bir deposu var.
+- Güneş Dizisi (`sps_array`): 1 GW; 60 yapı elemanı, 15 mekanizma, 25 elektronik.
+- Aktarım Modülü (`sps_beam`): 10 GW kapasite; 30 / 20 / 50.
+- Boylar (aile `kusak`; kapasite ×10, bedel ×7): Büyük, Dev, Devasa. Devasa
+  dizi 1 TW, Devasa aktarım 10 TW. Kilitler `rob_truss`, `rob_swarm`,
+  `mal_beam_fab`.
+- Omurga, ambar, panel, radyatör, robot istasyonu ve kapsül iskelesi de kurulur.
+
+Dizinin ve aktarımın gücü istasyonun Wh/tick güç hattına girmez; MW olarak ayrı
+toplanır (`Sim.array_mw`, `Sim.beam_mw`).
+
+**Zincir.** Üretilen = diziler × güneş katsayısı. Gönderilen = üretilenle
+aktarım kapasitesinin küçüğü; fazlası boşa gider. Dünya'ya inen = gönderilen ×
+verim. Verimin tabanı %30 (`energy.eff_permille`). Enerji dalındaki iki yeni
+düğüm artırır: "Faz dizili verici" (`enj_beam`) ve "Doğrultucu anten"
+(`enj_rectenna`), üçer seviye, seviye başına +10 puan; en çok %90 (etki türü
+`beam`).
+
+**Gelir ve hedef.** İkisinin de ölçüsü Dünya'ya inen güçtür
+(`Sim.earth_mw()`). Fiyatın birimi ₢ / GW·gün oldu (ilk 12.000, taban 300,
+yarı 5 GW); eğri aynı. Sayılar yer tutucudur, adım 5'te dengelenir.
+
+**Ekranlar.** Harita: altın güneş simgesi ve halka; dokununca yol bilgisi ve
+"Çekirdek gemisi gönder". Üs: kaya yok; Dünya bütün küre olarak üssün arkasında
+durur (35.786 km; üs jeosenkron olduğu için Dünya dönmez), gölge yok. Bilgi
+penceresinde "Yörünge" sekmesi "Kuşak" olur: zincirin sayıları, boşa giden güç
+ve iki modülün kurma satırı. Yakıt, Maden ve İmalat sekmeleri gizlenir. Hedef
+sekmesinde Enerji satırının altında gelir, verim ve darboğaz yazar.
+
+**Kaldırılan.** Güneş Uydusu Hattı (`sps_yard`), `ProcessDef.launch_mw`,
+`Flow.launched`, `Sim.geo_mw`. Eski kayıttaki hat ve sayaç yüklenmez.
+
+**Yapılmadı.**
+
+- Alıcı ("Güç Alıcısı"): üslerde kurulup kuşaktan gölgesiz güç çekecek modül ve
+  Şafak'ın Güç ve Isı sayfasındaki "Kuşak'tan gelen" satırı. Sıradaki iş.
+- Başka yörüngelerde güç üssü (veri yolu hazır, yer eklenmedi).
+- Denge: dizi ve aktarım bedelleri, fiyat, 20 TW'a giden süre.
 
 ## Tek bilim: Dünya ve Yörünge ayrımı kalktı (Akin, 2026-12-31)
 

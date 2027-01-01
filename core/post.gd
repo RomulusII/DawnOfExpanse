@@ -52,7 +52,6 @@ func _init(station: Sim, saved: Dictionary = {}) -> void:
 		if flow.stock.has(rid):
 			flow.stock[rid] = mini(int(flow.stock[rid]) + int(saved["stock"][rid]), flow.cap[rid])
 	flow.altitude += int(saved["altitude"])
-	flow.launched += int(saved.get("launched", 0))
 	for rid in saved["waiting"]:
 		flow.waiting[rid] = true
 	for o in sim.orders:
@@ -79,8 +78,7 @@ func save() -> Dictionary:
 			gaps[str(oid)][rid] = posmod(-int(_hold[oid][rid]), SCALE)
 	var waits: Array = flow.waiting.keys()
 	waits.sort()
-	return { "stock": fine, "altitude": flow.altitude % SCALE, "launched": flow.launched % SCALE,
-		"hold": gaps, "waiting": waits,
+	return { "stock": fine, "altitude": flow.altitude % SCALE, "hold": gaps, "waiting": waits,
 		"lines": _lines.duplicate(true), "marks": _marks.duplicate(), "again": again }
 
 
@@ -89,7 +87,6 @@ func absorb() -> void:
 	for rid in sim.store.keys():
 		flow.stock[rid] = int(flow.stock.get(rid, 0)) + (int(sim.store[rid]) - flow.amount(rid)) * SCALE
 	flow.altitude += (sim.altitude - flow.altitude / SCALE) * SCALE
-	flow.launched += (sim.geo_mw - flow.launched / SCALE) * SCALE
 	var kept := {}
 	for o in sim.orders:
 		if not _hold.has(o.id):
@@ -454,4 +451,3 @@ func pull(now: int) -> void:
 					_hold[o.id][rid] = flow.cargo[rid]
 				o.items[rid] = Fixed.div_ceil(_hold[o.id][rid], SCALE)
 	sim.altitude = flow.altitude / SCALE
-	sim.geo_mw = flow.launched / SCALE

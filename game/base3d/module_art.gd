@@ -477,7 +477,11 @@ static func mesh_for(art_id: String) -> ArrayMesh:
 			"refinery": _electrolyzer(k)
 			"regolith_digger": _digger(k)
 			"methane_plant": _propellant_plant(k)
-			"composite_shop", "foundry", "machine_shop", "electronics_fab", "sps_yard": _assembler(k)
+			"composite_shop", "foundry", "machine_shop", "electronics_fab": _assembler(k)
+			# Gunes Kusagi (docs/05): guc ussu.
+			"belt_core": _belt_core(k)
+			"sps_array": _sps_array(k)
+			"sps_beam": _sps_beam(k)
 			"metal_refinery", "pgm_refinery", "ree_refinery": _electrolyzer(k)
 			# Isgucu (docs/12)
 			"habitat": _habitat(k)
@@ -1183,6 +1187,41 @@ static func _anchor(k: Kit) -> void:
 	k.add(_box(Vector3(5.0, 0.06, 1.8)), "solar", Vector3(0, AXIS + 2.4, 0))
 	k.add(_box(Vector3(0.06, 1.6, 3.0)), "rad", Vector3(-1.9, AXIS, 0))
 	k.add(_sphere(0.1, 8), "lamp", Vector3(1.3, AXIS + 1.7, 1.3))
+
+
+## Kusak Cekirdegi: Capa'nin bos uzaydaki kardesi. Kafes dugumu, govde,
+## ustunde panel, yaninda radyator, altinda Dunya'ya bakan kucuk anten.
+static func _belt_core(k: Kit) -> void:
+	_truss_node(k)
+	k.add(_box(Vector3(2.2, 1.6, 2.2)), "hull", Vector3(0, AXIS + 0.2, 0))
+	k.truss(Vector3(0, AXIS + 1.0, 0), Vector3(0, AXIS + 2.5, 0), 0.5, 0.06)
+	k.add(_box(Vector3(6.4, 0.06, 2.2)), "solar", Vector3(0, AXIS + 2.6, 0))
+	k.add(_box(Vector3(0.06, 1.8, 3.4)), "rad", Vector3(-2.2, AXIS + 0.2, 0))
+	k.add(_cyl(0.12, 0.9, 8), "dark", Vector3(0, AXIS - 1.1, 0))
+	k.add(_cyl(1.1, 0.12, 20), "steel", Vector3(0, AXIS - 1.6, 0))
+	k.add(_sphere(0.1, 8), "lamp", Vector3(1.3, AXIS + 1.2, 1.3))
+
+
+## Gunes Dizisi: kafes cerceveye gerili ince film; hucreyi dolduran duz panel.
+static func _sps_array(k: Kit) -> void:
+	var y := AXIS + 0.6
+	k.add(_box(Vector3(9.2, 0.05, 9.2)), "solar", Vector3(0, y, 0))
+	k.add(_box(Vector3(9.2, 0.02, 9.2)), "back", Vector3(0, y - 0.04, 0))
+	for s in [-4.6, 0.0, 4.6]:
+		k.beam(Vector3(s, y - 0.1, -4.6), Vector3(s, y - 0.1, 4.6), 0.09)
+		k.beam(Vector3(-4.6, y - 0.1, s), Vector3(4.6, y - 0.1, s), 0.09)
+	k.add(_box(Vector3(1.2, 1.0, 1.2)), "dark", Vector3(0, AXIS - 0.2, 0))
+
+
+## Aktarim Modulu: faz dizili verici. Govde, direk ve Dunya'ya (asagi) bakan
+## genis duz anten; ustunde atik isi icin radyator.
+static func _sps_beam(k: Kit) -> void:
+	k.add(_box(Vector3(2.4, 1.8, 2.4)), "hull", Vector3(0, AXIS, 0))
+	k.truss(Vector3(0, AXIS - 0.9, 0), Vector3(0, AXIS - 2.4, 0), 0.7, 0.07)
+	k.add(_cyl(4.3, 0.06, 32), "steel", Vector3(0, AXIS - 2.48, 0))
+	k.add(_cyl(4.2, 0.18, 32), "gold", Vector3(0, AXIS - 2.6, 0))
+	k.add(_box(Vector3(0.06, 1.6, 3.0)), "rad", Vector3(1.6, AXIS + 1.6, 0))
+	k.add(_sphere(0.1, 8), "lamp", Vector3(-1.1, AXIS + 1.0, 1.1))
 
 
 static func _warehouse(k: Kit) -> void:

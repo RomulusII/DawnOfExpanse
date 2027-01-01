@@ -22,7 +22,8 @@ extends Control
 ## uzakligini hic gormez.
 ##
 ## Dugumler: "earth", "station", "moon" (tedarikci), C/M-tipi adaylar
-## ("kind": "nea"), gemiler ("kind": "ship").
+## ("kind": "nea"), guc ussu yerleri ("kind": "power", "km": Dunya'dan
+## yukseklik), gemiler ("kind": "ship").
 
 signal node_tapped(id: String)
 ## Teker, kistirma ya da cubuk durak degistirdi.
@@ -165,6 +166,7 @@ var _balls: Dictionary = {}     ## ad -> MeshInstance3D
 var _glow: MeshInstance3D
 var _moon_ring: MeshInstance3D
 var _station_ring: MeshInstance3D
+var _geo_ring: MeshInstance3D       ## Gunes Kusagi: guc ussu yerinin yorungesi
 var _rock_mesh: ArrayMesh
 var _dirty3d := true
 
@@ -641,6 +643,8 @@ func shown(id: String) -> bool:
 	match String(n.get("kind", "")):
 		"nea":
 			return level == Level.BELT
+		"power":
+			return level == Level.MOON
 		"ship":
 			if not shown(String(n.get("at", "station"))):
 				return false
@@ -652,6 +656,16 @@ func shown(id: String) -> bool:
 
 func _nea_pos(n: Dictionary) -> Vector3:
 	return Ephem.nea(shown_jd(), int(n.get("slot", 0)))
+
+
+## Guc ussu yerinin Dunya'ya gore yeri (AU): ekvator duzleminde, gun dogumu
+## cizgisinin ustunde (Dunya'nin golgesine hic girmez; yeri yil icinde yavasca
+## doner, gun icinde sabittir).
+func _power_geo(n: Dictionary) -> Vector3:
+	var pole := Ephem.earth_basis_at(0.0).y
+	var dir := pole.cross(_sun_v)
+	dir = dir.normalized() if dir.length() > 0.001 else Vector3.RIGHT
+	return dir * ((Ephem.EARTH_KM + float(n.get("km", 35786.0))) / Ephem.AU_KM)
 
 
 ## Dugumun ekran konumu ve yaricapi (gorunmuyorsa yaricap 0).
@@ -666,6 +680,18 @@ func node_rect(id: String) -> Array:
 		"nea":
 			var a := _project(_far(_nea_pos(n)))
 			return none if a.z <= 0.0 else [Vector2(a.x, a.y), ic * 0.85]
+		"power":
+			var g := _project(_near(_power_geo(n)))
+			var c := _project(_near(Vector3.ZERO))
+			if g.z <= 0.0 or c.z <= 0.0:
+				return none
+			# Dunya'nin ve Safak'in simgesine yapismasin: en az bu kadar acikta.
+			var from := Vector2(c.x, c.y)
+			var off := Vector2(g.x, g.y) - from
+			var least := maxf(_ball_px(Ephem.EARTH_KM, _near(Vector3.ZERO)), _earth_px()) + ic * 3.4
+			if off.length() < least:
+				off = (off.normalized() if off.length() > 0.01 else Vector2.RIGHT) * least
+			return [from + off, ic * 0.8]
 		"ship":
 			return [_ship_pos(n), ic * 0.55]
 	var e3 := _project(_near(Vector3.ZERO))
@@ -895,6 +921,7 @@ func _build_3d() -> void:
 	_glow = _add(quad, _mat("glow"))
 	_moon_ring = _add(_ribbon(_ellipse(160, Ephem.MOON_ECC)), _mat("line"))
 	_station_ring = _add(_ribbon(_circle(128)), _mat("line"))
+	_geo_ring = _add(_ribbon(_circle(128)), _mat("line"))
 	_rock_mesh = _make_rock()
 
 
@@ -934,7 +961,7 @@ func warm_end(done: bool) -> void:
 ## _add genis budama payi verir), gerisi gizli.
 func _warm_show() -> void:
 	_place_helio(1.0, 1.0)
-	var sets := [[_sky], [_balls["earth"]], [_station_ring, _moon_ring], [_balls["moon"]], [], [],
+	var sets := [[_sky], [_balls["earth"]], [_station_ring, _moon_ring, _geo_ring], [_balls["moon"]], [], [],
 		[_helio], [_glow], [_balls["saturn"]]]
 	var on := {}
 	for i in sets.size():
@@ -988,6 +1015,17 @@ func _place_3d() -> void:
 		var sb := Ephem.station_basis(0.0, _sun_v)
 		_station_ring.transform = Transform3D(Basis(sb.x, -sb.z, sb.y).scaled_local(Vector3.ONE * _ring_unit()), _near(Vector3.ZERO))
 		_line(_station_ring.material_override, Color(C_ACCENT, 0.7 * ra), 1.8 * px)
+	# Gunes Kusagi'nin halkasi: ekvator duzleminde, yerin yuksekliginde.
+	var belt_km := 0.0
+	for id in _nodes:
+		if String(_nodes[id].get("kind", "")) == "power" and shown(String(id)):
+			belt_km = float(_nodes[id].get("km", 0.0))
+	_geo_ring.visible = belt_km > 0.0 and _mz < 0.5
+	if _geo_ring.visible:
+		var eb := Ephem.earth_basis_at(0.0)
+		_geo_ring.transform = Transform3D(eb.scaled_local(Vector3.ONE * ((Ephem.EARTH_KM + belt_km) / Ephem.AU_KM * _unit())),
+			_near(Vector3.ZERO))
+		_line(_geo_ring.material_override, Color(1.0, 0.82, 0.35, 0.5), 1.4 * px)
 	# Asteroit adaylari.
 	var live := {}
 	for id in _nodes.keys():
@@ -1306,6 +1344,15 @@ func _draw_node(font: Font, id: String) -> void:
 			var d := rad * 0.5
 			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -d), c + Vector2(d, 0),
 				c + Vector2(0, d), c + Vector2(-d, 0)]), C_ACCENT)
+	elif String(n.get("kind", "")) == "power":
+		# Guc ussu yeri: altin halka; ussu kurulunca ici dolar, isinlari cikar.
+		var gold := Color(1.0, 0.82, 0.35)
+		draw_arc(c, rad * 0.62, 0.0, TAU, 32, gold, 2.5, true)
+		if state == "home":
+			draw_circle(c, rad * 0.36, gold)
+			for i in 8:
+				var ray := Vector2.from_angle(TAU * i / 8.0)
+				draw_line(c + ray * rad * 0.82, c + ray * rad * 1.15, gold, 2.0, true)
 	elif id == "moon" and level == Level.MOON:
 		draw_arc(c, maxf(rad, 2.0) + 9.0, 0.0, TAU, 32, Color(0.8, 0.82, 0.86, 0.5), 1.5, true)
 	if id == selected:
@@ -1322,6 +1369,12 @@ func _draw_node(font: Font, id: String) -> void:
 	var sub := String(n.get("sub", ""))
 	var col := C_OK if state == "open" else (C_ACCENT if state == "window" else C_DIM)
 	var fs := FONT_NODE if level <= Level.MOON else FONT_TINY
+	if String(n.get("kind", "")) == "power":
+		# Dunya'nin ve Safak'in adina binmesin: ad, dugumun Dunya'dan uzak yaninda.
+		var side := 1.0 if c.x >= (node_rect("earth")[0] as Vector2).x else -1.0
+		var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		_label(font, label, Vector2(c.x + side * (rad + 12.0 + tw * 0.5), c.y + fs * 0.35), fs, Color(1.0, 0.82, 0.35))
+		return
 	if id == "station":
 		# Dunya'nin yaninda: ad simgenin ustunde, Dunya'nin adina binmesin.
 		_label(font, label, Vector2(c.x, c.y - rad - 12.0), fs, C_TEXT)

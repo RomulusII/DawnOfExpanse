@@ -138,7 +138,9 @@ const MODULE_SYMBOLS := {
 	"metal_silo": "▥",
 	"foundry": "▣",
 	"machine_shop": "⚒",
-	"sps_yard": "☼",
+	"belt_core": "◈",
+	"sps_array": "☼",
+	"sps_beam": "◎",
 	"pgm_refinery": "◇",
 	"ree_refinery": "◎",
 	"electronics_fab": "⌬",
@@ -2850,7 +2852,7 @@ func _license_only(d: ContentDb.ModuleDef) -> bool:
 ## "bir Kazıcı kurulunca"; asteroit koku icin "ilk asteroit istasyonu kurulunca".
 func _milestone_text(mid: String) -> String:
 	if content.get_module(mid).outpost_root:
-		return "ilk asteroit istasyonu kurulunca"
+		return "ilk güç üssü kurulunca" if content.get_module(mid).allowed_at("power") else "ilk asteroit istasyonu kurulunca"
 	return "bir %s kurulunca" % content.get_module(mid).display_name
 
 
@@ -3783,7 +3785,7 @@ func _news_since() -> String:
 	if int(mark["goals"]) > int(old.get("goals", 0)):
 		return "Hedefe ulaşıldı"
 	if mark["outposts"] > old["outposts"]:
-		return "Asteroitte yeni istasyon kuruldu"
+		return "Yeni üs kuruldu"
 	if last != "":
 		return "Kuruldu: " + last
 	if mark["sci"] != old["sci"]:
@@ -3940,6 +3942,17 @@ func _at(action: Dictionary) -> Dictionary:
 	return action
 
 
+## Guc ussunde Dunya'nin uzakligi (km); oteki uslerde 0.
+func _site_km(here: Sim) -> float:
+	var t := content.get_target(here.site)
+	return float(t.view_km) if t != null and t.power else 0.0
+
+
+## Ussun turu, kucuk harfle: "asteroit istasyonu" / "güç üssü".
+func _base_words(here: Sim) -> String:
+	return "güç üssü" if here.is_power() else "asteroit istasyonu"
+
+
 func _station_name(id: int) -> String:
 	if id == 0:
 		return content.scenario.station_name
@@ -3958,7 +3971,7 @@ func _set_focus(id: int) -> void:
 	_close_inspector()
 	_close_ship_pick()
 	_reset_ship_watch()
-	view.set_site(st().site_kind())
+	view.set_site(st().site_kind(), _site_km(st()))
 	view.focus_on(Vector2i.ZERO)
 	_refresh_title()
 	_layout_key = ""
@@ -4023,7 +4036,7 @@ func _sync_view(force := false) -> void:
 			telemetry.part("tasarim:sahne", (t1 - t0) / 1000.0)
 			telemetry.part("tasarim:hucre", (Time.get_ticks_usec() - t1) / 1000.0)
 	# Akista (16x+) time-lapse: isik yorunge ortalamasinda (asteroitte golge yok).
-	view.set_timelapse(_flow_mode() and not view.in_space(), 1.0 if st().site_kind() == "nea"
+	view.set_timelapse(_flow_mode() and not view.in_space(), 1.0 if st().site_kind() != "leo"
 		else float(Fixed.ORBIT_SUNLIT_TICKS) / Fixed.ORBIT_TICKS)
 	view.set_sunlit(st().sunlit)
 	view.set_ground_track(sim.tick + _tick_fraction())
@@ -4356,7 +4369,7 @@ func _entry(m: Sim.StationModule, look: int) -> Dictionary:
 			e["art"] = md.base_id() + "@big"
 			e["cells"] = (st() if not design else _dst()).module_cells(m)
 	var berths := content.get_module(m.def_id).berths
-	var nea := (st() if not design else _dst()).site != ""
+	var nea := (st() if not design else _dst()).is_mine()
 	if berths > 0 and content.get_module(m.def_id).port_area == 0 \
 			and not (nea and content.get_module(m.def_id).outpost_root):
 		# Gemiler istasyon duzlemine dik yanasir: dokun ustunde ve altinda
@@ -5041,8 +5054,7 @@ func _why_not(cell: Vector2i, def_id: String) -> String:
 	if d.requires_module != "" and not _dst().has_module_type(d.requires_module):
 		return "%s için önce %s gerekli" % [d.display_name, content.get_module(d.requires_module).display_name]
 	if not d.allowed_at(_dst().site_kind()):
-		return "%s burada kurulamaz: yalnızca %s" % [d.display_name,
-			"asteroitte" if d.allowed_at("nea") else "alçak yörüngede"]
+		return "%s burada kurulamaz: yalnızca %s" % [d.display_name, _sites_text(d)]
 	if _dst().rock_useless(def_id):
 		return "%s burada işe yaramaz: bu asteroitten %s çıkmıyor" % [d.display_name, _rock_missing(def_id, _dst())]
 	if not _dst().module_unlocked(def_id):
@@ -5135,9 +5147,9 @@ func _refresh() -> void:
 	var text := Color(0.91, 0.93, 0.96)
 	var here := st()
 	_date_label.text = _date_text()
-	if here.site_kind() == "nea":
-		_clock.text = "asteroit · %s sürekli" % SYM_SUN
-		_clock.tooltip_text = "Asteroitte gölge yok: güneş panelleri hep üretir."
+	if here.site_kind() != "leo":
+		_clock.text = "%s · %s sürekli" % ["güç üssü" if here.is_power() else "asteroit", SYM_SUN]
+		_clock.tooltip_text = "Burada gölge yok: güneş panelleri hep üretir."
 	else:
 		_clock.text = "%d km · %s %d dk ›" % [sim.altitude / 1000,
 			SYM_SUN if sim.sunlit else SYM_SHADE + " gölge", sim.ticks_to_orbit_change()]
@@ -5188,7 +5200,7 @@ func _refresh() -> void:
 	if here.battery_capacity > 0:
 		battery_pct = here.battery_charge * 100 / here.battery_capacity
 	# Asteroitte golge yok: yorunge ortalamasi gunes uretiminin kendisi.
-	var orbit_avg: int = cap["solar"] if here.site_kind() == "nea" 		else cap["solar"] * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
+	var orbit_avg: int = cap["solar"] if here.site_kind() != "leo" 		else cap["solar"] * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
 	var power_short: bool = cap["use"] > orbit_avg
 	_power.text = "%s · ▮%%%d" % [_kw_pair(here.power_used, here.power_generated), battery_pct]
 	_power.tooltip_text = "Şimdi tüketim / üretim · ▮ batarya doluluğu. Dokun: Güç ve Isı."
@@ -5489,7 +5501,7 @@ func _refresh_supply() -> void:
 	if outpost:
 		_return_button.visible = false
 		_orders_label.text = _outpost_line()
-		_orders_label.tooltip_text = "Asteroit istasyonu: malzeme Şafak'tan gemiyle gelir. %s burada / iskele · %s yolda olan gemi." % [SYM_DOCK, SYM_SHIP]
+		_orders_label.tooltip_text = "Malzeme Şafak'tan gelir. %s burada / iskele · %s yolda olan gemi." % [SYM_DOCK, SYM_SHIP]
 		return
 	var caps := _plan_block_orders()
 	var cost := _plan_cost(caps, _block_supplier()) if not caps.is_empty() else -1
@@ -5737,6 +5749,15 @@ func _close_map() -> void:
 	view.visible = true
 	_view_bar.visible = true
 	_map_bar.visible = false
+
+
+## Modulun kurulabildigi yerler: "asteroitte", "güç üssünde", "alçak yörüngede ve asteroitte".
+func _sites_text(d: ContentDb.ModuleDef) -> String:
+	var parts: Array[String] = []
+	for e in [["leo", "alçak yörüngede"], ["nea", "asteroitte"], ["power", "güç üssünde"]]:
+		if d.allowed_at(String(e[0])):
+			parts.append(String(e[1]))
+	return " ve ".join(parts)
 
 
 ## Istasyona dokunmak onun izgarasini acar (D11); tedarikciye dokunmak secer.
@@ -6008,6 +6029,14 @@ func _refresh_map() -> void:
 			"state": "home" if o != null else ("open" if green else "locked") }
 		edges.append({ "a": "station", "b": target.id, "label": "",
 			"state": "open" if o != null else ("window" if green else "locked") })
+	# Guc ussu yerleri (Gunes Kusagi): Dunya ve Ay gorunumunde, Dunya'nin cevresinde.
+	for t in sim.visible_power_sites():
+		var site: ContentDb.NeaTarget = t
+		var po := sim.outpost_at(site.id)
+		nodes[site.id] = { "label": site.name, "sub": "güç üssü" if po != null else site.sub, "kind": "power",
+			"km": site.view_km, "state": "home" if po != null else "open" }
+		edges.append({ "a": "station", "b": site.id, "state": "open" if po != null else "window",
+			"label": "Δv %s · %s" % [_km_s(site.dv_min), _span_text(site.transit_eco)] })
 	var slots := {}
 	for sh in sim.ships:
 		nodes["ship:%d" % sh.id] = _ship_node(sh, slots)
@@ -6202,6 +6231,14 @@ func _check_unlocks() -> void:
 		if _unlocks_seeded and int(sim.limit_shown("water")[0]) > 50:
 			_ask("Su üretimi başladı", "Kendi suyunu kullanmak için satın alma limitini düşür.",
 				"Lojistik'i aç", _open_logistics.bind("s0"))
+	for pt in sim.visible_power_sites():
+		var site: ContentDb.NeaTarget = pt
+		if not _announced.has("power:" + site.id):
+			_announced["power:" + site.id] = true
+			if _unlocks_seeded and sim.outpost_at(site.id) == null:
+				news.append("☼ %s açıldı" % site.name)
+				details.append("%s (%s) artık haritada: Dünya ve Ay görünümünde, Dünya'nın çevresinde. Robotik kollu bir gemi gönder, güç üssünü o kurar."
+					% [site.name, site.sub])
 	var first_nea := sim.asteroids_known() and not _announced.has("asteroids")
 	for id in sim.nea_found:
 		if not _announced.has("nea:" + String(id)):
@@ -6238,6 +6275,9 @@ func _dismiss_ship(ship_id: int) -> void:
 ## Secili aday: tayf seridi ve bilesim, boyut, kalkis penceresi seridi;
 ## gemi gonderme dugmeleri. Yalniz karar verdiren bilgi.
 func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
+	if t.power:
+		_map_power_site(t, acts)
+		return
 	var o := sim.outpost_at(t.id)
 	_map_title.text = "%s · %s-tipi asteroit" % [t.name, t.kind]
 	var lines: Array[String] = []
@@ -6295,6 +6335,37 @@ func _map_target(t: ContentDb.NeaTarget, acts: Array) -> void:
 	if idle != null and not studying:
 		_send_acts(acts, "Araştırma gemisi gönder", t, func(fast: bool) -> void: _launch_research(idle.id, t.id, fast))
 	_map_text.text = "\n".join(lines)
+
+
+## Secili guc ussu yeri (Gunes Kusagi): ne ise yaradigi, yol, durum. Pencere
+## hep acik: tek "gonder" dugmesi.
+func _map_power_site(t: ContentDb.NeaTarget, acts: Array) -> void:
+	var o := sim.outpost_at(t.id)
+	_map_title.text = "%s · %s" % [t.name, t.sub]
+	var lines: Array[String] = []
+	_map_help = "Güç üssü yeri: burada güneş dizileri kurulur, ürettikleri güç Dünya'ya aktarılır. Gölge yok, diziler hep üretir.\n" \
+		+ "Üssü robotik kollu gemi kurar; yapı taşları sonra Şafak'tan kapsülle gelir.\n" \
+		+ "Yere inen güç her gün gelir getirir ve Enerji hedefine sayılır."
+	lines.append("Δv %s · yol %s · kalkış penceresi hep açık" % [_km_s(t.dv_min), _span_text(t.transit_eco)])
+	if o != null:
+		lines.append("Güç üssü: %d modül · Dünya'ya inen %s" % [o.modules.size(), _mw(o.sent_mw() * sim.beam_eff() / 1000)])
+		acts.append({ "text": "Üsse git ▸", "call": _goto_station.bind(o.station_id), "primary": true })
+	else:
+		var going := sim.ship_heading_to(t.id)
+		var ready := _ready_core_ship()
+		if going != null:
+			lines.append("Çekirdek gemisi: " + _ship_status(going))
+		elif ready != null:
+			lines.append("Çekirdek gemisi hazır: güç üssünü o kurar.")
+			acts.append({ "text": "Çekirdek gemisi gönder", "call": _launch.bind(ready.id, t.id, false), "primary": true })
+		else:
+			lines.append("Güç üssü kurmak için robotik kollu bir gemi gerekir (Kızak).")
+	_map_text.text = "\n".join(lines)
+
+
+## Guc, MW'tan: "850 MW", "12,0 GW", "1,4 TW".
+func _mw(mw: int) -> String:
+	return NumFmt.short(mw, 1, GOAL_POWER_UNITS).strip_edges()
 
 
 ## Gemi gonderme grubu: baslik ve iki dugme. Yesil pencere acikken
@@ -6499,7 +6570,8 @@ func _check_windows() -> void:
 		var k := "outpost:%d" % o.station_id
 		if not _announced.has(k):
 			_announced[k] = true
-			_toast_msg("⌂ %s kuruldu" % _station_name(o.station_id), "Asteroit istasyonu kuruldu. Haritadan ya da istasyon adından ona geçebilirsin.")
+			_toast_msg("⌂ %s kuruldu" % _station_name(o.station_id), ("Güç üssü kuruldu: Güneş Dizisi ve Aktarım Modülü kur (Kuşak sekmesi). "
+				if o.is_power() else "Asteroit istasyonu kuruldu. ") + "Haritadan ya da istasyon adından ona geçebilirsin.")
 	_set_badge(_map_button, pending)
 	_set_badge(_sci_button, _science_idle())
 	_logi_button.visible = not sim.outposts.is_empty()
@@ -6768,8 +6840,9 @@ func _founder_idle(sh: Sim.Ship) -> bool:
 func _launch(ship_id: int, target_id: String, fast: bool) -> void:
 	var t := content.get_target(target_id)
 	if _do({ "type": "launch", "ship": ship_id, "target": target_id, "deliver": CORE_KIT.duplicate(), "fast": fast }):
-		_toast_msg("%s %s · %s" % [SYM_SHIP, t.name, "hemen kalkar" if fast else "yeşil pencerede"],
-			"Kollu gemi %s için yola hazırlanıyor%s" % [t.name, ": hemen kalkacak." if fast else ": yeşil (ucuz) pencerede kalkar."])
+		var now := fast or t.power    # guc yerinin penceresi hep acik
+		_toast_msg("%s %s · %s" % [SYM_SHIP, t.name, "hemen kalkar" if now else "yeşil pencerede"],
+			"Kollu gemi %s için yola hazırlanıyor%s" % [t.name, ": hemen kalkacak." if now else ": yeşil (ucuz) pencerede kalkar."])
 		_map_selected = "ship:%d" % ship_id
 	else:
 		_toast_msg("Gemi gönderilemedi")
@@ -8265,8 +8338,6 @@ func _module_tooltip(d: ContentDb.ModuleDef, warn := false) -> String:
 			lines.append("çıktı  %s %s" % [_res_name(String(rid)), _fmt(int(p.outputs[rid]), String(rid))])
 		if p.credits_per_cycle > 0:
 			lines.append("gelir  %s ₢ / çevrim" % _short(p.credits_per_cycle))
-		if p.launch_mw > 0:
-			lines.append("çıktı  GEO'da güneş uydusu %s" % NumFmt.short(p.launch_mw, 1, GOAL_POWER_UNITS).strip_edges())
 		lines.append("çevrim %d tick · %s · %s ısı/tick" % [
 			p.cycle_ticks, _wh(p.energy_per_cycle), _short(p.heat_per_tick)])
 		if p.fallback != null:
@@ -8334,8 +8405,6 @@ func _recipe_line(d: ContentDb.ModuleDef, proc: ContentDb.ProcessDef = null,
 		outs.append("/".join(parts) + " (tenöre göre)")
 	if p.credits_per_cycle > 0:
 		outs.append("%s ₢" % _short(p.credits_per_cycle))
-	if p.launch_mw > 0:
-		outs.append("%s uydu (GEO)" % NumFmt.short(p.launch_mw, 1, GOAL_POWER_UNITS).strip_edges())
 	var line := " + ".join(ins) if not ins.is_empty() else "—"
 	line += " → " + (" + ".join(outs) if not outs.is_empty() else "—")
 	if brief:
@@ -10325,7 +10394,7 @@ func _sync_slip_ships() -> void:
 	var berths: Array = st()._mods_of("berth").filter(func(m: Sim.StationModule) -> bool: return m.is_built())
 	for m in berths:
 		seen[m.id] = true
-		var e := { "port": Vector2i(m.x, m.y), "up": st().site != "", "look": BaseView.Look.OK }
+		var e := { "port": Vector2i(m.x, m.y), "up": st().is_mine(), "look": BaseView.Look.OK }
 		var tag := "b"
 		var motion := _player_port_motion(m.id)
 		if motion.x >= 0.0:
@@ -10389,7 +10458,7 @@ func _sync_slip_ships() -> void:
 			continue
 		hold_ids[sh.id] = true
 		_hold_slot_of[sh.id] = holds.size()
-		list.append({ "hold": hold_cell, "up": st().site != "", "look": BaseView.Look.OK,
+		list.append({ "hold": hold_cell, "up": st().is_mine(), "look": BaseView.Look.OK,
 			"design": _sd_view_parts(sim.ship_def(sh).design), "slot": holds.size(), "info": { "ship": sh.id } })
 		key += "h%d;" % sh.id
 		holds.append([holds.size(), u])
@@ -10464,7 +10533,7 @@ func _sync_parking(list: Array) -> String:
 	var key := ""
 	for id in _park:
 		var p: Dictionary = _park[id]
-		list.append({ "park": int(p["slot"]), "up": st().site != "", "look": BaseView.Look.OK, "glide": int(p["glide"]),
+		list.append({ "park": int(p["slot"]), "up": st().is_mine(), "look": BaseView.Look.OK, "glide": int(p["glide"]),
 			"design": _sd_view_parts(sim.ship_def(sim.get_ship(id)).design), "info": { "ship": id } })
 		key += "k%d:%d:%d;" % [id, int(p["slot"]), int(p["glide"])]
 	return key if key == "" else key + str(view.layout_bounds())
@@ -11076,10 +11145,10 @@ func _show_logi_tab(tab: String) -> void:
 ## Sekmeler: [[anahtar, ad], ...].
 func _logi_tab_list() -> Array:
 	var out: Array = [["s0", "☀ " + _station_name(0)]]
-	if not sim.outposts.is_empty():
+	if sim.outposts.any(func(o: Sim) -> bool: return o.is_mine()):
 		out.append(["all", "◆ Tüm madenler"])
 	for o in sim.outposts:
-		out.append(["s%d" % o.station_id, "◆ " + _station_name(o.station_id)])
+		out.append(["s%d" % o.station_id, ("☼ " if o.is_power() else "◆ ") + _station_name(o.station_id)])
 	out.append(["ships", SYM_SHIP + " Gemiler"])
 	return out
 
@@ -11236,7 +11305,8 @@ func _logi_station(stn: Sim) -> void:
 	if home or stn.limits_own:
 		_logi_groups(stn, sid)
 	else:
-		_logi_list.add_child(_wrap_label("Bu maden tüm madenlerin ortak sınırlarını kullanıyor.", FONT_SMALL, C_DIM))
+		_logi_list.add_child(_wrap_label("Bu güç üssü maden istasyonlarının ortak sınırlarını kullanıyor." if stn.is_power()
+			else "Bu maden tüm madenlerin ortak sınırlarını kullanıyor.", FONT_SMALL, C_DIM))
 		_logi_list.add_child(_logi_flow([{ "text": "Ortak sınırları ayarla ›", "call": _show_logi_tab.bind("all") }]))
 	var note := _label(FONT_SMALL)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -11718,12 +11788,21 @@ func _open_info(tab: String) -> void:
 	_show_info_tab(tab)
 
 
+## Guc ussunde bos kalan sekmeler: orada yakit, maden ve imalat yok.
+const POWER_HIDDEN_TABS := ["yakit", "maden", "uretim"]
+
+
 func _show_info_tab(tab: String) -> void:
+	var belt := st().is_power()
+	if belt and POWER_HIDDEN_TABS.has(tab):
+		tab = "yorunge"
 	_info_tab = tab
 	for t in INFO_TABS:
 		(_info_pages[t] as Control).visible = t == tab
 		(_info_tab_buttons[t] as Button).set_pressed_no_signal(t == tab)
-	(_info_tab_buttons["yorunge"] as Button).text = "Asteroit" if _focus != 0 else String(INFO_TAB_NAMES["yorunge"])
+		(_info_tab_buttons[t] as Button).visible = not (belt and POWER_HIDDEN_TABS.has(t))
+	(_info_tab_buttons["yorunge"] as Button).text = String(INFO_TAB_NAMES["yorunge"]) if _focus == 0 \
+		else ("Kuşak" if belt else "Asteroit")
 	_info_scroll.scroll_vertical = 0
 	_cash_key = ""
 	for v in _store_views:
@@ -12141,7 +12220,7 @@ func _build_goal_page(box: VBoxContainer) -> void:
 func _goal_help() -> String:
 	return "Amaç, Dünya'nın hammadde ve enerji ihtiyacını uzaydan karşılamak. Hedeflerin hepsi dolunca oyun kazanılır; skor geçen süredir, oyun sonra da sürer.\n" \
 		+ "PGM ve Nikel: alıcı geminin son 12 ayda Dünya'ya götürdüğü miktar. Satış için Şafak'ta Gemi Limanı ve satış eşiği gerekir (Lojistik).\n" \
-		+ "Enerji: GEO'daki güneş uydularının Dünya'ya o an aktardığı güç. Güneş Uydusu Hattı (İmalat) yapı elemanı, mekanizma ve elektronikten uydu kurar; güç kalıcıdır ve her gün gelir getirir.\n" \
+		+ "Enerji: Güneş Kuşağı'ndaki güç üslerinin Dünya'ya o an indirdiği güç. Üssü robotik kollu gemi kurar (Harita, Dünya ve Ay görünümü); Güneş Dizileri üretir, Aktarım Modülleri yollar. Güç kalıcıdır ve her gün gelir getirir.\n" \
 		+ "Bir kez ulaşılan hedef ulaşılmış kalır."
 
 
@@ -12165,15 +12244,20 @@ func _goal_amounts(id: String) -> String:
 	return "%s / %s" % [NumFmt.short(have, den, units).strip_edges(), NumFmt.short(want, den, units).strip_edges()]
 
 
-## Enerji satirinin alti: gelir ve hatlarin hizi; uydu yokken nasil baslanacagi.
+## Enerji satirinin alti: gelir ve zincirin darbogazi; us yokken nasil baslanacagi.
 func _goal_energy_note() -> String:
 	var w := sim.world()
-	var rate := w.geo_mw_per_day()
-	if w.geo_mw <= 0 and rate <= 0:
-		return "Güç, Güneş Uydusu Hattı'nın GEO'ya gönderdiği uydulardan gelir."
-	var parts: Array[String] = ["Gelir %s ₢/gün" % _short(w.energy_income_per_day())]
-	if rate > 0:
-		parts.append("hatlar tam hızda +%s/gün" % NumFmt.short(rate, 1, GOAL_POWER_UNITS).strip_edges())
+	if not w.outposts.any(func(o: Sim) -> bool: return o.is_power()):
+		if w.visible_power_sites().is_empty():
+			return "Güç, Güneş Kuşağı'ndaki güç üssünden gelir. Önce araştır: Enerji ▸ %s." % content.get_science("enj_sps").name
+		return "Güç, Güneş Kuşağı'ndaki güç üssünden gelir: haritada (Dünya ve Ay) yerine robotik kollu gemi gönder."
+	var made := w.belt_made_mw()
+	var cap := w.belt_cap_mw()
+	var parts: Array[String] = ["Gelir %s ₢/gün" % _short(w.energy_income_per_day()), "verim %%%d" % (w.beam_eff() / 10)]
+	if made > cap:
+		parts.append("%s boşa gidiyor (aktarım yetmiyor)" % _mw(made - cap))
+	elif made <= 0:
+		parts.append("dizi yok")
 	return " · ".join(parts)
 
 
@@ -12389,12 +12473,14 @@ func _refresh_energy_page() -> void:
 	var built: Array = here.modules.filter(func(m: Sim.StationModule) -> bool: return m.is_built())
 	var cap := _capacity_stats(built)
 	var sun: int = cap["solar"]
-	var orbit_avg: int = sun if here.site_kind() == "nea" else sun * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
+	var lit := here.site_kind() != "leo"    # Safak disinda golge yok
+	var orbit_avg: int = sun if lit else sun * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
 	var batt_pct := 0 if here.battery_capacity <= 0 else here.battery_charge * 100 / here.battery_capacity
 	var p_ok: bool = cap["use"] <= orbit_avg
 	var h_ok: bool = cap["heat"] <= cap["reject"]
 	var gen_now := here.power_generated
-	_energy_summary.text = "Güneşte, panel üretiyor" if gen_now > 0 else "Gölgede: panel üretmiyor, pil besliyor"
+	_energy_summary.text = ("Gölge yok: panel hep üretir" if lit else "Güneşte, panel üretiyor") if gen_now > 0 \
+		else "Gölgede: panel üretmiyor, pil besliyor"
 	_set_energy_bar("now", "%s Şimdi: tüketim %s / üretim %s" % [SYM_POWER, _kw(here.power_used), _kw(gen_now)],
 		here.power_used, gen_now, here.power_used <= gen_now or here.battery_charge > 0)
 	_set_energy_bar("max", "%s Tam yükte: tüketim %s / ort. üretim %s  %s" % [SYM_POWER, _kw(cap["use"]), _kw(orbit_avg),
@@ -12435,7 +12521,7 @@ func _refresh_energy_page() -> void:
 			users.append([[d.short_name, str(n), _kw(use * n), _kw(heat * n)], text, use * n])
 		if d.power_solar > 0:
 			gens.append([[d.short_name, str(n), _kw(d.power_solar * n),
-				_kw(d.power_solar * n * (1 if here.site_kind() == "nea" else Fixed.ORBIT_SUNLIT_TICKS) / (1 if here.site_kind() == "nea" else Fixed.ORBIT_TICKS))], text])
+				_kw(d.power_solar * n * (1 if lit else Fixed.ORBIT_SUNLIT_TICKS) / (1 if lit else Fixed.ORBIT_TICKS))], text])
 		if d.battery_capacity > 0:
 			batts.append([[d.short_name, str(n), _kwh(d.battery_capacity * n), _kw(d.battery_rate * n)], text])
 		if d.heat_reject > 0:
@@ -12493,6 +12579,7 @@ func _set_energy_bar(key: String, text: String, v: int, mx: int, ok: bool, fill_
 
 func _build_orbit_page(page: VBoxContainer) -> void:
 	_build_rock_card(page)
+	_build_belt_card(page)
 	var box := _card(page)
 	_orbit_cards = [_card_of(box)]
 	_orbit_summary = _label(FONT_BASE)
@@ -12517,6 +12604,66 @@ func _build_orbit_page(page: VBoxContainer) -> void:
 
 
 var _orbit_cards: Array = []          ## yalniz Safak'ta gorunen yorunge kartlari
+var _belt_card: Control               ## guc ussunde: uretim -> aktarim -> Dunya zinciri
+var _belt_title: Label
+var _belt_sum: Label
+var _belt_grid: GridContainer
+var _belt_note: Label
+
+const BELT_HELP := "Güç üssü güneş ışığını toplar ve Dünya'ya aktarır. Burada gölge yok: diziler hep üretir.\n" \
+	+ "Güneş Dizisi güç üretir. Aktarım Modülü onu Dünya'ya yollar; kapasitesini aşan üretim boşa gider.\n" \
+	+ "Yolda kayıp büyüktür: yere inen güç, gönderilenin verim kadarıdır. Verimi Enerji bilim dalı artırır (Faz dizili verici, Doğrultucu anten).\n" \
+	+ "Yere inen güç her gün gelir getirir ve Enerji hedefine sayılır. Güç büyüdükçe birim fiyat düşer, gelir yine de artar.\n" \
+	+ "Yapı taşları Şafak'tan kapsülle gelir. Büyük boylar Robotik ve Malzeme araştırmalarıyla açılır."
+
+
+## Guc ussunde Yorunge yerine: zincirin sayilari ve iki modulun kurma satiri.
+func _build_belt_card(page: VBoxContainer) -> void:
+	var box := _card(page)
+	_belt_card = _card_of(box)
+	_belt_title = _label(FONT_BASE)
+	_belt_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_with_help(_belt_title, "Güç üssü", BELT_HELP))
+	_belt_sum = _wrap_label("", FONT_SMALL, C_OK)
+	box.add_child(_belt_sum)
+	_belt_grid = _info_grid(2)
+	box.add_child(_belt_grid)
+	_belt_note = _wrap_label("", FONT_SMALL, C_CAUTION)
+	box.add_child(_belt_note)
+	_add_quick_row(box, "sps_array", "%s Güneş Dizisi: güneşten güç üretir" % _module_symbol("sps_array"), C_TEXT, "Dizi  ")
+	_add_quick_row(box, "sps_beam", "%s Aktarım Modülü: gücü Dünya'ya yollar" % _module_symbol("sps_beam"), C_TEXT, "Aktarım  ")
+
+
+func _refresh_belt_card(here: Sim) -> void:
+	var t := content.get_target(here.site)
+	_belt_title.text = "Güç üssü" if t == null else "%s · %s" % [t.name, t.sub]
+	var made := here.made_mw()
+	var cap := here.beam_mw
+	var sent := here.sent_mw()
+	var eff := sim.beam_eff()
+	var down := sent * eff / 1000
+	_belt_sum.text = "Dünya'ya inen %s · gelir %s ₢/gün" % [_mw(down), _short(sim.energy_income_per_day())]
+	_set_table(_belt_grid, [
+		[["Dizilerin ürettiği", _mw(made)], C_TEXT],
+		[["Aktarım kapasitesi", _mw(cap)], C_TEXT],
+		[["Gönderilen", _mw(sent)], C_TEXT],
+		[["Aktarım verimi", "%%%d" % (eff / 10)], C_TEXT],
+		[["Dünya'ya inen", _mw(down)], C_OK],
+		[["Fiyat (güç arttıkça düşer)", "%s ₢ / GW · gün" % _short(sim.energy_price())], C_DIM],
+	])
+	var note := ""
+	if made <= 0 and cap <= 0:
+		note = "Güneş Dizisi ve Aktarım Modülü kur: biri üretir, öteki Dünya'ya yollar."
+	elif cap <= 0:
+		note = "Aktarım Modülü yok: üretilen güç Dünya'ya gitmiyor."
+	elif made <= 0:
+		note = "Güneş Dizisi yok: aktarılacak güç üretilmiyor."
+	elif made > cap:
+		note = "%s boşa gidiyor: aktarım kapasitesi yetmiyor." % _mw(made - cap)
+	elif cap > made:
+		note = "Aktarımda %s boş kapasite var: daha çok dizi kurulabilir." % _mw(cap - made)
+	_belt_note.text = note
+	_belt_note.visible = note != ""
 var _rock_card: Control               ## maden istasyonunda asteroidin karti
 var _rock_title: Label
 var _rock_size: Label
@@ -12656,7 +12803,11 @@ func _refresh_orbit_page() -> void:
 	var leo := here.site_kind() == "leo"
 	for c in _orbit_cards:
 		(c as Control).visible = leo
-	_rock_card.visible = not leo
+	_rock_card.visible = here.is_mine()
+	_belt_card.visible = here.is_power()
+	if here.is_power():
+		_refresh_belt_card(here)
+		return
 	if not leo:
 		_refresh_rock_card(here)
 		return
@@ -13275,7 +13426,8 @@ func _refresh_builds() -> void:
 		_builds_order.text = "Sipariş ver" if plan.is_empty() else "Sipariş ver · %s · %s" % [
 			_trips_text(plan.size(), sid), _money_short(cost)]
 		if not earth and not ok:
-			lines.append("Asteroite yapı taşını tanker ya da iş gemisi götürür.")
+			lines.append("Yapı taşları Şafak'tan kapsülle gelir." if here.is_power()
+				else "Asteroite yapı taşını tanker ya da iş gemisi götürür.")
 		elif earth and not ok and plan.is_empty():
 			lines.append("Sipariş verilemiyor: depoda yer yok.")
 		elif earth and not ok and cost > sim.spendable():
@@ -13372,7 +13524,7 @@ func _builds_summary_text(here: Sim, q: Array, needs: Dictionary, short: Diction
 	if not short.is_empty():
 		var head := "Eksik %s" % _blocks_short(short)
 		if here.site_kind() != "leo":
-			return head + " · tankerle gelmeli" + way
+			return head + (" · Şafak'tan kapsülle gelecek" if here.is_power() else " · tankerle gelmeli") + way
 		if here.auto_comp_buy:
 			return head + " · otomatik ısmarlanacak" + way
 		var b: Dictionary = here.blocks_breakdown(short)
@@ -13890,7 +14042,7 @@ func _ship_sync() -> void:
 			var tg := content.get_target(sh.target)
 			if sh.at > 0 and sim.get_station(sh.at) != null:
 				tg = content.get_target(sim.get_station(sh.at).site)
-			if tg != null:
+			if tg != null and not tg.power:
 				rock = { "id": tg.id, "kind": tg.kind, "diameter": tg.diameter_m }
 			var an := sim.ship_anomaly(sh)
 			if an != null:

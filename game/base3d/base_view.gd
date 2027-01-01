@@ -64,6 +64,7 @@ var _earth_mat: ShaderMaterial
 var _backdrop: MeshInstance3D
 var _rock: MeshInstance3D               ## asteroit yuzeyi (yalnizca asteroit istasyonunda)
 var _site := "leo"
+var _site_km := 0.0                ## guc ussunde Dunya'nin uzakligi (km)
 var _modules_root: Node3D
 var _links_root: Node3D
 var _grid: MeshInstance3D
@@ -447,7 +448,7 @@ func show_layout(entries: Array, station := 0, key := "") -> void:
 						robot_homes.append(at_xf * pad)
 				"habitat":
 					crew_homes.append(at_xf * Vector3(0, ModuleArt.AXIS + 2.3, 0))
-				"control", "outpost_control":
+				"control", "outpost_control", "belt_core":
 					fallback.append(at_xf * Vector3(0, ModuleArt.AXIS + 2.6, 0))
 			solid.append([mesh, at_xf])
 			continue
@@ -2201,8 +2202,9 @@ static func world_to_cell(p: Vector3) -> Vector2i:
 
 # ------------------------------------------------------------ mod / isik ---
 
-## Istasyonun bulundugu yer: "leo" altta Dunya, "nea" asteroit yuzeyi.
-## Asteroitte golge yok, Dunya isigi da yok.
+## Istasyonun bulundugu yer: "leo" altta Dunya, "nea" asteroit yuzeyi, "power"
+## guc ussu (bos uzay; Dunya earth_km uzakta kucuk bir kure). Safak disinda
+## golge yok, Dunya isigi da yok.
 func _show_rock(on: bool) -> void:
 	_rock.visible = on
 	var m := _rock.material_override as StandardMaterial3D
@@ -2210,13 +2212,35 @@ func _show_rock(on: bool) -> void:
 		m.albedo_texture = _noise_tex(41, 9.0, 6)
 
 
-func set_site(kind: String) -> void:
+func set_site(kind: String, earth_km := 0.0) -> void:
 	_site = kind
-	var nea := kind == "nea"
+	_site_km = earth_km
 	# Asteroitte de yildizlar: Dunya uzakta bir nokta.
-	_earth_mat.set_shader_parameter("altitude", 1.5e6 if nea or in_space() else 400.0)
-	_show_rock(nea)
-	_earthshine.visible = not nea
+	_earth_mat.set_shader_parameter("altitude", _earth_far(in_space()))
+	# Guc ussu: Dunya butun kure, ussun arkasinda (varsayilan kamera ona bakar).
+	var far := kind == "power"
+	if far and _earth_mat.get_shader_parameter("globe_tex") == null:
+		_earth_mat.set_shader_parameter("globe_tex", load(SPACE_DIR + "earth_globe.png"))
+	_earth_mat.set_shader_parameter("globe", far)
+	_earth_mat.set_shader_parameter("down", POWER_EARTH_DIR if far else Vector3.DOWN)
+	_show_rock(kind == "nea")
+	_earthshine.visible = kind == "leo"
+
+
+## Guc ussunde Dunya'nin yonu: kuzeyde, ufkun 45 derece altinda. Varsayilan
+## kamera (guneyden, 39 derece egik) ona dogru bakar; tasarimin tepeden
+## bakisinda goruntuye girmez.
+const POWER_EARTH_DIR := Vector3(0.0, -0.7071, -0.7071)
+## Guc ussu Dunya'ya gore durur (jeosenkron): altindaki boylam sabit (35 D).
+const POWER_EARTH_LON := 0.61
+
+
+## Arka plandaki Dunya'nin uzakligi (km): Safak'ta 400, guc ussunde yerin
+## uzakligi, asteroitte ve bos uzayda cok uzak bir nokta.
+func _earth_far(space: bool) -> float:
+	if space or _site == "nea":
+		return 1.5e6
+	return maxf(_site_km, 400.0) if _site == "power" else 400.0
 
 
 func set_design(on: bool) -> void:
@@ -2347,7 +2371,7 @@ func _process(delta: float) -> void:
 	# Aci sarilir: oyun saatiyle sinirsiz buyur, golgelendiriciye 32 bit gider.
 	# 33 oyun yilinda 1e5 radyani asip yarim derecelik basamaklara
 	# yuvarlaniyor, Dunya sicraya sicraya kayiyordu.
-	_earth_mat.set_shader_parameter("spin", fposmod(_spin, TAU))
+	_earth_mat.set_shader_parameter("spin", POWER_EARTH_LON if _site == "power" else fposmod(_spin, TAU))
 	_turn_sky(delta)
 	_earth_mat.set_shader_parameter("cloud_drift", fposmod(_spin * 0.01, 1.0))
 	# Yansima goku yalnizca belirgin degisimde guncellenir (kup harita pahali).
@@ -2455,7 +2479,7 @@ func set_sky(sun: Vector3, moon: Vector3) -> void:
 
 
 func _sky_goal() -> float:
-	if _timelapse or _site == "nea" or in_space() or _sky_tick < 0.0:
+	if _timelapse or _site != "leo" or in_space() or _sky_tick < 0.0:
 		return SKY_A0
 	return Ephem.orbit_angle(_sky_tick)
 
@@ -2468,7 +2492,7 @@ func _turn_sky(delta: float) -> void:
 	_turn_wings(sun)
 	_earth_mat.set_shader_parameter("sun_dir", sun)
 	_earth_mat.set_shader_parameter("star_turn", Ephem.star_basis() * frame)
-	var moon := _moon_eph != Vector3.ZERO and _site != "nea" and not in_space()
+	var moon := _moon_eph != Vector3.ZERO and _site == "leo" and not in_space()
 	_earth_mat.set_shader_parameter("moon_on", moon)
 	if moon:
 		_earth_mat.set_shader_parameter("moon_dir", _moon_eph * frame)
@@ -2859,8 +2883,8 @@ func _set_space(on: bool) -> void:
 			n.visible = false
 	_show_rock(station and _site == "nea")
 	# Bos uzayda yildizlar kalir; Dunya cok uzakta, kucuk bir nokta.
-	_earth_mat.set_shader_parameter("altitude", 1.5e6 if on or _site == "nea" else 400.0)
-	_earthshine.visible = station and _site != "nea"
+	_earth_mat.set_shader_parameter("altitude", _earth_far(on))
+	_earthshine.visible = station and _site == "leo"
 	_space_root.visible = on
 	if not on:
 		_dust_on = false

@@ -66,12 +66,29 @@
     "energy_gw": 20000
   },
   "_energy": [
-    "Enerji satisi (docs/05 karar 5, adim 4): GEO'daki gunes uydularinin Dunya'ya",
-    "aktardigi gucun GUNLUK fiyati, kredi / MW. Ilk MW 'price'; guc buyudukce",
-    "'floor'a iner, half_mw'ta farkin yarisi kalir: fiyat = floor + (price -",
-    "floor) * half_mw / (half_mw + MW). Gelir gun basinda yatar. Sayilar oneri."
+    "Enerji satisi (docs/05 karar 5, Gunes Kusagi): guc uslerinin Dunya'ya",
+    "indirdigi gucun GUNLUK fiyati, kredi / GW (1000 MW). Ilk MW 'price'; guc",
+    "buyudukce 'floor'a iner, half_mw'ta farkin yarisi kalir: fiyat = floor +",
+    "(price - floor) * half_mw / (half_mw + MW). Gelir gun basinda yatar.",
+    "eff_permille: aktarimin taban verimi (gonderilen gucun yere inen payi);",
+    "bilim artirir (science.json 'beam'). Sayilar oneri, denge adiminda oturur."
   ],
-  "energy": { "price": 60, "floor": 6, "half_mw": 2000 },
+  "energy": { "price": 12000, "floor": 300, "half_mw": 5000, "eff_permille": 300 },
+  "_power_sites": [
+    "Guc ussu yerleri (docs/05 Gunes Kusagi). Ayni us tipi her yerde kurulur;",
+    "yer yalniz katsayi degistirir. dv: Safak'tan delta-v (m/s), pencere hep",
+    "acik; transit: ekonomik yol (tick); fast_dv_extra: yari surede gitmenin ek",
+    "delta-v'si; sun_permille: dizilerin ciktisinin carpani; view_km: 3B'de",
+    "Dunya'nin uzakligi; root: kok modul; layout: kolun kurdugu ilk moduller",
+    "(GEO'da bos: gemi limaninin 9x9 alani buyuk dizilere yer birakmaz, tasinacak",
+    "mal da yok; yapi taslari kapsulle gelir);",
+    "research: yeri acan bilim dugumu."
+  ],
+  "power_sites": [
+    { "id": "geo", "name": "Güneş Kuşağı", "sub": "jeosenkron yörünge", "dv": 3900, "transit": 320, "fast_dv_extra": 1200,
+      "sun_permille": 1000, "view_km": 35786, "root": "belt_core", "research": "enj_sps",
+      "layout": [] }
+  ],
   "orbit": {
     "_aciklama": "Hava yogunlugu her scale_height metrede yariya iner (drag_ref_altitude'da 1x). Oyuncu hedef irtifayi setpoint_min..max arasinda ayarlar; Dunya siparisleri ref irtifadan her 100 km icin binde price_permille_per_100km pahalanir/ucuzlar. shake_altitude altinda istasyon gorselde titrer (asagi indikce artar), critical_altitude altinda kritik uyari, deorbit_altitude'da istasyon duser (oyun sonu).",
     "drag_ref_altitude": 410000,

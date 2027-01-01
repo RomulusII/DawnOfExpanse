@@ -34,9 +34,6 @@ class ProcessDef extends RefCounted:
 	## Cevrim tamamlaninca kasaya giren kredi. Yorungede uretileni yerinde
 	## satmanin karsiligi: kaynak stoktan cikar, para stoga girmez.
 	var credits_per_cycle: int = 0
-	## Cevrim tamamlaninca GEO'ya eklenen gunes uydusu gucu (MW): uydu parcasi
-	## depoya girmez, yorungeye gider (Sim.geo_mw; docs/05 adim 4).
-	var launch_mw: int = 0
 	## Satis rezervi: girdi, cevrimden sonra stokta kapasitenin binde bu
 	## kadari kalmayacaksa cevrim baslamaz (itici yakiti satilip bitmesin).
 	var reserve_permille: int = 0
@@ -170,7 +167,9 @@ class ModuleDef extends RefCounted:
 	var rd_core: bool = false
 	## Cekirdege bitisik eklentinin bonus verdigi bilim alanlari.
 	var rd_addon: Array[String] = []
-	## Kurulabildigi yerler: "leo" (Dunya yorungesi), "nea" (asteroit).
+	## Kurulabildigi yerler: "leo" (Safak), "nea" (asteroit madeni), "power"
+	## (guc ussu). Yazilmayan modul Safak'ta ve madende kurulur; guc ussunde
+	## kurulacak modul "power"i acikca sayar.
 	var sites: Array[String] = ["leo", "nea"]
 	## Asteroit istasyonunun koku (gemiyle gelir; Sim.outposts).
 	var outpost_root: bool = false
@@ -190,6 +189,11 @@ class ModuleDef extends RefCounted:
 	var power_solar: int = 0         ## Wh / tick (yalnizca gunes gorurken)
 	var battery_capacity: int = 0    ## Wh
 	var battery_rate: int = 0        ## Wh / tick (sarj ve desarj tavani)
+	## Guc ussu (docs/05 "Gunes Kusagi"): dizinin urettigi ve aktarim modulunun
+	## tasiyabildigi guc, MW. Ussun kendi guc hattindan gecmez (o hat Wh/tick
+	## olcegindedir, TW'lar tamsayiya sigmaz): Sim.array_mw / beam_mw'de toplanir.
+	var array_mw: int = 0
+	var beam_mw: int = 0
 
 	## Isi: vakumda tek atim yolu isimadir.
 	var heat_out: int = 0            ## kurulu ve acikken uretilen taban isi
@@ -430,6 +434,16 @@ class NeaTarget extends RefCounted:
 	var transit_eco: int = 0
 	var green_div: int = 5
 	var fast_dv_extra: int = 0
+	## Guc ussu yeri (scenario.json "power_sites"): asteroit degil, bir yorunge.
+	## Ayni us tipi baska yerlerde de kurulabilir; yerler yalniz katsayilariyla
+	## ayrilir (yol, gunes, gorunus).
+	var power: bool = false
+	var sub: String = ""             ## haritadaki alt yazi ("jeosenkron yorunge")
+	var sun_permille: int = 1000     ## dizilerin ciktisi bu katsayiyla carpilir
+	var view_km: int = 0             ## 3B'de Dunya'nin uzakligi (km)
+	var root: String = ""            ## ussun kok modulu
+	var layout: Array = []           ## kolun kurdugu ilk moduller [{ module, x, y }]
+	var research: String = ""        ## yeri acan bilim dugumu
 
 	func iron_permille() -> int:
 		return metal_permille - nickel_permille
@@ -521,7 +535,8 @@ class ScienceConfig extends RefCounted:
 
 const EFFECT_KINDS: Array[String] = ["solar", "battery", "radiator", "energy", "output",
 	"refine_water", "robot_rate", "robot_complex_rate", "build_work", "maint_load",
-	"crew_supply", "crew_wage", "ship_crew_wage", "ship_fuel", "capsule_load", "nea_targets", "nea_m_targets"]
+	"crew_supply", "crew_wage", "ship_crew_wage", "ship_fuel", "capsule_load", "nea_targets", "nea_m_targets",
+	"beam"]
 ## Regolit tenorunden ayrilabilen kaynaklar (Sim.grade_*).
 const GRADE_RESOURCES: Array[String] = ["water", "carbon", "iron", "nickel", "pgm", "ree"]
 
@@ -612,11 +627,13 @@ class Scenario extends RefCounted:
 	var goal_delivery: Dictionary = {}
 	var goal_order: Array[String] = []
 	var goal_energy_gw: int = 0
-	## Dunya'ya aktarilan gucun gunluk fiyati, kredi / MW: ilk MW energy_price,
-	## guc buyudukce energy_floor'a iner; energy_half_mw'ta farkin yarisi kalir.
+	## Dunya'ya aktarilan gucun gunluk fiyati, kredi / GW (1000 MW): ilk MW
+	## energy_price, guc buyudukce energy_floor'a iner; energy_half_mw'ta farkin
+	## yarisi kalir. energy_eff: aktarimin verimi, binde (bilim artirir).
 	var energy_price: int = 0
 	var energy_floor: int = 0
 	var energy_half_mw: int = 1
+	var energy_eff: int = 1000
 	var robot_rate: int = 10          ## robot basina, basit iste
 	var robot_complex_rate: int = 2   ## robot basina, karmasik iste
 	var crew_rate: int = 30           ## kisi basina, her iste
@@ -648,6 +665,8 @@ var refit_work_permille: int = 400
 var _variant_keys: Dictionary = {}
 var nea: NeaConfig = NeaConfig.new()
 var _nea_targets: Array = []
+## Guc ussu yerleri (NeaTarget, power = true); veri sirasinda.
+var power_sites: Array = []
 var licenses: Dictionary = {}        ## id -> LicenseDef
 var license_order: Array[String] = []
 var science: ScienceConfig = ScienceConfig.new()
@@ -1035,10 +1054,10 @@ func level_cost(n: ScienceNode, level: int) -> int:
 	return base
 
 
-## Asteroit istasyonunun kok modulu.
-func outpost_root_id() -> String:
+## Alt istasyonun kok modulu: o yer turunde ("nea" / "power") kurulabilen kok.
+func outpost_root_id(site: String = "nea") -> String:
 	for mid in module_order:
-		if modules[mid].outpost_root:
+		if modules[mid].outpost_root and modules[mid].allowed_at(site):
 			return mid
 	return ""
 
@@ -1111,6 +1130,9 @@ func c_target_total() -> int:
 
 
 func get_target(id: String) -> NeaTarget:
+	for t in power_sites:
+		if t.id == id:
+			return t
 	for t in nea_targets():
 		if t.id == id:
 			return t
@@ -1305,10 +1327,12 @@ func validate() -> Array[String]:
 		if m.requires_license != "" and not licenses.has(m.requires_license):
 			errors.append("%s: tanimsiz lisans '%s'" % [mid, m.requires_license])
 		for site in m.sites:
-			if site != "leo" and site != "nea":
+			if site != "leo" and site != "nea" and site != "power":
 				errors.append("%s: gecersiz yer '%s'" % [mid, site])
-		if m.outpost_root and (m.is_root or not m.allowed_at("nea")):
-			errors.append("%s: asteroit koku asteroitte kurulmali ve Safak'in koku olmamali" % mid)
+		if m.outpost_root and (m.is_root or m.allowed_at("leo") or m.sites.size() != 1):
+			errors.append("%s: alt istasyon koku tek bir yer turunde kurulmali ve Safak'in koku olmamali" % mid)
+		if m.array_mw < 0 or m.beam_mw < 0 or ((m.array_mw > 0 or m.beam_mw > 0) and m.sites != ["power"]):
+			errors.append("%s: array_mw / beam_mw yalniz guc ussu modulunde ve pozitif olabilir" % mid)
 		# Dolgu parca her yerde, kosulsuz ve sinirsiz birakilabilmeli; tek hucre.
 		if m.filler and (m.is_root or m.outpost_root or m.has_zone() or m.footprint > 0 or m.port_area > 0
 				or m.needs_free_side or m.max_instances >= 0 or m.sites.size() < 2 or m.requires_module != ""
@@ -1392,10 +1416,29 @@ func validate() -> Array[String]:
 		errors.append("hedef: enerji negatif olamaz")
 	if scenario.energy_floor < 0 or scenario.energy_price < scenario.energy_floor or scenario.energy_half_mw <= 0:
 		errors.append("senaryo: enerji fiyati (price >= floor >= 0, half_mw > 0) gecersiz")
-	for mid in module_order:
-		var lm: ModuleDef = modules[mid]
-		if lm.has_process() and lm.process.launch_mw != 0 and (lm.process.launch_mw < 0 or lm.sites != ["leo"]):
-			errors.append("%s: launch_mw yalniz Safak'ta ve pozitif olabilir" % mid)
+	if scenario.energy_eff <= 0 or scenario.energy_eff > 1000:
+		errors.append("senaryo: aktarim verimi 1..1000 olmali")
+	var site_ids := {}
+	for ps in power_sites:
+		var pt: NeaTarget = ps
+		if pt.id == "" or site_ids.has(pt.id) or pt.id.begins_with("nea"):
+			errors.append("guc yeri: id'siz, tekrar eden ya da asteroit adiyla cakisan '%s'" % pt.id)
+		site_ids[pt.id] = true
+		if pt.dv_min <= 0 or pt.transit_eco <= 0 or pt.period <= 0 or pt.sun_permille <= 0:
+			errors.append("guc yeri %s: dv, yol suresi ve gunes katsayisi pozitif olmali" % pt.id)
+		if not modules.has(pt.root) or not modules[pt.root].outpost_root or not modules[pt.root].allowed_at("power"):
+			errors.append("guc yeri %s: '%s' bir guc ussu koku degil" % [pt.id, pt.root])
+		if pt.research != "" and not science_nodes.has(pt.research):
+			errors.append("guc yeri %s: tanimsiz bilim dugumu '%s'" % [pt.id, pt.research])
+		var pcells := { "0:0": true }
+		for e in pt.layout:
+			var pm := String(e.get("module", ""))
+			var pkey := "%d:%d" % [int(e.get("x", 0)), int(e.get("y", 0))]
+			if not modules.has(pm) or modules[pm].outpost_root or modules[pm].is_root or not modules[pm].allowed_at("power"):
+				errors.append("guc yeri %s: kurulum duzeninde gecersiz modul '%s'" % [pt.id, pm])
+			if pcells.has(pkey):
+				errors.append("guc yeri %s: kurulum duzeninde %s hucresi dolu" % [pt.id, pkey])
+			pcells[pkey] = true
 	for part in scenario.buyer.design:
 		if not ship_parts.has(String(part.get("p", ""))):
 			errors.append("alici gemisi: tanimsiz parca '%s'" % part.get("p", ""))
