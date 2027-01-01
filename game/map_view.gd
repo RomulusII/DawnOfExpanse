@@ -1370,10 +1370,18 @@ func _draw_node(font: Font, id: String) -> void:
 	var col := C_OK if state == "open" else (C_ACCENT if state == "window" else C_DIM)
 	var fs := FONT_NODE if level <= Level.MOON else FONT_TINY
 	if String(n.get("kind", "")) == "power":
-		# Dunya'nin ve Safak'in adina binmesin: ad, dugumun Dunya'dan uzak yaninda.
+		# Dunya'nin ve Safak'in adina binmesin: ad, dugumun Dunya'dan uzak yaninda;
+		# oraya sigmiyorsa (dar ekran) altinda, bos bulunan ilk satirda.
 		var side := 1.0 if c.x >= (node_rect("earth")[0] as Vector2).x else -1.0
 		var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		_label(font, label, Vector2(c.x + side * (rad + 12.0 + tw * 0.5), c.y + fs * 0.35), fs, Color(1.0, 0.82, 0.35))
+		var area := _rect()
+		var spots: Array[Vector2] = [Vector2(c.x + side * (rad + 12.0 + tw * 0.5), c.y + fs * 0.35)]
+		for k in 4:
+			spots.append(Vector2(c.x, c.y + rad + 30.0 + k * (fs + 4.0)))
+		for p in spots:
+			if p.x - tw * 0.5 >= area.position.x + 4.0 and p.x + tw * 0.5 <= area.end.x - 4.0 \
+					and _label(font, label, p, fs, Color(1.0, 0.82, 0.35)):
+				break
 		return
 	if id == "station":
 		# Dunya'nin yaninda: ad simgenin ustunde, Dunya'nin adina binmesin.
