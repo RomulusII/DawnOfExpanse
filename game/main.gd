@@ -550,7 +550,10 @@ var _logi_title: Label
 var _logi_panel: PanelContainer
 var _logi_scroll: ScrollContainer
 var _logi_button: Button
-var _logi_rows: Array = []               ## [istasyon, anahtar, kaynaklar, adlar, LimitBar, sinir yazisi]
+var _logi_rows: Array = []               ## [istasyon, anahtar, kaynaklar, adlar, LimitBar, uyari yazisi, {cizgi: ozet yazisi}, {cizgi: kural dugmesi}]
+var _logi_open := ""                     ## kural dugmeleri acik kart: "<sekme>|<grup>"; "" = hepsi kapali
+var _logi_extras: Dictionary = {}        ## kart -> [ac/kapa dugmesi, gizlenen satirlar...]
+var _logi_last: Dictionary = {}          ## "<istasyon>|<anahtar>|<cizgi>" -> kapatilmadan onceki yuzde
 var _logi_notes: Dictionary = {}         ## istasyon -> alt satir (uyari)
 var _logi_ships: Array = []              ## [gemi id, durum yazisi]
 var _logi_warn := false
@@ -11104,11 +11107,12 @@ func _build_logistics() -> void:
 	var title := _label(FONT_TITLE)
 	title.text = "Lojistik"
 	_logi_title = title
-	box.add_child(_with_help(title, "Lojistik", "Her istasyonda her malzeme grubunun sınırları var; çizgileri sürükle.\n"
-		+ "Mavi çizgi madenden iste: altına inince otomatik taşıyıcılar madenlerden getirir. En sola çekince kapanır.\n"
-		+ "Turuncu çizgi satın al: altına inince tam kapsül ısmarlanır; Gemi Limanı kuruluysa büyük ve ucuz yük gemisi, depo yarıya inince gelir. Sığmıyorsa ya da kredi yetmiyorsa beklenir, "
-		+ "%20'nin altında beklenmez. Maden istasyonlarında turuncunun altı Şafak'tan gelir.\n"
-		+ "Yeşil çizgi en çok: üstü alıcı gemiye satılır (maden istasyonlarında Şafak'a gönderilir).\n"
+	box.add_child(_with_help(title, "Lojistik", "Her istasyonda her malzeme grubunun kuralları var. Kartın “Kurallar ▾” düğmesi kural düğmelerini açar; açık kuralın çizgisi çubukta kendi renginde görünür, sürükleyerek yerini ayarlarsın.\n"
+		+ "Turuncu, Dünya'dan satın al: stok çizginin altına inince tam kapsül ısmarlanır; Gemi Limanı kuruluysa büyük ve ucuz yük gemisi, depo yarıya inince gelir. Sığmıyorsa ya da kredi yetmiyorsa beklenir, "
+		+ "%20'nin altında beklenmez.\n"
+		+ "Yeşil, Dünya'ya sat: çizginin üstü alıcı gemiye satılır.\n"
+		+ "Mavi, başka üsten iste: Şafak'ta madenlerden, madende Şafak'tan; stok çizginin altına inince getirilir.\n"
+		+ "Mor, Şafak'a gönder: madende çizginin üstü Şafak'a gider.\n"
 		+ "Otomatik taşıyıcılar istekleri en acilinden başlayarak taşır; dolu gitmeye değmeyen sefere çıkmaz."))
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 760)
@@ -11257,6 +11261,7 @@ func _build_logi_list() -> void:
 	_logi_rows = []
 	_logi_notes = {}
 	_logi_ships = []
+	_logi_extras = {}
 	_build_logi_tabs()
 	if _logi_tab == "all":
 		_logi_shared()
@@ -11324,8 +11329,21 @@ func _logi_station(stn: Sim) -> void:
 		_logi_list.add_child(_logi_flow([{ "text": "Alıcı çağır", "call": _call_buyer }]))
 
 
-const LOGI_HOME_HELP := "Mavi çizgi: altına inince madenlerden getirilir. Turuncu çizgi: altına inince satın alınır (tam kapsül; liman varsa depo yarıya inince yük gemisi; %20'nin altında sığan kadar). Yeşil çizgi: üstü alıcı gemiye satılır. Mavi çizgi yeşilin üstüne konursa madenden gelenin fazlası Dünya'ya satılır. Satın almayı düşük tutarsan madenden gelene yer kalır."
-const LOGI_OUTPOST_HELP := "Turuncu çizgi en az: altına inince Şafak'tan istenir (yakıt ve bileşen kapsülle gelir). Yeşil çizgi en çok: üstü Şafak'a gönderilir."
+const LOGI_HOME_HELP := "“Kurallar ▾” kural düğmelerini açar; açık kuralın çizgisi çubukta görünür ve sürüklenir.\n" \
+	+ "Turuncu, Dünya'dan satın al: stok çizginin altına inince satın alınır (tam kapsül; liman varsa depo yarıya inince yük gemisi; %20'nin altında sığan kadar).\n" \
+	+ "Mavi, Madenlerden iste: altına inince taşıyıcılar madenlerden getirir.\n" \
+	+ "Yeşil, Dünya'ya sat: üstü alıcı gemiye satılır.\n" \
+	+ "Mavi çizgi yeşilin üstüne konursa madenden gelenin fazlası Dünya'ya satılır. Satın almayı düşük tutarsan madenden gelene yer kalır."
+const LOGI_OUTPOST_HELP := "“Kurallar ▾” kural düğmelerini açar; açık kuralın çizgisi çubukta görünür ve sürüklenir.\n" \
+	+ "Mavi, Şafak'tan iste: stok çizginin altına inince Şafak'tan istenir (yakıt ve bileşen kapsülle gelir).\n" \
+	+ "Mor, Şafak'a gönder: üstü Şafak'a gönderilir."
+## Kural dugmeleri ve ozet yazilari: cizgi -> [Safak'ta, maden ve guc ussunde].
+const LOGI_LINE_NAMES := { "buy": ["Dünya'dan satın al", "Şafak'tan iste"], "req": ["Madenlerden iste", ""],
+	"sell": ["Dünya'ya sat", "Şafak'a gönder"] }
+const LOGI_LINE_SHORT := { "buy": ["▼ satın al <", "▼ Şafak'tan iste <"], "req": ["● madenden iste <", ""],
+	"sell": ["▲ sat >", "▲ Şafak'a gönder >"] }
+const LOGI_LINE_ON := { "buy": 20, "req": 60, "sell": 80 }     ## acilan kuralin cizgisi (yuzde)
+const LOGI_LINE_OFF := { "buy": 0, "req": 0, "sell": 100 }    ## kapali kuralin degeri
 
 
 ## Ortak sinirli maden istasyonlari (ayri ayari olmayanlar).
@@ -11343,7 +11361,7 @@ func _logi_shared() -> void:
 	var head := _label(FONT_BASE)
 	head.text = "Maden istasyonları (hepsi)"
 	_logi_list.add_child(_with_help(head, head.text,
-		LOGI_OUTPOST_HELP + " Ayrı sınırı olmayan tüm maden istasyonları bu ayarı kullanır; şeritler onların toplamıdır."))
+		LOGI_OUTPOST_HELP + "\nAyrı sınırı olmayan tüm maden istasyonları bu ayarı kullanır; şeritler onların toplamıdır."))
 	if _logi_shared_outposts().is_empty():
 		var none := _label(FONT_SMALL, C_DIM)
 		none.text = "Tüm maden istasyonlarının ayrı sınırı var."
@@ -11361,19 +11379,31 @@ func _logi_groups(stn: Sim, sid: int) -> void:
 		if rids.is_empty():
 			continue
 		shown = true
+		var card := _card(_logi_list)
+		# Baslik; sagda kural dugmelerini acan dugme (kapaliyken kart yalniz
+		# cubuk ve ozetten olusur).
+		var id := _logi_tab + "|" + g
+		var head := _hbox(10)
 		var title := _label(FONT_SMALL, C_ACCENT)
 		title.text = LOGI_GROUP_NAMES[g]
-		var card := _card(_logi_list)
-		card.add_child(title)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(title)
+		var open := _button("Kurallar ▾", _logi_toggle_open.bind(id), Vector2(0, TOUCH_HEIGHT - 28))
+		open.size_flags_horizontal = Control.SIZE_SHRINK_END
+		open.clip_text = false
+		open.add_theme_font_size_override("font_size", FONT_SMALL)
+		head.add_child(open)
+		card.add_child(head)
+		var extras: Array = [open]
 		var common: Array[String] = []
 		for rid in rids:
 			if not L.has("r:" + rid):
 				common.append(rid)
 		if not common.is_empty():
-			_logi_bar(card, sid, g, common)
+			extras.append(_logi_bar(card, sid, g, common))
 		for rid in rids:
 			if L.has("r:" + rid):
-				_logi_bar(card, sid, "r:" + rid, [rid])
+				extras.append(_logi_bar(card, sid, "r:" + rid, [rid]))
 		# Grupta birden cok kaynak varsa: tek kaynaga ayri sinir.
 		if rids.size() > 1:
 			var acts: Array = []
@@ -11381,7 +11411,11 @@ func _logi_groups(stn: Sim, sid: int) -> void:
 				var own := L.has("r:" + rid)
 				acts.append({ "text": ("%s: ortak sınıra dön" if own else "%s: ayrı sınır") % _res_abbr(rid),
 					"call": _logi_own.bind(sid, rid, not own, g) })
-			card.add_child(_logi_flow(acts))
+			var split := _logi_flow(acts)
+			card.add_child(split)
+			extras.append(split)
+		_logi_extras[id] = extras
+	_logi_apply_open()
 	if not shown:
 		var none := _label(FONT_SMALL, C_DIM)
 		none.text = "Deposu yok."
@@ -11408,27 +11442,132 @@ func _logi_flow(acts: Array) -> HFlowContainer:
 	return flow
 
 
-## Bir grubun (ya da tek kaynagin) cubugu, adlari ve sinir yazisi.
-func _logi_bar(box: VBoxContainer, sid: int, key: String, rids: Array[String]) -> void:
+## Bir grubun (ya da tek kaynagin) cubugu, adlari, acik kurallarin ozeti ve
+## kural dugmeleri. Dugme satirini dondurur: kart acilinca gorunur.
+func _logi_bar(box: VBoxContainer, sid: int, key: String, rids: Array[String]) -> Control:
+	var home := sid == 0
 	var names := _label(FONT_SMALL)
 	names.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(names)
 	var bar = LimitBar.new()
-	bar.show_req = sid == 0 and not Sim.COMPONENTS.has(rids[0]) and not sim.outposts.is_empty()
-	bar.show_buy = sid != 0 or rids.any(func(rid: String) -> bool: return _earth_sells(rid))
-	bar.limits_changed.connect(func(lo: int, hi: int, req: int) -> void:
-		var a := { "key": key, "min": lo, "max": hi }
-		if sid == 0 and not Sim.COMPONENTS.has(rids[0]):
-			a["req"] = req
-			if not bar.show_buy:
-				a["min"] = 0
-		_do(_logi_limit_action(sid, a))
-		_update_logi_list())
-	box.add_child(bar)
+	bar.show_req = home and not Sim.COMPONENTS.has(rids[0]) and not sim.outposts.is_empty()
+	bar.show_buy = not home or rids.any(func(rid: String) -> bool: return _earth_sells(rid))
+	if not home:
+		# Dunya ile alisveris turuncu ve yesil; usler arasi mavi (gelen), mor (giden).
+		bar.c_lo = LimitBar.C_REQ
+		bar.c_hi = LimitBar.C_SEND
+	var say: Dictionary = {}
+	var tog: Dictionary = {}
 	var lim := _label(FONT_SMALL - 2, C_DIM)
+	var row: Array = [sid, key, rids, names, bar, lim, say, tog]
+	bar.limits_changed.connect(func(lo: int, hi: int, req: int) -> void: _logi_set(row, lo, hi, req))
+	box.add_child(bar)
+	var says := HFlowContainer.new()
+	says.add_theme_constant_override("h_separation", 22)
+	says.add_theme_constant_override("v_separation", 2)
+	box.add_child(says)
+	var toggles := HFlowContainer.new()
+	toggles.add_theme_constant_override("h_separation", 8)
+	toggles.add_theme_constant_override("v_separation", 8)
+	box.add_child(toggles)
+	for line in LimitBar.LINES:
+		if not bar.has_line(line):
+			continue
+		var col: Color = bar.color_of(line)
+		var l := _label(FONT_SMALL - 2, col)
+		says.add_child(l)
+		say[line] = l
+		var b := _flow_button("☐ " + String(LOGI_LINE_NAMES[line][0 if home else 1]), _logi_toggle.bind(row, line))
+		b.toggle_mode = true
+		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		b.custom_minimum_size.y = TOUCH_HEIGHT - 16
+		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		b.add_theme_color_override("font_color", C_DIM)
+		b.add_theme_color_override("font_hover_color", C_DIM)
+		# Kapaliyken de cerceve cizginin renginde (soluk): hangi kural hangi renk belli olsun.
+		for st in ["normal", "hover"]:
+			b.add_theme_stylebox_override(st, _box(Color(0.06, 0.09, 0.15, 0.86), Color(col, 0.5), 16))
+		for st in ["pressed", "hover_pressed"]:
+			b.add_theme_stylebox_override(st, _box(Color(col.darkened(0.72), 1.0), col, 16))
+		for fc in ["font_pressed_color", "font_hover_pressed_color"]:
+			b.add_theme_color_override(fc, col)
+		toggles.add_child(b)
+		tog[line] = b
+	var none := _label(FONT_SMALL - 2, C_DIM)
+	none.text = "kural yok"
+	says.add_child(none)
+	say["none"] = none
 	lim.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(lim)
-	_logi_rows.append([sid, key, rids, names, bar, lim])
+	_logi_rows.append(row)
+	return toggles
+
+
+## Kartin kural dugmelerini acar; aciksa kapatir. Ayni anda tek kart acik.
+func _logi_toggle_open(id: String) -> void:
+	_logi_open = "" if _logi_open == id else id
+	_logi_apply_open()
+	# Acilan dugmeler listenin gorunen kismina girsin. Yerlesim ancak bir tam
+	# kare sonra belli: ilk process_frame basisla ayni karede gelebilir.
+	if _logi_open == "" or not _logi_extras.has(id):
+		return
+	var last: Control = (_logi_extras[id] as Array).back()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_instance_valid(last) and last.is_visible_in_tree():
+		_logi_scroll.ensure_control_visible(last)
+
+
+func _logi_apply_open() -> void:
+	for id in _logi_extras.keys():
+		var list: Array = _logi_extras[id]
+		var on: bool = String(id) == _logi_open
+		(list[0] as Button).text = "Kurallar ▴" if on else "Kurallar ▾"
+		for i in range(1, list.size()):
+			(list[i] as Control).visible = on
+
+
+## Kural dugmesi: acilan kuralin cizgisi son yerinde (yoksa varsayilan yerde)
+## belirir, acik bir alis/satis cizgisinin ustune binmez (10 puan ara);
+## kapanan kuralin yeri bu oturumda hatirlanir.
+func _logi_toggle(row: Array, line: String) -> void:
+	var bar = row[4]
+	var v := { "buy": bar.buy if bar.show_buy else 0, "req": bar.req, "sell": bar.sell }
+	var mem := "%d|%s|%s" % [int(row[0]), String(row[1]), line]
+	if bar.is_on(line):
+		_logi_last[mem] = int(v[line])
+		v[line] = LOGI_LINE_OFF[line]
+	else:
+		var d := int(_logi_last.get(mem, LOGI_LINE_ON[line]))
+		match line:
+			"buy":
+				if bar.is_on("sell"):
+					d = mini(d, int(v["sell"]) - 10)
+				if bar.is_on("req"):
+					d = mini(d, int(v["req"]))
+				d = maxi(d, 1)
+			"req":
+				d = maxi(d, maxi(int(v["buy"]), 1))
+			_:
+				if int(v["buy"]) > 0:
+					d = maxi(d, int(v["buy"]) + 10)
+				d = mini(d, 99)
+		v[line] = d
+		v["sell"] = maxi(int(v["sell"]), int(v["buy"]))
+	_logi_set(row, int(v["buy"]), int(v["sell"]), int(v["req"]))
+
+
+## Cubugun ya da dugmenin verdigi sinirlari uygular.
+func _logi_set(row: Array, lo: int, hi: int, req: int) -> void:
+	var sid := int(row[0])
+	var rids: Array[String] = row[2]
+	var a := { "key": String(row[1]), "min": lo, "max": hi }
+	if sid == 0 and not Sim.COMPONENTS.has(rids[0]):
+		a["req"] = req
+		if not row[4].show_buy:
+			a["min"] = 0
+	_do(_logi_limit_action(sid, a))
+	_update_logi_list()
 
 
 ## Kaynagi satan bir hat var mi (kapali Ay hatti dahil)?
@@ -11500,22 +11639,30 @@ func _update_logi_list() -> void:
 				"" if inc <= 0 else " +%s" % _fmt_short(inc, rid)])
 		(r[3] as Label).text = "  ·  ".join(parts)
 		var v := _logi_shown(sid, key, rids[0])
-		bar.show_sell = true
 		var home := sid == 0
-		bar.set_values(rows, int(v[0]), int(v[1]), int(v[0]) > 0, int(v[1]) < 100,
-			sim.req_pct(rids[0]) if bar.show_req else 0)
-		var lo: int = bar.buy
-		var hi: int = bar.sell
-		var says: Array[String] = []
-		if bar.show_buy:
-			says.append("%s: %s" % ["satın al" if home else "Şafak'tan iste", "kapalı" if lo <= 0 else "< %%%d" % lo])
-		if bar.show_req:
-			says.append("madenden iste: %s" % ("kapalı" if bar.req <= 0 else "< %%%d" % bar.req))
-		says.append("%s: %s" % ["sat" if home else "Şafak'a gönder", "kapalı" if hi >= 100 else "> %%%d" % hi])
-		if home and hi < 100 and rids.has(ContentDb.THRUST_RESOURCE) and not sim.has_fuel_depot():
-			says.append("yakıt tankı yok: yakıt satılmaz")
+		bar.set_values(rows, int(v[0]), int(v[1]), sim.req_pct(rids[0]) if bar.show_req else 0)
+		# Ozet: yalniz acik kurallar, cizgisinin renginde (isaret tutamagin bicimi).
+		var say: Dictionary = r[6]
+		var tog: Dictionary = r[7]
+		var any := false
+		for line in tog.keys():
+			var on: bool = bar.is_on(line)
+			any = any or on
+			var l: Label = say[line]
+			l.visible = on
+			l.text = "%s %%%d" % [LOGI_LINE_SHORT[line][0 if home else 1], bar.value_of(line)]
+			var b: Button = tog[line]
+			b.set_pressed_no_signal(on)
+			b.text = ("☑ " if on else "☐ ") + String(LOGI_LINE_NAMES[line][0 if home else 1])
+		(say["none"] as Label).visible = not any
+		var notes: Array[String] = []
+		if home and bar.is_on("sell") and rids.has(ContentDb.THRUST_RESOURCE) and not sim.has_fuel_depot():
+			notes.append("yakıt tankı yok: yakıt satılmaz")
 		var wait := "" if list.size() != 1 else _dock_wait_text(list[0], rids)
-		(r[5] as Label).text = "  ·  ".join(says) + ("" if wait == "" else "\n● " + wait)
+		if wait != "":
+			notes.append("● " + wait)
+		(r[5] as Label).text = "\n".join(notes)
+		(r[5] as Label).visible = not notes.is_empty()
 		(r[5] as Label).add_theme_color_override("font_color", C_DIM if wait == "" else C_CAUTION)
 	# Uyarisi olan istasyonun sekmesinde ●.
 	for stn in [sim] + sim.outposts:
@@ -11624,7 +11771,7 @@ func _buyer_text() -> String:
 		return "● Gemi Limanı yok: alıcı gemi yanaşamaz, katı ürün satılamaz."
 	var plan := sim.buyer_plan()
 	if plan.is_empty():
-		return "Alıcı gemi: satılacak mal yok. Bir ürüne satış eşiği koy (Sat ▸)."
+		return "Alıcı gemi: satılacak mal yok. Bir üründe “Dünya'ya sat” kuralını aç (Kurallar ▾)."
 	return "Alıcı gemi: satılacak mal %s ₢ değerinde; %s ₢ olunca kendiliğinden gelir." % [
 		_short(sim.plan_value(plan)), _short(b.min_value)]
 

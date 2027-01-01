@@ -2350,6 +2350,32 @@ func _check_logistics(main: Node, sim: Sim) -> void:
 	if not fuel_row.is_empty():
 		var bar = fuel_row[4]
 		bar.size = Vector2(400, 40)
+		# Kural dugmeleri kartta gizli durur; "Kurallar" acar. Madende iki kural:
+		# Safak'tan iste (mavi) ve Safak'a gonder (mor).
+		var tog: Dictionary = fuel_row[7]
+		var say: Dictionary = fuel_row[6]
+		_check(_button_with(main._logi_list, "Kurallar ▾") != null, "kartta Kurallar dugmesi yok")
+		_check(tog.has("buy") and tog.has("sell") and not tog.has("req"), "maden kural dugmeleri: %s" % str(tog.keys()))
+		_check(not (tog["buy"] as Button).is_visible_in_tree(), "kural dugmeleri kapali kartta gorunuyor")
+		main._logi_toggle_open("all|fuel")
+		_check((tog["buy"] as Button).is_visible_in_tree() and (tog["buy"] as Button).text.contains("Şafak'tan iste")
+			and (tog["sell"] as Button).text.contains("Şafak'a gönder"), "acilan kartta kural dugmeleri yok")
+		_check(_button_with(main._logi_list, "Kurallar ▴") != null, "acik kartin dugmesi kapat demiyor")
+		_check(bar.c_lo == bar.C_REQ and bar.c_hi == bar.C_SEND, "maden cizgileri mavi ve mor degil")
+		# Dugme kurali acar ve kapatir: kapali kuralin cizgisi yok, acilinca eski yerine doner.
+		if not bar.is_on("buy"):
+			(tog["buy"] as Button).pressed.emit()
+		var was: int = bar.buy
+		_check(bar.is_on("buy") and was > 0 and (say["buy"] as Label).visible and (tog["buy"] as Button).button_pressed
+			and (tog["buy"] as Button).text.begins_with("☑"), "Safak'tan iste acik gorunmuyor")
+		(tog["buy"] as Button).pressed.emit()
+		_check(not bar.is_on("buy") and not (say["buy"] as Label).visible and not (tog["buy"] as Button).button_pressed
+			and int(sim.outpost_limits["fuel"][0]) == 0, "kural dugmesi kapatmadi: %s" % str(sim.outpost_limits))
+		_check(not bar._lines().any(func(e: Array) -> bool: return e[0] == "buy"), "kapali kuralin cizgisi tutulabiliyor")
+		(tog["buy"] as Button).pressed.emit()
+		_check(bar.is_on("buy") and bar.buy == was, "acilan kural eski yerine donmedi: %d / %d" % [bar.buy, was])
+		main._logi_toggle_open("all|fuel")
+		_check(not (tog["buy"] as Button).is_visible_in_tree(), "Kurallar ikinci basista kapanmadi")
 		var press := InputEventMouseButton.new()
 		press.button_index = MOUSE_BUTTON_LEFT
 		press.pressed = true
@@ -2411,10 +2437,34 @@ func _check_logistics(main: Node, sim: Sim) -> void:
 	sim.store["carbon"] = 100000
 	main._show_logi_tab("s0")
 	var made := false
+	var made_row: Array = []
 	for r in main._logi_rows:
 		if int(r[0]) == 0 and String(r[1]) == "made":
 			made = true
+			made_row = r
 	_check(made, "Safak'ta islenmis malzeme grubu yok")
+	# Safak'in kural dugmeleri: Dunya'ya sat (yesil) ve Madenlerden iste (mavi)
+	# varsayilan yerde acilir, hicbiri acik degilken ozet "kural yok" der.
+	if made:
+		var mbar = made_row[4]
+		var mt: Dictionary = made_row[7]
+		_check(mt.has("req") and mt.has("sell") and (mt["sell"] as Button).text.contains("Dünya'ya sat")
+			and (mt["req"] as Button).text.contains("Madenlerden iste"), "Safak kural dugmeleri: %s" % str(mt.keys()))
+		_check(mbar.c_lo == mbar.C_BUY and mbar.c_hi == mbar.C_SELL, "Safak cizgileri turuncu ve yesil degil")
+		_check((made_row[6]["none"] as Label).visible and mbar._lines().is_empty() and not mbar.has_meta("own_drag"),
+			"kuralsiz cubukta cizgi var")
+		(mt["sell"] as Button).pressed.emit()
+		_check(sim.limits.has("made") and int(sim.limits["made"][1]) == 80 and mbar.is_on("sell")
+			and (made_row[6]["sell"] as Label).text.contains("%80") and not (made_row[6]["none"] as Label).visible,
+			"Dunya'ya sat dugmesi satis cizgisini koymadi: %s" % str(sim.limits))
+		(mt["req"] as Button).pressed.emit()
+		_check(sim.req_pct("carbon") == 60 and mbar._lines().size() == 2 and mbar.has_meta("own_drag"),
+			"Madenlerden iste dugmesi: %d" % sim.req_pct("carbon"))
+		(mt["sell"] as Button).pressed.emit()
+		(mt["req"] as Button).pressed.emit()
+		_check(int(sim.limits["made"][1]) == 100 and sim.req_pct("carbon") == 0 and mbar._lines().is_empty(),
+			"kurallar kapanmadi: %s" % str(sim.limits))
+		sim.apply_action({ "type": "set_limit", "key": "made", "clear": true })
 	sim.apply_action({ "type": "set_limit", "key": "made", "min": 0, "max": 50 })
 	sim.store["carbon"] = sim.capacity_of("carbon") * 3 / 4
 	_check(sim.sellable("carbon") == sim.capacity_of("carbon") / 4, "en cok ustu satilabilir sayilmadi: %d" % sim.sellable("carbon"))
