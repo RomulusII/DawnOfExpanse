@@ -11324,7 +11324,7 @@ func _logi_station(stn: Sim) -> void:
 		_logi_list.add_child(_logi_flow([{ "text": "Alıcı çağır", "call": _call_buyer }]))
 
 
-const LOGI_HOME_HELP := "Mavi çizgi: altına inince madenlerden getirilir. Turuncu çizgi: altına inince satın alınır (tam kapsül; liman varsa depo yarıya inince yük gemisi; %20'nin altında sığan kadar). Yeşil çizgi: üstü alıcı gemiye satılır. Satın almayı düşük tutarsan madenden gelene yer kalır."
+const LOGI_HOME_HELP := "Mavi çizgi: altına inince madenlerden getirilir. Turuncu çizgi: altına inince satın alınır (tam kapsül; liman varsa depo yarıya inince yük gemisi; %20'nin altında sığan kadar). Yeşil çizgi: üstü alıcı gemiye satılır. Mavi çizgi yeşilin üstüne konursa madenden gelenin fazlası Dünya'ya satılır. Satın almayı düşük tutarsan madenden gelene yer kalır."
 const LOGI_OUTPOST_HELP := "Turuncu çizgi en az: altına inince Şafak'tan istenir (yakıt ve bileşen kapsülle gelir). Yeşil çizgi en çok: üstü Şafak'a gönderilir."
 
 

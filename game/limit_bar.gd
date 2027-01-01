@@ -2,8 +2,9 @@ extends Control
 ## Doluluk cubugu: her kaynak alt alta bir serit (her serit kendi kapasitesine
 ## gore tam genislik), ustlerinde ORTAK dikey sinir cizgileri: alis (turuncu;
 ## altina dusunce siparis), istenirse "madenden iste" (mavi) ve satis (yesil;
-## ustu satilir). Degerler kapasitenin yuzdesi: alis <= iste <= satis (iste 0 =
-## kapali), satis min_sell'in altina inmez. Birakinca limits_changed yayilir.
+## ustu satilir). Degerler kapasitenin yuzdesi: alis <= satis ve alis <= iste
+## (iste 0 = kapali). Iste satisin ustune cikabilir: madenden gelenin fazlasi
+## satilir. Satis min_sell'in altina inmez. Birakinca limits_changed yayilir.
 
 signal limits_changed(buy: int, sell: int, req: int)
 
@@ -161,7 +162,7 @@ func _move_to(x: float) -> void:
 			if show_req and req > 0:
 				buy = mini(buy, req)
 		"req":
-			req = mini(v, sell)
+			req = v
 		_:
-			sell = maxi(maxi(v, maxi(buy, req if show_req else 0)), min_sell)
+			sell = maxi(maxi(v, buy), min_sell)
 	queue_redraw()

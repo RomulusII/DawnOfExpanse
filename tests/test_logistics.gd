@@ -686,6 +686,28 @@ func _test_home_limits(db: ContentDb) -> void:
 	check(not sim2.apply_action({ "type": "set_limit", "key": "water", "min": 50, "max": 100, "req": 40 }),
 		"iste cizgisi alisin altina kondu")
 	eq(sim2.req_pct("water"), 90, "iste cizgisi")
+	# Iste cizgisi satisin ustune cikabilir: madenden gelen satis cizgisini
+	# asar, fazlasi Dunya'ya satilir. Altindaysa eskisi gibi satisa kadar dolar.
+	var sim7 := _world(db)
+	var o7: Sim = sim7.outposts[0]
+	var tk7 := _tanker(sim7)
+	tk7.auto = true
+	var cap7 := sim7.capacity_of("water")
+	check(sim7.apply_action({ "type": "set_limit", "key": "water", "min": 0, "max": 40, "req": 80 }),
+		"iste cizgisi satisin ustune konamadi")
+	check(not sim7.apply_action({ "type": "set_limit", "key": "water", "min": 0, "max": 40, "req": 101 }),
+		"iste cizgisi deponun ustune kondu")
+	eq(sim7.req_pct("water"), 80, "satisin ustundeki iste cizgisi tutulmadi")
+	eq(sim7._mine_request("water", cap7 * 60 / 100), cap7 * 80 / 100 - cap7 * 60 / 100,
+		"satisin ustunde iste cizgisine kadar istenmiyor")
+	eq(sim7._mine_request("water", cap7 * 80 / 100), 0, "iste cizgisinde hala isteniyor")
+	o7.store["water"] = o7.capacity_of("water")
+	sim7.store["water"] = cap7 * 60 / 100
+	check(int(sim7.transfer_plan(o7, sim7, tk7).get("water", 0)) > 0, "satis cizgisinin ustunde madenden cekilmiyor")
+	check(sim7.amount_of("water") > sim7.lim_hi_amt("water"), "deneme bos: stok satis cizgisinin ustunde degil")
+	check(sim7.apply_action({ "type": "set_limit", "key": "water", "min": 0, "max": 90, "req": 50 }), "iste siniri indirilemedi")
+	eq(sim7._mine_request("water", cap7 * 40 / 100), cap7 * 90 / 100 - cap7 * 40 / 100,
+		"iste satisin altindayken satis cizgisine kadar dolmuyor")
 	var saved2 := Sim.from_dict(db, JSON.parse_string(JSON.stringify(sim2.to_dict())))
 	eq(saved2.req_pct("water"), 90, "iste cizgisi kaydedilmedi")
 	var cargo2 := _tanker(sim2)

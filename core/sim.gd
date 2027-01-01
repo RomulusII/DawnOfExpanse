@@ -4865,8 +4865,10 @@ func gives(rid: String) -> bool:
 
 
 ## Safak'in "madenden iste" cizgisi (yuzde; 0 = kapali): altina inince
-## tasiyicilar madenlerden ust sinira kadar getirir. Satin alma cizgisinden
-## yukaridadir ki once kendi usleri denensin.
+## tasiyicilar madenlerden getirir; satis cizgisine ya da (ondan yukaridaysa)
+## bu cizgiye kadar. Satin alma cizgisinden yukaridadir ki once kendi usleri
+## denensin. Satis cizgisinin ustune de konabilir: madenden gelenin satis
+## cizgisini asan kismi Dunya'ya satilir (maden -> Safak -> Dunya zinciri).
 const REQ_DEFAULT := { "water": 95 }
 
 
@@ -4891,6 +4893,8 @@ func _mine_request(rid: String, have: int) -> int:
 		top = cap * fluid_top_pct(rid) / 100
 	elif has_lim(rid):
 		top = lim_hi_amt(rid)
+	# Iste cizgisi satisin ustundeyse oraya kadar: fazlasi satilir.
+	top = maxi(top, cap * req_pct(rid) / 100)
 	return maxi(top - have, 0)
 
 
@@ -5001,7 +5005,8 @@ func _lim_hi(rid: String) -> int:
 
 ## key: grup ("water", "comp", ...) ya da "r:<kaynak>". clear: o siniri kaldirir
 ## (kaynak siniri kalkinca grubunki gecer).
-## req: Safak'in "madenden iste" cizgisi: 0 = kapali, yoksa lo..hi; -1 = verilmedi.
+## req: Safak'in "madenden iste" cizgisi: 0 = kapali, yoksa lo..100 (satis
+## cizgisinin ustune cikabilir); -1 = verilmedi.
 func _do_set_limit(key: String, lo: int, hi: int, clear: bool, shared := false, req := -1) -> bool:
 	if shared and _world != null:
 		return false
@@ -5018,7 +5023,7 @@ func _do_set_limit(key: String, lo: int, hi: int, clear: bool, shared := false, 
 		return true
 	if lo < 0 or hi > 100 or lo > hi:
 		return false
-	if req > 0 and (req < lo or req > hi):
+	if req > 0 and (req < lo or req > 100):
 		return false
 	L[key] = [lo, hi] if req < 0 or shared or _world != null else [lo, hi, req]
 	return true
