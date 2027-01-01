@@ -291,6 +291,11 @@ var goals_met: Dictionary = {}
 ## guc hattindan ayridir.
 var array_mw: int = 0
 var beam_mw: int = 0
+## Guc Alicisi: bu istasyonun alicilarinin istedigi guc, Wh / tick
+## (_recalc_station) ve kusagin butun alicilara verebildigi pay, binde (yalniz
+## dunyada; cizelge kusak ya da alicilar degisince gunceller).
+var beam_need: int = 0
+var beam_share: int = 0
 
 ## Yatirimla acilmis tedarikciler, tedarikci_id -> true (docs/09). Bastan acik
 ## tedarikciler burada tutulmaz.
@@ -6228,6 +6233,7 @@ func _recalc_station() -> void:
 	heat_capacity = 0
 	array_mw = 0
 	beam_mw = 0
+	beam_need = 0
 	var mass := 0
 	var loads := {}
 	maint_load = 0
@@ -6250,6 +6256,7 @@ func _recalc_station() -> void:
 		battery_capacity += d.battery_capacity * pm_bat / 1000
 		array_mw += d.array_mw
 		beam_mw += d.beam_mw
+		beam_need += d.power_beam
 		if d.heat_reject > 0:
 			heat_capacity += d.heat_reject * pm_rad / 1000
 	battery_charge = mini(battery_charge, battery_capacity)
@@ -7183,9 +7190,46 @@ func beam_eff() -> int:
 	return clampi(content.scenario.energy_eff + effect("beam", "*"), 1, 1000)
 
 
-## Dunya'ya inen guc (MW): gonderilen, verimden sonra.
-func earth_mw() -> int:
+## Kusaktan inen guc (MW): gonderilen, verimden sonra. Once uslerin alicilari
+## alir, kalani Dunya'ya gider.
+func belt_out_mw() -> int:
 	return belt_sent_mw() * beam_eff() / 1000
+
+
+## Butun istasyonlardaki alicilarin istedigi guc (Wh / tick).
+func beam_need_total() -> int:
+	var out := 0
+	for s in all_stations():
+		out += (s as Sim).beam_need
+	return out
+
+
+## Alicilarin isteginin kusakca karsilanabilen payi (binde), o anki modullerden.
+## 1 Wh / tick = 60 W.
+func beam_share_now() -> int:
+	var have := belt_out_mw() * 1000000 / 60
+	var need := beam_need_total()
+	if have <= 0:
+		return 0
+	return 1000 if have >= need else have * 1000 / need
+
+
+## Bu istasyonun alicilarindan gelen guc (Wh / tick): gece gunduz sabit.
+func beam_power() -> int:
+	return beam_need * world().beam_share / 1000
+
+
+## Uslerin kusaktan cektigi guc (MW, yukari yuvarlanir).
+func beam_used_mw() -> int:
+	var wh := 0
+	for s in all_stations():
+		wh += (s as Sim).beam_power()
+	return mini(belt_out_mw(), Fixed.div_ceil(wh * 60, 1000000))
+
+
+## Dunya'ya inen guc (MW): kusaktan inenin uslerden artani.
+func earth_mw() -> int:
+	return belt_out_mw() - beam_used_mw()
 
 
 ## Enerjinin gunluk fiyati (kredi / GW): guc buyudukce duser, tabanin altina
@@ -7913,6 +7957,8 @@ func _find_free_port(occupied: Dictionary) -> int:
 
 ## Sureci olmayan modullerden hangileri "calisiyor" sayilir (gosterim icin).
 func _passive_active(d: ContentDb.ModuleDef) -> bool:
+	if d.power_beam > 0:
+		return world().beam_share > 0
 	if d.is_generator():
 		return sunlit
 	return d.heat_reject > 0 or d.battery_capacity > 0 or d.robots > 0 or d.robot_slots > 0 \
@@ -8680,6 +8726,8 @@ func to_dict() -> Dictionary:
 		"battery_capacity": battery_capacity,
 		"array_mw": array_mw,
 		"beam_mw": beam_mw,
+		"beam_need": beam_need,
+		"beam_share": beam_share,
 		"brownout": brownout,
 		"heat_generated": heat_generated,
 		"heat_capacity": heat_capacity,
@@ -8878,6 +8926,8 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.battery_capacity = int(d.get("battery_capacity", s.battery_capacity))
 	s.array_mw = int(d.get("array_mw", 0))
 	s.beam_mw = int(d.get("beam_mw", 0))
+	s.beam_need = int(d.get("beam_need", 0))
+	s.beam_share = int(d.get("beam_share", 0))
 	s.brownout = bool(d.get("brownout", s.brownout))
 	s.heat_generated = int(d.get("heat_generated", s.heat_generated))
 	s.heat_capacity = int(d.get("heat_capacity", s.heat_capacity))

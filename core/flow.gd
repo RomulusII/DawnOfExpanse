@@ -92,6 +92,7 @@ var _final: bool = false           ## hedefe varilan son dakika
 var _full: Dictionary = {}         ## son hesapta dolu sayilan kaynaklar
 var _low: Dictionary = {}
 var _solar: int = 0                ## gunesteki uretim
+var _beam: int = 0                 ## alicilardan gelen guc: gece gunduz sabit
 var _base_use: int = 0
 var _base_heat: int = 0
 var _mass: int = 1                 ## kizaktaki gemiler dahil
@@ -270,6 +271,7 @@ func _build() -> void:
 			demand += p.full * p.energy / SCALE
 
 	_solar = solar
+	_beam = sim.beam_power()
 	_base_use = base_use
 	_base_heat = base_heat
 	brownout = not _power_budget(solar, base_use, demand, bat, bat_rate)
@@ -307,18 +309,20 @@ func _proc(i: int, m: Sim.StationModule, def: ContentDb.ProcessDef) -> Proc:
 ## uretiminden dusulur. Taban yuk gece ya da gunduz karsilanmiyorsa false.
 func _power_budget(solar: int, base_use: int, demand: int, bat: int, bat_rate: int) -> bool:
 	if sim.site != "":
-		_power = (solar - base_use) * SCALE
+		_power = (solar + _beam - base_use) * SCALE
 		return _power >= 0
 	var day := Fixed.ORBIT_SUNLIT_TICKS
 	var night := Fixed.ORBIT_TICKS - day
+	# Alici gece de verir: bataryadan yalniz onun yetmedigi istenir.
+	var direct := mini(demand, _beam) * night
 	# Gece boyunca toplam: bosalma hizi, kapasite, gunduz sarj hizi ve istek.
-	var night_total := mini(mini(bat_rate * night, bat), mini(bat_rate * day, demand * night))
+	var night_total := mini(mini(bat_rate * night, bat), mini(bat_rate * day, maxi(demand - _beam, 0) * night))
 	# Gunduz once taban yuku karsilar, artani sarja gider.
-	night_total = mini(night_total, maxi(solar - base_use, 0) * day)
-	var day_total := mini(demand * day, solar * day - night_total)
+	night_total = mini(night_total, maxi(solar + _beam - base_use, 0) * day)
+	var day_total := mini(demand * day, (solar + _beam) * day - night_total)
 	_night = night_total
-	_power = (day_total + night_total - base_use * Fixed.ORBIT_TICKS) * (SCALE / Fixed.ORBIT_TICKS)
-	return night_total >= base_use * night and day_total >= base_use * day
+	_power = (day_total + night_total + direct - base_use * Fixed.ORBIT_TICKS) * (SCALE / Fixed.ORBIT_TICKS)
+	return night_total + direct >= base_use * night and day_total >= base_use * day
 
 
 ## a * b / c, ara carpim tasmadan (b*c < 2^63 yeter).
@@ -614,7 +618,7 @@ func show() -> void:
 	for p in procs:
 		used += p.level * p.energy
 		heat += p.level * p.heat
-	sim.power_generated = _solar if sim.sunlit else 0
+	sim.power_generated = (_solar if sim.sunlit else 0) + _beam
 	sim.power_used = _base_use + Fixed.div_ceil(used, SCALE)
 	sim.battery_charge = _charge(sim.power_used)
 	sim.brownout = brownout
@@ -734,9 +738,9 @@ func _charge(used: int) -> int:
 		return 0 if brownout else sim.battery_capacity
 	var day := Fixed.ORBIT_SUNLIT_TICKS
 	var night := Fixed.ORBIT_TICKS - day
-	var drain := mini(mini(used * night, _night), sim.battery_capacity)
+	var drain := mini(mini(maxi(used - _beam, 0) * night, _night), sim.battery_capacity)
 	# Gunduz artan enerji varsa batarya tam dolar; yoksa yalniz geceye yetecek kadar.
-	var top := sim.battery_capacity if _solar * day - used * Fixed.ORBIT_TICKS > 0 else drain
+	var top := sim.battery_capacity if _solar * day + (_beam - used) * Fixed.ORBIT_TICKS > 0 else drain
 	var phase := sim.tick % Fixed.ORBIT_TICKS
 	if phase < day:
 		return top - drain + drain * phase / day

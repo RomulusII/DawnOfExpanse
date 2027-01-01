@@ -104,6 +104,7 @@ func load_all(data_dir: String = DATA_DIR) -> ContentDb:
 		m.battery_rate = int(entry.get("battery_rate", 0))
 		m.array_mw = int(entry.get("array_mw", 0))
 		m.beam_mw = int(entry.get("beam_mw", 0))
+		m.power_beam = int(entry.get("power_beam", 0))
 		m.heat_out = int(entry.get("heat_out", 0))
 		m.heat_reject = int(entry.get("heat_reject", 0))
 		m.storage = _int_map(entry.get("storage", {}))
@@ -450,6 +451,7 @@ func _add_size_tiers(db: ContentDb, base: ContentDb.ModuleDef, family: String, c
 		m.battery_rate = base.battery_rate * f
 		m.array_mw = base.array_mw * f
 		m.beam_mw = base.beam_mw * f
+		m.power_beam = base.power_beam * f
 		m.heat_out = base.heat_out * f
 		m.heat_reject = base.heat_reject * f
 		m.storage = _scaled(base.storage, f)

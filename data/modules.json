@@ -893,6 +893,24 @@
       "cost": { "struct": 30, "mech": 20, "elec": 50 }
     },
     {
+      "id": "rectenna",
+      "requires_research": "enj_sps",
+      "sizes": "sanayi",
+      "class": "kanat",
+      "sites": ["leo", "nea"],
+      "display_name": "Güç Alıcısı",
+      "short_name": "Alıcı",
+      "category": "power",
+      "description": "Güneş Kuşağı'nın ışın demetini akıma çeviren anten ağı: gölgede de kesintisiz 600 kW. Kuşak kurulu değilse üretmez; kuşağın gücü yetmezse bütün alıcılar aynı oranda az alır. Üslerin çektiği güç Dünya'ya gidenden düşer.",
+      "power_beam": 10000,
+      "build_work": 1600,
+      "maint_interval": 14400,
+      "maint_work": 300,
+      "mass": 2000000,
+      "drag_area": 4,
+      "cost": { "struct": 12, "mech": 2, "elec": 10 }
+    },
+    {
       "id": "robot_station",
       "sites": ["leo", "nea", "power"],
       "sizes": "sanayi",

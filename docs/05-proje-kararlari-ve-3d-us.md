@@ -806,12 +806,30 @@ sekmesinde Enerji satırının altında gelir, verim ve darboğaz yazar.
 **Kaldırılan.** Güneş Uydusu Hattı (`sps_yard`), `ProcessDef.launch_mw`,
 `Flow.launched`, `Sim.geo_mw`. Eski kayıttaki hat ve sayaç yüklenmez.
 
+**Güç Alıcısı (2027-01-01).** Üsler kuşaktan gölgesiz güç alır. Modül
+`rectenna` (Şafak'ta ve maden üssünde; güç üssünde kurulmaz), kilidi `enj_sps`,
+boyları `sanayi` ailesinden. `ModuleDef.power_beam` (Wh/dk): alıcının tam
+gücü, 600 kW.
+
+- *Paylaşım:* kuşaktan inen güç (`Sim.belt_out_mw`: gönderilen × verim) önce
+  alıcılara, kalanı Dünya'ya gider (`earth_mw = belt_out_mw - beam_used_mw`;
+  üslerin çektiği MW'a yukarı yuvarlanır). Kuşak yetmezse bütün alıcılar aynı
+  oranda az alır: `Sim.beam_share` (binde, yalnız dünyada, kayda girer).
+- *Güç hesabı:* alıcının gücü gece gündüz sabittir (`Flow._beam`). Şafak'ta
+  gölgede yük önce alıcıdan, yetmeyeni bataryadan karşılanır; alıcısı yeten
+  istasyon bataryasız da kararmaz. Maden üssünde panele eklenir.
+- *Güncelleme:* pay başka istasyonun modüllerine bağlıdır (dizi, aktarım, verim
+  bilimi, öteki alıcılar). Çizelge her karardan sonra payı yeniden hesaplar
+  (`Timeline._beam`); değiştiyse alıcısı olan istasyonların akışı yenilenir.
+  Adım boyu sonucu değiştirmez (test_belt "alici").
+- *Ekran:* Güç ve Isı sayfasında "Güneş Kuşağı'ndan" satırı (gelen güç, kuşak
+  yetmiyorsa oranı), "Kuşak ▸" düğmesi (güç üssünün Kuşak sekmesine geçer) ve
+  alıcı kurma satırı. Kuşak tablosunda "Üslerin alıcıları" satırı.
+
 **Yapılmadı.**
 
-- Alıcı ("Güç Alıcısı"): üslerde kurulup kuşaktan gölgesiz güç çekecek modül ve
-  Şafak'ın Güç ve Isı sayfasındaki "Kuşak'tan gelen" satırı. Sıradaki iş.
 - Başka yörüngelerde güç üssü (veri yolu hazır, yer eklenmedi).
-- Denge: dizi ve aktarım bedelleri, fiyat, 20 TW'a giden süre.
+- Denge: dizi, aktarım ve alıcı bedelleri, fiyat, 20 TW'a giden süre.
 
 ## Tek bilim: Dünya ve Yörünge ayrımı kalktı (Akin, 2026-12-31)
 

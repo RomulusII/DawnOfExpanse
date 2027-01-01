@@ -59,6 +59,7 @@ func _init(world: Sim, saved: Dictionary = {}) -> void:
 	_ship_at = int(saved.get("ship_at", now + 1))
 	for l in saved.get("ship_lines", []):
 		_ship_lines.append([posts[int(l[0])], l[1], l[2], l[3]])
+	_beam()
 
 
 ## Sim'in tamsayilarina sigmayan her sey: kesirler ve bekleyen cizgiler.
@@ -135,6 +136,7 @@ func absorb() -> void:
 	_debt += (sim.debt_minutes - _debt / SCALE) * SCALE
 	for p in posts:
 		p.absorb()
+	_beam()
 	_top = {}
 	_ship_at = now + 1
 
@@ -361,6 +363,19 @@ func _decide() -> void:
 			if not learned and not p.moved and not chosen.has(p):
 				p.settle()
 		_draw_ship_lines()
+	_beam()
+
+
+## Guc Alicisi: kusagin verebildigi pay degistiyse (dizi, aktarim, verim ya da
+## baska bir alici) alicisi olan her istasyonun guc hesabi yenilenir.
+func _beam() -> void:
+	var share := sim.beam_share_now()
+	if share == sim.beam_share:
+		return
+	sim.beam_share = share
+	for p in posts:
+		if p.sim.beam_need > 0:
+			p.flow.resync()
 
 
 ## Arastirma ilerlediyse true: etkisi her istasyonun hizini degistirebilir.

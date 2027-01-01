@@ -141,6 +141,7 @@ const MODULE_SYMBOLS := {
 	"belt_core": "◈",
 	"sps_array": "☼",
 	"sps_beam": "◎",
+	"rectenna": "◎",
 	"pgm_refinery": "◇",
 	"ree_refinery": "◎",
 	"electronics_fab": "⌬",
@@ -319,6 +320,9 @@ var _info_scroll: ScrollContainer
 var _sci_scroll: ScrollContainer
 var _builds_scroll: ScrollContainer
 var _energy_summary: Label
+var _energy_beam_row: Control         ## Gunes Kusagi'ndan gelen guc ve kusaga gecis
+var _energy_beam: Label
+var _energy_beam_go: Button
 var _energy_bars := {}
 var _energy_help := ""
 var _energy_grid: GridContainer
@@ -5130,16 +5134,19 @@ func _valid_cells() -> Array:
 ## calisirsa radyatorler yetiyor mu? Anlik deger yaniltir — duran surec isi
 ## uretmez, bu yuzden "saglikli" gorunen us yuk binince durabilir.
 func _capacity_stats(modules: Array) -> Dictionary:
-	var s := { "heat": 0, "reject": 0, "use": 0, "solar": 0, "battery": 0, "storage": {} }
+	var s := { "heat": 0, "reject": 0, "use": 0, "solar": 0, "beam": 0, "battery": 0, "storage": {} }
 	for m in modules:
 		var d := content.get_module(m.def_id)
 		s["heat"] += d.heat_out + (d.process.heat_per_tick if d.has_process() else 0)
 		s["reject"] += d.heat_reject
 		s["use"] += d.power_use + (d.process.energy_per_tick() if d.has_process() else 0)
 		s["solar"] += d.power_solar
+		s["beam"] += d.power_beam
 		s["battery"] += d.battery_capacity
 		for rid in d.storage.keys():
 			s["storage"][rid] = int(s["storage"].get(rid, 0)) + int(d.storage[rid])
+	# Alici, kusagin verebildigi kadarini alir; golge tanimaz.
+	s["beam"] = s["beam"] * sim.world().beam_share / 1000
 	return s
 
 
@@ -5200,7 +5207,8 @@ func _refresh() -> void:
 	if here.battery_capacity > 0:
 		battery_pct = here.battery_charge * 100 / here.battery_capacity
 	# Asteroitte golge yok: yorunge ortalamasi gunes uretiminin kendisi.
-	var orbit_avg: int = cap["solar"] if here.site_kind() != "leo" 		else cap["solar"] * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
+	var orbit_avg: int = cap["beam"] + (cap["solar"] if here.site_kind() != "leo"
+		else cap["solar"] * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS)
 	var power_short: bool = cap["use"] > orbit_avg
 	_power.text = "%s · ▮%%%d" % [_kw_pair(here.power_used, here.power_generated), battery_pct]
 	_power.tooltip_text = "Şimdi tüketim / üretim · ▮ batarya doluluğu. Dokun: Güç ve Isı."
@@ -6348,7 +6356,7 @@ func _map_power_site(t: ContentDb.NeaTarget, acts: Array) -> void:
 		+ "Yere inen güç her gün gelir getirir ve Enerji hedefine sayılır."
 	lines.append("Δv %s · yol %s · kalkış penceresi hep açık" % [_km_s(t.dv_min), _span_text(t.transit_eco)])
 	if o != null:
-		lines.append("Güç üssü: %d modül · Dünya'ya inen %s" % [o.modules.size(), _mw(o.sent_mw() * sim.beam_eff() / 1000)])
+		lines.append("Güç üssü: %d modül · Dünya'ya inen %s" % [o.modules.size(), _mw(sim.earth_mw())])
 		acts.append({ "text": "Üsse git ▸", "call": _goto_station.bind(o.station_id), "primary": true })
 	else:
 		var going := sim.ship_heading_to(t.id)
@@ -12444,7 +12452,21 @@ func _build_energy_page(box: VBoxContainer) -> void:
 		# Kurma dugmesi ilgili kutunun son satiri.
 		match k:
 			"max":
-				_add_quick_row(sum.get_parent().get_parent(), "solar", "Güneşte elektrik üretir", C_DIM, "Panel  ")
+				var card: Control = sum.get_parent().get_parent()
+				_add_quick_row(card, "solar", "Güneşte elektrik üretir", C_DIM, "Panel  ")
+				_energy_beam_row = _hbox(14)
+				card.add_child(_energy_beam_row)
+				_energy_beam = _wrap_label("", FONT_SMALL, C_TEXT)
+				_energy_beam.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				_energy_beam.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				_energy_beam_row.add_child(_energy_beam)
+				_energy_beam_go = _button("Kuşak ▸", _open_belt, Vector2(0, TOUCH_HEIGHT - 8))
+				_energy_beam_go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				_energy_beam_go.size_flags_horizontal = Control.SIZE_SHRINK_END
+				_energy_beam_go.clip_text = false
+				_energy_beam_go.tooltip_text = "Güneş Kuşağı'ndaki güç üssüne geçer: diziler, aktarım, verim."
+				_energy_beam_row.add_child(_energy_beam_go)
+				_add_quick_row(card, "rectenna", "Güneş Kuşağı'ndan gölgede de güç alır", C_DIM, "Alıcı  ")
 			"batt":
 				_add_quick_row(sum, "battery", "Gölgede kullanılacak elektriği saklar", C_DIM, "Batarya  ")
 			"heat":
@@ -12468,19 +12490,65 @@ func _wh(wh: int) -> String:
 	return "%d Wh" % wh if absi(wh) < 1000 else _kwh(wh)
 
 
+## Ilk guc ussu (Gunes Kusagi); yoksa null.
+func _belt_base() -> Sim:
+	for o: Sim in sim.world().outposts:
+		if o.is_power():
+			return o
+	return null
+
+
+## Guc ve Isi'dan kusagin ekranina: guc ussune gecer, Kusak sekmesini acar.
+func _open_belt() -> void:
+	var o := _belt_base()
+	if o == null:
+		return
+	_set_focus(o.station_id)
+	_show_info_tab("yorunge")
+
+
+## "Gunes Kusagi'ndan" satiri: alicilarin aldigi guc ve neden az oldugu.
+func _refresh_energy_beam(here: Sim) -> void:
+	var belt := _belt_base()
+	var want := here.beam_need
+	_energy_beam_row.visible = not here.is_power() and (belt != null or want > 0)
+	if not _energy_beam_row.visible:
+		return
+	var share := sim.world().beam_share
+	var text := "%s Güneş Kuşağı'ndan: %s" % [SYM_SUN, _kw(here.beam_power())]
+	if want <= 0:
+		text = "%s Güneş Kuşağı: alıcı yok. Güç Alıcısı kurulursa gölgede de güç gelir." % SYM_SUN
+	elif belt == null:
+		text += " · güç üssü yok"
+	elif share <= 0:
+		text += " · kuşak güç göndermiyor (dizi ve aktarım gerek)"
+	elif share < 1000:
+		text += " / %s · kuşak yetmiyor: alıcılar %%%d alıyor" % [_kw(want), share / 10]
+	else:
+		text += " · gölgede de kesintisiz"
+	_energy_beam.text = text
+	_energy_beam_go.visible = belt != null
+
+
 func _refresh_energy_page() -> void:
 	var here := st()
 	var built: Array = here.modules.filter(func(m: Sim.StationModule) -> bool: return m.is_built())
 	var cap := _capacity_stats(built)
+	var beam: int = cap["beam"]
 	var sun: int = cap["solar"]
 	var lit := here.site_kind() != "leo"    # Safak disinda golge yok
-	var orbit_avg: int = sun if lit else sun * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
+	var orbit_avg: int = beam + (sun if lit else sun * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS)
+	_refresh_energy_beam(here)
 	var batt_pct := 0 if here.battery_capacity <= 0 else here.battery_charge * 100 / here.battery_capacity
 	var p_ok: bool = cap["use"] <= orbit_avg
 	var h_ok: bool = cap["heat"] <= cap["reject"]
 	var gen_now := here.power_generated
-	_energy_summary.text = ("Gölge yok: panel hep üretir" if lit else "Güneşte, panel üretiyor") if gen_now > 0 \
-		else "Gölgede: panel üretmiyor, pil besliyor"
+	if lit:
+		_energy_summary.text = "Gölge yok: panel hep üretir"
+	elif here.sunlit:
+		_energy_summary.text = "Güneşte, panel üretiyor"
+	else:
+		_energy_summary.text = "Gölgede: panel üretmiyor, %s besliyor" % ("alıcı ve pil" if beam > 0 else "pil")
 	_set_energy_bar("now", "%s Şimdi: tüketim %s / üretim %s" % [SYM_POWER, _kw(here.power_used), _kw(gen_now)],
 		here.power_used, gen_now, here.power_used <= gen_now or here.battery_charge > 0)
 	_set_energy_bar("max", "%s Tam yükte: tüketim %s / ort. üretim %s  %s" % [SYM_POWER, _kw(cap["use"]), _kw(orbit_avg),
@@ -12493,10 +12561,11 @@ func _refresh_energy_page() -> void:
 		h_ok and here.heat_generated <= here.heat_capacity)
 	_energy_help = "Şimdi: tüketim %s · üretim %s · batarya %%%d (%s / %s)\nTam kapasite: tüketim %s · güneşte üretim %s · yörünge ortalaması %s%s\nIsı şimdi: üretim %s / atım %s · tam kapasitede %s / %s%s" % [
 		_kw(here.power_used), _kw(here.power_generated), batt_pct, _kwh(here.battery_charge), _kwh(here.battery_capacity),
-		_kw(cap["use"]), _kw(sun), _kw(orbit_avg), "  ✗ yetmez" if cap["use"] > orbit_avg else "  ✓",
+		_kw(cap["use"]), _kw(sun + beam), _kw(orbit_avg), "  ✗ yetmez" if cap["use"] > orbit_avg else "  ✓",
 		_kw(here.heat_generated), _kw(here.heat_capacity), _kw(cap["heat"]), _kw(cap["reject"]),
 		"  ✗ atılamaz" if cap["heat"] > cap["reject"] else "  ✓"]
 	_energy_help += "\n\n\"Tam yükte\": bütün modüller aynı anda çalışırsa. Panel yalnızca güneşte üretir; gölgede batarya besler. " \
+		+ "Güç Alıcısı Güneş Kuşağı'ndan gölgede de alır. " \
 		+ "Enerji yetmezse modüller yavaşlar, batarya biterse karartma olur. Isı atılamazsa modüller ısınıp yavaşlar."
 	# Tip basina adet ve katki.
 	var count := {}
@@ -12522,6 +12591,9 @@ func _refresh_energy_page() -> void:
 		if d.power_solar > 0:
 			gens.append([[d.short_name, str(n), _kw(d.power_solar * n),
 				_kw(d.power_solar * n * (1 if lit else Fixed.ORBIT_SUNLIT_TICKS) / (1 if lit else Fixed.ORBIT_TICKS))], text])
+		if d.power_beam > 0:
+			var got := d.power_beam * n * sim.world().beam_share / 1000
+			gens.append([[d.short_name, str(n), _kw(got), _kw(got)], text])
 		if d.battery_capacity > 0:
 			batts.append([[d.short_name, str(n), _kwh(d.battery_capacity * n), _kw(d.battery_rate * n)], text])
 		if d.heat_reject > 0:
@@ -12614,6 +12686,7 @@ const BELT_HELP := "Güç üssü güneş ışığını toplar ve Dünya'ya aktar
 	+ "Güneş Dizisi güç üretir. Aktarım Modülü onu Dünya'ya yollar; kapasitesini aşan üretim boşa gider.\n" \
 	+ "Yolda kayıp büyüktür: yere inen güç, gönderilenin verim kadarıdır. Verimi Enerji bilim dalı artırır (Faz dizili verici, Doğrultucu anten).\n" \
 	+ "Yere inen güç her gün gelir getirir ve Enerji hedefine sayılır. Güç büyüdükçe birim fiyat düşer, gelir yine de artar.\n" \
+	+ "Üslerdeki Güç Alıcıları bu güçten gölgede de pay alır; önce onlar alır, kalanı Dünya'ya iner.\n" \
 	+ "Yapı taşları Şafak'tan kapsülle gelir. Büyük boylar Robotik ve Malzeme araştırmalarıyla açılır."
 
 
@@ -12641,16 +12714,21 @@ func _refresh_belt_card(here: Sim) -> void:
 	var cap := here.beam_mw
 	var sent := here.sent_mw()
 	var eff := sim.beam_eff()
-	var down := sent * eff / 1000
+	# Once uslerin alicilari alir, kalani Dunya'ya iner.
+	var bases := mini(sim.beam_used_mw(), sent * eff / 1000)
+	var down := sent * eff / 1000 - bases
 	_belt_sum.text = "Dünya'ya inen %s · gelir %s ₢/gün" % [_mw(down), _short(sim.energy_income_per_day())]
-	_set_table(_belt_grid, [
+	var rows: Array = [
 		[["Dizilerin ürettiği", _mw(made)], C_TEXT],
 		[["Aktarım kapasitesi", _mw(cap)], C_TEXT],
 		[["Gönderilen", _mw(sent)], C_TEXT],
 		[["Aktarım verimi", "%%%d" % (eff / 10)], C_TEXT],
-		[["Dünya'ya inen", _mw(down)], C_OK],
-		[["Fiyat (güç arttıkça düşer)", "%s ₢ / GW · gün" % _short(sim.energy_price())], C_DIM],
-	])
+	]
+	if sim.beam_need_total() > 0:
+		rows.append([["Üslerin alıcıları", _mw(bases)], C_TEXT])
+	rows.append([["Dünya'ya inen", _mw(down)], C_OK])
+	rows.append([["Fiyat (güç arttıkça düşer)", "%s ₢ / GW · gün" % _short(sim.energy_price())], C_DIM])
+	_set_table(_belt_grid, rows)
 	var note := ""
 	if made <= 0 and cap <= 0:
 		note = "Güneş Dizisi ve Aktarım Modülü kur: biri üretir, öteki Dünya'ya yollar."

@@ -7,7 +7,7 @@ const KIT := { "struct": 30, "mech": 20, "elec": 12 }
 
 
 func expected_stages() -> Array[String]:
-	return ["yer", "kurulum", "yerlesim", "zincir", "gelir", "hedef", "ikmal", "kayit"]
+	return ["yer", "kurulum", "yerlesim", "zincir", "gelir", "hedef", "ikmal", "alici", "kayit"]
 
 
 func run() -> void:
@@ -17,6 +17,7 @@ func run() -> void:
 	_test_income()
 	_test_goal()
 	_test_supply()
+	_test_receiver()
 	_test_save()
 
 
@@ -163,7 +164,7 @@ func _test_found() -> void:
 	check(sim.apply_action({ "station": at, "type": "quick_build", "module": "sps_array" }), "guc ussunde dizi kurulamadi")
 	check(sim.apply_action({ "station": at, "type": "quick_build", "module": "sps_beam" }), "guc ussunde aktarim modulu kurulamadi")
 	check(sim.apply_action({ "station": at, "type": "quick_build", "module": "radiator" }), "guc ussunde radyator kurulamadi")
-	for mid in ["regolith_digger", "electrolyzer", "habitat", "battery", "foundry", "anchor", "ship_port", "tank_cryo"]:
+	for mid in ["regolith_digger", "electrolyzer", "habitat", "battery", "foundry", "anchor", "ship_port", "tank_cryo", "rectenna"]:
 		check(not sim.apply_action({ "station": at, "type": "quick_build", "module": mid }), "guc ussunde %s kuruldu" % mid)
 	for mid in ["sps_array", "sps_beam", "belt_core"]:
 		check(not sim.apply_action({ "type": "quick_build", "module": mid }), "Safak'ta %s kuruldu" % mid)
@@ -304,6 +305,128 @@ func _test_supply() -> void:
 	_run_until(sim, func() -> bool: return o.array_mw > 1000)
 	eq(o.array_mw, 11000, "Buyuk dizi kurulmadi")
 	stage_done("ikmal")
+
+
+func _solar_of(sim: Sim) -> int:
+	var out := 0
+	for m in sim.modules:
+		if m.is_built() and m.enabled:
+			out += sim.content.get_module(m.def_id).power_solar
+	return out
+
+
+## Guc Alicisi: usler kusaktan golgesiz guc ceker, kalani Dunya'ya gider.
+func _test_receiver() -> void:
+	var db := _db()
+	var per := db.get_module("rectenna").power_beam
+	eq(per, 10000, "alici 600 kW (10000 Wh/dk) degil")
+	var bare := Sim.new(db)
+	check(not bare.module_unlocked("rectenna"), "alici arastirmasiz acik")
+	var sim := _world(db)
+	check(sim.module_unlocked("rectenna"), "alicinin kilidi kusak bilimiyle acilmadi")
+	# Kusak yokken alici bir sey vermez.
+	sim._spawn_built("rectenna", 60, 40)
+	sim._spawn_built("solar", 64, 40)
+	sim.run_ticks(1)
+	eq(sim.beam_need, per, "alicinin istegi sayilmadi")
+	eq(sim.beam_share, 0, "kusak yokken pay var")
+	eq(sim.beam_power(), 0, "kusak yokken alici guc veriyor")
+	var solar := _solar_of(sim)
+	check(solar > 0, "deneme bos: Safak'ta panel yok")
+	# Kusak gelince: gunduz panel + alici, golgede yalniz alici.
+	var o := _belt(sim, 1, 1)
+	eq(sim.belt_out_mw(), 300, "bir dizi ve bir aktarimla 300 MW inmiyor")
+	sim.run_ticks(1)
+	eq(sim.beam_share, 1000, "kusak yetiyor ama pay tam degil")
+	eq(sim.beam_power(), per, "alici tam guc vermiyor")
+	_run_until(sim, func() -> bool: return sim.sunlit)
+	eq(sim.power_generated, solar + per, "gunduz uretim panel + alici degil")
+	_run_until(sim, func() -> bool: return not sim.sunlit)
+	eq(sim.power_generated, per, "golgede alicinin gucu gelmiyor")
+	# Uslerin cektigi Dunya'ya gidenden duser (MW'a yukari yuvarlanir).
+	eq(sim.beam_used_mw(), 1, "600 kW'lik cekis 1 MW sayilmadi")
+	eq(sim.earth_mw(), 299, "uslerin cektigi Dunya'dan dusmedi")
+	# Golgeyi batarya degil alici tasir: bataryasiz istasyon kararmaz.
+	var dark := _world(db)
+	dark._spawn_built("solar", 64, 40)
+	dark.run_ticks(1)
+	check(dark.brownout, "deneme bos: bataryasiz Safak golgede kararmiyor")
+	_belt(dark, 1, 1)
+	dark._spawn_built("rectenna", 60, 40)
+	dark.run_ticks(1)
+	check(dark.power_used > 0 and dark.power_used <= per, "deneme bos: alici taban yuku tasimiyor")
+	check(not dark.brownout, "alici golgeyi tasimadi")
+	eq(dark.battery_capacity, 0, "deneme bos: Safak'ta batarya var")
+	# Maden ussunde de calisir.
+	var sh := _ship(sim)
+	sh.target = db.nea_targets()[0].id
+	sim._found_outpost(sh)
+	sim.ships.erase(sh)
+	var mine: Sim = sim.outposts[1]
+	var mine_solar := _solar_of(mine)
+	mine._spawn_built("rectenna", 60, 40)
+	sim.run_ticks(1)
+	eq(mine.beam_power(), per, "madendeki alici guc almiyor")
+	eq(mine.power_generated, mine_solar + per, "madenin uretimine alici eklenmedi")
+	eq(sim.beam_used_mw(), 2, "iki alicinin cekisi 2 MW sayilmadi")
+	# Kusak yetmezse herkes ayni oranda az alir, Dunya'ya bir sey kalmaz.
+	db.scenario.energy_eff = 1
+	sim._effects_valid = false
+	sim.run_ticks(1)
+	eq(sim.belt_out_mw(), 1, "binde 1 verimle 1 MW inmiyor")
+	eq(sim.beam_share, 833, "1 MW (16666 Wh/dk) 20000'lik istegin binde 833'u degil")
+	eq(sim.beam_power(), 8330, "Safak'in alicisi payini almadi")
+	eq(mine.beam_power(), 8330, "madenin alicisi payini almadi")
+	eq(sim.earth_mw(), 0, "yetmeyen kusaktan Dunya'ya guc kaldi")
+	# Kapatilan alici istemez: kalan tam alir.
+	var rx: Sim.StationModule = null
+	for m in mine.modules:
+		if m.def_id == "rectenna":
+			rx = m
+	check(sim.apply_action({ "station": mine.station_id, "type": "toggle", "module": rx.id, "enabled": false }), "alici kapatilamadi")
+	sim.run_ticks(1)
+	eq(sim.beam_share, 1000, "tek alici kalinca pay tama cikmadi")
+	eq(mine.beam_power(), 0, "kapali alici guc aliyor")
+	# Dizi kapaninca alici susar.
+	db.scenario.energy_eff = 300
+	for m in o.modules:
+		if m.def_id == "sps_array":
+			check(sim.apply_action({ "station": o.station_id, "type": "toggle", "module": m.id, "enabled": false }), "dizi kapatilamadi")
+	sim.run_ticks(1)
+	eq(sim.beam_share, 0, "dizisiz kusak pay veriyor")
+	_run_until(sim, func() -> bool: return not sim.sunlit)
+	eq(sim.power_generated, 0, "dizisiz kusaktan guc geldi")
+	# Pay yolda degisir (dizi kapsulle kurulur): adim boyu sonucu degistirmez.
+	var runs: Array = []
+	for k in 2:
+		var w := _world(db)
+		w._spawn_built("rectenna", 60, 40)
+		var b := _belt(w, 0, 1)
+		check(w.apply_action({ "station": b.station_id, "type": "quick_build", "module": "sps_array" }), "dizi siraya alinamadi")
+		runs.append(w)
+	var slow: Sim = runs[0]
+	var n := 0
+	while slow.beam_share == 0 and n < LIMIT:
+		slow.run_ticks(1)
+		n += 1
+	eq(slow.beam_share, 1000, "dizi kurulunca pay acilmadi")
+	for _i in 300:
+		slow.run_ticks(1)
+	var fast: Sim = runs[1]
+	fast.run_ticks(n + 300)
+	eq(fast.beam_share, 1000, "uzun adimda pay acilmadi")
+	eq(fast.fingerprint(), slow.fingerprint(), "alicili kosu adim boyuyla ayristi")
+	# Kayit: pay ve istek geri gelir, oyun ayni surer.
+	var d: Dictionary = JSON.parse_string(JSON.stringify(fast.to_dict()))
+	var copy := Sim.from_dict(db, d)
+	check(copy != null, "alicili oyun yuklenemedi")
+	if copy != null:
+		eq(copy.beam_share, 1000, "pay kayittan donmedi")
+		eq(copy.beam_power(), per, "alicinin gucu kayittan donmedi")
+		fast.run_ticks(700)
+		copy.run_ticks(700)
+		eq(copy.fingerprint(), fast.fingerprint(), "kayittan devam eden alicili oyun ayristi")
+	stage_done("alici")
 
 
 func _test_save() -> void:

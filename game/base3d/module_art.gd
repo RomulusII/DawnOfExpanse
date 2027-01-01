@@ -482,6 +482,7 @@ static func mesh_for(art_id: String) -> ArrayMesh:
 			"belt_core": _belt_core(k)
 			"sps_array": _sps_array(k)
 			"sps_beam": _sps_beam(k)
+			"rectenna": _rectenna(k)
 			"metal_refinery", "pgm_refinery", "ree_refinery": _electrolyzer(k)
 			# Isgucu (docs/12)
 			"habitat": _habitat(k)
@@ -1222,6 +1223,15 @@ static func _sps_beam(k: Kit) -> void:
 	k.add(_cyl(4.2, 0.18, 32), "gold", Vector3(0, AXIS - 2.6, 0))
 	k.add(_box(Vector3(0.06, 1.6, 3.0)), "rad", Vector3(1.6, AXIS + 1.6, 0))
 	k.add(_sphere(0.1, 8), "lamp", Vector3(-1.1, AXIS + 1.0, 1.1))
+
+
+## Guc Alicisi: direk ucunda, isin demetini toplayan yassi anten agi.
+static func _rectenna(k: Kit) -> void:
+	k.add(_box(Vector3(1.4, 1.4, 1.4)), "dark", Vector3(0, AXIS, 0))
+	k.truss(Vector3(0, AXIS + 0.7, 0), Vector3(0, AXIS + 2.5, 0), 0.7, 0.07)
+	k.add(_cyl(3.1, 0.05, 24), "steel", Vector3(0, AXIS + 2.55, 0))
+	k.add(_cyl(3.0, 0.1, 24), "gold", Vector3(0, AXIS + 2.64, 0))
+	k.add(_sphere(0.1, 8), "lamp", Vector3(0.5, AXIS + 0.95, 0.5))
 
 
 static func _warehouse(k: Kit) -> void:

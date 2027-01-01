@@ -194,6 +194,9 @@ class ModuleDef extends RefCounted:
 	## olcegindedir, TW'lar tamsayiya sigmaz): Sim.array_mw / beam_mw'de toplanir.
 	var array_mw: int = 0
 	var beam_mw: int = 0
+	## Guc Alicisi: kusaktan gelen guc, Wh / tick (golge tanimaz). Kusak
+	## yetmiyorsa butun alicilar ayni oranda az alir (Sim.beam_share).
+	var power_beam: int = 0
 
 	## Isi: vakumda tek atim yolu isimadir.
 	var heat_out: int = 0            ## kurulu ve acikken uretilen taban isi
@@ -217,7 +220,7 @@ class ModuleDef extends RefCounted:
 	var process: ProcessDef = null
 
 	func is_generator() -> bool:
-		return power_solar > 0
+		return power_solar > 0 or power_beam > 0
 
 	func has_process() -> bool:
 		return process != null
@@ -1333,6 +1336,8 @@ func validate() -> Array[String]:
 			errors.append("%s: alt istasyon koku tek bir yer turunde kurulmali ve Safak'in koku olmamali" % mid)
 		if m.array_mw < 0 or m.beam_mw < 0 or ((m.array_mw > 0 or m.beam_mw > 0) and m.sites != ["power"]):
 			errors.append("%s: array_mw / beam_mw yalniz guc ussu modulunde ve pozitif olabilir" % mid)
+		if m.power_beam < 0 or (m.power_beam > 0 and m.allowed_at("power")):
+			errors.append("%s: power_beam negatif olamaz; alici guc ussune kurulmaz" % mid)
 		# Dolgu parca her yerde, kosulsuz ve sinirsiz birakilabilmeli; tek hucre.
 		if m.filler and (m.is_root or m.outpost_root or m.has_zone() or m.footprint > 0 or m.port_area > 0
 				or m.needs_free_side or m.max_instances >= 0 or m.sites.size() < 2 or m.requires_module != ""

@@ -1037,7 +1037,7 @@ func _check_goals() -> void:
 func _check_belt() -> void:
 	var sim: Sim = main.sim
 	var had: int = sim.research_level("enj_sps")
-	for mid in ["belt_core", "sps_array", "sps_beam"]:
+	for mid in ["belt_core", "sps_array", "sps_beam", "rectenna"]:
 		_check(main.MODULE_SYMBOLS.has(mid), "guc ussu modulunun simgesi yok: " + mid)
 	# Arastirilmadan haritada yok; arastirilinca Dunya ve Ay gorunumunde.
 	sim.research.erase("enj_sps")
@@ -1121,6 +1121,35 @@ func _check_belt() -> void:
 	_check((tabs["maden"] as Button).visible and (tabs["yorunge"] as Button).text == "Yörünge" and not main._belt_card.visible,
 		"Safak'a donunce sekmeler duzelmedi")
 	_check(is_equal_approx(float(main.view._earth_mat.get_shader_parameter("altitude")), 400.0), "Safak'a donunce Dunya yakina gelmedi")
+	# Guc Alicisi: Safak'in Guc ve Isi sayfasinda kusaktan gelen guc, kurma
+	# dugmesi ve kusagin ekranina gecis.
+	main._show_info_tab("enerji")
+	main._refresh_energy_page()
+	main._refresh_quick()
+	_check(main._energy_beam_row.visible and main._energy_beam.text.contains("alıcı yok") and main._energy_beam_go.visible,
+		"alicisiz Safak'ta kusak satiri eksik: " + main._energy_beam.text)
+	var power_page: Control = main._info_pages["enerji"]
+	var rx_plus: Array = main._quick_buttons.filter(func(e: Array) -> bool: return String(e[1]) == "rectenna" and power_page.is_ancestor_of(e[0]))
+	_check(rx_plus.size() == 1 and (rx_plus[0][0] as Button).visible, "Guc ve Isi sayfasinda alici kurma dugmesi yok")
+	sim._spawn_built("rectenna", 70, 70)
+	sim.run_ticks(1)
+	_check(sim.beam_share == 1000 and sim.beam_power() == 10000, "alici kusaktan guc almiyor (pay %d)" % sim.beam_share)
+	main._refresh_energy_page()
+	_check(main._energy_beam.text.contains("Güneş Kuşağı'ndan: 600 kW") and main._energy_beam.text.contains("kesintisiz"),
+		"kusaktan gelen guc yazmiyor: " + main._energy_beam.text)
+	_check(_grid_has(main._energy_grid, "Alıcı"), "uretim tablosunda alici yok")
+	main._energy_beam_go.pressed.emit()
+	_check(main._focus == belt.station_id and main._info_tab == "yorunge" and main._belt_card.visible, "Kusak dugmesi guc ussunun ekranini acmadi")
+	main._refresh_orbit_page()
+	_check(_grid_has(main._belt_grid, "Üslerin alıcıları") and _grid_has(main._belt_grid, "2999 MW"),
+		"uslerin cektigi guc Kusak tablosunda yok: " + str(_texts(main._belt_grid)))
+	main._set_focus(0)
+	for m in sim.modules.duplicate():
+		if m.def_id == "rectenna":
+			sim._vacate(m)
+			sim.modules.erase(m)
+	sim._recalc_station()
+	sim.beam_share = 0
 	main._close_info()
 	sim.outposts.erase(belt)
 	if had > 0:
