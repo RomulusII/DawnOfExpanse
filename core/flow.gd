@@ -30,6 +30,7 @@ const BAND := 1000
 const MAX_PASSES := 64
 ## Ayni anda en cok bu kadar kaynakta kayan denge aranir (ic ice).
 const MAX_SLIDE := 2
+const SHARE_ONE := 1 << 30         ## orantili kisintida tam pay
 
 enum { G_MAIN, G_ALT, G_RESERVE }
 
@@ -490,16 +491,26 @@ func _levels(full: Dictionary, low: Dictionary, need: int) -> void:
 	# 1) Guc ve isi sinirsiz olsa kim ne kadar calisirdi?
 	_clear()
 	_raise_all(full, low, [NEVER, NEVER])
-	# 2) Guc ve isi modul sirasiyla dagitilir (once kurulan once alir).
-	var left := [_power, _heat]
+	# 2) Guc ya da isi yetmiyorsa isteyen herkes ayni oranda kisilir: kimse
+	# sirada sona kaldi diye tamamen durmaz.
+	var want_e := 0
+	var want_h := 0
 	for p in procs:
 		if p.module >= 0:
-			p.cap = _fit(p, p.level, left)
-			left[0] -= p.cap * p.energy
-			left[1] -= p.cap * p.heat
+			want_e += p.level * p.energy
+			want_h += p.level * p.heat
+	var share_e := _share(_power, want_e)
+	var share_h := _share(_heat, want_h)
+	for p in procs:
+		if p.module >= 0:
+			p.cap = p.level
+			if p.energy > 0 and share_e >= 0:
+				p.cap = mini(p.cap, _mul_div(p.level, share_e, SHARE_ONE))
+			if p.heat > 0 and share_h >= 0:
+				p.cap = mini(p.cap, _mul_div(p.level, share_h, SHARE_ONE))
 	# 3) O paylarla yeniden; 4) artan guc isteyene gider.
 	_clear()
-	left = [_power, _heat]
+	var left := [_power, _heat]
 	_raise_all(full, low, left)
 	for p in procs:
 		if p.module >= 0:
@@ -511,6 +522,18 @@ func _clear() -> void:
 	_net = {}
 	for p in procs:
 		p.level = 0
+
+
+## Istek butceyi asiyorsa herkese dusen pay (SHARE_ONE uzerinden, asagi
+## yuvarlanir); asmiyorsa -1.
+static func _share(budget: int, want: int) -> int:
+	if want <= budget:
+		return -1
+	budget = maxi(budget, 0)
+	while want >= SHARE_ONE:
+		budget >>= 1
+		want >>= 1
+	return budget * SHARE_ONE / (want + 1)
 
 
 ## Verilen seviyeden guce ve isiya sigan kadari.
@@ -660,6 +683,7 @@ func _show_module(m: Sim.StationModule) -> void:
 
 
 ## Ortak surecin hizi modullere sirayla dagitilir: once kurulan once alir.
+## Guc ya da isi kisintisinda hepsi ayni hizda gorunur (kisinti da oyle).
 func _show_procs(p: Proc, alt: Proc, left: Array) -> void:
 	var unit := p.full / p.mods.size()
 	var main_left := p.level
@@ -667,12 +691,15 @@ func _show_procs(p: Proc, alt: Proc, left: Array) -> void:
 	var why := Sim.StallReason.NONE if main_left + alt_left >= p.full else _why(p, left)
 	sim.power_limited = sim.power_limited or why == Sim.StallReason.POWER
 	sim.heat_limited = sim.heat_limited or why == Sim.StallReason.HEAT
+	var even := why == Sim.StallReason.POWER or why == Sim.StallReason.HEAT
+	var even_a := p.level / p.mods.size()
+	var even_b := alt_left / p.mods.size()
 	for i in p.mods:
 		if i >= sim.modules.size():
 			break
 		var m: Sim.StationModule = sim.modules[i]
-		var a := mini(unit, main_left)
-		var b := mini(unit - a, alt_left)
+		var a := even_a if even else mini(unit, main_left)
+		var b := mini(unit - a, even_b if even else alt_left)
 		main_left -= a
 		alt_left -= b
 		if not m.is_built() or not m.enabled:

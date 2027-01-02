@@ -874,3 +874,24 @@ sayacı okunmaz, süren seviyenin puanı kalır.
 **Denge.** "Bilimler çok çabuk bitiyor" sorunu artık tek yerden ayarlanır
 (`tier_cost`, enstitü tavanı, çekirdek puanı). Bu adımda sayılar değişmedi;
 denge adımına bırakıldı.
+
+## Enerji yetmeyince herkes aynı oranda kısılır (Akin, 2027-01-02)
+
+**Sorun.** Güç yetmediğinde pay modül sırasıyla dağıtılıyordu (önce kurulan önce
+alır): sona kalan modül tamamen duruyordu. Duran çoğu kez birkaç kW harcayan
+Yakıt Deposu (satış) oluyordu; gelir kesiliyor, oyun borca giriyordu. Ekran da
+yanıltıyordu: "Tam yükte ✓" yalnız ortalama panel üretimine bakıyor, pilin
+gölgeyi (35 dk) taşıyıp taşımadığına bakmıyordu.
+
+**Karar.** Güç ya da ısı bütçesi isteği karşılamıyorsa enerji (ısı) kullanan
+bütün süreçler aynı oranda kısılır; hiçbiri sıra yüzünden durmaz. Hesap yine
+yörünge ortalamasıdır, olay sayısı değişmez.
+
+**Kod.** `Flow._levels` 2. adım: `_share(bütçe, istek)` oranı (`SHARE_ONE`
+üzerinden, aşağı yuvarlanır); artan kırıntı 4. adımda eskisi gibi dağıtılır.
+`Flow._show_procs`: güç/ısı kısıntısında aynı tipin modülleri eşit hızda
+görünür. Arayüz: `_shade_need`, `_power_cause`; "Tam yükte" satırı ve pil satırı
+gölge ihtiyacını gösterir, "Enerji az" rozeti nedeni ve çareyi söyler.
+
+**Dokunulmayan.** Karartma (taban yük gece ya da gündüz karşılanmıyorsa bütün
+süreçler durur) aynı kaldı.

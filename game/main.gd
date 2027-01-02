@@ -5153,6 +5153,22 @@ func _capacity_stats(modules: Array) -> Dictionary:
 	return s
 
 
+## Tam yukte golge boyunca bataryadan istenen enerji (Wh); golge yoksa 0.
+func _shade_need(here: Sim, cap: Dictionary) -> int:
+	if here.site_kind() != "leo":
+		return 0
+	return maxi(int(cap["use"]) - int(cap["beam"]), 0) * (Fixed.ORBIT_TICKS - Fixed.ORBIT_SUNLIT_TICKS)
+
+
+## Tam yukte enerjinin neden yetmedigi ve caresi; yetiyorsa "".
+func _power_cause(cap: Dictionary, orbit_avg: int, shade_need: int) -> String:
+	if int(cap["use"]) > orbit_avg:
+		return "Üretim yetmiyor: tam yük %s, yörünge ortalaması %s. Güneş paneli ekle." % [_kw(cap["use"]), _kw(orbit_avg)]
+	if shade_need > int(cap["battery"]):
+		return "Pil gölgeyi taşımıyor: gölgede tam yük için %s gerek, pil %s. Batarya ekle." % [_kwh(shade_need), _kwh(cap["battery"])]
+	return ""
+
+
 func _refresh() -> void:
 	var text := Color(0.91, 0.93, 0.96)
 	var here := st()
@@ -5212,7 +5228,8 @@ func _refresh() -> void:
 	# Asteroitte golge yok: yorunge ortalamasi gunes uretiminin kendisi.
 	var orbit_avg: int = cap["beam"] + (cap["solar"] if here.site_kind() != "leo"
 		else cap["solar"] * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS)
-	var power_short: bool = cap["use"] > orbit_avg
+	var power_cause := _power_cause(cap, orbit_avg, _shade_need(here, cap))
+	var power_short: bool = power_cause != ""
 	_power.text = "%s · ▮%%%d" % [_kw_pair(here.power_used, here.power_generated), battery_pct]
 	_power.tooltip_text = "Şimdi tüketim / üretim · ▮ batarya doluluğu. Dokun: Güç ve Isı."
 	_batt_bar.max_value = maxi(here.battery_capacity, 1)
@@ -5240,12 +5257,13 @@ func _refresh() -> void:
 		flags.append([SYM_HEAT + " Aşırı ısınma", true, "Radyatörler ısıyı atamıyor: modüller yavaşlıyor ya da duruyor.\n"
 			+ "Radyatör ekle ya da bazı modülleri kapat.", go_energy])
 	if here.power_limited:
-		flags.append([SYM_POWER + " Enerji az", true, "Enerji yetmediği için modüller tam hızda çalışamıyor.", go_energy])
+		flags.append([SYM_POWER + " Enerji az", true, ("Enerji yetmiyor: enerji kullanan bütün modüller aynı oranda yavaşladı, hiçbiri durmaz.\n"
+			+ power_cause).strip_edges(), go_energy])
 	if here.heat_limited:
 		flags.append([SYM_HEAT + " Radyatör az", true, "Radyatörler yetmediği için modüller tam hızda çalışamıyor.", go_energy])
 	if power_short and not here.power_limited:
 		flags.append([SYM_POWER + " Tam yükte yetmez", false, "Bütün modüller aynı anda tam çalışırsa yörünge boyunca enerji yetmez "
-			+ "(gölgede panel üretmez). Şimdilik sorun yok; büyürken güneş paneli ya da batarya ekle.", go_energy])
+			+ "(gölgede panel üretmez). Şimdilik sorun yok.\n" + power_cause, go_energy])
 	if not heat_ok and not here.heat_limited:
 		flags.append([SYM_HEAT + " Tam yükte fazla", false, "Bütün modüller aynı anda tam çalışırsa radyatörler ısıyı atamaz. "
 			+ "Şimdilik sorun yok; büyürken radyatör ekle.", go_energy])
@@ -12688,6 +12706,8 @@ func _refresh_energy_page() -> void:
 	_refresh_energy_beam(here)
 	var batt_pct := 0 if here.battery_capacity <= 0 else here.battery_charge * 100 / here.battery_capacity
 	var p_ok: bool = cap["use"] <= orbit_avg
+	var shade_need := _shade_need(here, cap)
+	var b_ok: bool = shade_need <= int(cap["battery"])
 	var h_ok: bool = cap["heat"] <= cap["reject"]
 	var gen_now := here.power_generated
 	if lit:
@@ -12699,21 +12719,27 @@ func _refresh_energy_page() -> void:
 	_set_energy_bar("now", "%s Şimdi: tüketim %s / üretim %s" % [SYM_POWER, _kw(here.power_used), _kw(gen_now)],
 		here.power_used, gen_now, here.power_used <= gen_now or here.battery_charge > 0)
 	_set_energy_bar("max", "%s Tam yükte: tüketim %s / ort. üretim %s  %s" % [SYM_POWER, _kw(cap["use"]), _kw(orbit_avg),
-		SYM_OK if p_ok else SYM_BAD + " yetmez"], cap["use"], orbit_avg, p_ok)
-	_set_energy_bar("batt", "▮ Pil: %s / %s · %%%d" % [_kwh(here.battery_charge), _kwh(here.battery_capacity), batt_pct],
-		here.battery_charge, here.battery_capacity, batt_pct >= 20, true)
+		SYM_BAD + " yetmez" if not p_ok else (SYM_OK if b_ok else SYM_BAD + " pil yetmez")], cap["use"], orbit_avg, p_ok and b_ok)
+	var shade_text := ""
+	if shade_need > 0:
+		shade_text = " · tam yükte gölge için %s gerek %s" % [_kwh(shade_need), SYM_OK if b_ok else SYM_BAD]
+	_set_energy_bar("batt", "▮ Pil: %s / %s · %%%d%s" % [_kwh(here.battery_charge), _kwh(here.battery_capacity), batt_pct, shade_text],
+		here.battery_charge, here.battery_capacity, batt_pct >= 20 and b_ok, true)
 	_set_energy_bar("heat", "%s Isı: üretim %s / atım %s · tam yükte %s / %s %s" % [SYM_HEAT,
 		_kw(here.heat_generated), _kw(here.heat_capacity), _kw(cap["heat"]), _kw(cap["reject"]),
 		SYM_OK if h_ok else SYM_BAD], here.heat_generated, here.heat_capacity,
 		h_ok and here.heat_generated <= here.heat_capacity)
-	_energy_help = "Şimdi: tüketim %s · üretim %s · batarya %%%d (%s / %s)\nTam kapasite: tüketim %s · güneşte üretim %s · yörünge ortalaması %s%s\nIsı şimdi: üretim %s / atım %s · tam kapasitede %s / %s%s" % [
+	_energy_help = "Şimdi: tüketim %s · üretim %s · batarya %%%d (%s / %s)\nTam kapasite: tüketim %s · güneşte üretim %s · yörünge ortalaması %s%s%s\nIsı şimdi: üretim %s / atım %s · tam kapasitede %s / %s%s" % [
 		_kw(here.power_used), _kw(here.power_generated), batt_pct, _kwh(here.battery_charge), _kwh(here.battery_capacity),
 		_kw(cap["use"]), _kw(sun + beam), _kw(orbit_avg), "  ✗ yetmez" if cap["use"] > orbit_avg else "  ✓",
+		"" if shade_need <= 0 else " · gölge için %s gerek, pil %s  %s" % [_kwh(shade_need), _kwh(cap["battery"]), "✓" if b_ok else "✗ yetmez"],
 		_kw(here.heat_generated), _kw(here.heat_capacity), _kw(cap["heat"]), _kw(cap["reject"]),
 		"  ✗ atılamaz" if cap["heat"] > cap["reject"] else "  ✓"]
 	_energy_help += "\n\n\"Tam yükte\": bütün modüller aynı anda çalışırsa. Panel yalnızca güneşte üretir; gölgede batarya besler. " \
 		+ "Güç Alıcısı Güneş Kuşağı'ndan gölgede de alır. " \
-		+ "Enerji yetmezse modüller yavaşlar, batarya biterse karartma olur. Isı atılamazsa modüller ısınıp yavaşlar."
+		+ "Pil, gölgedeki 35 dakikayı taşıyacak kadar büyük olmalı. " \
+		+ "Enerji yetmezse enerji kullanan bütün modüller aynı oranda yavaşlar; hiçbiri tek başına durmaz. " \
+		+ "Batarya biterse karartma olur. Isı atılamazsa modüller ısınıp yavaşlar."
 	# Tip basina adet ve katki.
 	var count := {}
 	for m in built:

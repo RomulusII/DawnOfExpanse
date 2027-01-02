@@ -184,6 +184,29 @@ func _test_power() -> void:
 	f.solve()
 	gte(_made(f), 1, "az guc uretimi tamamen durdurdu")
 	lte(_made(f), Flow.SCALE / 10 - 1, "az gucte tam hizda")
+	# Guc yetmeyince herkes ayni oranda kisilir: sonra kurulan kucuk tuketici
+	# (yakit satisi) buyuklerin yuzunden durmaz.
+	var sim := _base({ "control": 1, "solar": 4, "radiator": 4, "battery": 1, "electrolyzer": 2,
+		"tank_water": 1, "tank_cryo": 1, "fuel_depot": 1 }, { "water": 120000 })
+	sim.store["propellant"] = sim.capacity_of("propellant") / 2
+	f = Flow.new(sim)
+	f.solve()
+	var pm: Array = []
+	for p in f.procs:
+		if p.module >= 0 and p.main == null:
+			pm.append(p.level * 1000 / p.full)
+	eq(pm.size(), 2, "elektroliz ve yakit satisi iki kalem degil")
+	gte(int(pm[0]), 1, "az gucte elektroliz durdu")
+	lte(int(pm[0]), 999, "deneme az guclu degil")
+	lte(absi(int(pm[0]) - int(pm[1])), 1, "guc kisintisi esit oranda degil: %s" % str(pm))
+	f.show()
+	var paces: Array = []
+	for m in sim.modules:
+		if m.def_id == "electrolyzer":
+			paces.append(m.pace)
+			check(m.state == Sim.ModuleState.RUNNING, "az gucte elektroliz modulu durmus gorunuyor")
+	eq(int(paces[0]), int(paces[1]), "ayni tip moduller farkli hizda gorunuyor")
+	check(sim.power_limited, "guc kisintisi isaretlenmedi")
 	stage_done("guc")
 
 
