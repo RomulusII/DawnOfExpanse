@@ -5236,7 +5236,7 @@ func _refresh() -> void:
 	_batt_bar.value = here.battery_charge
 	_batt_bar.tooltip_text = "batarya %%%d" % battery_pct
 	_batt_row.visible = here.battery_capacity > 0
-	var power_now_bad: bool = here.brownout or here.power_limited
+	var power_now_bad: bool = here.brownout or here.shade_dark or here.power_limited
 	_power.add_theme_color_override("font_color", C_WARN if power_now_bad else (C_CAUTION if power_short and not design else (C_WARN if power_short else text)))
 	var heat_ok: bool = cap["heat"] <= cap["reject"]
 	_heat.text = "%s %s" % [_kw_pair(cap["heat"], cap["reject"]), SYM_OK if heat_ok else SYM_BAD]
@@ -5251,17 +5251,19 @@ func _refresh() -> void:
 	var flags: Array = []
 	var go_energy := _open_info.bind("enerji")
 	if here.brownout:
-		flags.append([SYM_POWER + " Karartma", true, "Batarya boşaldı ve üretim tüketimi karşılamıyor: modüller duruyor.\n"
-			+ "Güneş paneli ya da batarya ekle, ya da bazı modülleri kapat.", go_energy])
+		flags.append([SYM_POWER + " Karartma", true, "Üretim, modüllerin sabit tüketimini bile karşılamıyor: üretim modülleri duruyor.\n"
+			+ "Güneş paneli ekle ya da bazı modülleri kapat.", go_energy])
+	elif here.shade_dark:
+		flags.append([SYM_POWER + " Karartma", true, "Gölgede batarya yetersiz kalıyor. Batarya ekle.", go_energy])
 	if here.overheat:
 		flags.append([SYM_HEAT + " Aşırı ısınma", true, "Radyatörler ısıyı atamıyor: modüller yavaşlıyor ya da duruyor.\n"
 			+ "Radyatör ekle ya da bazı modülleri kapat.", go_energy])
-	if here.power_limited:
+	if here.power_limited and not here.shade_dark:
 		flags.append([SYM_POWER + " Enerji az", true, ("Enerji yetmiyor: enerji kullanan bütün modüller aynı oranda yavaşladı, hiçbiri durmaz.\n"
 			+ power_cause).strip_edges(), go_energy])
 	if here.heat_limited:
 		flags.append([SYM_HEAT + " Radyatör az", true, "Radyatörler yetmediği için modüller tam hızda çalışamıyor.", go_energy])
-	if power_short and not here.power_limited:
+	if power_short and not here.power_limited and not here.brownout and not here.shade_dark:
 		flags.append([SYM_POWER + " Tam yükte yetmez", false, "Bütün modüller aynı anda tam çalışırsa yörünge boyunca enerji yetmez "
 			+ "(gölgede panel üretmez). Şimdilik sorun yok.\n" + power_cause, go_energy])
 	if not heat_ok and not here.heat_limited:
@@ -12740,7 +12742,7 @@ func _refresh_energy_page() -> void:
 		+ "Güç Alıcısı Güneş Kuşağı'ndan gölgede de alır. " \
 		+ "Pil, gölgedeki 35 dakikayı taşıyacak kadar büyük olmalı. " \
 		+ "Enerji yetmezse enerji kullanan bütün modüller aynı oranda yavaşlar; hiçbiri tek başına durmaz. " \
-		+ "Batarya biterse karartma olur. Isı atılamazsa modüller ısınıp yavaşlar."
+		+ "Batarya gölgeyi taşımazsa modüller yalnızca güneşte çalışır. Isı atılamazsa modüller ısınıp yavaşlar."
 	# Tip basina adet ve katki.
 	var count := {}
 	for m in built:

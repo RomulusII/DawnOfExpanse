@@ -177,7 +177,20 @@ func _test_power() -> void:
 	mods["battery"] = 0
 	f = Flow.new(_base(mods, { "water": 120000 }))
 	f.solve()
-	check(f.brownout, "bataryasiz gece taban yuku karsilandi")
+	# Bataryasiz: golgede kararir ama guneste calisir (yorungenin 55/90'i).
+	check(f.shade_dark, "bataryasiz gece taban yuku karsilandi")
+	check(not f.brownout, "bataryasiz istasyon guneste de durdu")
+	var sunny := Flow.SCALE / 10 * Fixed.ORBIT_SUNLIT_TICKS / Fixed.ORBIT_TICKS
+	gte(_made(f), sunny - 2, "bataryasiz istasyon guneste tam calismiyor")
+	lte(_made(f), sunny, "bataryasiz istasyon golgede de calisiyor")
+	# Panel de yoksa taban yuk gunduz bile karsilanmaz: hepsi durur.
+	mods["battery"] = 2
+	mods["solar"] = 0
+	f = Flow.new(_base(mods, { "water": 120000 }))
+	f.solve()
+	check(f.brownout, "panelsiz istasyonda taban yuk karsilandi")
+	eq(_made(f), 0, "karartmada uretim surdu")
+	mods["solar"] = 12
 	mods["battery"] = 1
 	mods["solar"] = 2
 	f = Flow.new(_base(mods, { "water": 120000 }))

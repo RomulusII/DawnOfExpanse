@@ -76,7 +76,8 @@ var rate: Dictionary = {}          ## kaynak -> net hiz / dakika * SCALE
 var vent_rate: Dictionary = {}
 var credit_rate: int = 0
 var alt_rate: int = 0
-var brownout: bool = false
+var brownout: bool = false         ## taban yuk gunduz de karsilanmiyor: surecler durur
+var shade_dark: bool = false       ## batarya golgede taban yuku tasimiyor: surecler yalniz gunduz
 var overheat: bool = false
 var crew_supplied: bool = true
 
@@ -322,8 +323,11 @@ func _proc(i: int, m: Sim.StationModule, def: ContentDb.ProcessDef) -> Proc:
 
 ## Surecler icin ortalama guc (_power). Yorungede gunduz 55, gece 35 dakikadir:
 ## gece en cok bataryanin tasiyabildigi kadar is yapilir, o enerji gunduz
-## uretiminden dusulur. Taban yuk gece ya da gunduz karsilanmiyorsa false.
+## uretiminden dusulur. Batarya golgede taban yuku tasimiyorsa (shade_dark)
+## surecler yalniz gunduz artaniyla calisir: guneste enerji varken uretim
+## durmaz. Taban yuk gunduz de karsilanmiyorsa false: hicbir surec calismaz.
 func _power_budget(solar: int, base_use: int, demand: int, bat: int, bat_rate: int) -> bool:
+	shade_dark = false
 	if sim.site != "":
 		_power = (solar + _beam - base_use) * SCALE
 		return _power >= 0
@@ -337,8 +341,12 @@ func _power_budget(solar: int, base_use: int, demand: int, bat: int, bat_rate: i
 	night_total = mini(night_total, maxi(solar + _beam - base_use, 0) * day)
 	var day_total := mini(demand * day, (solar + _beam) * day - night_total)
 	_night = night_total
-	_power = (day_total + night_total + direct - base_use * Fixed.ORBIT_TICKS) * (SCALE / Fixed.ORBIT_TICKS)
-	return night_total + direct >= base_use * night and day_total >= base_use * day
+	# Taban yukten artan: gunduz ve gece ayri. Gecenin acigi gunduze yazilmaz.
+	var day_left := day_total - base_use * day
+	var night_left := night_total + direct - base_use * night
+	shade_dark = night_left < 0
+	_power = (maxi(day_left, 0) + maxi(night_left, 0)) * (SCALE / Fixed.ORBIT_TICKS)
+	return day_left >= 0
 
 
 ## a * b / c, ara carpim tasmadan (b*c < 2^63 yeter).
@@ -660,6 +668,7 @@ func show() -> void:
 	sim.power_used = _base_use + Fixed.div_ceil(used, SCALE)
 	sim.battery_charge = _charge(sim.power_used)
 	sim.brownout = brownout
+	sim.shade_dark = shade_dark and not brownout
 	sim.overheat = overheat
 	if sim.site == "":
 		sim.air_density = sim.density_permille(sim.altitude)

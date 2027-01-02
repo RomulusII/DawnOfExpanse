@@ -40,7 +40,7 @@ func _test_reference_solution_wins() -> void:
 	if goal.reached:
 		gte(goal.reached_tick, FuelGoal.SUSTAIN_TICKS, "hedef suphesiz erken geldi")
 		gte(sim.altitude, FuelGoal.MIN_ALTITUDE, "hedef aninda irtifa esigin altinda")
-		check(not sim.brownout, "hedef aninda istasyon karartmada")
+		check(not sim.brownout and not sim.shade_dark, "hedef aninda istasyon karartmada")
 		check(not sim.overheat, "hedef aninda istasyon asiri isinmis")
 	# Butun bir kosu boyunca kurulan her modul kilometre tasi listesinde.
 	eq(unmarked(sim), [], "oynanan kosuda kurulu modul kilometre tasi listesinde yok")
@@ -355,7 +355,7 @@ func _test_starts() -> void:
 		var bad := 0
 		for _i in Fixed.TICKS_PER_DAY * 2:
 			sim.step()
-			if sim.brownout or sim.overheat:
+			if sim.brownout or sim.shade_dark or sim.overheat:
 				bad += 1
 		eq(bad, 0, "%s: bos istasyon karartmaya ya da asiri isinmaya girdi" % stid)
 		gte(sim.altitude, db.scenario.thrust_setpoint, "%s: itici irtifayi tutmadi" % stid)

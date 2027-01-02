@@ -111,6 +111,7 @@ func absorb() -> void:
 func ready() -> int:
 	var n := flow.ready()
 	sim.brownout = flow.brownout
+	sim.shade_dark = flow.shade_dark and not flow.brownout
 	sim.overheat = flow.overheat
 	sim.crew_supplied = flow.crew_supplied
 	if flow.crew_supplied != _supplied:

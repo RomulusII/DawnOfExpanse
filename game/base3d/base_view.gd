@@ -1880,24 +1880,7 @@ func set_port_ship_motion(cell: Vector2i, motion: int, u: float) -> void:
 
 ## Motor alevleri (thrust 0..1) ve RCS puskurmeleri.
 func _run_thrusters(ps: Dictionary, thrust: float, rcs: bool) -> void:
-	var clock := anim_clock
-	var i := 0
-	for f in ps["flames"]:
-		var fl := f as MeshInstance3D
-		fl.visible = thrust > 0.01
-		if fl.visible:
-			var length := lerpf(2.0, 11.0, thrust) * (1.0 + 0.12 * sin(clock * 37.0 + i * 1.7))
-			fl.scale = Vector3(3.0, 3.0, length)
-			fl.position.z = float(fl.get_meta("mouth")) + length * 0.5
-		i += 1
-	i = 0
-	for q in ps["puffs"]:
-		var pm := q as MeshInstance3D
-		var on := rcs and fposmod(clock * 6.0 + i * 0.37, 1.0) < 0.45
-		pm.visible = on
-		if on:
-			pm.scale = (pm.get_meta("shape") as Vector3) * (0.75 + 0.5 * fposmod(clock * 17.0 + i, 1.0))
-		i += 1
+	_drive_fx(ps, thrust, rcs)
 
 
 const PORT_DEPTH := 3                 ## liman koridoru, istasyon hucresi (docs/11 G9)
@@ -3168,7 +3151,11 @@ func _update_turn(delta: float) -> void:
 	_drive_fx(_space_fx, thrust, rcs)
 
 
-## Motor alevleri ve RCS puskurmeleri (thrust 0..1).
+var _rcs_rng := RandomNumberGenerator.new()
+
+
+## Motor alevleri (thrust 0..1) ve RCS puskurmeleri. Puskurmeler kapsullerdeki
+## gibi duzensizdir (ShipTraffic.Rcs); durumu fx sozlugunde tutulur.
 func _drive_fx(fx: Dictionary, thrust: float, rcs: bool) -> void:
 	var clock := anim_clock
 	var i := 0
@@ -3180,10 +3167,16 @@ func _drive_fx(fx: Dictionary, thrust: float, rcs: bool) -> void:
 			fl.scale = Vector3(3.0, 3.0, length)
 			fl.position.z = float(fl.get_meta("mouth")) + length * 0.5
 		i += 1
+	var puffs: Array = fx.get("puffs", [])
+	var pulse: ShipTraffic.Rcs = fx.get("rcs")
+	if pulse == null:
+		pulse = ShipTraffic.Rcs.new()
+		fx["rcs"] = pulse
+	pulse.step(clock, rcs, puffs.size(), _rcs_rng)
 	i = 0
-	for q in fx.get("puffs", []):
+	for q in puffs:
 		var pm := q as MeshInstance3D
-		var on := rcs and fposmod(clock * 6.0 + i * 0.37, 1.0) < 0.45
+		var on := pulse.fire.has(i)
 		pm.visible = on
 		if on:
 			pm.scale = (pm.get_meta("shape") as Vector3) * (0.75 + 0.5 * fposmod(clock * 17.0 + i, 1.0))

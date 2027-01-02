@@ -894,7 +894,30 @@ görünür. Arayüz: `_shade_need`, `_power_cause`; "Tam yükte" satırı ve pil
 gölge ihtiyacını gösterir, "Enerji az" rozeti nedeni ve çareyi söyler.
 
 **Dokunulmayan.** Karartma (taban yük gece ya da gündüz karşılanmıyorsa bütün
-süreçler durur) aynı kaldı.
+süreçler durur) o gün aynı kaldı; aynı gün aşağıdaki kararla değişti.
+
+## Enerji gerçekten bitmiyorsa üretim durmaz (Akin, 2027-01-02)
+
+**İlke (Akin).** "Gerçekten enerji bitmiyorsa, üretimin de durmaması gerek."
+Kısıntı tam yüke göre değil, modüllerin o an gerçekten istediği güce göre
+hesaplanır (girdisi olmayan, çıkışı dolu, kapalı modül sayılmaz); "tam yük"
+yalnız uyarı satırlarında geçer.
+
+**Sorun.** Tek istisna karartmaydı: batarya gölgede taban yükü taşıyamıyorsa
+(örnek: panel var, batarya yok) bütün süreçler yörüngenin tamamında, güneşli
+kısımda da duruyordu.
+
+**Karar.** Batarya gölgede taban yükü taşımıyorsa süreçler yalnız güneşte
+çalışır: ortalama hız en çok 55/90 olur, gecenin açığı gündüze yazılmaz.
+Bütün süreçlerin durması (karartma) yalnız üretim taban yükü gündüz de
+karşılamadığında olur. Uyarı metni (Akin): "Gölgede batarya yetersiz kalıyor.
+Batarya ekle."
+
+**Kod.** `Flow._power_budget`: taban yükten artan gündüz ve gece ayrı hesaplanır
+(`day_left`, `night_left`); `Flow.shade_dark` / `Sim.shade_dark` gece açığını
+söyler, `brownout` yalnız `day_left < 0` iken doğrudur. Arayüz: "Karartma"
+rozeti iki durumda da çıkar, açıklaması duruma göre değişir; `shade_dark` iken
+"Enerji az" rozeti ayrıca gösterilmez.
 
 ## Dünya'dan alım varıştaki stoğa bakar (Akin, 2027-01-02)
 

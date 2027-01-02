@@ -226,7 +226,10 @@ var power_generated: int = 0
 var power_used: int = 0
 var battery_charge: int = 0
 var battery_capacity: int = 0
+## Karartma: uretim taban yuku gunduz bile karsilamiyor, surecler durur.
 var brownout: bool = false
+## Batarya golgede taban yuku tasimiyor: surecler yalniz guneste calisir.
+var shade_dark: bool = false
 
 ## Isi hatti
 var heat_generated: int = 0
@@ -8762,6 +8765,7 @@ func to_dict() -> Dictionary:
 		"beam_need": beam_need,
 		"beam_share": beam_share,
 		"brownout": brownout,
+		"shade_dark": shade_dark,
 		"heat_generated": heat_generated,
 		"heat_capacity": heat_capacity,
 		"overheat": overheat,
@@ -8963,6 +8967,7 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.beam_need = int(d.get("beam_need", 0))
 	s.beam_share = int(d.get("beam_share", 0))
 	s.brownout = bool(d.get("brownout", s.brownout))
+	s.shade_dark = bool(d.get("shade_dark", false))
 	s.heat_generated = int(d.get("heat_generated", s.heat_generated))
 	s.heat_capacity = int(d.get("heat_capacity", s.heat_capacity))
 	s.overheat = bool(d.get("overheat", s.overheat))

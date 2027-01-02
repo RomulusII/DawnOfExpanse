@@ -80,7 +80,7 @@ func _report(db: ContentDb, label: String, rep: Replay) -> void:
 		# karartma kacinilmaz. Ilk yorungeyi ve bekleyen insaati sayma.
 		if sim.tick < Fixed.ORBIT_TICKS or idx < rep.actions.size() or _building(sim):
 			continue
-		if sim.brownout:
+		if sim.brownout or sim.shade_dark:
 			first_cause = "KARARTMA"
 		elif sim.power_limited:
 			first_cause = "ENERJI YETMEDI"

@@ -2522,13 +2522,21 @@ func _check_buyer_ship(main: Node, sim: Sim) -> void:
 		far = (ps["root"] as Node3D).position
 		_check((ps["flames"] as Array).size() == 2, "alici geminin iki motor alevi yok: %d" % (ps["flames"] as Array).size())
 		_check((ps["puffs"] as Array).size() == 8, "alici geminin sekiz iticisi yok: %d" % (ps["puffs"] as Array).size())
-		# Yanasma sonunda RCS puskurur, ana motor yanmaz.
+		# Yanasma sonunda RCS puskurur, ana motor yanmaz. Puskurmeler
+		# duzensizdir: saat ilerletilir, tohum sabitlenir; hepsi birden yanmaz.
 		var rcs := false
+		var most := 0
+		main.view._rcs_rng.seed = 7
 		for k in 40:
+			main.view.anim_clock += 0.1
 			main.view.set_port_ship_motion(cell, BaseView.PortMotion.APPROACH, 0.8 + k * 0.004)
+			var lit := 0
 			for q in ps["puffs"]:
-				rcs = rcs or (q as Node3D).visible
+				lit += 1 if (q as Node3D).visible else 0
+			rcs = rcs or lit > 0
+			most = maxi(most, lit)
 		_check(rcs, "yanasirken itici puskurmuyor")
+		_check(most <= 2, "iticiler duzensiz degil, ayni anda %d itici yaniyor" % most)
 		_check(not (ps["flames"][0] as Node3D).visible, "yanasirken ana motor yaniyor")
 		# Govde kapaklari (docs/11 §2.4): yanasirken kapali, kenetlenince
 		# zamanla acilir; ayrilirken once kapanir, gemi o arada bekler.

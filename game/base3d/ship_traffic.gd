@@ -36,6 +36,59 @@ const HOLD_OUT := 28.0     ## son yaklasma oncesi bekleme noktasi, agizdan uzakl
 const BACK_OUT := 22.0     ## ayrilirken geri cekilme mesafesi
 
 
+## RCS: duzensiz duzeltme puskurmeleri. Rastgele itici, rastgele sure,
+## aralarinda bosluklar; uzun bir puskurmenin ardindan ters yone bir iki kisa
+## duzeltme gelir. Iticiler dorderli obeklerdir (+x, -x, +y, -y); birden cok
+## obegi olan buyuk gemide cogu kez iki obek birlikte yanar. Kapsuller de
+## limana yanasan gemiler de (BaseView) bunu kullanir.
+class Rcs extends RefCounted:
+	## Puskurme sureleri (sn) ve agirliklari: cogu kisa, arada uzun.
+	const PULSES := [0.05, 0.1, 0.2, 0.5]
+	const PULSE_W := [4.0, 4.0, 2.5, 1.0]
+
+	var fire: Array = []              ## o an yanan iticiler (bos: bosluk)
+	var left := 0.0
+	var pending: Array = []           ## sirada bekleyen [iticiler, sure] (ters puskurme)
+	var clock := 0.0
+
+	## now: animasyon saati (sn); on: duzeltme yapiliyor mu; count: itici sayisi.
+	func step(now: float, on: bool, count: int, rng: RandomNumberGenerator) -> void:
+		var dt := clampf(now - clock, 0.0, 0.5)
+		clock = now
+		if not on or count <= 0:
+			fire = []
+			left = 0.0
+			pending.clear()
+			return
+		left -= dt
+		var guard := 0
+		while left <= 0.0 and guard < 64:
+			guard += 1
+			if not pending.is_empty():
+				var n: Array = pending.pop_front()
+				fire = n[0]
+				left += float(n[1])
+			elif not fire.is_empty() or rng.randf() < 0.3:
+				fire = []
+				left += rng.randf_range(0.08, 0.6)
+			else:
+				var d := rng.randi_range(0, count - 1)
+				fire = [d]
+				var groups := count / 4
+				if groups > 1 and rng.randf() < 0.6:
+					# Oteki obek: ayni yon oteler, ters yon dondurur.
+					var g := (d / 4 + rng.randi_range(1, groups - 1)) % groups
+					var turn := 1 if rng.randf() < 0.5 else 0
+					fire.append(g * 4 + ((d % 4) ^ turn))
+				var dur: float = PULSES[rng.rand_weighted(PackedFloat32Array(PULSE_W))]
+				left += dur
+				if dur >= 0.5:
+					var opp: Array = fire.map(func(i: int) -> int: return i ^ 1)
+					pending = [[[], rng.randf_range(0.06, 0.15)], [opp, rng.randf_range(0.05, 0.1)]]
+					if rng.randf() < 0.5:
+						pending.append_array([[[], rng.randf_range(0.06, 0.15)], [opp, 0.05]])
+
+
 class Ship extends RefCounted:
 	var node: Node3D
 	var flame: MeshInstance3D
@@ -58,11 +111,7 @@ class Ship extends RefCounted:
 	## baslayinca sabitlenir (-1: henuz baslamadi).
 	var window := -1.0
 	var left := 99.0                  ## kenetlenmeye kalan gercek sure (sn)
-	## RCS: duzensiz puskurmeler. pulse_dir: yanan itici (-1 bosluk).
-	var pulse_dir := -1
-	var pulse_left := 0.0
-	var pending: Array = []           ## sirada bekleyen [itici, sure] (ters puskurme)
-	var rcs_clock := 0.0
+	var rcs := Rcs.new()
 
 
 ## Oyun hizina gore animasyon carpani. 0 = durur (oyun duraklatildi).
@@ -443,9 +492,9 @@ func _pose(s: Ship) -> void:
 		var length := lerpf(1.0, 7.0, thrust) * flick
 		s.flame.scale = Vector3(1.1, 1.1, length)
 		s.flame.position = Vector3(0, 0, ModuleArt.SHIP_TAIL + length * 0.5)
-	_rcs_update(s, rcs)
+	s.rcs.step(_clock, rcs, s.puffs.size(), _rng)
 	for i in s.puffs.size():
-		var on := i == s.pulse_dir
+		var on := s.rcs.fire.has(i)
 		s.puffs[i].visible = on
 		if on:
 			s.puffs[i].scale = s.puff_shape[i] * (0.75 + 0.5 * fposmod(_clock * 17.0 + i, 1.0))
@@ -453,42 +502,6 @@ func _pose(s: Ship) -> void:
 
 ## Kenetlenmeye bu kadar (gercek sn) kala duzeltme puskurmeleri biter.
 const RCS_STOP := 1.5
-## Puskurme sureleri (sn) ve agirliklari: cogu kisa, arada uzun.
-const PULSES := [0.05, 0.1, 0.2, 0.5]
-const PULSE_W := [4.0, 4.0, 2.5, 1.0]
-
-
-## RCS: rastgele yon ve surede puskurmeler, aralarinda bosluklar. Uzun bir
-## puskurmenin ardindan ters yone bir iki kisa duzeltme gelir.
-func _rcs_update(s: Ship, on: bool) -> void:
-	var dt := _clock - s.rcs_clock
-	s.rcs_clock = _clock
-	if not on:
-		s.pulse_dir = -1
-		s.pulse_left = 0.0
-		s.pending.clear()
-		return
-	s.pulse_left -= dt
-	var guard := 0
-	while s.pulse_left <= 0.0 and guard < 64:
-		guard += 1
-		if not s.pending.is_empty():
-			var n: Array = s.pending.pop_front()
-			s.pulse_dir = int(n[0])
-			s.pulse_left += float(n[1])
-		elif s.pulse_dir >= 0 or _rng.randf() < 0.3:
-			s.pulse_dir = -1
-			s.pulse_left += _rng.randf_range(0.08, 0.6)
-		else:
-			var d := _rng.randi_range(0, s.puffs.size() - 1)
-			var dur: float = PULSES[_rng.rand_weighted(PackedFloat32Array(PULSE_W))]
-			s.pulse_dir = d
-			s.pulse_left += dur
-			if dur >= 0.5:
-				var opp := d ^ 1    # itici sirasi: +x, -x, +y, -y
-				s.pending = [[-1, _rng.randf_range(0.06, 0.15)], [opp, _rng.randf_range(0.05, 0.1)]]
-				if _rng.randf() < 0.5:
-					s.pending.append_array([[-1, _rng.randf_range(0.06, 0.15)], [opp, 0.05]])
 
 
 static func _smooth(x: float) -> float:
