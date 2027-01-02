@@ -241,6 +241,10 @@ var overheat: bool = false
 var power_limited: bool = false
 var heat_limited: bool = false
 
+## Kaynak -> dakikada tuketilen miktar (son hesaptaki gercek hiz). Post yazar,
+## alim kurali okur (_buy_burn).
+var use_rate: Dictionary = {}
+
 ## Yorunge
 var altitude: int = 0
 var drag_per_tick: int = 0
@@ -7293,8 +7297,10 @@ const AUTO_WATER_PCT := 80
 const CRITICAL_PCT := 20
 
 
-## Satin alma kurali (su, yakit, gaz): depodaki + yoldaki kapsuller + madenden
-## yola cikmis gemiler alis cizgisinin altindaysa ust sinira kadar istenir.
+## Satin alma kurali (su, yakit, gaz): VARISTAKI stok (depodaki + yoldaki
+## kapsuller + madenden yola cikmis gemiler - yol boyunca tuketilecek olan)
+## alis cizgisinin altindaysa ust sinira kadar istenir. Boylece ayni anda
+## birden cok kapsul yolda olabilir; depo kucuk diye su bitmez.
 ## Doner { want, urgent } ya da {}. urgent: depodaki + yoldaki kapsuller kritik
 ## stogun (%20) altinda; tam kapsul beklenmez. Yolu uzun gemiler burada sayilmaz.
 ## Yuk gemisi yeni yoldaysa uzaktaki sayilir; kapsulden once varacaksa yakin.
@@ -7311,13 +7317,34 @@ func _buy_want(rid: String, lo_pct: int, hi_pct: int) -> Dictionary:
 	# Madenlerin istedigi gemiyi bekler; kapsulle yalniz Safak'in kritik stogu.
 	var crit := cap * mini(lo_pct, CRITICAL_PCT) / 100 + (0 if by_ship else demand)
 	var urgent := near < crit
-	if not urgent and near + far >= cap * lo_pct / 100 + demand:
+	# Varistaki stok: yolda yanacak olan duser (eldekinden fazlasi yanamaz).
+	var left := maxi(near + far - _buy_burn(rid, by_ship), 0)
+	if not urgent and left >= cap * lo_pct / 100 + demand:
 		return {}
-	var want := top - near - far
+	var want := top - left
 	if urgent:
 		# En az deponun %10'u: stok indikce her dakika minik kapsul cikmasin.
 		want = maxi(want, mini(crit + cap / 10, cap) - near)
 	return {} if want <= 0 else { "want": want, "urgent": urgent, "top": top, "ship": by_ship and not urgent }
+
+
+## Simdi verilecek siparis yolda ve yanasmadayken tuketilecek miktar: gercek
+## tuketim hizi x en ucuz acik hattin suresi. Tuketim durmussa 0 (eski kural).
+func _buy_burn(rid: String, by_ship: bool) -> int:
+	var use := int(use_rate.get(rid, 0))
+	if use <= 0:
+		return 0
+	var lead := 0
+	var best := 0
+	for sid in content.supplier_order:
+		var s := content.get_supplier(sid)
+		if s.needs_port != by_ship or not s.sells(rid) or not is_supplier_open(sid):
+			continue
+		var price := int(s.prices[rid])
+		if lead == 0 or price < best:
+			best = price
+			lead = s.transit_ticks + content.scenario.capsule_dock_ticks
+	return use * lead
 
 
 ## Yoldaki yuk gemilerinden, simdi kalkacak bir kapsulden sonra varacaklarin yuku.
@@ -7381,7 +7408,8 @@ func buy_lines(rid: String) -> Array:
 	var far := incoming(0, rid) + late
 	var brim := mini(cap, cap * hi / 100 + demand)
 	var by_ship := _freight_serves(rid, brim)
-	var top := cap * lo / 100 + demand - near - far
+	var burn := _buy_burn(rid, by_ship)
+	var top := cap * lo / 100 + demand + burn - near - far
 	var out := [cap * mini(lo, CRITICAL_PCT) / 100 + (0 if by_ship else demand) - near]
 	for sid in content.supplier_order:
 		if content.is_freighter(sid) != by_ship or not content.get_supplier(sid).sells(rid):
@@ -7389,7 +7417,7 @@ func buy_lines(rid: String) -> Array:
 		var full := trip_load(sid, rid, brim)
 		if full > 0 and is_supplier_open(sid):
 			# Alis cizgisinin altinda VE tam kapsule yer varken alinir.
-			var line := mini(top, brim - near - far - full + 1)
+			var line := mini(top, brim + burn - near - far - full + 1)
 			if not out.has(line):
 				out.append(line)
 	return out
@@ -8738,6 +8766,7 @@ func to_dict() -> Dictionary:
 		"heat_capacity": heat_capacity,
 		"overheat": overheat,
 		"power_limited": power_limited,
+		"use_rate": use_rate.duplicate(),
 		"heat_limited": heat_limited,
 		"altitude": altitude,
 		"target_altitude": target_altitude,
@@ -8938,6 +8967,8 @@ static func from_dict(content_db: ContentDb, d: Dictionary, world: Sim = null) -
 	s.heat_capacity = int(d.get("heat_capacity", s.heat_capacity))
 	s.overheat = bool(d.get("overheat", s.overheat))
 	s.power_limited = bool(d.get("power_limited", s.power_limited))
+	for rid in (d.get("use_rate", {}) as Dictionary).keys():
+		s.use_rate[String(rid)] = int(d["use_rate"][rid])
 	s.heat_limited = bool(d.get("heat_limited", s.heat_limited))
 	s.altitude = int(d.get("altitude", s.altitude))
 	s.target_altitude = int(d.get("target_altitude", s.target_altitude))

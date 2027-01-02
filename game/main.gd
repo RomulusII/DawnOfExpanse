@@ -1564,7 +1564,7 @@ func _build_stats() -> Control:
 	_auto_comp_button.tooltip_text = "Bileşen %20'nin altına inince ya da inşaata eksik kalınca Dünya'dan kendiliğinden ısmarlanır."
 	_auto_row.add_child(_auto_comp_button)
 	_auto_water_button = _button("", _toggle_auto_water)
-	_auto_water_button.tooltip_text = "Su satın alma çizgisinin altına inince en ucuz hattan tam kapsül ısmarlanır. Çizgiler Lojistik'te."
+	_auto_water_button.tooltip_text = "Su satın alma çizgisinin altına inince en ucuz hattan tam kapsül ısmarlanır; yolda tüketilecek su hesaba katılır. Çizgiler Lojistik'te."
 	_auto_row.add_child(_auto_water_button)
 	var supply_text := _vbox(4)
 	supply_text.custom_minimum_size = Vector2(0, FONT_SMALL * 3)
@@ -11348,7 +11348,8 @@ func _logi_station(stn: Sim) -> void:
 
 
 const LOGI_HOME_HELP := "“Kurallar ▾” kural düğmelerini açar; açık kuralın çizgisi çubukta görünür ve sürüklenir.\n" \
-	+ "Turuncu, Dünya'dan satın al: stok çizginin altına inince satın alınır (tam kapsül; liman varsa depo yarıya inince yük gemisi; %20'nin altında sığan kadar).\n" \
+	+ "Turuncu, Dünya'dan satın al: stok çizginin altına inince satın alınır (tam kapsül; liman varsa depo yarıya inince yük gemisi; %20'nin altında sığan kadar). " \
+	+ "Yolda tüketilecek olan hesaba katılır: tüketim hızlıysa aynı anda birkaç kapsül yolda olur.\n" \
 	+ "Mavi, Madenlerden iste: altına inince taşıyıcılar madenlerden getirir.\n" \
 	+ "Yeşil, Dünya'ya sat: üstü alıcı gemiye satılır.\n" \
 	+ "Mavi çizgi yeşilin üstüne konursa madenden gelenin fazlası Dünya'ya satılır. Satın almayı düşük tutarsan madenden gelene yer kalır."

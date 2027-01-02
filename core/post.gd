@@ -260,6 +260,7 @@ func decide() -> void:
 	if sim.site == "":
 		sim._step_buyer()
 	# Bir kapsul yetmediyse stok hala cizginin altindadir: ikincisi de simdi.
+	_note_use()
 	for _i in MAX_ORDERS:
 		var next_order := sim._next_order_id
 		sim._auto_buys()
@@ -275,12 +276,25 @@ func decide() -> void:
 	_own = sim.store.hash()
 
 
+## Alim kurali icin gercek tuketim hizi: stok az once degistiyse (kapsul
+## bosaldi) hizlar yeniden hesaplanir, kuru depoya gelen su hemen sayilir.
+## Moduller degistiyse (surec listesi yeniden kurulacak) eski hiz kalir.
+func _note_use() -> void:
+	if sim.site != "" or flow._dirty:
+		return
+	if moved:
+		flow.stir()
+	flow.ready()
+	sim.use_rate = flow.use_rates()
+
+
 ## Otomatik alim ve satisin yeniden bakilacagi stok cizgileri. Yalniz kararda
 ## cizilir: pazar saatte bir erise de iki karar arasinda yerinden oynamaz.
 func draw_lines() -> void:
 	if quick:
 		return
 	_lines = []
+	_note_use()
 	for rid in flow.cap.keys():
 		for line in sim.buy_lines(rid):
 			if line > 0:

@@ -895,3 +895,26 @@ gölge ihtiyacını gösterir, "Enerji az" rozeti nedeni ve çareyi söyler.
 
 **Dokunulmayan.** Karartma (taban yük gece ya da gündüz karşılanmıyorsa bütün
 süreçler durur) aynı kaldı.
+
+## Dünya'dan alım varıştaki stoğa bakar (Akin, 2027-01-02)
+
+**Sorun.** Su, yakıt ve gaz alımı yalnız depoya bakıyordu: yoldaki kapsül depoda
+sayılıyor, tam kapsül sığmadan yenisi çıkmıyordu. Tek su tankı (365 kg) ve dört
+elektrolizde (3,6 kg/dk) sipariş depo 70 kg'a inince çıkıyor, kapsül 210
+dakikada (120 yol + 90 yanaşma) geliyordu: 274 dakikalık döngünün 190 dakikası
+susuz.
+
+**Karar.** Kural "kapsül vardığında depoda ne olacak" diye bakar: depodaki +
+yoldaki − yol boyunca tüketilecek olan. Bu, alış çizgisinin altındaysa üst sınıra
+kadar istenir; böylece aynı anda birkaç kapsül yolda olur. Tüketim, akışın o
+andaki gerçek hızıdır (tam kapasite değil): tüketim durunca kural eski hâline
+döner, fazla sipariş birikmez. Satış süreçleri (Yakıt Deposu, O₂ Aktarımı)
+tüketim sayılmaz: satmak için Dünya'dan alınmaz. Tek sipariş depodan büyük olmaz.
+
+**Kod.** `Flow.use_rates()`, `Sim.use_rate` (kayda girer), `Sim._buy_burn`,
+`Sim._buy_want` ve `buy_lines`; hızı `Post._note_use` yazar (karardan ve
+çizgilerden önce; modüller değiştiyse eski hız kalır).
+
+**Bilinen yan etki.** Tüketim aniden durursa yoldaki kapsüller dolu depoya gelir
+ve iskelede bekler (en çok yol süresince tüketilecek kadar). Çok tüketen
+istasyonda iki ağızlı dok yetmeyebilir; çare ikinci dok ya da Gemi Limanı.

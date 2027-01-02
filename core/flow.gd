@@ -152,6 +152,21 @@ func run(n: int) -> void:
 	_apply(n)
 
 
+## Son hesapta her kaynagin dakikada tuketilen miktari (oyunun ic biriminde,
+## yukari yuvarlanir): sureclerin, ekibin ve iticilerin girdisi. Satis
+## surecleri (yakit deposu, O2 aktarimi) sayilmaz: satmak icin alinmaz.
+func use_rates() -> Dictionary:
+	var fine := {}
+	for p in procs:
+		if p.level > 0 and p.credits <= 0:
+			for e in p.inp:
+				fine[e[0]] = int(fine.get(e[0], 0)) + p.level * int(e[1])
+	var out := {}
+	for rid in fine.keys():
+		out[rid] = Fixed.div_ceil(int(fine[rid]), SCALE)
+	return out
+
+
 ## Siradaki hesabi bastan yaptirir (test: sonuc degismemeli).
 func invalidate() -> void:
 	_left = 0

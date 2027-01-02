@@ -9,7 +9,7 @@ const MAX_TICKS := 2400
 
 func expected_stages() -> Array[String]:
 	return ["tasari_bedava", "kismi_tedarik", "sokum_iadesi", "siparis_tavanlari",
-		"liman_kilidi", "iki_agizli_dok", "oto_su", "yuk_gemisi", "agir_kapsul", "kredi_hatti", "yorunge", "rezerv", "gaz_kilidi", "kasa_defteri", "kalkis_agirligi", "butce", "ay_hatti", "insaat_yuku"]
+		"liman_kilidi", "iki_agizli_dok", "oto_su", "su_hatti", "yuk_gemisi", "agir_kapsul", "kredi_hatti", "yorunge", "rezerv", "gaz_kilidi", "kasa_defteri", "kalkis_agirligi", "butce", "ay_hatti", "insaat_yuku"]
 
 
 func run() -> void:
@@ -20,6 +20,7 @@ func run() -> void:
 	_test_port_locks_when_full()
 	_test_two_port_dock()
 	_test_auto_water()
+	_test_water_pipeline()
 	_test_freighter()
 	_test_heavy_capsule()
 	_test_credit_line()
@@ -332,6 +333,65 @@ func _test_auto_water() -> void:
 	thin.step()
 	eq(thin.orders.size(), 1, "kritikte kredinin yettigi kadar ismarlanmadi")
 	stage_done("oto_su")
+
+
+## Alim kurali varistaki stoga bakar: tuketim hizliysa ayni anda birden cok
+## kapsul yolda olur, tek tankli istasyonda da su bitmez.
+func _test_water_pipeline() -> void:
+	var db := ContentLoader.new().load_all()
+	var sim := Sim.new(db)
+	sim.credits = 100000000
+	var ids: Array = ["tank_water", "tank_cryo", "tank_cryo", "tank_gas"]
+	for n in [["fuel_depot", 12], ["o2_transfer", 4], ["electrolyzer", 4], ["solar", 26], ["battery", 34], ["radiator", 9]]:
+		for _i in int(n[1]):
+			ids.append(n[0])
+	for id in ids:
+		var m := Sim.StationModule.new()
+		m.id = sim._next_id
+		sim._next_id += 1
+		m.def_id = id
+		m.x = 300 + 20 * sim.modules.size()
+		build_now(sim, m)
+		sim.modules.append(m)
+	sim._recalc_station()
+	check(sim.apply_action({ "type": "auto_water", "on": true }), "otomatik su acilamadi")
+	var cap := sim.capacity_of("water")
+	var full := sim.full_load("earth", "water")
+	# Tuketim bilinmiyorken eski kural: dolu depoya siparis yok.
+	sim.store["water"] = cap
+	check(sim._buy_want("water", 80, 100).is_empty(), "dolu depoda tuketim yokken su istendi")
+	# Dort elektroliz dakikada 3,6 kg yakar: yol + yanasma boyunca yanacak kadari
+	# depo doluyken de istenir.
+	var lead: int = db.get_supplier("earth").transit_ticks + db.scenario.capsule_dock_ticks
+	sim.use_rate = { "water": 3600 }
+	gte(3600 * lead, cap, "deneme bos: yolda yanan su depodan az")
+	eq(int(sim._buy_want("water", 80, 100).get("want", 0)), cap, "yolda yanacak su istenmedi")
+	var high := 0
+	for line in sim.buy_lines("water"):
+		high = maxi(high, int(line))
+	gte(high, cap, "alis cizgisi tuketimle yukselmedi")
+	sim.use_rate = {}
+	# Satis surecleri tuketim sayilmaz: satmak icin yakit alinmaz.
+	sim.store["propellant"] = sim.capacity_of("propellant") / 2
+	var f := Flow.new(sim)
+	f.solve()
+	gte(int(f.use_rates().get("water", 0)), 3600, "elektrolizin su tuketimi sayilmadi")
+	check(not f.use_rates().has("propellant"), "yakit satisi tuketim sayildi")
+	# Gercek kosu: ilk kapsuller geldikten sonra su hic bitmez.
+	sim.store["water"] = 0
+	sim.store["propellant"] = 0
+	sim.run_ticks(700)
+	var dry := 0
+	var most := 0
+	for _i in 600:
+		sim.run_ticks(1)
+		if sim.amount_of("water") < 3600:
+			dry += 1
+		most = maxi(most, sim.incoming_of("water"))
+	eq(dry, 0, "hat kurulduktan sonra su bitti")
+	gte(most, full * 2, "ayni anda birden cok kapsul yolda degil")
+	lte(most, cap + 3600 * lead + full, "yoldaki su sinirsiz buyudu")
+	stage_done("su_hatti")
 
 
 func _port_base(db: ContentDb, tanks: int) -> Sim:
